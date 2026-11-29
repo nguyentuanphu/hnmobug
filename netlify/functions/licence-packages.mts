@@ -9,6 +9,7 @@
 // POST /api/licence-trial {machine, request, token}: the free trial, at once, once per computer.
 import { CDN_HEADERS } from '../lib/cdn.mts';
 import { sydneyDay } from '../lib/day.mts';
+import { TransientError } from '../lib/ledger.mts';
 import { authenticRequest, countOnce, hub, json } from '../lib/hub.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { CHECKOUTS_PER_DAY, forSale, providers, readCatalogue, ShopError, startCheckout, startTrial } from '../lib/shop.mts';
@@ -48,7 +49,8 @@ export default async (req: Request) => {
       toMachine: cleanMachine(body.toMachine),
     }));
   } catch (error) {
-    if (error instanceof ShopError) return json({ error: error.code }, error.status);
+    if (error instanceof TransientError) return json({ error: 'busy' }, 503);
+    if (error instanceof ShopError) return json({ error: error.code, ...error.detail }, error.status);
     return json({ error: 'checkout' }, 502);
   }
 };

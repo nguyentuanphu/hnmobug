@@ -133,7 +133,7 @@ export default async (req: Request, context: { ip?: string }) => {
     const shop = shopOrders.slice(0, 200).map(o => ({
       id: o.id, at: o.at, package: o.package.id, name: o.package.name, machine: o.machine, toMachine: o.toMachine, provider: o.provider,
       amount: amountText(o.amount, o.currency), status: o.status, transferCode: o.transferCode ?? null, licenceId: o.licenceId ?? null,
-      paidAt: o.paidAt ?? null, issuedAt: o.issuedAt ?? null, refundedAt: o.refundedAt ?? null, note: o.note ?? null,
+      review: o.reviews?.at(-1)?.reason ?? null, paidAt: o.paidAt ?? null, issuedAt: o.issuedAt ?? null, refundedAt: o.refundedAt ?? null, note: o.note ?? null,
     }));
     const extra = { shopOrders: shop, bank, providers: payWith, payStatus };
     return url.searchParams.has('page') ? json({ packages, ...orderPage, ...extra }) : json({ packages, orders: orderPage.orders, ...extra });
@@ -208,7 +208,7 @@ export default async (req: Request, context: { ip?: string }) => {
   // A bank transfer seen on the statement: the licence is signed and goes to the server like after a webhook.
   if (action === 'shop-order-paid' || action === 'shop-order-cancel') {
     try {
-      const order = action === 'shop-order-paid' ? await markTransferPaid(store, body.order) : await cancelTransfer(store, body.order);
+      const order = action === 'shop-order-paid' ? await markTransferPaid(store, body.order, new Date(), { amount: body.amount, note: body.note }) : await cancelTransfer(store, body.order);
       return json({ ok: true, status: order.status, licenceId: order.licenceId ?? null });
     } catch (error) {
       if (error instanceof ShopError) return json({ error: error.code }, error.status);
@@ -311,7 +311,7 @@ export default async (req: Request, context: { ip?: string }) => {
     if (body.kind === 'order') {
       const order = /^[A-Za-z0-9_-]{1,60}$/.test(id) ? (await store.get(`shop-orders/${id}`, { type: 'json' })) as { status?: string } | null : null;
       if (!order) return json({ error: 'order' }, 404);
-      if (!['pending', 'awaiting-transfer', 'cancelled', 'expired'].includes(order.status ?? '')) return json({ error: 'paid orders stay' }, 409);
+      if (!['pending', 'awaiting-transfer'].includes(order.status ?? '')) return json({ error: 'paid orders stay' }, 409);
       await store.delete(`shop-orders/${id}`);
       return json({ ok: true });
     }

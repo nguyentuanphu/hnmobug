@@ -8,7 +8,7 @@ import { checkLicence } from '../lib/license.mts';
 import { cleanMachine, cleanRequest, REQUESTS_PER_DAY } from '../lib/report.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { authenticRequest, clientIp, countOnce, hub, ipHash, json, licenceKeys, tokenHash, type RequestRecord } from '../lib/hub.mts';
-import { deliverPending, newAutoErrorKey, retryAfterSeconds } from '../lib/shop.mts';
+import { deliverPending, newAutoErrorKey, pollInfo } from '../lib/shop.mts';
 
 export default async (req: Request, context: { ip?: string }) => {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
@@ -30,9 +30,10 @@ export default async (req: Request, context: { ip?: string }) => {
     if (!record) return json({ error: 'unknown request' }, 404);
     // The server keeps its automatic error key; it asks for a new one when it has none (the old one stops working).
     const autoErrorKey = body.needAutoErrorKey === true ? await newAutoErrorKey(store, record.machine) : undefined;
-    // An open request says when to ask again: every 30 seconds while its order is being paid, else every 6 hours.
-    const retry = record.status === 'open' ? { retryAfterSeconds: await retryAfterSeconds(store, record) } : {};
-    return json({ status: record.status, licence: record.status === 'issued' ? record.licence : null, ...retry, ...(autoErrorKey ? { autoErrorKey } : {}) });
+    // An open request says when to ask again: every 30 seconds while its order is being paid, else every 6 hours. The order
+    // of the request (neutral status, licence id and revision once issued) lets a server tell its own purchase's licence from an old one.
+    const info = await pollInfo(store, record);
+    return json({ status: record.status, licence: record.status === 'issued' ? record.licence : null, licenceRevision: record.status === 'issued' ? record.licenceRevision ?? null : null, ...info, ...(autoErrorKey ? { autoErrorKey } : {}) });
   }
 
   const request = cleanRequest(body);

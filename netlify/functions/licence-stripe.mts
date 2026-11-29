@@ -22,7 +22,7 @@ export default async (req: Request) => {
       return json({ error: 'body' }, 400);
     }
     const outcome = await applyPayosWebhook(hub(), hook, settings);
-    return outcome === 'invalid' ? json({ error: 'signature' }, 400) : json({ success: true });
+    return outcome === 'invalid' ? json({ error: 'signature' }, 400) : outcome === 'retry' ? json({ error: 'retry' }, 503) : json({ success: true });
   }
 
   const settings = stripeSettings();

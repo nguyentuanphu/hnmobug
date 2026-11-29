@@ -28,3 +28,22 @@ The hub has a switch (console, Packages page, "One folder per computer"), **off*
 
 The hub only sees accepted setup and weekly reports. Their existing rate limits and reporting schedules still apply.
 Update-check returns the switch on success and in its 404 answers (no release, no manifest), and does not record a folder.
+
+## Buying folders (shop contract)
+
+- A licence allows 1 to 50 folders (1 is the default). A folders package may add 1 to 49 (older stored packages up to 50 stay
+  readable but can never be bought).
+- `POST /api/licence-checkout` for a folders package that does not fit the licence's current folders answers
+  **409 `{"error":"folder-capacity","current":n,"requested":n,"remaining":n,"max":50}`** before any order, reference,
+  provider call or bank details exist. The same answer comes when places held by other unpaid orders leave too little room
+  (`remaining` then counts them). Add-ons are paid by card or bank transfer; PayOS answers 400 `addon-provider`.
+- A folders order holds its places: 30 minutes (card, PayOS), 24 hours (bank transfer). The same request, package, currency
+  and provider again returns the same order and payment page.
+- Paid money is recorded (receipt) before it is acknowledged; each order and each Stripe invoice changes the licence once.
+  Money that cannot be turned into folders (licence ended, withdrawn, moved or replaced, place lost, no room) keeps the order
+  in `paid-needs-review`; nothing is issued. The owner decides each one (default: refund by hand).
+- `POST /api/licence` answers also carry `licenceRevision` (of the licence file in `licence`) and `order`
+  `{id, status, licence?, revision?}` with `status` in `pending`, `awaiting-transfer`, `paid`, `needs-review`, `issued`,
+  `refunded`, `failed`, `cancelled`, `expired` (never the reason of a review). A licence file with the same id and a higher
+  `revision` is the newer entitlement of that licence; a server installs it only when the order id, its computer and the
+  signature are right.

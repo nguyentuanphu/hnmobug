@@ -50,8 +50,8 @@ test('forget: a computer or a request goes, an unpaid order goes, a paid order a
     method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-Console': '1' }, body: JSON.stringify(body),
   }), ctx);
   const machine = '00000000000000aa';
-  for (const key of [`hosts/${machine}`, `setups/${machine}`, `marks/${machine}`, `limit-folders/${machine}`, 'requests/req-1', 'shop-orders/o-open', 'shop-orders/o-paid']) {
-    await store.setJSON(key, key.startsWith('shop-orders/o-paid') ? { status: 'issued' } : key.startsWith('shop-orders') ? { status: 'expired' } : { id: key });
+  for (const key of [`hosts/${machine}`, `setups/${machine}`, `marks/${machine}`, `limit-folders/${machine}`, 'requests/req-1', 'shop-orders/o-open', 'shop-orders/o-ended', 'shop-orders/o-paid']) {
+    await store.setJSON(key, key.startsWith('shop-orders/o-paid') ? { status: 'issued' } : key.startsWith('shop-orders/o-ended') ? { status: 'expired' } : key.startsWith('shop-orders') ? { status: 'pending' } : { id: key });
   }
   assert.equal((await forget({ kind: 'machine', id: machine })).status, 200);
   for (const key of [`hosts/${machine}`, `setups/${machine}`, `marks/${machine}`, `limit-folders/${machine}`]) assert.equal(await store.get(key), null, key);
@@ -60,6 +60,7 @@ test('forget: a computer or a request goes, an unpaid order goes, a paid order a
   assert.equal((await forget({ kind: 'request', id: 'req-1' })).status, 404, 'already gone');
   assert.equal((await forget({ kind: 'order', id: 'o-open' })).status, 200);
   assert.equal((await forget({ kind: 'order', id: 'o-paid' })).status, 409, 'a paid order stays');
+  assert.equal((await forget({ kind: 'order', id: 'o-ended' })).status, 409, 'an ended order stays: late money can still be traced to it');
   assert.notEqual(await store.get('shop-orders/o-paid'), null);
   assert.equal((await forget({ kind: 'machine', id: '../licences' })).status, 400);
   assert.equal((await forget({ kind: 'licence', id: 'L-1' })).status, 400, 'licences are withdrawn, not deleted');
