@@ -1,11 +1,15 @@
 // The package workflow tells the hub that a release is on the update storage (POST /api/publish-release), so the
-// download link and the servers' update check follow by themselves (owner, 2026-11-29). It may only set the newest
-// release's version: the same as the console's "latest" does, never more, and never an older version (going back stays a
-// console action). The request is signed with RELEASE_PUBLISH_KEY (a secret shared with the workflow, kept only in
+// download link and the servers' update check follow by themselves (owner, 2026-11-29). It may only move the newest
+// release's version UP, past the highest version ever offered (highWaterTag), and only after every file of that release is
+// on the storage (lib/release-check.mts). Going back, unpublishing and resuming stay console actions (a manual downgrade
+// or unpublish freezes this endpoint until the owner resumes it). The write is a compare-and-set (lib/latest-state.mts).
+// The request is signed with RELEASE_PUBLISH_KEY (a secret shared with the workflow, kept only in
 // Netlify's settings and the Actions secrets): HMAC-SHA256 over "publish-release\n<tag>\n<unix seconds>".
 import { createHmac, timingSafeEqual, createHash } from 'node:crypto';
 import { clientIp, ipHash, json, type Store } from './hub.mts';
-import { releaseStorage, saveLatest, type LatestRelease } from './updates.mts';
+import { compareTags, purgeLatest, readLatest, TAG, updateLatest } from './latest-state.mts';
+import { verifyRelease } from './release-check.mts';
+import type { LatestRelease } from './updates.mts';
 
 /** A request is good for this long before and after its timestamp; a signature is remembered as long. */
 export const WINDOW_SECONDS = 300;
@@ -13,33 +17,25 @@ export const WINDOW_SECONDS = 300;
 export const MAX_BAD = 5;
 export const LOCKOUT_SECONDS = 900;
 const MIN_KEY_LENGTH = 32;
-const TAG = /^\d+\.\d+\.\d+$/;
 
 export const publishMessage = (tag: string, timestamp: string): string => `publish-release\n${tag}\n${timestamp}`;
 export const publishSignature = (key: string, tag: string, timestamp: string): string =>
   createHmac('sha256', key).update(publishMessage(tag, timestamp)).digest('hex');
 
-const versionParts = (tag: string): number[] => tag.split('.').map(Number);
-/** Negative when a is older than b. */
-const compareTags = (a: string, b: string): number => {
-  const [x, y] = [versionParts(a), versionParts(b)];
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
-  return 0;
-};
-
 const refused = (): Response => json({ error: 'refused' }, 403);
 
-/** Whether the release's HNMO.zip is on the update storage (a HEAD request; redirects are not followed). */
-async function archiveExists(tag: string): Promise<boolean | null> {
-  const base = releaseStorage();
-  if (!base) return null;
-  try {
-    const res = await fetch(`${base}/releases/${encodeURIComponent(tag)}/HNMO.zip`, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(8000) });
-    return res.status === 200;
-  } catch {
-    return null;
-  }
-}
+type Verdict = 'changed' | 'same' | 'held' | 'superseded';
+
+/** What to do with a publish of `tag` given the current record: the same decision is made again after a lost race. */
+const decide = (tag: string, current: LatestRelease | null): Verdict => {
+  if (current?.tag === tag) return 'same';
+  if (current?.frozen) return 'held';
+  if (current?.highWaterTag && compareTags(tag, current.highWaterTag) <= 0) return 'superseded';
+  return 'changed';
+};
+
+const answer = (verdict: Exclude<Verdict, 'changed'>, tag: string): Response =>
+  verdict === 'same' ? json({ ok: true, tag, changed: false }) : json({ error: verdict }, 409);
 
 export async function publishRelease(req: Request, context: { ip?: string }, store: Store, now = new Date(Date.now())): Promise<Response> {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
@@ -84,14 +80,27 @@ export async function publishRelease(req: Request, context: { ip?: string }, sto
     if (!old || old.until <= nowSeconds) await store.delete(blob.key);
   }
 
-  const current = (await store.get('config/latest', { type: 'json' })) as LatestRelease | null;
-  if (current?.tag && TAG.test(current.tag)) {
-    if (compareTags(tag, current.tag) < 0) return json({ error: 'older' }, 409);
-    if (compareTags(tag, current.tag) === 0) return json({ ok: true, tag, changed: false });
+  // Cheap answers first (no storage calls): already the latest, held by the owner, or not above the high-water version.
+  const before = decide(tag, await readLatest(store));
+  if (before !== 'changed') return answer(before, tag);
+
+  const checked = await verifyRelease(tag);
+  if (!checked.ok) {
+    if (checked.kind === 'storage') return json({ error: 'storage' }, 502);
+    const { ok: _ok, kind: _kind, ...why } = checked;
+    return json({ error: 'not-uploaded', ...why }, 409);
   }
-  const there = await archiveExists(tag);
-  if (there === null) return json({ error: 'storage' }, 502);
-  if (!there) return json({ error: 'not-uploaded' }, 409);
-  await saveLatest(store, { tag, url: '', notes: '', published: now.toISOString() });
-  return json({ ok: true, tag, changed: true });
+
+  // The state may have changed while the storage was checked: decide again on what is stored now, and write only if
+  // it is still the state that was read (compare-and-set; lib/latest-state.mts).
+  const outcome = await updateLatest(store, (current) => {
+    const verdict = decide(tag, current);
+    return verdict === 'changed'
+      ? { next: { tag, url: '', notes: '', published: now.toISOString(), manifestSha256: checked.manifestSha256 }, result: verdict }
+      : { result: verdict };
+  });
+  if (outcome.busy) return json({ error: 'busy' }, 503, { 'Retry-After': '5' });
+  if (outcome.result !== 'changed') return answer(outcome.result, tag);
+  const purged = await purgeLatest();
+  return json({ ok: true, tag, changed: true, ...(purged ? {} : { warnings: ['cdn-purge-failed'] }) });
 }

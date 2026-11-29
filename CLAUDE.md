@@ -13,5 +13,9 @@
   from and its country. Everything HNMO servers send is sent silently (the host is not told or reminded).
 - Before pushing: `npm ci && npx tsc -p . && npm test`.
 - Releases: the HNMO package workflow sets the newest release itself through `POST /api/publish-release` (signed with
-  `RELEASE_PUBLISH_KEY`, which lives only in Netlify's settings and the Actions secrets; owner approved 2026-11-29). That
-  endpoint may only set `config/latest` upward; the console's "latest" stays the way to go back or to publish by hand.
+  `RELEASE_PUBLISH_KEY`, which lives only in Netlify's settings and the Actions secrets; owner approved 2026-11-29 and its
+  hardening for 1.0.2). That endpoint may only move `config/latest` up, past `highWaterTag`, after the hub has
+  checked every release object on the storage (archives, manifest, a sample of `files/<sha256>`). Every write to
+  `config/latest` (publish, the console's "latest", unpublish, resume) goes through `updateLatest` in
+  `lib/latest-state.mts` (ETag compare-and-set, never a bare `setJSON`). A manual downgrade or unpublish keeps
+  `highWaterTag` and freezes the endpoint until the owner resumes it in the console.

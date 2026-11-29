@@ -22,11 +22,13 @@ export const usePurgerForTests = (fn: ((tags: string[]) => Promise<void>) | null
   purger = fn ?? (async () => {});
 };
 
-/** Purges cached answers by tag; a failure only means they refresh within a day. */
-export async function purge(...tags: string[]): Promise<void> {
+/** Purges cached answers by tag; a failure only means they refresh within a day. False when the purge failed. */
+export async function purge(...tags: string[]): Promise<boolean> {
   try {
     await purger(tags);
+    return true;
   } catch {
     // The CDN copy expires by itself.
+    return false;
   }
 }
