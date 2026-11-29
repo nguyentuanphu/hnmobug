@@ -69,6 +69,8 @@ decision. Add new decisions here as they are made; never turn an agent's habit i
 | 29 Nov | `arena-herald.spec.ts:13` red after one rerun on a server-only PR | Popup answer: "Coi là flaky, vẫn gộp" |
 | 29 Nov | Waiting for the Windows re-run of the folder-seat fix | "Nếu có gộp thì báo cho local sớm" (merge by the CI rule; tell local right away) |
 | 29 Nov | #439 easier timeouts (`social:52` 1/3, cause unexplained) | Popup answer: "Để sau 1.0.1" (1.0.1 keeps the present timeouts) |
+| 29 Nov | Release 1.0.1 to `main` | Popup answers: squash into one commit (no old history on `main`); internal notes to the private repository (this folder); "Gộp và deploy bây giờ" (merged 11:36 Sydney, `025ccbed26e1723370971f17556a88ba0b30d35c`) |
+| 29 Nov | MUVIETNAM2 purge from the whole git history | Popup answer: "Làm bây giờ" (12:3x Sydney). The owner runs it on their own computer; cloud does not force-push; local and ChatGPT re-clone afterwards |
 
 Earlier decisions (Maya's body, Fenrir, `/move` in events, the skill sweep points, the socket weapon mix in
 Season 6 and 9, the MUVIETNAM2 purge after the merge into `main`) are summarized in
