@@ -10,6 +10,7 @@ import { sydneyDay } from '../lib/day.mts';
 import { clientIp, consoleCredentials, countOnce, hub, ipHash, json, licenceKey, listJson, type CloneRecord, type ConsoleCredentials, type Device, type HostRecord, type LicenceRecord, type MachineMark, type RequestRecord, type SeenRecord, type SetupRecord, type Store, isTestMachine } from '../lib/hub.mts';
 import { consolePage, notFoundPage } from '../lib/console-page.mts';
 import { purge } from '../lib/cdn.mts';
+import { saveLatest } from '../lib/updates.mts';
 import { listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
 import { amountText, bankSettings, cancelTransfer, listOrders, markTransferPaid, paymentStatus, providers, readCatalogue, saveBankSettings, saveCatalogue, savePayos, ShopError } from '../lib/shop.mts';
 import { licenceOrdersCsv, listLicenceOrders, parseLicenceOrderFilters } from '../lib/licence-orders.mts';
@@ -288,8 +289,7 @@ export default async (req: Request, context: { ip?: string }) => {
     }
     // The download link may stay empty: the release's own HNMO.zip on the update storage is used then.
     const latest = { tag, url, notes: cleanText(body.notes, 4000), published: new Date().toISOString() };
-    await store.setJSON('config/latest', latest);
-    await purge('latest');
+    await saveLatest(store, latest);
     return json({ ok: true, latest });
   }
 

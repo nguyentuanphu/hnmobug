@@ -1,5 +1,6 @@
 // Shared manifest resolution and withdrawal checks for /api/update-check and /api/update-file.
 import type { LicenceRecord, hub } from './hub.mts';
+import { purge } from './cdn.mts';
 
 export interface ManifestFile {
   path: string;
@@ -14,6 +15,25 @@ interface StoredManifest {
 }
 
 export const updatesUrl = (): string => (process.env.UPDATES_URL || '').trim().replace(/\/+$/, '');
+
+/**
+ * The release storage's public address (UPDATES_URL) when it is safe to send people and servers there: https, no
+ * login, query or fragment, and not a code host. Null otherwise.
+ */
+export const releaseStorage = (): string | null => {
+  const base = updatesUrl();
+  const storage = URL.canParse(base) ? new URL(base) : null;
+  return storage?.protocol === 'https:' && !storage.username && !storage.password && !storage.search && !storage.hash &&
+    !/(^|\.)(github\.com|githubusercontent\.com|github\.io)$/i.test(storage.hostname) ? base : null;
+};
+
+export interface LatestRelease { tag: string; url: string; notes: string; published: string }
+
+/** Stores the newest release (config/latest) and purges its cached answers: what the console's "latest" does. */
+export async function saveLatest(store: ReturnType<typeof hub>, latest: LatestRelease): Promise<void> {
+  await store.setJSON('config/latest', latest);
+  await purge('latest');
+}
 
 export async function resolveManifestFiles(store: ReturnType<typeof hub>, tag: string): Promise<ManifestFile[] | null> {
   const cached = (await store.get(`releases/${tag}/manifest`, { type: 'json' })) as StoredManifest | null;

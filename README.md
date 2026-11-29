@@ -21,6 +21,15 @@ What HNMO servers send (never player accounts, e-mails or passwords; an IP only 
   its notes, the whole folder's link, and where the updater finds the files (`UPDATES_URL`, the public address of the
   Cloudflare R2 bucket the package workflow uploads to: `releases/<version>/manifest.json`, `files/<sha256>`). HNMO
   servers' "Update" and their website's "Download HNMO" read it, so no HNMO folder points at where HNMO is built.
+- `POST /api/publish-release` `{tag, timestamp, signature}`: the package workflow's last step, so the download link and
+  the servers' update check follow a new release without anyone using the console. `signature` is the lower-case hex
+  HMAC-SHA256 of `publish-release\n<tag>\n<unix seconds>` with `RELEASE_PUBLISH_KEY`. It sets only the newest release
+  (the same as the console's "latest"): the tag must be like `1.0.1`, not older than the current latest (going back stays
+  a console action), the timestamp within 5 minutes of the hub's clock, the signature not used before in that window, and
+  `UPDATES_URL/releases/<tag>/HNMO.zip` must answer a HEAD request. The same tag again changes nothing. Bad requests
+  (wrong key, malformed, stale, replayed) all get the same `403 {"error":"refused"}`; 5 of them from one address lock it
+  out for 15 minutes (`429`); with no key set everything is refused. Answers after a good signature: `409 older`,
+  `409 not-uploaded`, `502 storage`.
 - Machine ids come from the system's own id; a server updated from the computer-name id sends its old id too
   (`legacyMachine`), so its record, its licence requests and its licence count as the same computer.
 
@@ -66,3 +75,7 @@ back. Every package gets every update (owner, 2026-11-28).
 - `HUB_ORIGIN` (optional): the address of the hub's own pages after a payment (default `https://hnmobug.netlify.app`).
 - **Fewer function calls:** `GET /api/licence-packages`, `/api/latest` and `/download` stay on Netlify's CDN for a day
   (purged when the console changes them); `/api/licence` tells servers when to ask again (`retryAfterSeconds`).
+- **Automatic release (`RELEASE_PUBLISH_KEY`):** make a random value once (`openssl rand -hex 32`) and save the same value
+  in Netlify's environment (this site) and in the HNMO repository's Actions secrets as `RELEASE_PUBLISH_KEY`; the
+  workflow's `HUB_URL` (this site's address) is a repository variable or secret there. It is never kept in this repo. Until
+  both exist, set the latest release by hand in the console (Security).

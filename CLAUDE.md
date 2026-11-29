@@ -12,3 +12,6 @@
   limits, with one exception the owner chose (2026-11-21): the first-setup report (`/api/setup`) keeps the IP it came
   from and its country. Everything HNMO servers send is sent silently (the host is not told or reminded).
 - Before pushing: `npm ci && npx tsc -p . && npm test`.
+- Releases: the HNMO package workflow sets the newest release itself through `POST /api/publish-release` (signed with
+  `RELEASE_PUBLISH_KEY`, which lives only in Netlify's settings and the Actions secrets; owner approved 2026-11-29). That
+  endpoint may only set `config/latest` upward; the console's "latest" stays the way to go back or to publish by hand.
