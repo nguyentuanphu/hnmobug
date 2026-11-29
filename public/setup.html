@@ -56,16 +56,14 @@
         <details open>
           <summary>Linux <span>x86-64</span></summary>
           <p><a href="/download?os=linux" data-vi="Tải gói Ubuntu/Debian (.deb)">Download for Ubuntu/Debian (.deb)</a></p>
-          <p data-vi="Ví dụ trên Ubuntu 24.04. Cài PostgreSQL 16, rồi chạy trình khởi động trong thư mục HNMO bằng tài khoản thường.">Example for Ubuntu 24.04. Install PostgreSQL 16, then run the launcher from the HNMO folder as a regular user.</p>
-          <pre><code>sudo apt update
-sudo apt install postgresql-16
-./start-hnmo.sh</code></pre>
+          <p data-vi="PostgreSQL có sẵn trong gói cho Linux x86-64, không cần cài thêm. Chạy trình khởi động trong thư mục HNMO bằng tài khoản thường.">PostgreSQL is bundled for Linux x86-64, so there is nothing else to install. Run the launcher from the HNMO folder as a regular user.</p>
+          <pre><code>./start-hnmo.sh</code></pre>
         </details>
       </div>
       <h3 data-vi="Thiết lập lần đầu">First launch</h3>
       <ol class="guide-steps">
         <li data-vi="Chờ HNMO tạo dữ liệu lần đầu, có thể mất vài phút. Trên máy chủ, mở http://localhost:8080/control. Nếu hiện First-start setup wizard, đặt tên game, chọn ngôn ngữ, giữ cổng mặc định rồi bấm Save and start HNMO.">Allow a few minutes for initial database setup. On the host, open http://localhost:8080/control. If you see the first-start setup wizard, enter your game name, pick a language, keep the default ports, then select Save and start HNMO.</li>
-        <li data-vi="Mở http://localhost:8095/users trên máy chủ. Tạo tài khoản quản trị đầu tiên với mật khẩu ít nhất 12 ký tự.">On the host, open http://localhost:8095/users and create the first admin account with a password of at least 12 characters.</li>
+        <li data-vi="Ở lần đầu, trang /control hỏi tài khoản chủ server: tên, e-mail riêng tư (không gửi đi đâu) và mật khẩu ít nhất 12 ký tự. Tạo xong, đăng nhập vào bảng quản trị; trang Host cho thấy trạng thái, địa chỉ và phiên bản.">The first time, /control asks for the host account: a name, a private e-mail (it is never sent anywhere) and a password of at least 12 characters. When it is created, sign in to the admin panel; the Host page shows status, addresses and version.</li>
         <li data-vi="Để người chơi tự tạo tài khoản trên web, tạo API key vai trò Administrator tại localhost:8095/api-keys rồi nhập khóa vào ô thiết lập tại localhost:8080/account.html trên máy chủ. Giữ khóa riêng.">To enable web registration, create an Administrator API key at localhost:8095/api-keys and enter it in the setup box at localhost:8080/account.html on the host. Keep the key private.</li>
         <li data-vi="Mở http://localhost:8080, tạo một tài khoản người chơi rồi vào game thử. Dùng trang /control để kiểm tra trạng thái, đọc nhật ký hoặc sao lưu.">Open http://localhost:8080, create a player account, and enter the game to check that it works. Use /control to check status, view logs, or take a backup.</li>
       </ol>
