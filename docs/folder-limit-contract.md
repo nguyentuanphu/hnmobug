@@ -12,6 +12,7 @@ The hub has a switch (console, Packages page, "One folder per computer"), **off*
 - `limits: { "enforce": boolean }` in the answers of `/api/weekly`, `/api/setup` and `/api/update-check`. Missing = false.
   A server keeps the last value up to 14 days; after that, or when the hub can't be reached, it counts as false.
 - Licence payload: optional integer `folders` (1–50, default 1): folders allowed at once on the licensed computer.
+  More than 50 counts as 50; below 1, not a whole number or missing counts as 1. Signing and reading both apply this.
   Bought with the "folders" add-on (`addon: "folders"`, `addFolders`), kept through renewals, upgrades and moves.
 
 ## What the hub does with it
@@ -26,4 +27,4 @@ The hub has a switch (console, Packages page, "One folder per computer"), **off*
   member set or folder entitlement can bring it back even when the count stays the same. Nothing is blocked by the hub.
 
 The hub only sees accepted setup and weekly reports. Their existing rate limits and reporting schedules still apply.
-Update-check returns the switch on success and does not record a folder.
+Update-check returns the switch on success and in its 404 answers (no release, no manifest), and does not record a folder.

@@ -5,6 +5,7 @@
 import { createPublicKey, verify } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { clampFolders } from './keys.mts';
 
 export type Licence =
   | { valid: true; licensee: string; maxPlayers: number; expires: string | null; machine: string | null; id: string | null; folders: number }
@@ -59,7 +60,7 @@ export function checkLicence(file: unknown, today: string, keys: string | string
       expires,
       machine: typeof body.machine === 'string' ? body.machine : null,
       id: typeof body.id === 'string' ? body.id : null,
-      folders: typeof body.folders === 'number' && Number.isInteger(body.folders) && body.folders >= 1 && body.folders <= 50 ? body.folders : 1,
+      folders: clampFolders(body.folders),
     };
   } catch {
     return { valid: false, reason: 'broken' };

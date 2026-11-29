@@ -98,12 +98,12 @@ export default async (req: Request, context: { ip?: string }) => {
 
   const latest = (await store.get('config/latest', { type: 'json' })) as LatestRelease | null;
   if (!latest?.tag) {
-    return json({ error: 'none' }, 404);
+    return json({ error: 'none', limits: await readLimits(store) }, 404);
   }
 
   const manifestFiles = await resolveManifestFiles(store, latest.tag);
   if (!manifestFiles) {
-    return json({ error: 'manifest_unavailable' }, 404);
+    return json({ error: 'manifest_unavailable', limits: await readLimits(store) }, 404);
   }
 
   const origin = URL.canParse(req.url) ? new URL(req.url).origin : '';

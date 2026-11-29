@@ -34,8 +34,15 @@ export function privatePem(key: StoredKey): string {
 export interface LicenceBody { licensee: string; maxPlayers: number; expires: string | null; machine: string | null; issued: string; id: string; /** Folders allowed at once on the computer (left out for one). */ folders?: number }
 
 /** A licence file as HNMO reads it (server/src/Integrity/PlayerLicense.cs). */
+/** Folders a licence may allow at once: a whole number 1 to 50; more than 50 counts as 50, anything else as 1. */
+export function clampFolders(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) return 1;
+  return Math.min(value, 50);
+}
+
 export function signLicence(body: LicenceBody, privateKeyPem: string): string {
-  const payload = Buffer.from(JSON.stringify(body));
+  const checked = body.folders === undefined ? body : { ...body, folders: clampFolders(body.folders) };
+  const payload = Buffer.from(JSON.stringify(checked));
   const signature = edSign(null, payload, privateKeyPem);
   return JSON.stringify({ payload: payload.toString('base64'), signature: signature.toString('base64') }, null, 2) + '\n';
 }

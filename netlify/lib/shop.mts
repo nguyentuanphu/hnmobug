@@ -14,7 +14,7 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { sydneyDay } from './day.mts';
 import { licenceKey, listJson, type LicenceRecord, type RequestRecord, type Store } from './hub.mts';
-import { makeLicenceKey, openText, privatePem, sealText, signLicence, type LicenceBody, type SealedText } from './keys.mts';
+import { clampFolders, makeLicenceKey, openText, privatePem, sealText, signLicence, type LicenceBody, type SealedText } from './keys.mts';
 
 export type Season = 's6' | 's9' | 'arena';
 export type Currency = 'vnd' | 'aud' | 'usd';
@@ -587,13 +587,13 @@ type Fields = Omit<LicenceBody, 'issued' | 'folders'> & { seasons: Season[]; pac
 
 async function sign(store: Store, fields: Fields, request: RequestRecord | null, now: Date): Promise<ShopLicenceRecord> {
   const { seasons, package: packageId, bonusPlayers, bonusFolders, ...body } = fields;
-  const licence: LicenceBody & { seasons: Season[] } = { ...body, issued: now.toISOString(), seasons, ...(bonusFolders ? { folders: 1 + bonusFolders } : {}) };
+  const licence: LicenceBody & { seasons: Season[] } = { ...body, issued: now.toISOString(), seasons, ...(bonusFolders ? { folders: clampFolders(1 + bonusFolders) } : {}) };
   const file = signLicence(licence as LicenceBody, await signingKey(store));
   const previous = (await store.get(`licences/${licence.id}`, { type: 'json' })) as ShopLicenceRecord | null;
   const record: ShopLicenceRecord = {
     ...licence, requestId: request?.id ?? previous?.requestId ?? null, revoked: null, file, seasons, package: packageId,
     ...(bonusPlayers ? { bonusPlayers } : {}),
-    ...(bonusFolders ? { bonusFolders } : {}),
+    ...(bonusFolders ? { bonusFolders: clampFolders(1 + bonusFolders) - 1 } : {}),
     ...(previous?.manyComputers ? { manyComputers: true } : {}),
   };
   await store.setJSON(`licences/${licence.id}`, record);
