@@ -10,6 +10,7 @@ import { sydneyDay } from '../lib/day.mts';
 import { clientIp, consoleCredentials, countOnce, hub, ipHash, json, licenceKey, listJson, type CloneRecord, type ConsoleCredentials, type Device, type HostRecord, type LicenceRecord, type MachineMark, type RequestRecord, type SeenRecord, type SetupRecord, type Store, isTestMachine } from '../lib/hub.mts';
 import { consolePage, notFoundPage } from '../lib/console-page.mts';
 import { purge } from '../lib/cdn.mts';
+import { compareTags, purgeLatest, updateLatest } from '../lib/latest-state.mts';
 import { listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
 import { amountText, bankSettings, cancelTransfer, listOrders, markTransferPaid, paymentStatus, providers, readCatalogue, saveBankSettings, saveCatalogue, savePayos, ShopError } from '../lib/shop.mts';
 import { licenceOrdersCsv, listLicenceOrders, parseLicenceOrderFilters } from '../lib/licence-orders.mts';
@@ -281,16 +282,31 @@ export default async (req: Request, context: { ip?: string }) => {
     const url = cleanText(body.url, 500);
     if (url && !/^https:\/\/[^\s]+$/.test(url)) return json({ error: 'The link starts with https://.' }, 400);
     if (tag && !/^\d+\.\d+\.\d+$/.test(tag)) return json({ error: 'The version is like 1.0.0.' }, 400);
-    if (!tag) {
-      await store.delete('config/latest');
-      await purge('latest');
-      return json({ ok: true, latest: null });
-    }
-    // The download link may stay empty: the release's own HNMO.zip on the update storage is used then.
-    const latest = { tag, url, notes: cleanText(body.notes, 4000), published: new Date().toISOString() };
-    await store.setJSON('config/latest', latest);
-    await purge('latest');
-    return json({ ok: true, latest });
+    const published = new Date().toISOString();
+    // Same record and same compare-and-set as the package workflow's publish (lib/latest-state.mts). Going below the
+    // highest version ever offered, or unpublishing, freezes the workflow's endpoint until the owner resumes it.
+    const outcome = await updateLatest<{ held: boolean }>(store, (current) => {
+      if (!tag) {
+        if (!current || (!current.tag && current.frozen)) return { result: { held: Boolean(current?.frozen) } };
+        return { next: { tag: '', url: '', notes: '', published, frozen: true }, result: { held: true } };
+      }
+      // The download link may stay empty: the release's own HNMO.zip on the update storage is used then.
+      const back = Boolean(current?.highWaterTag) && compareTags(tag, current!.highWaterTag!) < 0;
+      return { next: { tag, url, notes: cleanText(body.notes, 4000), published, ...(back ? { frozen: true } : {}) }, result: { held: back } };
+    });
+    if (outcome.busy) return json({ error: 'The release record changed at the same moment. Try again.' }, 503);
+    const purged = await purgeLatest();
+    return json({ ok: true, latest: outcome.committed?.tag ? outcome.committed : null, held: outcome.result.held, ...(purged ? {} : { warnings: ['cdn-purge-failed'] }) });
+  }
+
+  // Lets the package workflow publish again after the owner went back or unpublished by hand (the record keeps its version).
+  if (action === 'latest-resume') {
+    const outcome = await updateLatest(store, (current) => current?.frozen
+      ? { next: { tag: current.tag, url: current.url, notes: current.notes, published: current.published, ...(current.manifestSha256 ? { manifestSha256: current.manifestSha256 } : {}) }, result: true }
+      : { result: false });
+    if (outcome.busy) return json({ error: 'The release record changed at the same moment. Try again.' }, 503);
+    const purged = outcome.result ? await purgeLatest() : true;
+    return json({ ok: true, resumed: outcome.result, ...(purged ? {} : { warnings: ['cdn-purge-failed'] }) });
   }
 
   // Removes an entry the owner no longer wants. Money records stay: only orders that were never paid can go, and a

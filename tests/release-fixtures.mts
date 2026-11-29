@@ -1,0 +1,96 @@
+// A fake release storage (HEAD and GET over a stubbed fetch), a fake store and a fake CDN purger for the publish tests.
+// Nothing here calls the network, and the key is made up for these tests only.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { useStoreForTests } from '../netlify/lib/hub.mts';
+import { usePurgerForTests } from '../netlify/lib/cdn.mts';
+import { publishSignature } from '../netlify/lib/publish-release.mts';
+import { memoryStore } from './memory-store.mts';
+import publishFn from '../netlify/functions/publish-release.mts';
+
+export const KEY = 'test-only-release-key-0123456789abcdef0123456789';
+export const NOW = 1_800_000_000;
+export const BASE = 'https://cdn.example/hnmo';
+export const ctx = { ip: '203.0.113.7' };
+
+export const sha = (n: number): string => createHash('sha256').update(`file-${n}`).digest('hex');
+
+interface Object_ { status?: number; length?: number; body?: string; throws?: boolean }
+
+export interface Fixture {
+  store: ReturnType<typeof memoryStore>;
+  purged: string[][];
+  calls: { method: string; url: string }[];
+  objects: Map<string, Object_>;
+  /** Holds a request to this URL until the returned promise settles (a barrier). */
+  hold: (url: string) => Promise<void> | undefined;
+  failPurge: boolean;
+  release: (tag: string, options?: ReleaseOptions) => void;
+}
+
+export interface ReleaseOptions {
+  files?: number;
+  /** Object names left out (HNMO.zip, HNMO-macos.zip, HNMO-linux.deb, manifest.json) or `files/<n>` for a file object. */
+  omit?: string[];
+  manifest?: unknown;
+  manifestText?: string;
+}
+
+export const manifestOf = (tag: string, files = 3): { version: string; files: { path: string; sha256: string; size: number }[] } =>
+  ({ version: tag, files: Array.from({ length: files }, (_, i) => ({ path: `server/f${i}.dll`, sha256: sha(i), size: 10 + i })) });
+
+export function setup(t: { after: (fn: () => void) => void }, key: string | undefined = KEY): Fixture {
+  const store = memoryStore();
+  const fixture: Fixture = {
+    store, purged: [], calls: [], objects: new Map(), hold: () => undefined, failPurge: false,
+    release(tag, options = {}) {
+      const omit = new Set(options.omit ?? []);
+      const dir = `${BASE}/releases/${tag}`;
+      for (const name of ['HNMO.zip', 'HNMO-macos.zip', 'HNMO-linux.deb']) if (!omit.has(name)) fixture.objects.set(`${dir}/${name}`, { length: 1000 });
+      const body = options.manifestText ?? JSON.stringify(options.manifest ?? manifestOf(tag, options.files ?? 3));
+      if (!omit.has('manifest.json')) fixture.objects.set(`${dir}/manifest.json`, { length: body.length, body });
+      for (let i = 0; i < (options.files ?? 3); i++) if (!omit.has(`files/${i}`)) fixture.objects.set(`${BASE}/files/${sha(i)}`, { length: 10 + i });
+    },
+  };
+  useStoreForTests(store);
+  usePurgerForTests(async (tags) => {
+    if (fixture.failPurge) throw new Error('purge down');
+    fixture.purged.push(tags);
+  });
+  const saved = { key: process.env.RELEASE_PUBLISH_KEY, updates: process.env.UPDATES_URL, fetch: globalThis.fetch, now: Date.now };
+  if (key === undefined) delete process.env.RELEASE_PUBLISH_KEY; else process.env.RELEASE_PUBLISH_KEY = key;
+  process.env.UPDATES_URL = `${BASE}/`;
+  Date.now = () => NOW * 1000;
+  globalThis.fetch = (async (url: string, init?: { method?: string }) => {
+    const method = init?.method ?? 'GET';
+    assert.ok(method === 'HEAD' || method === 'GET');
+    fixture.calls.push({ method, url });
+    await fixture.hold(url);
+    const object = fixture.objects.get(url);
+    if (object?.throws) throw new Error('down');
+    if (!object) return new Response(null, { status: 404 });
+    const headers: Record<string, string> = object.length === undefined ? {} : { 'content-length': String(object.length) };
+    if (object.status && object.status !== 200) return new Response(null, { status: object.status, headers });
+    return method === 'HEAD' ? new Response(null, { status: 200, headers }) : new Response(object.body ?? '', { status: 200, headers });
+  }) as typeof fetch;
+  t.after(() => {
+    useStoreForTests(null);
+    usePurgerForTests(null);
+    if (saved.key === undefined) delete process.env.RELEASE_PUBLISH_KEY; else process.env.RELEASE_PUBLISH_KEY = saved.key;
+    if (saved.updates === undefined) delete process.env.UPDATES_URL; else process.env.UPDATES_URL = saved.updates;
+    globalThis.fetch = saved.fetch;
+    Date.now = saved.now;
+  });
+  return fixture;
+}
+
+export const send = (body: unknown, ip = ctx.ip): Promise<Response> =>
+  publishFn(new Request('https://hub.example/api/publish-release', { method: 'POST', body: JSON.stringify(body) }), { ip });
+export const signed = (tag: string, stamp = NOW, key = KEY) => ({ tag, timestamp: stamp, signature: publishSignature(key, tag, String(stamp)) });
+export type LatestState = { tag: string; url: string; notes: string; published: string; highWaterTag?: string; revision?: number; frozen?: boolean; manifestSha256?: string };
+export const latest = async (s: Fixture): Promise<LatestState | null> => (await s.store.get('config/latest', { type: 'json' })) as LatestState | null;
+/** Publishes a release in full: every object on the storage, then the signed request. */
+export const publish = async (s: Fixture, tag: string, options?: ReleaseOptions, stamp = NOW): Promise<Response> => {
+  s.release(tag, options);
+  return send(signed(tag, stamp));
+};

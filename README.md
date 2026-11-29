@@ -21,6 +21,29 @@ What HNMO servers send (never player accounts, e-mails or passwords; an IP only 
   its notes, the whole folder's link, and where the updater finds the files (`UPDATES_URL`, the public address of the
   Cloudflare R2 bucket the package workflow uploads to: `releases/<version>/manifest.json`, `files/<sha256>`). HNMO
   servers' "Update" and their website's "Download HNMO" read it, so no HNMO folder points at where HNMO is built.
+- `POST /api/publish-release` `{tag, timestamp, signature}`: the package workflow's last step, so the download link and
+  the servers' update check follow a new release without anyone using the console. `signature` is the lower-case hex
+  HMAC-SHA256 of `publish-release\n<tag>\n<unix seconds>` with `RELEASE_PUBLISH_KEY`. It may only move the newest release
+  UP: the tag must be like `1.0.1` and above the highest version ever offered (`highWaterTag`); the timestamp within 5
+  minutes of the hub's clock; the signature not used before in that window. Before anything changes, the hub checks the
+  update storage itself (`UPDATES_URL`, HEAD without redirects, status 200 and a length above zero): `HNMO.zip`,
+  `HNMO-macos.zip`, `HNMO-linux.deb` and `manifest.json`; it reads `manifest.json` (size limited) and requires its
+  `version` to be the tag and `files` a non-empty list of `{path, sha256}` with a safe relative path; then it looks for
+  `files/<sha256>` objects (all of them when there are 50 or fewer, else the first 50 and the last 50). The write is a
+  compare-and-set on `config/latest` (read with its ETag, written only if unchanged, read and decided again on a lost
+  race, 6 tries). The same tag again changes nothing. Bad requests (wrong key, malformed, stale, replayed) all get the
+  same `403 {"error":"refused"}`; 5 of them from one address lock it out for 15 minutes (`429`); with no key set
+  everything is refused. Answers after a good signature: `200 {ok, tag, changed}` (plus `warnings: ["cdn-purge-failed"]`
+  when only the CDN purge failed; the release is published), `409 superseded` (not above the highest offered),
+  `409 held` (the owner went back or unpublished in the console and has not resumed), `409 not-uploaded` with a generic
+  `reason` (`archive-missing`, `manifest-missing`, `invalid-manifest`, `version-mismatch`, `files-missing`), `502 storage`
+  (the storage failed or did not answer: retry), `503 busy` (6 lost races: retry, `Retry-After`).
+- `config/latest` is one record: `tag` (what servers and `/download` get; empty when unpublished), `url`, `notes`,
+  `published`, `highWaterTag`, `revision`, `frozen`, `manifestSha256` (the checked manifest, which the update check
+  verifies before it uses or caches one). The first format (tag, url, notes, published) is still read. The console's
+  "latest" and its unpublish use the same compare-and-set. Going below `highWaterTag` or unpublishing sets `frozen`: the
+  workflow's endpoint answers `409 held` until the owner presses "Resume automatic publishing" in the console (Security);
+  setting a version at or above `highWaterTag` by hand also ends the hold.
 - Machine ids come from the system's own id; a server updated from the computer-name id sends its old id too
   (`legacyMachine`), so its record, its licence requests and its licence count as the same computer.
 
@@ -66,3 +89,7 @@ back. Every package gets every update (owner, 2026-11-28).
 - `HUB_ORIGIN` (optional): the address of the hub's own pages after a payment (default `https://hnmobug.netlify.app`).
 - **Fewer function calls:** `GET /api/licence-packages`, `/api/latest` and `/download` stay on Netlify's CDN for a day
   (purged when the console changes them); `/api/licence` tells servers when to ask again (`retryAfterSeconds`).
+- **Automatic release (`RELEASE_PUBLISH_KEY`):** make a random value once (`openssl rand -hex 32`) and save the same value
+  in Netlify's environment (this site) and in the HNMO repository's Actions secrets as `RELEASE_PUBLISH_KEY`; the
+  workflow's `HUB_URL` (this site's address) is a repository variable or secret there. It is never kept in this repo. Until
+  both exist, set the latest release by hand in the console (Security).

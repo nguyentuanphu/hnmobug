@@ -1,0 +1,411 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { publishSignature, MAX_BAD, WINDOW_SECONDS } from '../netlify/lib/publish-release.mts';
+import { BASE, KEY, NOW, ctx, latest, manifestOf, publish, send, setup, sha, signed } from './release-fixtures.mts';
+
+test('the signature is HMAC-SHA256 over "publish-release\\n<tag>\\n<timestamp>" (fixed vector the workflow also checks)', () => {
+  assert.equal(publishSignature('k'.repeat(32), '1.2.3', '1800000000'),
+    createHmac('sha256', 'k'.repeat(32)).update('publish-release\n1.2.3\n1800000000').digest('hex'));
+  assert.equal(publishSignature('k'.repeat(32), '1.2.3', '1800000000'), '0d09e5908b2237a4f69b7e6876f70a81c8ebf97a4423f24e9a85f71783a0996d');
+});
+
+test('a valid request on a complete release sets the latest record (with its guard fields) and purges the latest tag', async (t) => {
+  const s = setup(t);
+  const res = await publish(s, '1.0.1');
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: true, tag: '1.0.1', changed: true });
+  const stored = (await latest(s))!;
+  assert.deepEqual(Object.keys(stored).sort(), ['highWaterTag', 'manifestSha256', 'notes', 'published', 'revision', 'tag', 'url']);
+  assert.equal(stored.tag, '1.0.1');
+  assert.equal(stored.highWaterTag, '1.0.1');
+  assert.equal(stored.revision, 1);
+  assert.match(stored.manifestSha256!, /^[0-9a-f]{64}$/);
+  assert.equal(stored.url, '');
+  assert.equal(stored.notes, '');
+  assert.equal(stored.published, new Date(NOW * 1000).toISOString());
+  assert.deepEqual(s.purged, [['latest']]);
+  // the three archives, the manifest and its files were all looked at on the storage
+  const heads = s.calls.filter((c) => c.method === 'HEAD').map((c) => c.url);
+  for (const name of ['HNMO.zip', 'HNMO-macos.zip', 'HNMO-linux.deb', 'manifest.json']) assert.ok(heads.includes(`${BASE}/releases/1.0.1/${name}`), name);
+  for (let i = 0; i < 3; i++) assert.ok(heads.includes(`${BASE}/files/${sha(i)}`));
+});
+
+test('a bad signature, a wrong tag or timestamp, or a malformed request is refused with the same generic answer', async (t) => {
+  const s = setup(t);
+  for (const body of [
+    { ...signed('1.0.1'), signature: 'a'.repeat(64) },
+    { ...signed('1.0.1', NOW, 'another-key-another-key-another-key-123'), },
+    { ...signed('1.0.1'), tag: '1.0.2' },
+    { ...signed('1.0.1'), timestamp: NOW + 1 },
+    { ...signed('1.0.1'), signature: 'zz' },
+    { tag: '1.0', timestamp: NOW, signature: publishSignature(KEY, '1.0', String(NOW)) },
+    { tag: '1.0.1' },
+    'nope',
+  ]) {
+    const res = await send(body);
+    assert.equal(res.status, 403);
+    assert.deepEqual(await res.json(), { error: 'refused' });
+    s.store.data.clear();
+  }
+  assert.equal(await latest(s), null);
+  assert.deepEqual(s.purged, []);
+});
+
+test('GET and other methods are refused', async (t) => {
+  setup(t);
+  const { default: publishFn } = await import('../netlify/functions/publish-release.mts');
+  const res = await publishFn(new Request('https://hub.example/api/publish-release'), ctx);
+  assert.equal(res.status, 405);
+});
+
+test('a stale or a future timestamp is refused even when correctly signed; the edge of the window is accepted', async (t) => {
+  const s = setup(t);
+  s.release('1.0.1');
+  for (const stamp of [NOW - WINDOW_SECONDS - 1, NOW + WINDOW_SECONDS + 1]) {
+    const res = await send(signed('1.0.1', stamp));
+    assert.equal(res.status, 403);
+    assert.deepEqual(await res.json(), { error: 'refused' });
+  }
+  assert.equal(await latest(s), null);
+  assert.equal((await send(signed('1.0.1', NOW - WINDOW_SECONDS))).status, 200);
+});
+
+test('a captured request cannot be replayed inside the window; the marker is small and an expired one is dropped', async (t) => {
+  const s = setup(t);
+  s.release('1.0.1');
+  const body = signed('1.0.1');
+  assert.equal((await send(body)).status, 200);
+  const replay = await send(body);
+  assert.equal(replay.status, 403);
+  assert.deepEqual(await replay.json(), { error: 'refused' });
+  const markers = [...s.store.data.keys()].filter((k) => k.startsWith('publish-used/'));
+  assert.equal(markers.length, 1);
+  assert.ok(s.store.data.get(markers[0])!.length < 60);
+  s.store.data.set('publish-used/old', JSON.stringify({ until: NOW - 1 }));
+  assert.equal((await send(signed('1.0.1', NOW + 1))).status, 200);
+  assert.equal(s.store.data.has('publish-used/old'), false);
+});
+
+test('an unset or too short key refuses everything, with the same generic answer', async (t) => {
+  for (const key of [undefined, '', 'short']) {
+    const s = setup(t, key);
+    s.release('1.0.1');
+    const res = await send(signed('1.0.1', NOW, key || 'x'));
+    assert.equal(res.status, 403);
+    assert.deepEqual(await res.json(), { error: 'refused' });
+    assert.equal(await latest(s), null);
+  }
+});
+
+test('a partial release is refused with 409 not-uploaded and changes nothing: each missing object is caught', async (t) => {
+  const cases: [string[], string, string[]?][] = [
+    [['HNMO.zip'], 'archive-missing', ['HNMO.zip']],
+    [['HNMO-macos.zip'], 'archive-missing', ['HNMO-macos.zip']],
+    [['HNMO-linux.deb'], 'archive-missing', ['HNMO-linux.deb']],
+    [['manifest.json'], 'manifest-missing', ['manifest.json']],
+    [['files/1'], 'files-missing'],
+  ];
+  for (const [omit, reason, missing] of cases) {
+    const s = setup(t);
+    await s.store.setJSON('config/latest', { tag: '1.0.0', url: '', notes: 'n', published: 'p' });
+    const res = await publish(s, '1.0.5', { omit });
+    assert.equal(res.status, 409, omit.join());
+    const body = await res.json() as Record<string, unknown>;
+    assert.equal(body.error, 'not-uploaded');
+    assert.equal(body.reason, reason);
+    if (missing) assert.deepEqual(body.missing, missing);
+    else assert.equal(body.missingFiles, 1);
+    assert.doesNotMatch(JSON.stringify(body), /cdn\.example/);
+    assert.equal((await latest(s))!.tag, '1.0.0');
+    assert.deepEqual(s.purged, []);
+  }
+});
+
+test('an empty archive (content-length 0 or none) or a redirect counts as missing', async (t) => {
+  for (const object of [{ length: 0 }, { length: undefined }, { status: 302, length: 5 }]) {
+    const s = setup(t);
+    s.release('1.0.5');
+    s.objects.set(`${BASE}/releases/1.0.5/HNMO-macos.zip`, object);
+    const res = await send(signed('1.0.5'));
+    assert.equal(res.status, 409);
+    assert.equal(((await res.json()) as { reason: string }).reason, 'archive-missing');
+    assert.equal(await latest(s), null);
+  }
+});
+
+test('a manifest that is not this release is refused: wrong version, no files, bad hash, unsafe path, not JSON, too big', async (t) => {
+  const bad: [unknown, string, string?][] = [
+    [manifestOf('1.0.4'), 'version-mismatch'],
+    [{ files: manifestOf('1.0.5').files }, 'invalid-manifest'],
+    [{ version: '1.0.5', files: [] }, 'invalid-manifest'],
+    [{ version: '1.0.5' }, 'invalid-manifest'],
+    [{ version: '1.0.5', files: [{ path: 'a.dll', sha256: 'xyz' }] }, 'invalid-manifest'],
+    [{ version: '1.0.5', files: [{ path: '../a.dll', sha256: sha(0) }] }, 'invalid-manifest'],
+    [{ version: '1.0.5', files: [{ path: '/etc/a', sha256: sha(0) }] }, 'invalid-manifest'],
+    [{ version: '1.0.5', files: [{ path: 'a\\b.dll', sha256: sha(0) }] }, 'invalid-manifest'],
+    [{ version: '1.0.5', files: [{ path: 'C:/a.dll', sha256: sha(0) }] }, 'invalid-manifest'],
+    [{ version: '1.0.5', files: [{ path: 'a//b.dll', sha256: sha(0) }] }, 'invalid-manifest'],
+    [{ version: '1.0.5', files: ['a.dll'] }, 'invalid-manifest'],
+    [['not', 'an', 'object'], 'invalid-manifest'],
+  ];
+  for (const [manifest, reason] of bad) {
+    const s = setup(t);
+    s.release('1.0.5', { manifest });
+    const res = await send(signed('1.0.5'));
+    assert.equal(res.status, 409, JSON.stringify(manifest));
+    assert.deepEqual(await res.json(), { error: 'not-uploaded', reason });
+    assert.equal(await latest(s), null);
+  }
+  const s = setup(t);
+  s.release('1.0.5', { manifestText: '{ not json' });
+  assert.equal(((await (await send(signed('1.0.5'))).json()) as { reason: string }).reason, 'invalid-manifest');
+  // too big: refused from the declared length, and while reading when the length is not declared
+  const big = setup(t);
+  big.release('1.0.5');
+  big.objects.set(`${BASE}/releases/1.0.5/manifest.json`, { length: 5 * 1024 * 1024, body: 'x'.repeat(10) });
+  assert.equal(((await (await send(signed('1.0.5'))).json()) as { reason: string }).reason, 'manifest-missing');
+});
+
+test('a storage that fails is 502 storage (retry); a missing object is 409 (do not retry); missing beats a failure', async (t) => {
+  const fiveHundred = { status: 503, length: 1 };
+  const targets = ['HNMO.zip', 'HNMO-macos.zip', 'HNMO-linux.deb', 'manifest.json'];
+  for (const name of targets) {
+    for (const object of [fiveHundred, { throws: true }, { status: 429, length: 1 }]) {
+      const s = setup(t);
+      s.release('1.0.5');
+      s.objects.set(`${BASE}/releases/1.0.5/${name}`, object);
+      const res = await send(signed('1.0.5'));
+      assert.equal(res.status, 502, name);
+      assert.deepEqual(await res.json(), { error: 'storage' });
+      assert.equal(await latest(s), null);
+      assert.deepEqual(s.purged, []);
+    }
+  }
+  const s = setup(t);
+  s.release('1.0.5');
+  s.objects.set(`${BASE}/files/${sha(2)}`, fiveHundred);
+  assert.equal((await send(signed('1.0.5'))).status, 502);
+  const mixed = setup(t);
+  mixed.release('1.0.5', { omit: ['HNMO-linux.deb'] });
+  mixed.objects.set(`${BASE}/releases/1.0.5/HNMO.zip`, fiveHundred);
+  assert.equal((await send(signed('1.0.5'))).status, 409);
+  // an unsafe UPDATES_URL is a storage problem too
+  const unsafe = setup(t);
+  unsafe.release('1.0.5');
+  process.env.UPDATES_URL = 'http://cdn.example/hnmo';
+  assert.equal((await send(signed('1.0.5'))).status, 502);
+  assert.equal(await latest(unsafe), null);
+});
+
+test('the files probed are all of them up to 50, else the first 50 and the last 50', async (t) => {
+  const small = setup(t);
+  const manifest = (n: number) => ({ version: '1.0.5', files: Array.from({ length: n }, (_, i) => ({ path: `f${i}`, sha256: sha(i) })) });
+  small.release('1.0.5', { files: 50, manifest: manifest(50) });
+  assert.equal((await send(signed('1.0.5'))).status, 200);
+  assert.equal(small.calls.filter((c) => c.url.includes('/files/')).length, 50);
+
+  const big = setup(t);
+  big.release('1.0.6', { files: 120, manifest: { version: '1.0.6', files: manifest(120).files } });
+  big.objects.delete(`${BASE}/files/${sha(60)}`); // in the middle: not probed, not seen
+  assert.equal((await send(signed('1.0.6'))).status, 200);
+  const probed = big.calls.filter((c) => c.url.includes('/files/')).map((c) => c.url);
+  assert.equal(probed.length, 100);
+  assert.ok(probed.includes(`${BASE}/files/${sha(0)}`) && probed.includes(`${BASE}/files/${sha(49)}`));
+  assert.ok(probed.includes(`${BASE}/files/${sha(70)}`) && probed.includes(`${BASE}/files/${sha(119)}`));
+  assert.ok(!probed.includes(`${BASE}/files/${sha(60)}`));
+  // a missing file at the edge is caught
+  const edge = setup(t);
+  edge.release('1.0.6', { files: 120, manifest: { version: '1.0.6', files: manifest(120).files } });
+  edge.objects.delete(`${BASE}/files/${sha(119)}`);
+  assert.equal((await send(signed('1.0.6'))).status, 409);
+});
+
+test('an older or equal version than the highest ever offered is superseded, with no storage call', async (t) => {
+  const s = setup(t);
+  await s.store.setJSON('config/latest', { tag: '1.0.1', url: '', notes: 'n', published: 'p' });
+  const res = await publish(s, '1.0.0');
+  assert.equal(res.status, 409);
+  assert.deepEqual(await res.json(), { error: 'superseded' });
+  assert.equal((await latest(s))!.tag, '1.0.1');
+  assert.deepEqual(s.purged, []);
+  assert.deepEqual(s.calls, []);
+});
+
+test('versions compare by number, not text (1.0.10 is newer than 1.0.9)', async (t) => {
+  const s = setup(t);
+  await s.store.setJSON('config/latest', { tag: '1.0.9', url: '', notes: '', published: 'p' });
+  assert.equal((await publish(s, '1.0.10')).status, 200);
+  assert.equal((await latest(s))!.tag, '1.0.10');
+});
+
+test('the same tag with the same artifacts twice is idempotent: ok, no write, no purge, no storage call', async (t) => {
+  const s = setup(t);
+  assert.equal((await publish(s, '1.0.1')).status, 200);
+  const first = await latest(s);
+  const calls = s.calls.length;
+  const second = await send(signed('1.0.1', NOW + 5));
+  assert.equal(second.status, 200);
+  assert.deepEqual(await second.json(), { ok: true, tag: '1.0.1', changed: false });
+  assert.deepEqual(await latest(s), first);
+  assert.equal(s.purged.length, 1);
+  assert.equal(s.calls.length, calls);
+});
+
+test('an old-format record (tag, url, notes, published) is read, guards the version, and is backfilled by the next publish', async (t) => {
+  const s = setup(t);
+  await s.store.setJSON('config/latest', { tag: '1.0.1', url: 'https://example.test/x', notes: 'old', published: '2026-11-27T01:00:00Z' });
+  assert.deepEqual(await (await send(signed('1.0.1'))).json(), { ok: true, tag: '1.0.1', changed: false });
+  assert.equal((await publish(s, '1.0.0', undefined, NOW + 1)).status, 409);
+  assert.equal((await publish(s, '1.0.2', undefined, NOW + 2)).status, 200);
+  const stored = (await latest(s))!;
+  assert.equal(stored.tag, '1.0.2');
+  assert.equal(stored.highWaterTag, '1.0.2');
+  assert.equal(stored.revision, 1);
+});
+
+test('it only sets config/latest: every other record stays as it was', async (t) => {
+  const s = setup(t);
+  await s.store.setJSON('config/limits', { enforce: true });
+  await s.store.setJSON('config/console', { passwordHash: 'x', totpSecret: 'y', made: '' });
+  await s.store.setJSON('licences/L-1', { id: 'L-1' });
+  const before = new Map(s.store.data);
+  assert.equal((await publish(s, '1.0.1')).status, 200);
+  const changed = [...s.store.data.keys()].filter((k) => before.get(k) !== s.store.data.get(k)).sort();
+  assert.deepEqual(changed.filter((k) => !k.startsWith('publish-used/')), ['config/latest']);
+  assert.equal(changed.filter((k) => k.startsWith('publish-used/')).length, 1);
+});
+
+test('after repeated bad signatures an address is locked out, even for a good request; another address is not', async (t) => {
+  const s = setup(t);
+  s.release('1.0.1');
+  for (let i = 0; i < MAX_BAD; i++) assert.equal((await send({ ...signed('1.0.1'), signature: 'a'.repeat(64) })).status, 403);
+  const locked = await send(signed('1.0.1'));
+  assert.equal(locked.status, 429);
+  assert.equal(await latest(s), null);
+  assert.equal((await send(signed('1.0.1'), '198.51.100.9')).status, 200);
+});
+
+test('a purge that fails is a warning in the answer; the release is still published', async (t) => {
+  const s = setup(t);
+  s.failPurge = true;
+  const res = await publish(s, '1.0.1');
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: true, tag: '1.0.1', changed: true, warnings: ['cdn-purge-failed'] });
+  assert.equal((await latest(s))!.tag, '1.0.1');
+});
+
+test('race: 1.0.2 waits at the storage check while 1.0.3 is published; 1.0.2 then cannot overwrite it', async (t) => {
+  const s = setup(t);
+  await s.store.setJSON('config/latest', { tag: '1.0.1', url: '', notes: '', published: 'p' });
+  s.release('1.0.2');
+  s.release('1.0.3');
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => { open = resolve; });
+  let waiting!: () => void;
+  const reached = new Promise<void>((resolve) => { waiting = resolve; });
+  s.hold = (url) => (url === `${BASE}/releases/1.0.2/HNMO.zip` ? (waiting(), gate) : undefined);
+  const slow = send(signed('1.0.2'));
+  await reached;
+  const fast = await send(signed('1.0.3', NOW + 1));
+  assert.equal(fast.status, 200);
+  open();
+  const late = await slow;
+  assert.equal(late.status, 409);
+  assert.deepEqual(await late.json(), { error: 'superseded' });
+  const stored = (await latest(s))!;
+  assert.equal(stored.tag, '1.0.3');
+  assert.equal(stored.highWaterTag, '1.0.3');
+  assert.equal(stored.revision, 1);
+  assert.deepEqual(s.purged, [['latest']]);
+});
+
+test('race, the other order: 1.0.3 first, 1.0.2 later is refused; and in order 1.0.2 then 1.0.3 both apply', async (t) => {
+  const s = setup(t);
+  assert.equal((await publish(s, '1.0.3')).status, 200);
+  assert.equal((await publish(s, '1.0.2', undefined, NOW + 1)).status, 409);
+  assert.equal((await latest(s))!.tag, '1.0.3');
+
+  const ordered = setup(t);
+  assert.equal((await publish(ordered, '1.0.2')).status, 200);
+  assert.equal((await publish(ordered, '1.0.3', undefined, NOW + 1)).status, 200);
+  const stored = (await latest(ordered))!;
+  assert.equal(stored.tag, '1.0.3');
+  assert.equal(stored.revision, 2);
+});
+
+test('both published at once: whichever order the writes land in, the higher version wins', async (t) => {
+  for (const [first, second] of [['1.0.2', '1.0.3'], ['1.0.3', '1.0.2']]) {
+    const s = setup(t);
+    s.release('1.0.2');
+    s.release('1.0.3');
+    // both pass the storage check together; the order of their final writes follows the order of the releases below
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let arrived = 0;
+    s.hold = (url) => (url.endsWith('/HNMO.zip') ? (++arrived === 2 && release(), gate) : undefined);
+    const a = send(signed(first));
+    const b = send(signed(second, NOW + 1));
+    const results = await Promise.all([a, b]);
+    assert.ok(results.every((r) => r.status === 200 || r.status === 409));
+    assert.equal((await latest(s))!.tag, '1.0.3');
+    assert.equal((await latest(s))!.highWaterTag, '1.0.3');
+  }
+});
+
+test('compare-and-set: a record that appears between the read and the first write is not overwritten', async (t) => {
+  const s = setup(t);
+  s.release('1.0.2');
+  let hits = 0;
+  const original = s.store.getWithMetadata.bind(s.store);
+  s.store.getWithMetadata = (async (...args: Parameters<typeof original>) => {
+    const read = await original(...args);
+    if (hits++ === 0) await s.store.setJSON('config/latest', { tag: '1.0.3', url: '', notes: '', published: 'p', highWaterTag: '1.0.3', revision: 4 });
+    return read;
+  }) as typeof original;
+  const res = await send(signed('1.0.2'));
+  assert.equal(res.status, 409);
+  assert.deepEqual(await res.json(), { error: 'superseded' });
+  assert.equal((await latest(s))!.tag, '1.0.3');
+  assert.equal(hits, 2);
+  assert.deepEqual(s.purged, []);
+});
+
+test('compare-and-set: a record changed by someone else in between is read again and the decision remade', async (t) => {
+  const s = setup(t);
+  await s.store.setJSON('config/latest', { tag: '1.0.1', url: '', notes: '', published: 'p', highWaterTag: '1.0.1', revision: 1 });
+  s.release('1.0.2');
+  let hits = 0;
+  const original = s.store.getWithMetadata.bind(s.store);
+  s.store.getWithMetadata = (async (...args: Parameters<typeof original>) => {
+    const read = await original(...args);
+    if (hits++ === 0) await s.store.setJSON('config/latest', { tag: '1.0.1', url: '', notes: 'edited', published: 'p', highWaterTag: '1.0.1', revision: 2 });
+    return read;
+  }) as typeof original;
+  const res = await send(signed('1.0.2'));
+  assert.equal(res.status, 200);
+  const stored = (await latest(s))!;
+  assert.equal(stored.tag, '1.0.2');
+  assert.equal(stored.revision, 3);
+  assert.equal(hits, 2);
+});
+
+test('compare-and-set: after 6 lost races the answer is 503 with Retry-After, and nothing of ours is written', async (t) => {
+  const s = setup(t);
+  await s.store.setJSON('config/latest', { tag: '1.0.1', url: '', notes: '', published: 'p', highWaterTag: '1.0.1', revision: 1 });
+  s.release('1.0.2');
+  let hits = 0;
+  const original = s.store.getWithMetadata.bind(s.store);
+  s.store.getWithMetadata = (async (...args: Parameters<typeof original>) => {
+    const read = await original(...args);
+    await s.store.setJSON('config/latest', { tag: '1.0.1', url: '', notes: `n${hits}`, published: 'p', highWaterTag: '1.0.1', revision: 2 + hits++ });
+    return read;
+  }) as typeof original;
+  const res = await send(signed('1.0.2'));
+  assert.equal(res.status, 503);
+  assert.equal(res.headers.get('Retry-After'), '5');
+  assert.deepEqual(await res.json(), { error: 'busy' });
+  assert.equal(hits, 6);
+  assert.equal((await latest(s))!.tag, '1.0.1');
+  assert.deepEqual(s.purged, []);
+});
