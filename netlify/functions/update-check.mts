@@ -101,7 +101,7 @@ export default async (req: Request, context: { ip?: string }) => {
     return json({ error: 'none', limits: await readLimits(store) }, 404);
   }
 
-  const manifestFiles = await resolveManifestFiles(store, latest.tag);
+  const manifestFiles = await resolveManifestFiles(store, latest.tag, latest.manifestSha256);
   if (!manifestFiles) {
     return json({ error: 'manifest_unavailable', limits: await readLimits(store) }, 404);
   }
