@@ -1,6 +1,7 @@
 // One folder per computer: what the hub notes, flags and answers; the switch is off until the owner turns it on.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { sign as edSign } from 'node:crypto';
 import { getStore } from '@netlify/blobs';
 import { makeLicenceKey, privatePem, signLicence } from '../netlify/lib/keys.mts';
 import { checkLicence } from '../netlify/lib/license.mts';
@@ -126,9 +127,9 @@ const weekly = (folder: string, licence?: string) => ({
 const folderReport = (n: number, allowed: number, licenceId: string | null = 'L-fixture') =>
   ({ machine, folder: folderId(n), ip, licenceId, allowed });
 
-test('signed licence folder entitlement defaults to one and accepts integer thresholds through 50', () => {
+test('signed licence folder entitlement defaults to one and accepts integer thresholds through 50 and clamps more to 50', () => {
   const key = makeLicenceKey();
-  for (const [folders, expected] of [[undefined, 1], [0, 1], [1, 1], [19, 19], [20, 20], [21, 21], [49, 49], [50, 50], [51, 1], [20.5, 1]] as const) {
+  for (const [folders, expected] of [[undefined, 1], [0, 1], [1, 1], [19, 19], [20, 20], [21, 21], [49, 49], [50, 50], [51, 50], [1000, 50], [-3, 1], [20.5, 1]] as const) {
     const file = signLicence({ licensee: 'Fixture', maxPlayers: 10, expires: null, machine, issued: at().toISOString(), id: 'L-fixture', folders }, privatePem(key));
     const parsed = checkLicence(file, '2026-11-28', key.publicPem);
     assert.equal(parsed.valid && parsed.folders, expected);
@@ -380,4 +381,56 @@ test('owner console exposes the snapshot and rejects stale dismissal', async (t)
   const next = (await (await call('limits')).json() as { flags: unknown[] }).flags[0];
   assert.equal((await call('limits-aside', next)).status, 200);
   assert.deepEqual(await (await call('limits')).json(), { enforce: false, flags: [] });
+});
+
+test('a licence file with folders above 50 or below 1 reads as 50 or 1, even when signed by hand', () => {
+  const key = makeLicenceKey();
+  for (const [folders, expected] of [[51, 50], [9999, 50], [0, 1], [-1, 1], ['7', 1], [null, 1]] as const) {
+    const payload = Buffer.from(JSON.stringify({ licensee: 'Hand', maxPlayers: 10, expires: null, machine, issued: at().toISOString(), id: 'L-hand', folders }));
+    const file = JSON.stringify({ payload: payload.toString('base64'), signature: edSign(null, payload, privatePem(key)).toString('base64') });
+    const parsed = checkLicence(file, '2026-11-28', key.publicPem);
+    assert.equal(parsed.valid && parsed.folders, expected, String(folders));
+  }
+});
+
+test('signing a licence never writes folders outside 1 to 50, also through the shop', async () => {
+  const key = makeLicenceKey();
+  const signed = (folders: number) => JSON.parse(Buffer.from((JSON.parse(signLicence({ licensee: 'S', maxPlayers: 10, expires: null, machine, issued: at().toISOString(), id: 'L-s', folders }, privatePem(key))) as { payload: string }).payload, 'base64').toString('utf8')) as { folders: number };
+  assert.deepEqual([60, 0, 3].map(n => signed(n).folders), [50, 1, 3]);
+
+  const store = memoryStore();
+  useStoreForTests(store);
+  const catalogue = (await readCatalogue(store)).find(p => p.addon === 'folders')!;
+  const m = '7777888899990001';
+  await store.setJSON('keys/licence', key);
+  const file = signLicence({ licensee: 'Host', maxPlayers: 50, expires: null, machine: m, issued: '2026-11-28T00:00:00Z', id: 'L-big' }, privatePem(key));
+  await store.setJSON('licences/L-big', { id: 'L-big', licensee: 'Host', maxPlayers: 50, expires: null, machine: m, issued: '2026-11-28T00:00:00Z', requestId: null, revoked: null, file, seasons: ['s6'], package: 'starter-lifetime', bonusFolders: 70 });
+  await store.set(`machine-licences/${m}`, 'L-big');
+  const order: ShopOrder = { id: 'o-big', at: '2026-11-28T00:00:00Z', package: catalogue, machine: m, legacyMachine: null, request: 'none', toMachine: null, currency: 'vnd', amount: 1, provider: 'bank', status: 'paid' };
+  const bought = await issueOrder(store, order, new Date('2026-11-28T01:00:00Z'));
+  const read = checkLicence(bought!.file, '2026-11-28', key.publicPem);
+  assert.equal(read.valid && read.folders, 50);
+  assert.equal(bought?.bonusFolders, 49);
+  assert.equal(JSON.parse(JSON.stringify(bought)).folders, 50);
+});
+
+test('/api/update-check 404 answers carry the same limits as a success', async t => {
+  const store = memoryStore();
+  useStoreForTests(store);
+  t.after(() => { useStoreForTests(null); });
+  const ask = async () => updateCheckFn(new Request('https://hub.example/api/update-check', { method: 'POST', body: JSON.stringify({ machineId: '8e5abdd396d53501', buildStamp: 'B' }) }), { ip: '203.0.113.77' });
+
+  const none = await ask();
+  assert.equal(none.status, 404);
+  assert.deepEqual(await none.json(), { error: 'none', limits: { enforce: false } });
+
+  await saveLimits(store, true);
+  await store.setJSON('config/latest', { tag: '9.9.9', url: '', notes: '', published: '2026-11-28T00:00:00Z' });
+  const noManifest = await ask();
+  assert.equal(noManifest.status, 404);
+  assert.deepEqual(await noManifest.json(), { error: 'manifest_unavailable', limits: { enforce: true } });
+
+  await store.setJSON('releases/9.9.9/manifest', { version: '9.9.9', files: [{ path: 'a', sha256: 'a'.repeat(64) }] });
+  const ok = await (await ask()).json() as { limits: unknown };
+  assert.deepEqual(ok.limits, { enforce: true });
 });
