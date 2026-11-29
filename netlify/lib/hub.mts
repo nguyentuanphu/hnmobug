@@ -53,6 +53,7 @@ export interface RequestRecord {
   tokenHash: string;
   status: 'open' | 'issued' | 'declined';
   licenceId?: string;
+  licenceRevision?: number;
   licence?: string;
   decidedAt?: string;
 }

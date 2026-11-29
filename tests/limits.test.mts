@@ -105,7 +105,7 @@ test('a folders add-on raises the licence\'s folders and survives other changes'
   const file = signLicence({ licensee: 'Host', maxPlayers: 50, expires: null, machine, issued: '2026-11-28T00:00:00Z', id: 'L-host' }, privatePem(key));
   await store.setJSON('licences/L-host', { id: 'L-host', licensee: 'Host', maxPlayers: 50, expires: null, machine, issued: '2026-11-28T00:00:00Z', requestId: null, revoked: null, file, seasons: ['s6'], package: 'starter-lifetime' });
   await store.set(`machine-licences/${machine}`, 'L-host');
-  const order = (id: string): ShopOrder => ({ id, at: '2026-11-28T00:00:00Z', package: catalogue, machine, legacyMachine: null, request: 'none', toMachine: null, currency: 'vnd', amount: 1, provider: 'bank', status: 'paid' });
+  const order = (id: string): ShopOrder => ({ id, at: '2026-11-28T00:00:00Z', package: catalogue, machine, legacyMachine: null, request: 'none', toMachine: null, currency: 'vnd', amount: 1, provider: 'bank', status: 'paid', targetLicence: 'L-host' });
   const bought = await issueOrder(store, order('o1'), new Date('2026-11-28T01:00:00Z'));
   assert.equal(bought?.bonusFolders, 1);
   assert.equal(checkLicence(bought!.file, '2026-11-28', key.publicPem).valid && (checkLicence(bought!.file, '2026-11-28', key.publicPem) as { folders: number }).folders, 2);
@@ -406,12 +406,12 @@ test('signing a licence never writes folders outside 1 to 50, also through the s
   const file = signLicence({ licensee: 'Host', maxPlayers: 50, expires: null, machine: m, issued: '2026-11-28T00:00:00Z', id: 'L-big' }, privatePem(key));
   await store.setJSON('licences/L-big', { id: 'L-big', licensee: 'Host', maxPlayers: 50, expires: null, machine: m, issued: '2026-11-28T00:00:00Z', requestId: null, revoked: null, file, seasons: ['s6'], package: 'starter-lifetime', bonusFolders: 70 });
   await store.set(`machine-licences/${m}`, 'L-big');
-  const order: ShopOrder = { id: 'o-big', at: '2026-11-28T00:00:00Z', package: catalogue, machine: m, legacyMachine: null, request: 'none', toMachine: null, currency: 'vnd', amount: 1, provider: 'bank', status: 'paid' };
-  const bought = await issueOrder(store, order, new Date('2026-11-28T01:00:00Z'));
-  const read = checkLicence(bought!.file, '2026-11-28', key.publicPem);
-  assert.equal(read.valid && read.folders, 50);
-  assert.equal(bought?.bonusFolders, 49);
-  assert.equal(JSON.parse(JSON.stringify(bought)).folders, 50);
+  const order: ShopOrder = { id: 'o-big', at: '2026-11-28T00:00:00Z', package: catalogue, machine: m, legacyMachine: null, request: 'none', toMachine: null, currency: 'vnd', amount: 1, provider: 'bank', status: 'paid', targetLicence: 'L-big' };
+  // An old record above the limit counts as 50 folders; one more does not fit any more: it goes to review, nothing is signed.
+  assert.equal(await issueOrder(store, order, new Date('2026-11-28T01:00:00Z')), null);
+  assert.equal(order.status, 'paid-needs-review');
+  assert.equal(order.reviews?.[0].reason, 'no-capacity');
+  assert.equal(((await store.get('licences/L-big', { type: 'json' })) as { bonusFolders: number }).bonusFolders, 70, 'the licence is untouched');
 });
 
 test('/api/update-check 404 answers carry the same limits as a success', async t => {

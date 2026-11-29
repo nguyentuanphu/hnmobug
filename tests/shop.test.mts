@@ -189,7 +189,7 @@ test('checkout is only for the server that made the request; a paid Stripe check
   assert.equal((await listOrders(store)).filter(o => o.status === 'issued').length, 1);
 
   // A renewal invoice extends from the current end; the first invoice of the subscription doesn't count twice.
-  const invoice = (id: string, reason: string) => ({ id, type: 'invoice.paid', livemode: false, data: { object: { id: 'in_' + id, object: 'invoice', subscription: 'sub_fixture', billing_reason: reason, payment_intent: 'pi_' + id } } });
+  const invoice = (id: string, reason: string) => ({ id, type: 'invoice.paid', livemode: false, data: { object: { id: 'in_' + id, object: 'invoice', subscription: 'sub_fixture', billing_reason: reason, payment_intent: 'pi_' + id, currency: 'aud', amount_paid: 3000 } } });
   await stripeHook(invoice('evt_first', 'subscription_create'));
   await stripeHook(invoice('evt_renew', 'subscription_cycle'));
   await stripeHook(invoice('evt_renew', 'subscription_cycle'));
@@ -263,8 +263,11 @@ test('a bank transfer: the server gets the account, amount and note; the owner m
   const second = await (await checkout()).json() as { order: string };
   const order = await store.get(`shop-orders/${second.order}`, { type: 'json' }) as ShopOrder;
   await store.setJSON(`shop-orders/${second.order}`, { ...order, at: new Date(Date.now() - (TRANSFER_DAYS + 1) * 86_400_000).toISOString() });
-  await assert.rejects(markTransferPaid(store, second.order), /expired/);
-  assert.equal((await store.get(`shop-orders/${second.order}`, { type: 'json' }) as ShopOrder).status, 'expired');
+  // Money seen for it anyway is kept with its order and goes to review; nothing is issued.
+  const late = await markTransferPaid(store, second.order);
+  assert.equal(late.status, 'paid-needs-review');
+  assert.equal(late.reviews?.[0].reason, 'late-after-expired');
+  assert.equal(late.issuedAt, undefined);
 });
 
 test('the trial comes at once, once per computer, and never after a paid licence', async t => {

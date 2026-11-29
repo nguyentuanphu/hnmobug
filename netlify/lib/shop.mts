@@ -4,8 +4,12 @@
 // of /api/licence then brings the file back. Records:
 //   config/licence-packages   the catalogue (Package[], JSON edited in the console)
 //   shop-orders/<uuid>        an order: package snapshot, machine, request, amount, provider and status
-//   shop-refs/<kind>/<id>     Stripe session, subscription and payment intent ids, PayOS order codes → order id
-//   shop-events/<id>          webhook events already applied (once each)
+//   shop-refs/<kind>/<id>     Stripe session, subscription and payment intent ids, PayOS order codes, transfer notes → order id
+//                             (kept for cancelled and ended orders too: late money can still be traced)
+//   shop-ledger/<licence>     one record per licence: its entitlement and revision, folder holds of unpaid orders, markers
+//                             of every change made (order, invoice, withdrawal); written with conditional writes
+//   shop-intents/<hash>       the live order of one request+package+currency+provider (a retry gets the same order)
+//   shop-events/refund-<pi>   a refund seen before its payment
 //   machine-licences/<m>      the shop licence id of a computer (one per computer, kept across renewals)
 //   pending-licences/<m>      a licence waiting for a computer's next request (a move or a second machine)
 //   trials/<machine>          the trial a computer had (one each)
@@ -14,6 +18,7 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { sydneyDay } from './day.mts';
 import { licenceKey, listJson, type LicenceRecord, type RequestRecord, type Store } from './hub.mts';
+import { mutate, readVersioned } from './ledger.mts';
 import { clampFolders, makeLicenceKey, openText, privatePem, sealText, signLicence, type LicenceBody, type SealedText } from './keys.mts';
 
 export type Season = 's6' | 's9' | 'arena';
@@ -45,7 +50,14 @@ export interface Package {
   active: boolean;
 }
 
-export type OrderStatus = 'pending' | 'awaiting-transfer' | 'paid' | 'issued' | 'refunded' | 'failed' | 'cancelled' | 'expired';
+export type OrderStatus = 'pending' | 'awaiting-transfer' | 'paid' | 'paid-needs-review' | 'issued' | 'refunded' | 'failed' | 'cancelled' | 'expired';
+
+/** Why money that arrived could not be turned into what was bought; a person decides (owner, 2026-11-29: refund by hand by default). */
+export type ReviewReason = 'licence-missing' | 'licence-revoked' | 'licence-expired' | 'licence-changed' | 'machine-moved' | 'hold-lost' | 'no-capacity'
+  | 'bad-package' | 'late-after-cancelled' | 'late-after-expired' | 'late-after-failed' | 'paid-after-refund' | 'refunded-before-paid' | 'duplicate-payment' | 'renewal-while-review';
+export interface Review { reason: ReviewReason; at: string; ref?: string }
+/** Proof of a payment kept with its order: the purchase (a session, an order code, a transfer note) or one renewal invoice. */
+export interface Receipt { kind: 'purchase' | 'invoice'; ref: string; amount: number; currency: Currency; source: Provider; at: string }
 
 export interface ShopOrder {
   id: string;
@@ -60,7 +72,21 @@ export interface ShopOrder {
   amount: number;
   provider: Provider;
   status: OrderStatus;
+  /** The licence this order changes (or creates), fixed at checkout. */
+  targetLicence: string;
+  /** A licence this order creates (a first plan, a move, a second computer), its id fixed at checkout. */
+  newLicence?: string;
+  /** The licence it ended up with, once issued. */
   licenceId?: string;
+  /** Folders held on the target licence while unpaid. */
+  heldFolders?: number;
+  /** Same request, package, currency and provider: the same order. */
+  intent?: string;
+  checkoutUrl?: string;
+  linkAsked?: boolean;
+  receipts?: Receipt[];
+  reviews?: Review[];
+  lastRenewalAt?: string;
   sessionId?: string;
   subscriptionId?: string;
   paymentIntent?: string;
@@ -81,6 +107,12 @@ export interface ShopLicenceRecord extends LicenceRecord {
   bonusPlayers?: number;
   /** Folders bought as add-ons (on top of the one a licence has). */
   bonusFolders?: number;
+  /** Folders allowed at once (signed into the file; 1 to 50). */
+  folders?: number;
+  /** The licence revision (counts the shop's changes; signed into the file). */
+  revision?: number;
+  /** The ledger revision this record was copied from. */
+  shopRev?: number;
 }
 
 const CURRENCIES: Currency[] = ['vnd', 'aud', 'usd'];
@@ -171,7 +203,7 @@ const whole = (value: unknown, min: number, max: number): number | null =>
   Number.isInteger(value) && (value as number) >= min && (value as number) <= max ? value as number : null;
 
 /** Checks one package; old catalogues (name, description, currency, unitAmount) are read as a plan without a limit. */
-export function readPackage(value: unknown): Package | null {
+export function readPackage(value: unknown, strict = false): Package | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const item = value as Record<string, unknown>;
   const id = typeof item.id === 'string' && /^[a-z0-9-]{1,40}$/.test(item.id) ? item.id : null;
@@ -226,7 +258,7 @@ export function readPackage(value: unknown): Package | null {
       result.addPlayers = more;
     }
     if (addon === 'folders') {
-      const more = whole(item.addFolders, 1, 50);
+      const more = whole(item.addFolders, 1, strict ? MAX_FOLDERS - 1 : MAX_FOLDERS);
       if (more === null) return null;
       result.addFolders = more;
     }
@@ -245,9 +277,9 @@ export function readPackage(value: unknown): Package | null {
 }
 
 /** The whole catalogue, or null when one package is wrong, ids repeat, an upgrade names no plan or there are too many. */
-export function parseCatalogue(value: unknown): Package[] | null {
+export function parseCatalogue(value: unknown, strict = false): Package[] | null {
   if (!Array.isArray(value) || value.length > 60) return null;
-  const packages = value.map(readPackage);
+  const packages = value.map(p => readPackage(p, strict));
   if (packages.some(p => p === null)) return null;
   const checked = packages as Package[];
   if (new Set(checked.map(p => p.id)).size !== checked.length) return null;
@@ -260,11 +292,12 @@ export function parseCatalogue(value: unknown): Package[] | null {
 
 /** The stored catalogue; the default one (without prices) when none is stored yet or it can't be read. */
 export async function readCatalogue(store: Store): Promise<Package[]> {
+  // Reading is lenient: a stored package of 50 folders stays readable (it just cannot be bought, the licence has one already).
   return parseCatalogue(await store.get(catalogueKey, { type: 'json' })) ?? DEFAULT_CATALOGUE;
 }
 
 export async function saveCatalogue(store: Store, value: unknown): Promise<boolean> {
-  const packages = parseCatalogue(value);
+  const packages = parseCatalogue(value, true);
   if (!packages) return false;
   await store.setJSON(catalogueKey, packages);
   return true;
@@ -417,7 +450,7 @@ export function authenticPayos(data: Record<string, unknown>, signature: unknown
 // ---------- orders ----------
 
 const orderKey = (id: string) => `shop-orders/${id}`;
-type RefKind = 'session' | 'subscription' | 'intent' | 'payos' | 'request';
+type RefKind = 'session' | 'subscription' | 'intent' | 'payos' | 'request' | 'transfer';
 const refKey = (kind: RefKind, id: string | number) => `shop-refs/${kind}/${id}`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -425,7 +458,14 @@ export async function readOrder(store: Store, id: unknown): Promise<ShopOrder | 
   return typeof id === 'string' && UUID.test(id) ? (await store.get(orderKey(id), { type: 'json' })) as ShopOrder | null : null;
 }
 
-const saveOrder = (store: Store, order: ShopOrder) => store.setJSON(orderKey(order.id), order);
+/** Changes an order with a conditional write (strong read, newest record again after a lost race). `change` returns null for no change. */
+async function updateOrder(store: Store, id: string, change: (order: ShopOrder) => ShopOrder | null): Promise<{ order: ShopOrder | null; changed: boolean }> {
+  return mutate<ShopOrder, { order: ShopOrder | null; changed: boolean }>(store, orderKey(id), async current => {
+    if (!current) return { keep: { order: null, changed: false } };
+    const next = change(current);
+    return next ? { next, result: { order: next, changed: true } } : { keep: { order: current, changed: false } };
+  });
+}
 
 async function orderByRef(store: Store, kind: RefKind, id: string | number): Promise<ShopOrder | null> {
   return readOrder(store, await store.get(refKey(kind, id)));
@@ -444,19 +484,220 @@ export interface CheckoutInput {
 export class ShopError extends Error {
   readonly code: string;
   readonly status: number;
-  constructor(code: string, status: number) {
+  /** Small numbers the answer may carry (for the folder limit: current, requested, remaining, max). */
+  readonly detail: Record<string, number>;
+  constructor(code: string, status: number, detail: Record<string, number> = {}) {
     super(code);
     this.code = code;
     this.status = status;
+    this.detail = detail;
   }
 }
 
 const amountText = (amount: number, currency: Currency) => currency === 'vnd' ? `${amount} VND` : `${(amount / 100).toFixed(2)} ${currency.toUpperCase()}`;
 
+/** How long a folders order keeps its place (owner, 2026-11-29): 30 minutes for a card or PayOS link, 24 hours for a bank transfer. */
+export const HOLD_MS: Record<Provider, number> = { stripe: 30 * 60_000, payos: 30 * 60_000, bank: DAY };
+/** How long any other order waits for its payment. */
+const ORDER_MS: Record<Provider, number> = { stripe: DAY, payos: DAY, bank: TRANSFER_DAYS * DAY };
+/** An order's life: its hold's lifetime when it holds folders, else the usual wait. */
+export const lifeMs = (order: ShopOrder): number => order.heldFolders ? HOLD_MS[order.provider] : ORDER_MS[order.provider];
+
+// ---------- folder capacity and the licence ledger ----------
+
+/** Folders a licence allows at most (the one every licence has plus bought ones). */
+export const MAX_FOLDERS = 50;
+
+/** The folders a licence allows now: its signed `folders`, or one plus the add-on folders (older records). */
+export function foldersOf(record: ShopLicenceRecord | null): number {
+  if (!record) return 1;
+  const bought = 1 + (Number.isInteger(record.bonusFolders) ? record.bonusFolders as number : 0);
+  return clampFolders(Math.max(clampFolders(record.folders), clampFolders(bought)));
+}
+
+export interface Hold {
+  order: string; folders: number; at: string; expires: string; provider: Provider;
+  machine: string; request: string; amount: number; currency: Currency; ref?: string;
+}
+interface Effect {
+  rev: number; at: string;
+  /** What a move needs of the licence it withdrew. */
+  snapshot?: { licensee: string; maxPlayers: number; seasons: Season[]; expires: string | null; package: string; bonusPlayers: number; bonusFolders: number };
+}
+/**
+ * The one authoritative record of a licence's shop changes: its entitlement (until it is copied to licences/<id>), the
+ * places held for unpaid orders, and one marker per change already made (an order, an invoice, a withdrawal). A change
+ * and its marker are one conditional write, so nothing is applied twice and nothing is lost to a parallel change.
+ */
+interface Ledger {
+  id: string;
+  /** The licence revision: counts the entitlement changes; it is signed into the licence file. */
+  rev: number;
+  /** The newest revision copied to licences/<id> and the request. */
+  projected: number;
+  entitlement: ShopLicenceRecord | null;
+  holds: Record<string, Hold>;
+  effects: Record<string, Effect>;
+  deliver?: { request: string | null; pending: string | null };
+  dropMachine?: string;
+}
+const ledgerKey = (id: string) => `shop-ledger/${id}`;
+const emptyLedger = (id: string): Ledger => ({ id, rev: 0, projected: 0, entitlement: null, holds: {}, effects: {} });
+
+async function readLicence(store: Store, id: string): Promise<ShopLicenceRecord | null> {
+  return (await store.get(`licences/${id}`, { type: 'json', consistency: 'strong' })) as ShopLicenceRecord | null;
+}
+const baseOf = (ledger: Ledger, record: ShopLicenceRecord | null): ShopLicenceRecord | null =>
+  ledger.rev > ledger.projected ? ledger.entitlement : record;
+
+function aliveHolds(holds: Record<string, Hold>, now: Date): Record<string, Hold> {
+  return Object.fromEntries(Object.entries(holds).filter(([, hold]) => Date.parse(hold.expires) > now.getTime()));
+}
+const heldBy = (holds: Record<string, Hold>, except?: string): number =>
+  Object.values(holds).reduce((sum, hold) => hold.order === except ? sum : sum + hold.folders, 0);
+
+/** The licence as it is now, with changes not yet copied. */
+async function currentBase(store: Store, id: string): Promise<ShopLicenceRecord | null> {
+  const ledger = (await readVersioned<Ledger>(store, ledgerKey(id))).value ?? emptyLedger(id);
+  return baseOf(ledger, await readLicence(store, id));
+}
+
+/**
+ * Holds `hold.folders` of the licence for an unpaid order: current folders + holds alive + requested must stay within
+ * MAX_FOLDERS. Throws folder-capacity (409) when they do not fit; nothing is written then.
+ */
+async function reserveHold(store: Store, licenceId: string, hold: Hold, now: Date): Promise<void> {
+  await mutate<Ledger, void>(store, ledgerKey(licenceId), async stored => {
+    const ledger = stored ?? emptyLedger(licenceId);
+    const base = baseOf(ledger, await readLicence(store, licenceId));
+    const holds = aliveHolds(ledger.holds, now);
+    const current = foldersOf(base);
+    const remaining = MAX_FOLDERS - current - heldBy(holds, hold.order);
+    if (hold.folders > remaining) throw new ShopError('folder-capacity', 409, { current, requested: hold.folders, remaining: Math.max(0, remaining), max: MAX_FOLDERS });
+    return { next: { ...ledger, holds: { ...holds, [hold.order]: hold } }, result: undefined };
+  });
+}
+
+async function releaseHold(store: Store, licenceId: string | undefined, orderId: string): Promise<void> {
+  if (!licenceId) return;
+  await mutate<Ledger, void>(store, ledgerKey(licenceId), async stored => {
+    if (!stored?.holds[orderId]) return { keep: undefined };
+    const { [orderId]: _gone, ...rest } = stored.holds;
+    return { next: { ...stored, holds: rest }, result: undefined };
+  });
+}
+
+type Fields = Omit<LicenceBody, 'issued' | 'folders' | 'revision'> & { seasons: Season[]; package: string; bonusPlayers?: number; bonusFolders?: number };
+
+function buildRecord(fields: Fields, requestId: string | null, previous: ShopLicenceRecord | null, now: Date, rev: number, pem: string): ShopLicenceRecord {
+  const { seasons, package: packageId, bonusPlayers, bonusFolders, ...body } = fields;
+  const folders = bonusFolders ? clampFolders(1 + bonusFolders) : undefined;
+  const licence: LicenceBody & { seasons: Season[] } = { ...body, issued: now.toISOString(), revision: rev, seasons, ...(folders ? { folders } : {}) };
+  const file = signLicence(licence as LicenceBody, pem);
+  return {
+    ...licence, requestId: requestId ?? previous?.requestId ?? null, revoked: null, file, seasons, package: packageId,
+    ...(bonusPlayers ? { bonusPlayers } : {}),
+    ...(folders ? { bonusFolders: folders - 1 } : {}),
+    ...(previous?.manyComputers ? { manyComputers: true } : {}),
+  };
+}
+
+type Outcome =
+  | { record: ShopLicenceRecord; deliver?: Ledger['deliver']; dropHold?: string; snapshot?: Effect['snapshot']; dropMachine?: string }
+  | { review: ReviewReason }
+  | { noop: true };
+type Applied =
+  | { state: 'applied' | 'already'; record: ShopLicenceRecord | null; effect: Effect; ledger: Ledger }
+  | { state: 'review'; reason: ReviewReason }
+  | { state: 'noop' };
+
+/**
+ * The one way an entitlement changes (an order, a renewal invoice, a move, a withdrawal): the new entitlement, the revision,
+ * the marker and the released hold are written together, conditionally; then copied to the licence record and the request.
+ * A change whose marker exists is not made again, only copied again if the copy was interrupted.
+ */
+async function commitEffect(store: Store, licenceId: string, effectKey: string, now: Date, compute: (base: ShopLicenceRecord | null, ledger: Ledger, rev: number) => Promise<Outcome>): Promise<Applied> {
+  const result = await mutate<Ledger, Applied>(store, ledgerKey(licenceId), async stored => {
+    const ledger = stored ?? emptyLedger(licenceId);
+    const base = baseOf(ledger, await readLicence(store, licenceId));
+    const done = ledger.effects[effectKey];
+    if (done) return { keep: { state: 'already', record: base, effect: done, ledger } };
+    const rev = ledger.rev + 1;
+    const outcome = await compute(base, ledger, rev);
+    if ('review' in outcome) return { keep: { state: 'review', reason: outcome.review } };
+    if ('noop' in outcome) return { keep: { state: 'noop' } };
+    const effect: Effect = { rev, at: now.toISOString(), ...(outcome.snapshot ? { snapshot: outcome.snapshot } : {}) };
+    const holds = aliveHolds(ledger.holds, now);
+    if (outcome.dropHold) delete holds[outcome.dropHold];
+    const record: ShopLicenceRecord = { ...outcome.record, shopRev: rev };
+    const next: Ledger = { ...ledger, rev, entitlement: record, holds, effects: { ...ledger.effects, [effectKey]: effect }, deliver: outcome.deliver, dropMachine: outcome.dropMachine };
+    return { next, result: { state: 'applied', record, effect, ledger: next } };
+  });
+  if ((result.state === 'applied' || result.state === 'already') && result.ledger.rev > result.ledger.projected) await project(store, result.ledger);
+  return result;
+}
+
+/** Copies the ledger's entitlement to the licence record, the computer's pointer and the request; safe to repeat. */
+async function project(store: Store, ledger: Ledger): Promise<void> {
+  const record = ledger.entitlement;
+  if (!record) return;
+  const stored = await readLicence(store, record.id);
+  if (!stored || (stored.shopRev ?? 0) < ledger.rev) await store.setJSON(`licences/${record.id}`, record);
+  if (ledger.dropMachine && (await store.get(`machine-licences/${ledger.dropMachine}`, { type: 'text' })) === record.id) await store.delete(`machine-licences/${ledger.dropMachine}`);
+  if (record.machine && !record.revoked) await store.set(`machine-licences/${record.machine}`, record.id);
+  const requestId = ledger.deliver?.request;
+  if (requestId && !record.revoked) {
+    const request = await readRequest(store, requestId);
+    if (request && (request.licenceId !== record.id || (request.licenceRevision ?? 0) < ledger.rev)) {
+      await store.setJSON(`requests/${request.id}`, { ...request, status: 'issued', licenceId: record.id, licenceRevision: ledger.rev, licence: record.file, decidedAt: record.issued });
+    }
+  }
+  if (ledger.deliver?.pending && !record.requestId) await store.set(`pending-licences/${ledger.deliver.pending}`, record.id);
+  await mutate<Ledger, void>(store, ledgerKey(record.id), async stored2 => {
+    if (!stored2 || stored2.projected >= ledger.rev) return { keep: undefined };
+    return { next: { ...stored2, projected: ledger.rev }, result: undefined };
+  });
+}
+
+async function readRequest(store: Store, id: string): Promise<RequestRecord | null> {
+  return (await store.get(`requests/${id}`, { type: 'json' })) as RequestRecord | null;
+}
+
+/** Withdraws a licence (a refund, a dispute): once per key; nothing to do when it is gone or already withdrawn. */
+async function revokeLicence(store: Store, id: string | undefined, reason: string, key: string, now: Date): Promise<void> {
+  if (!id) return;
+  await commitEffect(store, id, key, now, async base => base && !base.revoked
+    ? { record: { ...base, revoked: now.toISOString(), revokedReason: reason } } : { noop: true });
+}
+
+// ---------- checkout ----------
+
 /** Makes an order and the provider's payment page; gives the page's address. */
 export type CheckoutAnswer =
   | { url: string; order: string }
   | { order: string; bank: { bin: string; account: string; accountName: string }; amount: number; note: string };
+
+const intentHash = (input: CheckoutInput, item: Package, currency: Currency, provider: Provider) =>
+  createHash('sha256').update([input.request.id, item.id, currency, provider, input.toMachine ?? ''].join('|')).digest('hex').slice(0, 32);
+
+const isLive = (order: ShopOrder, now: Date) =>
+  (order.status === 'pending' || order.status === 'awaiting-transfer') && now.getTime() - Date.parse(order.at) < lifeMs(order);
+
+/** Makes this order the one of its intent (same request, package, currency, provider): the winner's id, which may be another worker's. */
+async function claimIntent(store: Store, hash: string, orderId: string, now: Date): Promise<string> {
+  const key = `shop-intents/${hash}`;
+  return mutate<{ order: string }, string>(store, key, async current => {
+    if (current) {
+      const other = await readOrder(store, current.order);
+      if (other && other.id !== orderId && isLive(other, now)) return { keep: other.id };
+    }
+    return { next: { order: orderId }, result: orderId };
+  });
+}
+
+function bankAnswer(order: ShopOrder, bank: BankSettings): CheckoutAnswer {
+  return { order: order.id, bank: { bin: bank.bin, account: bank.account, accountName: bank.accountName }, amount: order.amount, note: order.transferCode! };
+}
 
 export async function startCheckout(store: Store, input: CheckoutInput, send: typeof fetch = fetch, env: NodeJS.ProcessEnv = process.env, now = new Date()): Promise<CheckoutAnswer> {
   const item = forSale(await readCatalogue(store)).find(p => p.id === input.packageId);
@@ -467,46 +708,123 @@ export async function startCheckout(store: Store, input: CheckoutInput, send: ty
   const provider = (['stripe', 'payos', 'bank'] as const).find(p => p === input.provider);
   if (!provider) throw new ShopError('provider', 400);
   if ((provider === 'payos' || provider === 'bank') && currency !== 'vnd') throw new ShopError('currency', 400);
+
+  const current = await activeLicence(store, input.machine);
+  if (item.kind === 'addon' && !current) throw new ShopError('no licence', 409);
+  if ((item.addon === 'move' || item.addon === 'second-machine') && (!input.toMachine || input.toMachine === input.machine)) throw new ShopError('to machine', 400);
+  // The folder limit is checked before anything exists: no order, no reference, no provider call, no QR code.
+  let folders = 0;
+  if (item.addon === 'folders') {
+    folders = item.addFolders ?? 0;
+    if (!Number.isInteger(folders) || folders < 1) throw new ShopError('package', 400);
+    const have = foldersOf(current);
+    if (folders > MAX_FOLDERS - have) throw new ShopError('folder-capacity', 409, { current: have, requested: folders, remaining: MAX_FOLDERS - have, max: MAX_FOLDERS });
+  }
+
+  // Add-ons are paid by card or bank transfer only; PayOS stays off for them until the owner has checked it (2026-11-29).
+  if (item.kind === 'addon' && provider === 'payos') throw new ShopError('addon-provider', 400);
+
   const stripe = stripeSettings(env);
   const payos = await payosFor(store, env);
   const bank = provider === 'bank' ? await bankSettings(store) : null;
   if ((provider === 'stripe' && !stripe) || (provider === 'payos' && !payos) || (provider === 'bank' && !bank)) throw new ShopError('offline', 503);
 
-  const current = await activeLicence(store, input.machine);
-  if (item.kind === 'addon' && !current) throw new ShopError('no licence', 409);
-  if ((item.addon === 'move' || item.addon === 'second-machine') && (!input.toMachine || input.toMachine === input.machine)) throw new ShopError('to machine', 400);
+  // The same intent again (a retry after a timeout, a second click) gets the same order and the same payment.
+  const hash = intentHash(input, item, currency, provider);
+  const before = await store.get(`shop-intents/${hash}`, { type: 'json' }) as { order?: string } | null;
+  const earlier = before?.order ? await readOrder(store, before.order) : null;
+  if (earlier && isLive(earlier, now) && earlier.package.id === item.id) return resumeCheckout(store, earlier, bank, send, env);
 
+  const id = randomUUID();
+  const moves = item.addon === 'move' || item.addon === 'second-machine';
   const order: ShopOrder = {
-    id: randomUUID(), at: now.toISOString(), package: item, machine: input.machine, legacyMachine: input.legacyMachine,
-    request: input.request.id, toMachine: item.addon === 'move' || item.addon === 'second-machine' ? input.toMachine : null,
-    currency, amount, provider, status: 'pending',
+    id, at: now.toISOString(), package: item, machine: input.machine, legacyMachine: input.legacyMachine,
+    request: input.request.id, toMachine: moves ? input.toMachine : null,
+    currency, amount, provider, status: provider === 'bank' ? 'awaiting-transfer' : 'pending', intent: hash,
+    targetLicence: current?.id ?? newLicenceId(now, id),
+    ...(!current || moves ? { newLicence: newLicenceId(now, id) } : {}),
+    ...(folders ? { heldFolders: folders } : {}),
   };
+  if (!current) order.targetLicence = order.newLicence!;
+  if (provider === 'bank') order.transferCode = bank!.notePrefix + Array.from(randomBytes(6), b => TRANSFER_ALPHABET[b % TRANSFER_ALPHABET.length]).join('');
+  if (provider === 'payos') order.orderCode = Number(`${now.getTime() % 1_000_000_000}${randomBytes(2).readUInt16BE() % 1000}`.padEnd(12, '0').slice(0, 12));
+
+  // 1. the place (atomic with every other checkout of the licence), 2. the order, 3. its intent, 4. its references, 5. the link.
+  if (folders) {
+    await reserveHold(store, current!.id, {
+      order: id, folders, at: order.at, expires: new Date(now.getTime() + HOLD_MS[provider]).toISOString(), provider,
+      machine: input.machine, request: input.request.id, amount, currency,
+    }, now);
+  }
+  try {
+    await store.setJSON(orderKey(id), order, { onlyIfNew: true });
+    const winner = await claimIntent(store, hash, id, now);
+    if (winner !== id) {
+      await store.delete(orderKey(id));
+      await releaseHold(store, folders ? current!.id : undefined, id);
+      const other = await readOrder(store, winner);
+      if (other) return resumeCheckout(store, other, bank, send, env);
+      throw new ShopError('busy', 503);
+    }
+  } catch (error) {
+    if (!(error instanceof ShopError)) await releaseHold(store, folders ? current!.id : undefined, id).catch(() => undefined);
+    throw error;
+  }
+  await store.set(refKey('request', input.request.id), id);
+  if (order.transferCode) await store.set(refKey('transfer', order.transferCode), id);
+  if (order.orderCode) await store.set(refKey('payos', order.orderCode), id);
+  if (provider === 'bank') return bankAnswer(order, bank!);
+  return { url: await openPaymentPage(store, order, send, env), order: id };
+}
+
+async function resumeCheckout(store: Store, order: ShopOrder, bank: BankSettings | null, send: typeof fetch, env: NodeJS.ProcessEnv): Promise<CheckoutAnswer> {
+  await store.set(refKey('request', order.request), order.id);
+  if (order.provider === 'bank') {
+    if (!bank) throw new ShopError('offline', 503);
+    return bankAnswer(order, bank);
+  }
+  return { url: order.checkoutUrl ?? await openPaymentPage(store, order, send, env), order: order.id };
+}
+
+/**
+ * Asks the provider for the order's payment page, keeping everything the order needs to find its payment again before
+ * the call: the order id is Stripe's idempotency key, PayOS's order code is saved (and is a reference) already. A timeout
+ * keeps the order and its place; the next try finds the same page.
+ */
+async function openPaymentPage(store: Store, order: ShopOrder, send: typeof fetch, env: NodeJS.ProcessEnv): Promise<string> {
   const origin = hubOrigin(env);
   const back = (result: 'paid' | 'cancelled') => `${origin}/packages.html?checkout=${result}&order=${order.id}`;
-  if (provider === 'bank') {
-    // An ordinary transfer: the server draws the VietQR code itself; the owner marks the order paid in the console.
-    order.status = 'awaiting-transfer';
-    order.transferCode = bank!.notePrefix + Array.from(randomBytes(6), b => TRANSFER_ALPHABET[b % TRANSFER_ALPHABET.length]).join('');
-  }
-  await saveOrder(store, order);
-  await store.set(refKey('request', input.request.id), order.id);
-  if (provider === 'bank') {
-    return { order: order.id, bank: { bin: bank!.bin, account: bank!.account, accountName: bank!.accountName }, amount, note: order.transferCode! };
-  }
+  const item = order.package;
+  const keep = async (fields: Partial<ShopOrder>) => {
+    const saved = await updateOrder(store, order.id, o => ({ ...o, ...fields }));
+    if (!saved.order) throw new ShopError('unknown order', 404);
+  };
+  const reject = async (status: number) => {
+    // The provider said no for good (not a timeout or its own failure): the order ends and the place is given back.
+    if (status >= 400 && status < 500 && status !== 408 && status !== 409 && status !== 429) {
+      await updateOrder(store, order.id, o => o.status === 'pending' ? { ...o, status: 'failed', note: 'provider refused' } : null);
+      await releaseHold(store, order.heldFolders ? order.targetLicence : undefined, order.id);
+    }
+    throw new ShopError('checkout', 502);
+  };
 
-  if (provider === 'stripe') {
+  if (order.provider === 'stripe') {
+    const stripe = stripeSettings(env);
+    if (!stripe) throw new ShopError('offline', 503);
     const recurring = item.billing === 'month' || item.billing === 'year';
     const fields = new URLSearchParams({
       mode: recurring ? 'subscription' : 'payment',
       'line_items[0][quantity]': '1',
-      'line_items[0][price_data][currency]': currency,
-      'line_items[0][price_data][unit_amount]': String(amount),
+      'line_items[0][price_data][currency]': order.currency,
+      'line_items[0][price_data][unit_amount]': String(order.amount),
       'line_items[0][price_data][product_data][name]': `HNMO · ${item.name.en}`,
       'metadata[hnmo_order]': order.id,
       client_reference_id: order.id,
       success_url: back('paid'),
       cancel_url: back('cancelled'),
     });
+    // A folders order keeps its place 30 minutes: its payment page ends then too (Stripe's shortest time).
+    if (order.heldFolders) fields.set('expires_at', String(Math.floor((Date.parse(order.at) + HOLD_MS.stripe) / 1000) + 5));
     if (recurring) {
       fields.set('line_items[0][price_data][recurring][interval]', item.billing);
       fields.set('subscription_data[metadata][hnmo_order]', order.id);
@@ -515,49 +833,86 @@ export async function startCheckout(store: Store, input: CheckoutInput, send: ty
     }
     const result = await send('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST',
-      headers: { Authorization: 'Bearer ' + stripe!.apiKey, 'Idempotency-Key': order.id, 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: { Authorization: 'Bearer ' + stripe.apiKey, 'Idempotency-Key': order.id, 'Content-Type': 'application/x-www-form-urlencoded' },
       body: fields,
       signal: AbortSignal.timeout(10_000),
     });
-    if (!result.ok) throw new ShopError('checkout', 502);
+    if (!result.ok) return reject(result.status);
     const data = await result.json() as { id?: string; url?: string; livemode?: boolean };
     const url = data.url ? new URL(data.url) : null;
     if (!url || url.origin !== 'https://checkout.stripe.com' || url.username || url.password
-      || data.livemode !== stripe!.live || !/^cs_(test|live)_[A-Za-z0-9]+$/.test(data.id ?? '')) throw new ShopError('checkout', 502);
-    order.sessionId = data.id;
-    await saveOrder(store, order);
+      || data.livemode !== stripe.live || !/^cs_(test|live)_[A-Za-z0-9]+$/.test(data.id ?? '')) throw new ShopError('checkout', 502);
+    const known = (await readOrder(store, order.id))?.sessionId;
+    if (known && known !== data.id) throw new ShopError('checkout', 502);
+    await keep({ sessionId: data.id, checkoutUrl: url.href });
     await store.set(refKey('session', data.id!), order.id);
-    return { url: url.href, order: order.id };
+    return url.href;
   }
 
-  // PayOS: a positive whole order code (up to 15 digits) of the time and a random part, kept to find the order.
-  const orderCode = Number(`${now.getTime() % 1_000_000_000}${randomBytes(2).readUInt16BE() % 1000}`.padEnd(12, '0').slice(0, 12));
+  // PayOS
+  const payos = await payosFor(store, env);
+  if (!payos) throw new ShopError('offline', 503);
+  const orderCode = order.orderCode!;
+  const headers = { 'x-client-id': payos.clientId, 'x-api-key': payos.apiKey, 'Content-Type': 'application/json' };
+  if (order.linkAsked) {
+    // An earlier try may have reached PayOS without an answer: look for the payment request by the saved order code.
+    const found = await send(`https://api-merchant.payos.vn/v2/payment-requests/${orderCode}`, { headers, signal: AbortSignal.timeout(10_000) });
+    if (found.ok) {
+      const info = await found.json() as { code?: string; data?: { id?: string; orderCode?: number; amount?: number; status?: string } };
+      if (info.code === '00' && info.data?.orderCode === orderCode) {
+        if (info.data.amount !== order.amount || info.data.status !== 'PENDING' || !/^[A-Za-z0-9]{16,64}$/.test(info.data.id ?? '')) throw new ShopError('checkout-closed', 409);
+        const address = `https://pay.payos.vn/web/${info.data.id}`;
+        await keep({ checkoutUrl: address });
+        return address;
+      }
+    }
+  }
+  await keep({ linkAsked: true });
   const description = `HNMO${String(orderCode).slice(-5)}`;
-  const signed = { amount, cancelUrl: back('cancelled'), description, orderCode, returnUrl: back('paid') };
+  const signed = { amount: order.amount, cancelUrl: back('cancelled'), description, orderCode, returnUrl: back('paid') };
   const result = await send('https://api-merchant.payos.vn/v2/payment-requests', {
     method: 'POST',
-    headers: { 'x-client-id': payos!.clientId, 'x-api-key': payos!.apiKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...signed, items: [{ name: `HNMO ${item.id}`.slice(0, 25), quantity: 1, price: amount }], signature: payosSignature(signed, payos!.checksumKey) }),
+    headers,
+    body: JSON.stringify({ ...signed, items: [{ name: `HNMO ${item.id}`.slice(0, 25), quantity: 1, price: order.amount }], signature: payosSignature(signed, payos.checksumKey) }),
     signal: AbortSignal.timeout(10_000),
   });
-  if (!result.ok) throw new ShopError('checkout', 502);
+  if (!result.ok) return reject(result.status);
   const answer = await result.json() as { code?: string; data?: { checkoutUrl?: string; orderCode?: number; amount?: number } };
   const url = answer.data?.checkoutUrl ? new URL(answer.data.checkoutUrl) : null;
   if (answer.code !== '00' || !url || url.protocol !== 'https:' || !/(^|\.)payos\.vn$/.test(url.hostname)
-    || answer.data?.orderCode !== orderCode || answer.data?.amount !== amount) throw new ShopError('checkout', 502);
-  order.orderCode = orderCode;
-  await saveOrder(store, order);
-  await store.set(refKey('payos', orderCode), order.id);
-  return { url: url.href, order: order.id };
+    || answer.data?.orderCode !== orderCode || answer.data?.amount !== order.amount) throw new ShopError('checkout', 502);
+  await keep({ checkoutUrl: url.href });
+  return url.href;
 }
 
-/** Seconds until a server should ask /api/licence again: soon while its order is being paid, else every 6 hours. */
-export async function retryAfterSeconds(store: Store, request: RequestRecord, now = new Date()): Promise<number> {
+export interface PollInfo { retryAfterSeconds?: number; order?: { id: string; status: string; licence?: string; revision?: number } }
+
+/**
+ * What a server's poll of /api/licence also learns: the order of its request (a neutral status, never the reason of a
+ * review) with the licence and revision it issued, and when to ask again (soon while an order is being paid).
+ */
+export async function pollInfo(store: Store, request: RequestRecord, now = new Date()): Promise<PollInfo> {
   const order = await orderByRef(store, 'request', request.id);
-  const age = order ? now.getTime() - Date.parse(order.at) : Infinity;
-  // A transfer is confirmed by hand and may take hours: once an hour keeps the calls few.
-  if (order?.status === 'awaiting-transfer' && age < TRANSFER_DAYS * DAY) return 3600;
-  return order && (order.status === 'pending' || order.status === 'paid') && age < 30 * 60 * 1000 ? 30 : 21_600;
+  if (!order) return request.status === 'open' ? { retryAfterSeconds: 21_600 } : {};
+  const age = now.getTime() - Date.parse(order.at);
+  const waiting = order.status === 'pending' || order.status === 'awaiting-transfer' || order.status === 'paid';
+  let retryAfterSeconds: number | undefined;
+  if (order.status === 'awaiting-transfer' && age < TRANSFER_DAYS * DAY) retryAfterSeconds = 3600;
+  else if ((order.status === 'pending' || order.status === 'paid') && age < 30 * 60 * 1000) retryAfterSeconds = 30;
+  else if (order.status === 'paid-needs-review') retryAfterSeconds = 600;
+  else if (request.status === 'open') retryAfterSeconds = 21_600;
+  const recent = waiting || order.status === 'paid-needs-review' || age < 2 * DAY;
+  let revision: number | undefined;
+  if (order.status === 'issued' && order.licenceId) revision = ((await readLicence(store, order.licenceId))?.revision) ?? undefined;
+  return {
+    ...(retryAfterSeconds ? { retryAfterSeconds } : {}),
+    ...(recent ? { order: { id: order.id, status: order.status === 'paid-needs-review' ? 'needs-review' : order.status, ...(order.status === 'issued' && order.licenceId ? { licence: order.licenceId, ...(revision ? { revision } : {}) } : {}) } } : {}),
+  };
+}
+
+/** Seconds until a server should ask /api/licence again (kept for callers that only need that). */
+export async function retryAfterSeconds(store: Store, request: RequestRecord, now = new Date()): Promise<number> {
+  return (await pollInfo(store, request, now)).retryAfterSeconds ?? 21_600;
 }
 
 // ---------- licences ----------
@@ -566,7 +921,7 @@ export async function retryAfterSeconds(store: Store, request: RequestRecord, no
 export async function activeLicence(store: Store, machine: string, today = sydneyDay()): Promise<ShopLicenceRecord | null> {
   const id = await store.get(`machine-licences/${machine}`);
   if (typeof id !== 'string') return null;
-  const record = (await store.get(`licences/${id}`, { type: 'json' })) as ShopLicenceRecord | null;
+  const record = await currentBase(store, id);
   if (!record || record.revoked || (record.expires && record.expires < today)) return null;
   return record;
 }
@@ -576,106 +931,388 @@ const addDays = (day: string, days: number) => new Date(Date.parse(day + 'T00:00
 async function signingKey(store: Store) {
   let key = await licenceKey(store);
   if (!key) {
-    key = makeLicenceKey();
-    await store.setJSON('keys/licence', key);
+    // Two workers may both find none: the first write wins and both use it.
+    const made = makeLicenceKey();
+    const saved = await store.setJSON('keys/licence', made, { onlyIfNew: true });
+    key = saved.modified === false ? await licenceKey(store) : made;
   }
-  return privatePem(key);
+  return privatePem(key!);
 }
 
-/** Signs a licence, keeps it, and hands it to the computer's request (its next /api/licence poll gets it). */
-type Fields = Omit<LicenceBody, 'issued' | 'folders'> & { seasons: Season[]; package: string; bonusPlayers?: number; bonusFolders?: number };
+const newLicenceId = (now: Date, order?: string) => `L-${sydneyDay(now)}-${(order ?? randomUUID()).replaceAll('-', '').slice(0, 6)}`;
 
-async function sign(store: Store, fields: Fields, request: RequestRecord | null, now: Date): Promise<ShopLicenceRecord> {
-  const { seasons, package: packageId, bonusPlayers, bonusFolders, ...body } = fields;
-  const licence: LicenceBody & { seasons: Season[] } = { ...body, issued: now.toISOString(), seasons, ...(bonusFolders ? { folders: clampFolders(1 + bonusFolders) } : {}) };
-  const file = signLicence(licence as LicenceBody, await signingKey(store));
-  const previous = (await store.get(`licences/${licence.id}`, { type: 'json' })) as ShopLicenceRecord | null;
-  const record: ShopLicenceRecord = {
-    ...licence, requestId: request?.id ?? previous?.requestId ?? null, revoked: null, file, seasons, package: packageId,
-    ...(bonusPlayers ? { bonusPlayers } : {}),
-    ...(bonusFolders ? { bonusFolders: clampFolders(1 + bonusFolders) - 1 } : {}),
-    ...(previous?.manyComputers ? { manyComputers: true } : {}),
-  };
-  await store.setJSON(`licences/${licence.id}`, record);
-  if (licence.machine) await store.set(`machine-licences/${licence.machine}`, licence.id);
-  if (request) {
-    await store.setJSON(`requests/${request.id}`, { ...request, status: 'issued', licenceId: licence.id, licence: file, decidedAt: now.toISOString() });
-  }
-  return record;
+interface EffectContext { store: Store; order: ShopOrder; request: RequestRecord | null; now: Date; pem: string; renewal: boolean }
+
+/** Why an existing licence can no longer take a paid change, or null when it can. */
+function unfit(base: ShopLicenceRecord | null, order: ShopOrder, today: string): ReviewReason | null {
+  if (!base) return 'licence-missing';
+  if (base.revoked) return 'licence-revoked';
+  if (base.expires && base.expires < today) return 'licence-expired';
+  if (base.machine !== order.machine) return 'machine-moved';
+  return null;
 }
 
-const newLicenceId = (now: Date) => `L-${sydneyDay(now)}-${randomUUID().slice(0, 6)}`;
-
-async function readRequest(store: Store, id: string): Promise<RequestRecord | null> {
-  return (await store.get(`requests/${id}`, { type: 'json' })) as RequestRecord | null;
+async function deliveryFor(ctx: EffectContext, machine: string): Promise<Ledger['deliver']> {
+  const open = (await listJson<RequestRecord>(ctx.store, 'requests/')).filter(r => r.machine === machine && r.status === 'open').sort((a, b) => b.at.localeCompare(a.at))[0] ?? null;
+  return open ? { request: open.id, pending: null } : { request: null, pending: machine };
 }
 
-/** Applies a paid order: a plan starts or extends the computer's licence, an add-on changes it. Once per order. */
-export async function issueOrder(store: Store, order: ShopOrder, now = new Date(), renewal = false): Promise<ShopLicenceRecord | null> {
-  const request = await readRequest(store, order.request);
-  const today = sydneyDay(now);
-  const current = await activeLicence(store, order.machine, today);
+/** The change one paid order (or renewal invoice) makes to the licence it targets; a review reason when it no longer fits. */
+async function orderOutcome(ctx: EffectContext, base: ShopLicenceRecord | null, ledger: Ledger, rev: number): Promise<Outcome> {
+  const { order, now, pem, renewal } = ctx;
   const item = order.package;
-  const licensee = current?.licensee ?? (request?.name || 'HNMO host');
-  let record: ShopLicenceRecord | null = null;
+  const today = sydneyDay(now);
+  const fresh = !renewal && order.newLicence === order.targetLicence && item.kind === 'plan';
+  const deliver = { request: ctx.request ? order.request : null, pending: null };
+  const licensee = base?.licensee ?? (ctx.request?.name || 'HNMO host');
+  if (fresh) {
+    if (base) return { review: 'licence-changed' };
+    const lifetime = item.durationDays === null;
+    return { deliver, record: buildRecord({
+      licensee, id: order.targetLicence, machine: order.machine, maxPlayers: item.maxPlayers ?? 1, seasons: item.seasons, package: item.id,
+      expires: lifetime ? null : addDays(today, item.durationDays!),
+    }, order.request, null, now, rev, pem) };
+  }
+  const why = unfit(base, order, today);
+  if (why || !base) return { review: why ?? 'licence-missing' };
 
-  const bonus = current?.bonusPlayers ?? 0;
-  const folders = current?.bonusFolders ?? 0;
-  const base = current ? current.maxPlayers - bonus : 0;
-  const seasons = current?.seasons ?? ['s6'];
+  const bonus = base.bonusPlayers ?? 0;
+  const bonusFolders = foldersOf(base) - 1;
+  const basePlayers = base.maxPlayers - bonus;
+  const seasons = base.seasons ?? ['s6'];
+  const same = { licensee, id: base.id, machine: order.machine, expires: base.expires, package: base.package ?? item.id };
+  const make = (fields: Fields) => buildRecord(fields, order.request, base, now, rev, pem);
   if (item.kind === 'plan' || item.kind === 'trial') {
-    // A plan bought again (or its renewal invoice) extends from the current end; the plan's players and Seasons apply,
-    // except that a renewal keeps what an upgrade gave.
-    const from = current?.expires && current.expires >= today ? current.expires : today;
-    const lifetime = item.durationDays === null || (current !== null && current.expires === null);
-    const players = renewal && current ? base : item.maxPlayers ?? 1;
-    record = await sign(store, {
-      licensee, id: current?.id ?? newLicenceId(now), machine: order.machine,
-      maxPlayers: players + bonus, expires: lifetime ? null : addDays(from, item.durationDays!),
-      seasons: renewal && current ? seasons : item.seasons, package: item.id, bonusPlayers: bonus, bonusFolders: folders,
-    }, request, now);
-  } else if (current) {
-    const same = { licensee, id: current.id, machine: order.machine, expires: current.expires, package: current.package ?? item.id };
-    if (item.addon === 'players') {
-      const more = bonus + (item.addPlayers ?? 0);
-      record = await sign(store, { ...same, maxPlayers: base + more, seasons, bonusPlayers: more, bonusFolders: folders }, request, now);
-    } else if (item.addon === 'folders') {
-      record = await sign(store, { ...same, maxPlayers: current.maxPlayers, seasons, bonusPlayers: bonus, bonusFolders: Math.min(49, folders + (item.addFolders ?? 1)) }, request, now);
-    } else if (item.addon === 'upgrade') {
-      const target = (await readCatalogue(store)).find(p => p.id === item.upgradeTo);
-      record = await sign(store, { ...same, maxPlayers: Math.max(base, target?.maxPlayers ?? base) + bonus, seasons: target?.seasons ?? seasons, package: target?.id ?? same.package, bonusPlayers: bonus, bonusFolders: folders }, request, now);
-    } else if (item.addon === 'move' && order.toMachine) {
-      await store.setJSON(`licences/${current.id}`, { ...current, revoked: now.toISOString(), revokedReason: `moved to ${order.toMachine}` });
-      await store.delete(`machine-licences/${order.machine}`);
-      record = await deliverToMachine(store, order.toMachine, { ...same, id: newLicenceId(now), machine: order.toMachine, maxPlayers: current.maxPlayers, seasons, bonusPlayers: bonus, bonusFolders: folders }, now);
-    } else if (item.addon === 'second-machine' && order.toMachine) {
-      record = await deliverToMachine(store, order.toMachine, { ...same, id: newLicenceId(now), machine: order.toMachine, maxPlayers: item.maxPlayers ?? 20, seasons, package: item.id }, now);
+    // A plan bought again (or its renewal invoice) extends from the current end; a renewal keeps what an upgrade gave.
+    const from = base.expires && base.expires >= today ? base.expires : today;
+    const lifetime = item.durationDays === null || base.expires === null;
+    return { deliver, record: make({
+      ...same, maxPlayers: (renewal ? basePlayers : item.maxPlayers ?? 1) + bonus, expires: lifetime ? null : addDays(from, item.durationDays!),
+      seasons: renewal ? seasons : item.seasons, package: item.id, bonusPlayers: bonus, bonusFolders,
+    }) };
+  }
+  if (item.addon === 'players') {
+    const more = bonus + (item.addPlayers ?? 0);
+    return { deliver, record: make({ ...same, maxPlayers: basePlayers + more, seasons, bonusPlayers: more, bonusFolders }) };
+  }
+  if (item.addon === 'folders') {
+    const asked = item.addFolders ?? 0;
+    if (!Number.isInteger(asked) || asked < 1) return { review: 'bad-package' };
+    // Money that came after the place was given up is for the owner to decide (late-money policy is not set).
+    if (order.paidAt && Date.parse(order.paidAt) > Date.parse(order.at) + lifeMs(order)) return { review: 'hold-lost' };
+    if (foldersOf(base) + asked + heldBy(aliveHolds(ledger.holds, now), order.id) > MAX_FOLDERS) return { review: 'no-capacity' };
+    return { deliver, dropHold: order.id, record: make({ ...same, maxPlayers: base.maxPlayers, seasons, bonusPlayers: bonus, bonusFolders: bonusFolders + asked }) };
+  }
+  if (item.addon === 'upgrade') {
+    const target = (await readCatalogue(ctx.store)).find(p => p.id === item.upgradeTo);
+    return { deliver, record: make({ ...same, maxPlayers: Math.max(basePlayers, target?.maxPlayers ?? basePlayers) + bonus, seasons: target?.seasons ?? seasons, package: target?.id ?? same.package, bonusPlayers: bonus, bonusFolders }) };
+  }
+  return { review: 'bad-package' };
+}
+
+/** Applies one paid change (key = the order, or the invoice of a renewal) to its licence; moves and second computers touch two. */
+async function runEffect(store: Store, order: ShopOrder, key: string, renewal: boolean, now: Date): Promise<{ record: ShopLicenceRecord | null } | { review: ReviewReason }> {
+  const request = await readRequest(store, order.request);
+  const ctx: EffectContext = { store, order, request, now, pem: await signingKey(store), renewal };
+  const item = order.package;
+  const target = (renewal ? order.licenceId : undefined) ?? order.targetLicence;
+
+  if ((item.addon === 'move' || item.addon === 'second-machine') && order.toMachine && order.newLicence) {
+    const toMachine = order.toMachine;
+    const pointer = await store.get(`machine-licences/${order.machine}`, { type: 'text' });
+    if (typeof pointer === 'string' && pointer !== target) return { review: 'licence-changed' };
+    const fromOld = async (snapshot: NonNullable<Effect['snapshot']>): Promise<Applied> => commitEffect(store, order.newLicence!, key, now, async (base, _ledger, rev) => {
+      if (base) return { review: 'licence-changed' };
+      const fields: Fields = item.addon === 'move'
+        ? { licensee: snapshot.licensee, id: order.newLicence!, machine: toMachine, maxPlayers: snapshot.maxPlayers, expires: snapshot.expires, seasons: snapshot.seasons, package: snapshot.package, bonusPlayers: snapshot.bonusPlayers, bonusFolders: snapshot.bonusFolders }
+        : { licensee: snapshot.licensee, id: order.newLicence!, machine: toMachine, maxPlayers: item.maxPlayers ?? 20, expires: snapshot.expires, seasons: snapshot.seasons, package: item.id };
+      const deliver = await deliveryFor(ctx, toMachine);
+      return { deliver, record: buildRecord(fields, deliver?.request ?? null, null, now, rev, pem(ctx)) };
+    });
+    let snapshot: Effect['snapshot'];
+    if (item.addon === 'move') {
+      // The old licence is withdrawn first, in the same write that keeps what the new one is made of.
+      const left = await commitEffect(store, target, `${key}:source`, now, async base => {
+        const why = unfit(base, order, sydneyDay(now));
+        if (why || !base) return { review: why ?? 'licence-missing' };
+        return {
+          dropMachine: order.machine,
+          snapshot: { licensee: base.licensee, maxPlayers: base.maxPlayers, seasons: base.seasons ?? ['s6'], expires: base.expires, package: base.package ?? item.id, bonusPlayers: base.bonusPlayers ?? 0, bonusFolders: foldersOf(base) - 1 },
+          record: { ...base, revoked: now.toISOString(), revokedReason: `moved to ${toMachine}` },
+        };
+      });
+      if (left.state === 'review') return { review: left.reason };
+      if (left.state === 'noop') return { review: 'licence-missing' };
+      snapshot = left.effect.snapshot;
+    } else {
+      const base = await currentBase(store, target);
+      const why = unfit(base, order, sydneyDay(now));
+      if (why || !base) return { review: why ?? 'licence-missing' };
+      snapshot = { licensee: base.licensee, maxPlayers: base.maxPlayers, seasons: base.seasons ?? ['s6'], expires: base.expires, package: base.package ?? item.id, bonusPlayers: 0, bonusFolders: 0 };
     }
+    if (!snapshot) return { review: 'licence-missing' };
+    const done = await fromOld(snapshot);
+    return done.state === 'review' ? { review: done.reason } : { record: done.state === 'noop' ? null : done.record };
   }
 
-  order.status = record ? 'issued' : 'failed';
-  order.issuedAt = now.toISOString();
-  if (record) order.licenceId = record.id;
-  else order.note = 'no active licence to change';
-  await saveOrder(store, order);
-  return record;
+  if (!renewal && order.newLicence === order.targetLicence) {
+    // A new licence: the computer must not have got another one since the checkout.
+    const now2 = await activeLicence(store, order.machine, sydneyDay(now));
+    if (now2 && now2.id !== target) return { review: 'licence-changed' };
+  }
+  if (!(!renewal && order.newLicence === order.targetLicence)) {
+    // The computer must still use the licence the order was made for (a move or a new licence since then changes the id).
+    const pointer = await store.get(`machine-licences/${order.machine}`, { type: 'text' });
+    if (typeof pointer === 'string' && pointer !== target) return { review: 'licence-changed' };
+  }
+  const done = await commitEffect(store, target, key, now, (base, ledger, rev) => orderOutcome(ctx, base, ledger, rev));
+  if (done.state === 'review') return { review: done.reason };
+  return { record: done.state === 'noop' ? null : done.record };
+}
+const pem = (ctx: EffectContext) => ctx.pem;
+
+type Paid = { kind: 'purchase' | 'invoice'; ref: string; amount: number; currency: Currency; source: Provider };
+
+/**
+ * Writes the receipt of a payment (the order is paid from now on) before anything is acknowledged. The same receipt twice
+ * changes nothing. Money for an order that is cancelled, ended or refunded keeps the order and its receipt and goes to review.
+ */
+async function recordPaid(store: Store, orderId: string, paid: Paid, now: Date, hint?: ReviewReason): Promise<ShopOrder | null> {
+  const at = now.toISOString();
+  const { order } = await updateOrder(store, orderId, o => {
+    if (o.receipts?.some(r => r.kind === paid.kind && r.ref === paid.ref)) return null;
+    const receipts = [...(o.receipts ?? []), { ...paid, at }].slice(-20);
+    const review = (reason: ReviewReason): Review[] => [...(o.reviews ?? []), { reason, at, ref: paid.ref }].slice(-10);
+    if (paid.kind === 'invoice') return { ...o, receipts };
+    if (o.status === 'pending' || o.status === 'awaiting-transfer') {
+      return hint ? { ...o, receipts, status: 'paid-needs-review', paidAt: at, reviews: review(hint) } : { ...o, receipts, status: 'paid', paidAt: at };
+    }
+    if (o.status === 'cancelled' || o.status === 'expired' || o.status === 'failed') {
+      return { ...o, receipts, status: 'paid-needs-review', paidAt: at, reviews: review(o.status === 'cancelled' ? 'late-after-cancelled' : o.status === 'expired' ? 'late-after-expired' : 'late-after-failed') };
+    }
+    if (o.status === 'refunded') return { ...o, receipts, reviews: review('paid-after-refund') };
+    return { ...o, receipts, reviews: review('duplicate-payment') };
+  });
+  return order;
 }
 
-/** A licence for another computer: given to its open request now, or kept for its next request. */
-async function deliverToMachine(store: Store, machine: string, fields: Fields, now: Date): Promise<ShopLicenceRecord> {
-  const open = (await listJson<RequestRecord>(store, 'requests/')).filter(r => r.machine === machine && r.status === 'open').sort((a, b) => b.at.localeCompare(a.at))[0] ?? null;
-  const record = await sign(store, fields, open, now);
-  if (!open) await store.set(`pending-licences/${machine}`, record.id);
-  return record;
+/** Issues what a paid order bought, or moves it to review when the licence no longer fits. Safe to repeat. */
+async function settlePurchase(store: Store, orderId: string, now: Date): Promise<ShopOrder | null> {
+  const order = await readOrder(store, orderId);
+  if (!order || order.status !== 'paid') return order;
+  const outcome = await runEffect(store, order, `order:${order.id}`, false, now);
+  if ('review' in outcome) {
+    const saved = await updateOrder(store, order.id, o => o.status === 'paid'
+      ? { ...o, status: 'paid-needs-review', reviews: [...(o.reviews ?? []), { reason: outcome.review, at: now.toISOString() }].slice(-10) } : null);
+    return saved.order;
+  }
+  const saved = await updateOrder(store, order.id, o => o.status === 'paid'
+    ? { ...o, status: 'issued', issuedAt: now.toISOString(), ...(outcome.record ? { licenceId: outcome.record.id } : {}) } : null);
+  // A refund that came in between: the licence just issued is withdrawn again.
+  if (saved.order?.status === 'refunded') await revokeLicence(store, saved.order.licenceId ?? outcome.record?.id, 'refunded', `revoke:${order.id}`, now);
+  return saved.order;
 }
+
+/** Applies a paid order to its licence directly (for tools and tests); gives the licence, or null when it went to review. */
+export async function issueOrder(store: Store, order: ShopOrder, now = new Date(), renewal = false): Promise<ShopLicenceRecord | null> {
+  const outcome = await runEffect(store, order, `${renewal ? 'invoice' : 'order'}:${order.id}`, renewal, now);
+  if ('review' in outcome || !outcome.record) {
+    order.status = 'paid-needs-review';
+    order.reviews = [...(order.reviews ?? []), { reason: 'review' in outcome ? outcome.review : 'licence-missing', at: now.toISOString() }];
+    await store.setJSON(orderKey(order.id), order);
+    return null;
+  }
+  order.status = 'issued';
+  order.issuedAt = now.toISOString();
+  order.licenceId = outcome.record.id;
+  await store.setJSON(orderKey(order.id), order);
+  return outcome.record;
+}
+
+/** One renewal invoice of a subscription: extends the licence once (the marker is the invoice id). */
+async function settleInvoice(store: Store, orderId: string, invoiceId: string, now: Date): Promise<void> {
+  const order = await readOrder(store, orderId);
+  if (!order) return;
+  const outcome = await runEffect(store, order, `invoice:${invoiceId}`, true, now);
+  if ('review' in outcome) {
+    await updateOrder(store, order.id, o => ({ ...o, reviews: [...(o.reviews ?? []), { reason: outcome.review, at: now.toISOString(), ref: invoiceId }].slice(-10) }));
+  } else {
+    await updateOrder(store, order.id, o => ({ ...o, lastRenewalAt: now.toISOString() }));
+  }
+}
+
+/** The licence the order's package withdrew (a refund or a dispute): once; the open decision is what that does to a base licence. */
+async function withdraw(store: Store, order: ShopOrder, reason: string, now: Date): Promise<void> {
+  // The withdrawal first: if this stops half-way, the repeated event finishes it.
+  await revokeLicence(store, order.licenceId, reason, `revoke:${order.id}`, now);
+  await releaseHold(store, order.heldFolders ? order.targetLicence : undefined, order.id);
+  await updateOrder(store, order.id, o => o.status === 'refunded' ? null : { ...o, status: 'refunded', refundedAt: now.toISOString(), note: reason });
+}
+
+type StripeObject = {
+  id?: string; object?: string; metadata?: Record<string, string>; client_reference_id?: string; currency?: string;
+  amount_total?: number; amount_paid?: number; payment_status?: string; payment_intent?: string | null;
+  subscription?: string | null; billing_reason?: string; mode?: string;
+};
+
+const refundSeen = (intent: string) => `shop-events/refund-${intent}`;
+
+async function guarded<T extends string>(work: () => Promise<T>): Promise<T | 'retry'> {
+  try {
+    return await work();
+  } catch {
+    // A storage problem: nothing is acknowledged, the provider sends it again and every step is safe to repeat.
+    return 'retry';
+  }
+}
+
+/**
+ * A verified Stripe event: issue on a paid checkout, extend on a renewal invoice, withdraw on a refund or dispute.
+ * The receipt is saved before 'applied' is returned; 'retry' (storage problem, or the purchase not applied yet) is answered
+ * with an error so Stripe sends the event again.
+ */
+export async function applyStripeEvent(store: Store, event: unknown, settings: StripeSettings, now = new Date()): Promise<'applied' | 'ignored' | 'retry'> {
+  if (!event || typeof event !== 'object') return 'ignored';
+  const e = event as { id?: string; type?: string; livemode?: boolean; data?: { object?: StripeObject } };
+  if (typeof e.id !== 'string' || !/^evt_[A-Za-z0-9]+$/.test(e.id) || e.livemode !== settings.live) return 'ignored';
+  const object = e.data?.object;
+  if (!object) return 'ignored';
+
+  if (e.type === 'checkout.session.completed' || e.type === 'checkout.session.async_payment_succeeded') {
+    return guarded(async () => {
+      const order = await readOrder(store, object.metadata?.hnmo_order ?? object.client_reference_id);
+      if (!order || order.provider !== 'stripe') return 'ignored';
+      if (typeof object.id !== 'string' || !/^cs_(test|live)_[A-Za-z0-9]+$/.test(object.id)) return 'ignored';
+      if ((order.sessionId && order.sessionId !== object.id) || order.currency !== object.currency || order.amount !== object.amount_total
+        || (object.payment_status !== 'paid' && object.payment_status !== 'no_payment_required')) return 'ignored';
+      // The event may come before our checkout call returned: the signed event itself names the order, so its session is adopted.
+      if (!order.sessionId) {
+        await updateOrder(store, order.id, o => o.sessionId ? null : { ...o, sessionId: object.id });
+        await store.set(refKey('session', object.id), order.id);
+      }
+      const intent = typeof object.payment_intent === 'string' ? object.payment_intent : null;
+      const hint: ReviewReason | undefined = intent && await store.get(refundSeen(intent)) ? 'refunded-before-paid' : undefined;
+      await recordPaid(store, order.id, { kind: 'purchase', ref: object.id, amount: order.amount, currency: order.currency, source: 'stripe' }, now, hint);
+      if (intent) {
+        await updateOrder(store, order.id, o => o.paymentIntent === intent ? null : { ...o, paymentIntent: intent });
+        await store.set(refKey('intent', intent), order.id);
+      }
+      if (typeof object.subscription === 'string') {
+        await updateOrder(store, order.id, o => o.subscriptionId === object.subscription ? null : { ...o, subscriptionId: object.subscription as string });
+        await store.set(refKey('subscription', object.subscription), order.id);
+      }
+      await settlePurchase(store, order.id, now);
+      return 'applied';
+    });
+  }
+
+  if (e.type === 'invoice.paid') {
+    if (typeof object.subscription !== 'string' || object.billing_reason === 'subscription_create') return 'ignored';
+    const invoice = typeof object.id === 'string' && /^in_[A-Za-z0-9_]+$/.test(object.id) ? object.id : null;
+    return guarded(async () => {
+      const order = await orderByRef(store, 'subscription', object.subscription as string);
+      if (!order || order.provider !== 'stripe' || !invoice) return 'ignored';
+      if (object.currency !== order.currency || object.amount_paid !== order.amount) return 'ignored';
+      // The first payment must be applied before a renewal makes sense.
+      if (order.status === 'pending' || order.status === 'paid') return 'retry';
+      await recordPaid(store, order.id, { kind: 'invoice', ref: invoice, amount: order.amount, currency: order.currency, source: 'stripe' }, now);
+      if (typeof object.payment_intent === 'string') await store.set(refKey('intent', object.payment_intent), order.id);
+      if (order.status === 'issued') await settleInvoice(store, order.id, invoice, now);
+      else await updateOrder(store, order.id, o => ({ ...o, reviews: [...(o.reviews ?? []), { reason: 'renewal-while-review' as const, at: now.toISOString(), ref: invoice }].slice(-10) }));
+      return 'applied';
+    });
+  }
+
+  if (e.type === 'charge.refunded' || e.type === 'charge.dispute.created') {
+    if (typeof object.payment_intent !== 'string') return 'ignored';
+    const intent = object.payment_intent;
+    return guarded(async () => {
+      const order = await orderByRef(store, 'intent', intent);
+      if (!order) {
+        // Before its payment was seen: remembered, so the payment arriving later is not issued.
+        await store.set(refundSeen(intent), now.toISOString());
+        return 'ignored';
+      }
+      await withdraw(store, order, e.type === 'charge.refunded' ? 'refunded' : 'payment disputed', now);
+      return 'applied';
+    });
+  }
+  return 'ignored';
+}
+
+/** A PayOS webhook: verified by its signature; code '00' for the right order code and amount records the payment and issues once. */
+export async function applyPayosWebhook(store: Store, body: unknown, settings: PayosSettings, now = new Date()): Promise<'applied' | 'ignored' | 'invalid' | 'retry'> {
+  if (!body || typeof body !== 'object') return 'invalid';
+  const hook = body as { code?: string; success?: boolean; data?: Record<string, unknown>; signature?: unknown };
+  if (!hook.data || typeof hook.data !== 'object' || !authenticPayos(hook.data, hook.signature, settings.checksumKey)) return 'invalid';
+  const orderCode = hook.data.orderCode;
+  if (!Number.isInteger(orderCode)) return 'ignored';
+  return guarded(async () => {
+    const order = await orderByRef(store, 'payos', orderCode as number);
+    if (!order || order.provider !== 'payos' || order.orderCode !== orderCode) return 'ignored';
+    if (hook.code !== '00' || hook.data!.code !== '00' || hook.data!.amount !== order.amount) return 'ignored';
+    if (hook.data!.currency !== undefined && hook.data!.currency !== 'VND') return 'ignored';
+    await recordPaid(store, order.id, { kind: 'purchase', ref: `payos-${orderCode}`, amount: order.amount, currency: order.currency, source: 'payos' }, now);
+    await settlePurchase(store, order.id, now);
+    return 'applied';
+  });
+}
+
+/** An order left unpaid for its hold's lifetime ends (its place is given back); gives whether it did. */
+async function expireIfOld(store: Store, order: ShopOrder, now: Date): Promise<boolean> {
+  if ((order.status !== 'awaiting-transfer' && order.status !== 'pending') || isLive(order, now)) return false;
+  const saved = await updateOrder(store, order.id, o => (o.status === 'awaiting-transfer' || o.status === 'pending') && !isLive(o, now) ? { ...o, status: 'expired' } : null);
+  if (saved.order) Object.assign(order, saved.order);
+  if (saved.changed) await releaseHold(store, order.heldFolders ? order.targetLicence : undefined, order.id);
+  return saved.changed;
+}
+
+export interface Statement { amount?: unknown; note?: unknown }
+
+/**
+ * The owner saw the transfer on the statement: recorded like a webhook's payment. A statement that does not match the
+ * order's amount and note changes nothing. A transfer for an order that ended goes to review with its receipt.
+ */
+export async function markTransferPaid(store: Store, id: unknown, now = new Date(), statement: Statement = {}): Promise<ShopOrder> {
+  const order = await readOrder(store, id);
+  if (!order || order.provider !== 'bank') throw new ShopError('unknown order', 404);
+  if ((statement.amount !== undefined && statement.amount !== order.amount) || (statement.note !== undefined && statement.note !== order.transferCode)) throw new ShopError('statement mismatch', 409);
+  if (order.status === 'issued' || order.status === 'refunded' || order.status === 'paid-needs-review') throw new ShopError(order.status === 'paid-needs-review' ? 'needs review' : 'not waiting', 409);
+  await expireIfOld(store, order, now);
+  const latest = (await readOrder(store, order.id))!;
+  if (latest.status === 'paid') {
+    // Paid but not issued (the issue broke off): the second click finishes it.
+    return (await settlePurchase(store, order.id, now)) ?? latest;
+  }
+  if (latest.status !== 'awaiting-transfer' && latest.status !== 'expired' && latest.status !== 'cancelled') throw new ShopError('not waiting', 409);
+  await recordPaid(store, order.id, { kind: 'purchase', ref: `bank-${order.transferCode}`, amount: order.amount, currency: order.currency, source: 'bank' }, now);
+  return (await settlePurchase(store, order.id, now)) ?? (await readOrder(store, order.id))!;
+}
+
+export async function cancelTransfer(store: Store, id: unknown): Promise<ShopOrder> {
+  const order = await readOrder(store, id);
+  if (!order || order.provider !== 'bank') throw new ShopError('unknown order', 404);
+  const saved = await updateOrder(store, order.id, o => o.status === 'awaiting-transfer' ? { ...o, status: 'cancelled' } : null);
+  if (!saved.changed) throw new ShopError('not waiting', 409);
+  await releaseHold(store, order.heldFolders ? order.targetLicence : undefined, order.id);
+  return saved.order!;
+}
+
+export async function listOrders(store: Store, now = new Date()): Promise<ShopOrder[]> {
+  const orders = (await listJson<ShopOrder>(store, 'shop-orders/', 5000)).sort((a, b) => b.at.localeCompare(a.at));
+  for (const order of orders) await expireIfOld(store, order, now);
+  return orders;
+}
+
+export { amountText };
 
 /** A new request of a computer that a licence is waiting for (a move or a second machine) gets it at once. */
 export async function deliverPending(store: Store, request: RequestRecord, now = new Date()): Promise<boolean> {
   const id = await store.get(`pending-licences/${request.machine}`);
   if (typeof id !== 'string') return false;
-  const record = (await store.get(`licences/${id}`, { type: 'json' })) as ShopLicenceRecord | null;
+  const record = await readLicence(store, id);
   if (!record || record.revoked) return false;
-  await store.setJSON(`requests/${request.id}`, { ...request, status: 'issued', licenceId: record.id, licence: record.file, decidedAt: now.toISOString() });
+  await store.setJSON(`requests/${request.id}`, { ...request, status: 'issued', licenceId: record.id, licenceRevision: record.revision, licence: record.file, decidedAt: now.toISOString() });
   await store.setJSON(`licences/${record.id}`, { ...record, requestId: request.id });
   await store.delete(`pending-licences/${request.machine}`);
   return true;
@@ -687,157 +1324,19 @@ export async function startTrial(store: Store, request: RequestRecord, now = new
   if (!trial) throw new ShopError('no trial', 404);
   const machine = request.machine;
   if (await store.get(`trials/${machine}`) || await store.get(`machine-licences/${machine}`)) throw new ShopError('trial used', 409);
-  await store.setJSON(`trials/${machine}`, { at: now.toISOString(), request: request.id });
-  return sign(store, {
-    licensee: request.name || 'HNMO host', id: newLicenceId(now), machine, maxPlayers: trial.maxPlayers ?? 100,
-    expires: addDays(sydneyDay(now), trial.durationDays ?? 14), seasons: trial.seasons, package: trial.id,
-  }, request, now);
+  if ((await store.setJSON(`trials/${machine}`, { at: now.toISOString(), request: request.id }, { onlyIfNew: true })).modified === false) throw new ShopError('trial used', 409);
+  const id = newLicenceId(now);
+  const pem = await signingKey(store);
+  const done = await commitEffect(store, id, 'trial', now, async (_base, _ledger, rev) => ({
+    deliver: { request: request.id, pending: null },
+    record: buildRecord({
+      licensee: request.name || 'HNMO host', id, machine, maxPlayers: trial.maxPlayers ?? 100,
+      expires: addDays(sydneyDay(now), trial.durationDays ?? 14), seasons: trial.seasons, package: trial.id,
+    }, request.id, null, now, rev, pem),
+  }));
+  if (done.state === 'review' || done.state === 'noop' || !done.record) throw new ShopError('trial used', 409);
+  return done.record;
 }
-
-async function withdraw(store: Store, order: ShopOrder, reason: string, now: Date): Promise<void> {
-  if (order.licenceId) {
-    const record = (await store.get(`licences/${order.licenceId}`, { type: 'json' })) as ShopLicenceRecord | null;
-    if (record && !record.revoked) await store.setJSON(`licences/${record.id}`, { ...record, revoked: now.toISOString(), revokedReason: reason });
-  }
-  order.status = 'refunded';
-  order.refundedAt = now.toISOString();
-  order.note = reason;
-  await saveOrder(store, order);
-}
-
-/** Once per event id: false when it was applied before. */
-async function firstTime(store: Store, id: string, now: Date): Promise<boolean> {
-  const key = `shop-events/${id}`;
-  if (await store.get(key)) return false;
-  await store.set(key, now.toISOString());
-  return true;
-}
-
-type StripeObject = {
-  id?: string; object?: string; metadata?: Record<string, string>; client_reference_id?: string; currency?: string;
-  amount_total?: number; amount_paid?: number; payment_status?: string; payment_intent?: string | null;
-  subscription?: string | null; billing_reason?: string; mode?: string;
-};
-
-/** A verified Stripe event: issue on a paid checkout, extend on a renewal invoice, withdraw on a refund or dispute. */
-export async function applyStripeEvent(store: Store, event: unknown, settings: StripeSettings, now = new Date()): Promise<'applied' | 'ignored' | 'retry'> {
-  if (!event || typeof event !== 'object') return 'ignored';
-  const e = event as { id?: string; type?: string; livemode?: boolean; data?: { object?: StripeObject } };
-  if (typeof e.id !== 'string' || !/^evt_[A-Za-z0-9]+$/.test(e.id) || e.livemode !== settings.live) return 'ignored';
-  const object = e.data?.object;
-  if (!object) return 'ignored';
-
-  if (e.type === 'checkout.session.completed' || e.type === 'checkout.session.async_payment_succeeded') {
-    const order = await readOrder(store, object.metadata?.hnmo_order ?? object.client_reference_id);
-    if (!order || order.provider !== 'stripe') return 'ignored';
-    if (!order.sessionId) return 'retry';
-    if (order.sessionId !== object.id || order.currency !== object.currency || order.amount !== object.amount_total
-      || (object.payment_status !== 'paid' && object.payment_status !== 'no_payment_required')) return 'ignored';
-    if (await finishPaid(store, order, now)) return 'applied';
-    if (!await firstTime(store, e.id, now) || order.status !== 'pending') return 'applied';
-    order.status = 'paid';
-    order.paidAt = now.toISOString();
-    if (typeof object.payment_intent === 'string') {
-      order.paymentIntent = object.payment_intent;
-      await store.set(refKey('intent', object.payment_intent), order.id);
-    }
-    if (typeof object.subscription === 'string') {
-      order.subscriptionId = object.subscription;
-      await store.set(refKey('subscription', object.subscription), order.id);
-    }
-    await saveOrder(store, order);
-    await issueOrder(store, order, now);
-    return 'applied';
-  }
-
-  if (e.type === 'invoice.paid') {
-    if (typeof object.subscription !== 'string' || object.billing_reason === 'subscription_create') return 'ignored';
-    const order = await orderByRef(store, 'subscription', object.subscription);
-    if (!order) return 'ignored';
-    if (!await firstTime(store, e.id, now)) return 'applied';
-    if (typeof object.payment_intent === 'string') await store.set(refKey('intent', object.payment_intent), order.id);
-    await issueOrder(store, order, now, true);
-    return 'applied';
-  }
-
-  if (e.type === 'charge.refunded' || e.type === 'charge.dispute.created') {
-    if (typeof object.payment_intent !== 'string') return 'ignored';
-    const order = await orderByRef(store, 'intent', object.payment_intent);
-    if (!order) return 'ignored';
-    if (!await firstTime(store, e.id, now)) return 'applied';
-    await withdraw(store, order, e.type === 'charge.refunded' ? 'refunded' : 'payment disputed', now);
-    return 'applied';
-  }
-  return 'ignored';
-}
-
-/**
- * An order saved as paid whose licence wasn't issued (the issue failed after the save): the repeated webhook or the
- * owner's second click issues it now. Gives whether it was such an order.
- */
-async function finishPaid(store: Store, order: ShopOrder, now: Date): Promise<boolean> {
-  if (order.status !== 'paid' || order.issuedAt) return false;
-  await issueOrder(store, order, now);
-  return true;
-}
-
-/** A PayOS webhook: verified by its signature; code '00' for the right amount issues the licence once. */
-export async function applyPayosWebhook(store: Store, body: unknown, settings: PayosSettings, now = new Date()): Promise<'applied' | 'ignored' | 'invalid'> {
-  if (!body || typeof body !== 'object') return 'invalid';
-  const hook = body as { code?: string; success?: boolean; data?: Record<string, unknown>; signature?: unknown };
-  if (!hook.data || typeof hook.data !== 'object' || !authenticPayos(hook.data, hook.signature, settings.checksumKey)) return 'invalid';
-  const orderCode = hook.data.orderCode;
-  if (!Number.isInteger(orderCode)) return 'ignored';
-  const order = await orderByRef(store, 'payos', orderCode as number);
-  if (!order || order.provider !== 'payos') return 'ignored';
-  if (hook.code !== '00' || hook.data.code !== '00' || hook.data.amount !== order.amount) return 'ignored';
-  if (await finishPaid(store, order, now)) return 'applied';
-  if (!await firstTime(store, `payos-${orderCode}-${String(hook.data.reference ?? '')}`, now) || order.status !== 'pending') return 'applied';
-  order.status = 'paid';
-  order.paidAt = now.toISOString();
-  await saveOrder(store, order);
-  await issueOrder(store, order, now);
-  return 'applied';
-}
-
-/** A transfer left unpaid for TRANSFER_DAYS ends; gives whether it did (and saves it). */
-async function expireIfOld(store: Store, order: ShopOrder, now: Date): Promise<boolean> {
-  if (order.status !== 'awaiting-transfer' || now.getTime() - Date.parse(order.at) < TRANSFER_DAYS * DAY) return false;
-  order.status = 'expired';
-  await saveOrder(store, order);
-  return true;
-}
-
-/** The owner saw the transfer on the statement: the order is issued like a webhook's. */
-export async function markTransferPaid(store: Store, id: unknown, now = new Date()): Promise<ShopOrder> {
-  const order = await readOrder(store, id);
-  if (!order || order.provider !== 'bank') throw new ShopError('unknown order', 404);
-  if (await expireIfOld(store, order, now)) throw new ShopError('expired', 409);
-  if (await finishPaid(store, order, now)) return (await readOrder(store, order.id))!;
-  if (order.status !== 'awaiting-transfer') throw new ShopError('not waiting', 409);
-  order.status = 'paid';
-  order.paidAt = now.toISOString();
-  await saveOrder(store, order);
-  await issueOrder(store, order, now);
-  return (await readOrder(store, order.id))!;
-}
-
-export async function cancelTransfer(store: Store, id: unknown): Promise<ShopOrder> {
-  const order = await readOrder(store, id);
-  if (!order || order.provider !== 'bank') throw new ShopError('unknown order', 404);
-  if (order.status !== 'awaiting-transfer') throw new ShopError('not waiting', 409);
-  order.status = 'cancelled';
-  await saveOrder(store, order);
-  return order;
-}
-
-export async function listOrders(store: Store, now = new Date()): Promise<ShopOrder[]> {
-  const orders = (await listJson<ShopOrder>(store, 'shop-orders/', 5000)).sort((a, b) => b.at.localeCompare(a.at));
-  for (const order of orders) await expireIfOld(store, order, now);
-  return orders;
-}
-
-export { amountText };
 
 // ---------- automatic error keys ----------
 
