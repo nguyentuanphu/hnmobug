@@ -31,7 +31,7 @@ export function privatePem(key: StoredKey): string {
   return Buffer.concat([decipher.update(Buffer.from(key.data, 'base64')), decipher.final()]).toString();
 }
 
-export interface LicenceBody { licensee: string; maxPlayers: number; expires: string | null; machine: string | null; issued: string; id: string; /** Folders allowed at once on the computer (left out for one). */ folders?: number }
+export interface LicenceBody { licensee: string; maxPlayers: number; expires: string | null; machine: string | null; issued: string; id: string; /** Folders allowed at once on the computer (left out for one). */ folders?: number; /** Counts the shop's changes to this licence (same id, newer revision = newer entitlement). */ revision?: number }
 
 /** A licence file as HNMO reads it (server/src/Integrity/PlayerLicense.cs). */
 /** Folders a licence may allow at once: a whole number 1 to 50; more than 50 counts as 50, anything else as 1. */
