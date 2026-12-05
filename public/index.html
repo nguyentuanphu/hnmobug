@@ -201,8 +201,7 @@
           <summary>Linux <span>x86-64</span></summary>
           <p><a href="/download?os=linux" data-vi="Tải gói Ubuntu/Debian (.deb)">Download for Ubuntu/Debian (.deb)</a></p>
           <ol>
-            <li data-vi="Giải nén HNMO.zip rồi cài PostgreSQL 16. Lệnh dưới đây dùng cho bản Ubuntu có sẵn gói này.">Extract HNMO.zip and install PostgreSQL 16. The command below is for Ubuntu releases that provide the package.</li>
-            <li><code>sudo apt install postgresql-16</code></li>
+            <li data-vi="Giải nén HNMO.zip. PostgreSQL có sẵn trong gói, không cần cài thêm.">Extract HNMO.zip. PostgreSQL is bundled, so there is nothing else to install.</li>
             <li data-vi="Mở terminal trong thư mục HNMO và chạy trình khởi động.">Open a terminal in the HNMO folder and run the launcher.</li>
             <li><code>./start-hnmo.sh</code></li>
           </ol>
@@ -212,7 +211,7 @@
         <h3 data-vi="Sau khi khởi động">After launch</h3>
         <ol class="steps">
           <li><strong data-vi="Mở trang game">Open the game</strong><p data-vi="Lần đầu, HNMO cần vài phút để tạo dữ liệu lưu. Khi đã sẵn sàng, mở localhost:8080 trên máy chủ.">Allow a few minutes for the first run to create your save data. When ready, open localhost:8080 on the host.</p></li>
-          <li><strong data-vi="Tạo tài khoản quản trị">Create an admin account</strong><p data-vi="Trên máy chủ, mở localhost:8095, vào Users và tạo tài khoản quản trị đầu tiên.">On the host, open localhost:8095, go to Users, and create the first admin account.</p></li>
+          <li><strong data-vi="Tạo tài khoản chủ server">Create the host account</strong><p data-vi="Trên máy chủ, mở localhost:8080/control. Lần đầu, trang này hỏi tài khoản chủ server: tên, e-mail riêng tư và mật khẩu ít nhất 12 ký tự. Sau đó đăng nhập vào bảng quản trị.">On the host, open localhost:8080/control. The first time, it asks for the host account: a name, a private e-mail and a password of at least 12 characters. Then sign in to the admin panel.</p></li>
           <li><strong data-vi="Giữ tiến trình của người chơi">Keep your progress</strong><p data-vi="Dữ liệu nằm trong thư mục save. Mở localhost:8080/control trên máy chủ để xem nhật ký, sao lưu hoặc dừng HNMO.">Progress lives in the save folder. On the host, localhost:8080/control provides logs, backups, and shutdown controls.</p></li>
         </ol>
       </div>
