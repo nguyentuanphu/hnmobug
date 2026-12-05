@@ -1,4 +1,4 @@
-// The manifest the update check hands out: the cached copy is used only when the version inside is the tag and, when the
+// The manifest the update check hands out (the .sig next to it is covered in update-check.test.mts): the cached copy is used only when the version inside is the tag and, when the
 // published release pinned its manifest hash, the hash matches; a fetched manifest must name the tag and hash to the pin.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +16,7 @@ function setup(t: { after: (fn: () => void) => void }, remote: Record<string, st
   const saved = { fetch: globalThis.fetch, updates: process.env.UPDATES_URL };
   process.env.UPDATES_URL = 'https://cdn.example/hnmo';
   globalThis.fetch = (async (url: string) => {
-    fetched.push(url);
+    if (url.endsWith('/manifest.json')) fetched.push(url);
     return url in remote ? new Response(remote[url], { status: 200 }) : new Response(null, { status: 404 });
   }) as typeof fetch;
   t.after(() => {
@@ -61,11 +61,21 @@ test('with a pinned hash the cache must carry the same hash, and the fetched byt
   assert.equal(await changed.store.get('releases/1.0.2/manifest'), null);
 });
 
-test('a first-format cache (version and files only) still serves a release with no pinned hash, without a fetch', async (t) => {
+test('a first-format cache (version and files only) is read again once, and still serves a release with no pinned hash when the storage has nothing', async (t) => {
   const { store, fetched } = setup(t, {});
   await store.setJSON('releases/1.0.2/manifest', { version: '1.0.2', files: [{ path: 'server/a.dll', sha256: A }] });
   assert.equal((await resolveManifestFiles(store, '1.0.2'))?.length, 1);
-  assert.equal(fetched.length, 0);
+  assert.equal(fetched.length, 1);
+});
+
+test('a first-format cache is replaced by a format-2 entry when the storage answers', async (t) => {
+  const good = text('1.0.2');
+  const { store, fetched } = setup(t, { [URL_('1.0.2')]: good });
+  await store.setJSON('releases/1.0.2/manifest', { version: '1.0.2', files: [{ path: 'server/a.dll', sha256: A }] });
+  assert.equal((await resolveManifestFiles(store, '1.0.2'))?.length, 1);
+  assert.equal(((await store.get('releases/1.0.2/manifest', { type: 'json' })) as { format: number }).format, 2);
+  assert.equal((await resolveManifestFiles(store, '1.0.2'))?.length, 1);
+  assert.equal(fetched.length, 1);
 });
 
 test('a manifest bigger than the limit is refused', async (t) => {

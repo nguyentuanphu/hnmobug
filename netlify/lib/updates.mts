@@ -35,39 +35,147 @@ export interface LatestRelease {
   manifestSha256?: string;
 }
 
+// The offered package's build metadata (manifest.json "buildMetadata", written by HNMO's build-metadata.py): which
+// commit built it. Passed on to the launcher, which only shows it; the version alone decides whether it is an update.
+export type BuildMetadata = Record<string, string | number | boolean | null>;
+
 interface StoredManifest {
   version?: string;
   sha256?: string;
   files?: ManifestFile[];
+  buildMetadata?: unknown;
+  // Cache format 2 (build metadata and signed manifests): always set, so an older entry can be told apart and re-read.
+  format?: number;
+  // A signed release: base64 of the exact bytes of releases/<v>/manifest.json and releases/<v>/manifest.json.sig,
+  // kept together in this one cache entry so they are always a pair.
+  signedManifest?: string;
+  manifestSignature?: string;
+}
+
+export interface ResolvedManifest {
+  files: ManifestFile[];
+  buildMetadata: BuildMetadata | null;
+  // Present together, only for a signed release (see StoredManifest).
+  signedManifest?: string;
+  manifestSignature?: string;
+}
+
+const CACHE_FORMAT = 2;
+const MAX_SIGNATURE_BYTES = 4096;
+
+const MAX_METADATA_KEYS = 32;
+const MAX_METADATA_KEY = 64;
+const MAX_METADATA_TEXT = 200;
+
+/** A flat object of short texts, numbers, booleans and nulls, or null: anything else is dropped whole. */
+export function cleanBuildMetadata(value: unknown): BuildMetadata | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length === 0 || entries.length > MAX_METADATA_KEYS) return null;
+  const clean: BuildMetadata = {};
+  for (const [key, item] of entries) {
+    if (key.length > MAX_METADATA_KEY) return null;
+    if (item === null || typeof item === 'boolean' || (typeof item === 'number' && Number.isFinite(item)) || (typeof item === 'string' && item.length <= MAX_METADATA_TEXT)) {
+      clean[key] = item;
+    } else {
+      return null;
+    }
+  }
+  return clean;
 }
 
 const cleanFiles = (files: unknown): ManifestFile[] | null =>
   Array.isArray(files) ? (files as ManifestFile[]).filter((f) => typeof f?.path === 'string' && typeof f?.sha256 === 'string') : null;
 
-/**
- * The files of a release's manifest. The cached copy (releases/<tag>/manifest) is used only when the version inside is
- * the tag and, when the release's checked manifest hash is known (`pinned`), its hash is that one; otherwise the manifest
- * is fetched (size limited), must hash to the pinned value, name the tag and pass the shape check, and is cached with its hash.
- */
-export async function resolveManifestFiles(store: ReturnType<typeof hub>, tag: string, pinned?: string | null): Promise<ManifestFile[] | null> {
-  const cached = (await store.get(`releases/${tag}/manifest`, { type: 'json' })) as StoredManifest | null;
-  const cachedFiles = cached?.version === tag ? cleanFiles(cached.files) : null;
-  if (cachedFiles && (!pinned || cached?.sha256 === pinned)) return cachedFiles;
+type Fetched = { status: 'ok'; bytes: Uint8Array } | { status: 'missing' } | { status: 'error' };
 
-  const base = updatesUrl();
-  if (!base) return null;
+/** One object of the release storage (size limited): its bytes, 'missing' only for a 404, anything else an error. */
+async function fetchObject(url: string, limit: number): Promise<Fetched> {
   try {
-    const res = await fetch(`${base}/releases/${encodeURIComponent(tag)}/manifest.json`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
-    if (!res.ok) return null;
-    const bytes = await readBounded(res, MAX_MANIFEST_BYTES);
-    if (!bytes) return null;
-    const parsed = parseManifest(bytes, tag);
-    if (!parsed.ok || (pinned && parsed.sha256 !== pinned)) return null;
-    await store.setJSON(`releases/${tag}/manifest`, { version: tag, sha256: parsed.sha256, files: parsed.files });
-    return parsed.files;
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (res.status === 404) return { status: 'missing' };
+    if (!res.ok) return { status: 'error' };
+    const bytes = await readBounded(res, limit);
+    return bytes ? { status: 'ok', bytes } : { status: 'error' };
   } catch {
-    return null;
+    return { status: 'error' };
   }
+}
+
+const parseJson = (bytes: Uint8Array): unknown => {
+  try {
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
+    return undefined;
+  }
+};
+
+/** HNMO's manifest.json.sig format ({schemaVersion: 1, algorithm: Ed25519, keyId, signature}); the launcher verifies it. */
+function looksLikeSignature(bytes: Uint8Array): boolean {
+  const sig = parseJson(bytes) as Record<string, unknown> | undefined;
+  return Boolean(sig && typeof sig === 'object' && sig.schemaVersion === 1 && sig.algorithm === 'Ed25519'
+    && typeof sig.keyId === 'string' && typeof sig.signature === 'string' && sig.signature.length > 0);
+}
+
+const fromCache = (cached: StoredManifest, files: ManifestFile[]): ResolvedManifest => ({
+  files,
+  buildMetadata: cleanBuildMetadata(cached.buildMetadata),
+  ...(typeof cached.signedManifest === 'string' && typeof cached.manifestSignature === 'string'
+    ? { signedManifest: cached.signedManifest, manifestSignature: cached.manifestSignature }
+    : {}),
+});
+
+/**
+ * Reads releases/<tag>/manifest.json (size limited, must hash to `pinned` when known, name the tag and pass the shape
+ * check) and, for a signed release, manifest.json.sig. The manifest is read first: the upload writes the signature
+ * before the manifest and both are write-once, so a stored manifest of a signed release always has its signature next
+ * to it. Only a 404 counts as "no signature"; a signature that can't be read or isn't the format makes it null: the hub
+ * never offers a signed release without its pair.
+ */
+async function fetchManifest(base: string, tag: string, pinned?: string | null): Promise<StoredManifest | null> {
+  const releaseUrl = `${base}/releases/${encodeURIComponent(tag)}`;
+  const manifest = await fetchObject(`${releaseUrl}/manifest.json`, MAX_MANIFEST_BYTES);
+  if (manifest.status !== 'ok') return null;
+  const parsed = parseManifest(manifest.bytes, tag);
+  if (!parsed.ok || (pinned && parsed.sha256 !== pinned)) return null;
+  const buildMetadata = cleanBuildMetadata((parseJson(manifest.bytes) as { buildMetadata?: unknown }).buildMetadata);
+  const entry: StoredManifest = { format: CACHE_FORMAT, version: tag, sha256: parsed.sha256, files: parsed.files, buildMetadata };
+
+  const signature = await fetchObject(`${releaseUrl}/manifest.json.sig`, MAX_SIGNATURE_BYTES);
+  if (signature.status === 'error') return null;
+  if (signature.status === 'missing') return entry;
+  if (!looksLikeSignature(signature.bytes)) return null;
+  return {
+    ...entry,
+    signedManifest: Buffer.from(manifest.bytes).toString('base64'),
+    manifestSignature: Buffer.from(signature.bytes).toString('base64'),
+  };
+}
+
+/**
+ * A release's files, its build metadata (null when the manifest has none) and, for a signed release, the signed
+ * manifest pair. The cached copy (releases/<tag>/manifest) is used only when the version inside is the tag and, when the
+ * release's checked manifest hash is known (`pinned`), its hash is that one. A cache entry from before format 2 is read
+ * again from the storage once; if the storage can't be read it is used as before (files only, unsigned).
+ */
+export async function resolveManifest(store: ReturnType<typeof hub>, tag: string, pinned?: string | null): Promise<ResolvedManifest | null> {
+  const cached = (await store.get(`releases/${tag}/manifest`, { type: 'json' })) as StoredManifest | null;
+  const cachedFiles = cached?.version === tag && (!pinned || cached.sha256 === pinned) ? cleanFiles(cached.files) : null;
+  const whole = cached && (typeof cached.signedManifest === 'string') === (typeof cached.manifestSignature === 'string');
+  if (cached && cachedFiles && cached.format === CACHE_FORMAT && whole) return fromCache(cached, cachedFiles);
+
+  const older = cachedFiles && cached?.format === undefined ? { files: cachedFiles, buildMetadata: null } : null;
+  const base = updatesUrl();
+  if (!base) return older;
+  const fresh = await fetchManifest(base, tag, pinned);
+  if (!fresh) return older;
+  await store.setJSON(`releases/${tag}/manifest`, fresh);
+  return fromCache(fresh, fresh.files ?? []);
+}
+
+/** The files of a release's manifest (see resolveManifest). */
+export async function resolveManifestFiles(store: ReturnType<typeof hub>, tag: string, pinned?: string | null): Promise<ManifestFile[] | null> {
+  return (await resolveManifest(store, tag, pinned))?.files ?? null;
 }
 
 export async function isLicenceWithdrawn(store: ReturnType<typeof hub>, licenceId: string): Promise<boolean> {

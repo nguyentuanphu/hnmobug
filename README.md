@@ -44,6 +44,12 @@ What HNMO servers send (never player accounts, e-mails or passwords; an IP only 
   "latest" and its unpublish use the same compare-and-set. Going below `highWaterTag` or unpublishing sets `frozen`: the
   workflow's endpoint answers `409 held` until the owner presses "Resume automatic publishing" in the console (Security);
   setting a version at or above `highWaterTag` by hand also ends the hold.
+- `POST /api/update-check` (licence-gated): the latest release's files, a short download token for `/api/update-file`,
+  its `buildMetadata`, and for a signed release `signedManifest` and `manifestSignature`: base64 of the exact stored
+  bytes of `releases/<version>/manifest.json` and `manifest.json.sig` (the launcher verifies them; the files and
+  `buildMetadata` sent are that manifest's own). An unsigned release (no `.sig`) gets neither field. A `.sig` that can't
+  be paired with its manifest (storage error, not the format) makes the release unavailable, never offered unsigned.
+  Only a 404 counts as "no signature".
 - Machine ids come from the system's own id; a server updated from the computer-name id sends its old id too
   (`legacyMachine`), so its record, its licence requests and its licence count as the same computer.
 
