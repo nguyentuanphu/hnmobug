@@ -7,7 +7,7 @@ import { readLimits } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { clientIp, countOnce, hub, ipHash, json, licenceKeys, signUpdateToken, type UpdateCheckRecord } from '../lib/hub.mts';
-import { isLicenceWithdrawn, resolveManifestFiles } from '../lib/updates.mts';
+import { isLicenceWithdrawn, resolveManifest } from '../lib/updates.mts';
 import type { LatestRelease } from './latest.mts';
 
 /** The licence id of a server without a licence file (the free build). */
@@ -101,8 +101,8 @@ export default async (req: Request, context: { ip?: string }) => {
     return json({ error: 'none', limits: await readLimits(store) }, 404);
   }
 
-  const manifestFiles = await resolveManifestFiles(store, latest.tag, latest.manifestSha256);
-  if (!manifestFiles) {
+  const manifest = await resolveManifest(store, latest.tag, latest.manifestSha256);
+  if (!manifest) {
     return json({ error: 'manifest_unavailable', limits: await readLimits(store) }, 404);
   }
 
@@ -119,7 +119,7 @@ export default async (req: Request, context: { ip?: string }) => {
   return json({
     manifestVersion: latest.tag,
     notes: latest.notes,
-    files: manifestFiles.map((f) => ({
+    files: manifest.files.map((f) => ({
       path: f.path,
       sha256: f.sha256,
       ...(typeof f.size === 'number' ? { size: f.size } : {}),
@@ -128,6 +128,13 @@ export default async (req: Request, context: { ip?: string }) => {
     downloadBase: `${origin}/api/update-file`,
     token,
     limits: await readLimits(store),
+    // Which commit built the offered package, for the launcher to show; omitted when the manifest has none.
+    ...(manifest.buildMetadata ? { buildMetadata: manifest.buildMetadata } : {}),
+    // A signed release: base64 of the exact stored bytes of manifest.json and manifest.json.sig, for the launcher to
+    // verify (files and buildMetadata above come from that same manifest). Omitted for an unsigned release.
+    ...(manifest.signedManifest && manifest.manifestSignature
+      ? { signedManifest: manifest.signedManifest, manifestSignature: manifest.manifestSignature }
+      : {}),
   });
 };
 
