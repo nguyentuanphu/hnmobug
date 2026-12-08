@@ -50,6 +50,25 @@ What HNMO servers send (never player accounts, e-mails or passwords; an IP only 
   `buildMetadata` sent are that manifest's own). An unsigned release (no `.sig`) gets neither field. A `.sig` that can't
   be paired with its manifest (storage error, not the format) makes the release unavailable, never offered unsigned.
   Only a 404 counts as "no signature".
+- **Release signing key (on the hub).** HNMO releases (the integrity list and the update manifest) are signed with an
+  Ed25519 key that is made and kept here, never in GitHub (owner, 2026-12-08). Console → Security → "Make the release
+  key" makes it once (`make-release-key`; replacing an existing key needs `{"replace": true}` and asks first). Its private
+  half is sealed in the store (`keys/release`) with `LICENCE_KEY_SECRET`, like the licence key, so no new setting is
+  needed, and it never leaves the hub. `GET /api/release-key` answers `{publicPem, keyId, made}` (404 while there is
+  none; `keyId` = the first 16 hex characters of SHA-256 over the public key's SPKI DER; kept on the CDN, purged when
+  the key is made). `POST /api/release-sign` `{tag, kind, payload, timestamp, signature}`: `kind` is `integrity` or
+  `manifest`, `payload` the base64 of the exact bytes to sign, `signature` the lower-case hex HMAC-SHA256 with
+  `RELEASE_PUBLISH_KEY` of `release-sign\n<tag>\n<kind>\n<sha256 hex of the decoded bytes>\n<unix seconds>`. Same
+  5-minute window, minimum key length, single use (`release-sign-used/`), lockout and owner hold as
+  `/api/publish-release`. The bytes must be UTF-8 JSON of at most 5 MiB (Netlify takes request bodies up to about
+  6 MB, base64 included); a manifest's `version` must be the tag and its `channel` `official`; an integrity list needs a
+  `files` array. Answers: `200 {signature, keyId}` (base64 of the raw 64-byte Ed25519 signature over the exact bytes),
+  `403 refused` (bad, old, reused or malformed request), `429` (locked out), `409 held`, `413 too-large`,
+  `400 invalid-payload` with a `reason` (`not-json`, `version-mismatch`, `not-official`, `no-files`),
+  `503 no_release_key`. Each signature is noted (time, tag, kind, sha256 of the bytes, the caller's address; never the
+  bytes or the key); the console shows the last 20.
+  **Trade-off:** whoever takes over the hub (its Netlify settings and store) could sign HNMO releases. The owner chose
+  this over keeping the private key in GitHub's secrets.
 - Machine ids come from the system's own id; a server updated from the computer-name id sends its old id too
   (`legacyMachine`), so its record, its licence requests and its licence count as the same computer.
 

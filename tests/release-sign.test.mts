@@ -1,0 +1,225 @@
+// The release key on the hub: made by the console, public half at /api/release-key, signing at /api/release-sign.
+// Nothing here calls the network; the keys and secrets are made up for these tests only.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash, createHmac, verify } from 'node:crypto';
+import { useStoreForTests } from '../netlify/lib/hub.mts';
+import { usePurgerForTests } from '../netlify/lib/cdn.mts';
+import { sign as signCookie } from '../netlify/lib/auth.mts';
+import { keyIdOf, makeReleaseKey, MAX_PAYLOAD, RELEASE_KEY, signRequestSignature, SIGN_LOG } from '../netlify/lib/release-sign.mts';
+import { memoryStore } from './memory-store.mts';
+import signFn from '../netlify/functions/release-sign.mts';
+import keyFn from '../netlify/functions/release-key.mts';
+import consoleFn from '../netlify/functions/console.mts';
+
+process.env.SESSION_SECRET ??= 's'.repeat(40);
+process.env.LICENCE_KEY_SECRET ??= 'k'.repeat(40);
+process.env.CONSOLE_SLUG ??= 'a1b2c3d4e5f6a7b8';
+
+const KEY = 'test-only-release-key-0123456789abcdef0123456789';
+const NOW = 1_800_000_000;
+const ctx = { ip: '203.0.113.7' };
+
+function setup(t: { after: (fn: () => void) => void }, key: string | undefined = KEY) {
+  const store = memoryStore();
+  const purged: string[][] = [];
+  useStoreForTests(store);
+  usePurgerForTests(async (tags) => { purged.push(tags); });
+  const saved = { key: process.env.RELEASE_PUBLISH_KEY, now: Date.now };
+  if (key === undefined) delete process.env.RELEASE_PUBLISH_KEY; else process.env.RELEASE_PUBLISH_KEY = key;
+  Date.now = () => NOW * 1000;
+  t.after(() => {
+    useStoreForTests(null);
+    usePurgerForTests(null);
+    if (saved.key === undefined) delete process.env.RELEASE_PUBLISH_KEY; else process.env.RELEASE_PUBLISH_KEY = saved.key;
+    Date.now = saved.now;
+  });
+  return { store, purged };
+}
+
+const manifest = (tag: string, extra: Record<string, unknown> = {}) => Buffer.from(JSON.stringify({ version: tag, channel: 'official', files: [], ...extra }));
+const integrity = () => Buffer.from(JSON.stringify({ files: [{ path: 'server/a.dll', sha256: 'a'.repeat(64) }] }));
+const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+
+const signed = (tag: string, kind: string, bytes: Buffer, stamp = NOW, key = KEY) => ({
+  tag, kind, payload: bytes.toString('base64'), timestamp: stamp, signature: signRequestSignature(key, tag, kind, sha256(bytes), String(stamp)),
+});
+const send = (body: unknown, ip = ctx.ip): Promise<Response> =>
+  signFn(new Request('https://hub.example/api/release-sign', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) }), { ip });
+
+const cookie = () => 'hnmo_session=' + signCookie({ exp: Date.now() + 86400_000, d: 'mine' });
+const consoleCall = (action: string, body?: unknown) => consoleFn(new Request(`https://hub.example/c/${process.env.CONSOLE_SLUG}/api/${action}`, body === undefined
+  ? { headers: { Cookie: cookie() } }
+  : { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie(), 'X-Console': '1' }, body: JSON.stringify(body) }), ctx);
+
+test('the request signature is HMAC-SHA256 over "release-sign\\n<tag>\\n<kind>\\n<sha256>\\n<timestamp>" (fixed vector)', () => {
+  const digest = sha256(Buffer.from('{}'));
+  assert.equal(signRequestSignature('k'.repeat(32), '1.2.3', 'manifest', digest, '1800000000'),
+    createHmac('sha256', 'k'.repeat(32)).update(`release-sign\n1.2.3\nmanifest\n${digest}\n1800000000`).digest('hex'));
+  assert.equal(signRequestSignature('k'.repeat(32), '1.2.3', 'manifest', digest, '1800000000'), '694d4666a0f4247765c454a96625a3eae74e6e934911dac7eb9e9b08838eaba5');
+});
+
+test('a good request returns an Ed25519 signature over the exact bytes that verifies against the public key, and is noted', async (t) => {
+  const { store } = setup(t);
+  const { key } = await makeReleaseKey(store, false);
+  for (const [kind, bytes] of [['manifest', manifest('1.0.1')], ['integrity', integrity()]] as const) {
+    const res = await send(signed('1.0.1', kind, bytes, kind === 'manifest' ? NOW : NOW + 1));
+    assert.equal(res.status, 200, kind);
+    const answer = await res.json() as { signature: string; keyId: string };
+    assert.deepEqual(Object.keys(answer).sort(), ['keyId', 'signature']);
+    assert.equal(answer.keyId, key.keyId);
+    assert.match(answer.keyId, /^[0-9a-f]{16}$/);
+    const raw = Buffer.from(answer.signature, 'base64');
+    assert.equal(raw.length, 64);
+    assert.ok(verify(null, bytes, key.publicPem, raw), kind);
+    assert.ok(!verify(null, Buffer.concat([bytes, Buffer.from(' ')]), key.publicPem, raw));
+  }
+  const notes = [...store.data.entries()].filter(([k]) => k.startsWith(SIGN_LOG)).map(([, v]) => v);
+  assert.equal(notes.length, 2);
+  for (const n of notes) {
+    const parsed = JSON.parse(n);
+    assert.deepEqual(Object.keys(parsed).sort(), ['at', 'ip', 'kind', 'sha256', 'tag']);
+    assert.equal(parsed.ip, ctx.ip);
+    assert.doesNotMatch(n, /PRIVATE|files|official/);
+  }
+});
+
+test('a wrong HMAC, a wrong field, an old or future timestamp, or a malformed body is refused with the same answer', async (t) => {
+  const { store } = setup(t);
+  await makeReleaseKey(store, false);
+  const bytes = manifest('1.0.1');
+  for (const body of [
+    { ...signed('1.0.1', 'manifest', bytes), signature: 'a'.repeat(64) },
+    signed('1.0.1', 'manifest', bytes, NOW, 'another-key-another-key-another-key-123'),
+    { ...signed('1.0.1', 'manifest', bytes), tag: '1.0.2' },
+    { ...signed('1.0.1', 'manifest', bytes), kind: 'integrity' },
+    { ...signed('1.0.1', 'manifest', bytes), payload: manifest('1.0.1', { x: 1 }).toString('base64') },
+    { ...signed('1.0.1', 'manifest', bytes), timestamp: NOW + 1 },
+    signed('1.0.1', 'manifest', bytes, NOW - 301),
+    signed('1.0.1', 'manifest', bytes, NOW + 301),
+    signed('1.0', 'manifest', bytes),
+    signed('1.0.1', 'other', bytes),
+    { ...signed('1.0.1', 'manifest', bytes), payload: 'not base64!' },
+    'nope',
+  ]) {
+    const res = await send(body);
+    assert.equal(res.status, 403, JSON.stringify(body).slice(0, 80));
+    assert.deepEqual(await res.json(), { error: 'refused' });
+    for (const k of [...store.data.keys()]) if (k.startsWith('limits/')) store.data.delete(k);
+  }
+  assert.equal([...store.data.keys()].filter((k) => k.startsWith(SIGN_LOG)).length, 0);
+});
+
+test('a captured request cannot be replayed; too many bad requests lock the address out', async (t) => {
+  const { store } = setup(t);
+  await makeReleaseKey(store, false);
+  const body = signed('1.0.1', 'manifest', manifest('1.0.1'));
+  assert.equal((await send(body)).status, 200);
+  const replay = await send(body);
+  assert.equal(replay.status, 403);
+  assert.deepEqual(await replay.json(), { error: 'refused' });
+  assert.equal([...store.data.keys()].filter((k) => k.startsWith('release-sign-used/')).length, 1);
+  for (let i = 0; i < 4; i++) await send(body);
+  assert.equal((await send(signed('1.0.1', 'manifest', manifest('1.0.1'), NOW + 2))).status, 429);
+});
+
+test('an unset or too short RELEASE_PUBLISH_KEY refuses everything', async (t) => {
+  for (const key of [undefined, '', 'short']) {
+    const { store } = setup(t, key);
+    await makeReleaseKey(store, false);
+    const res = await send(signed('1.0.1', 'manifest', manifest('1.0.1'), NOW, key || 'x'));
+    assert.equal(res.status, 403);
+  }
+});
+
+test('held by the owner: signing is refused', async (t) => {
+  const { store } = setup(t);
+  await makeReleaseKey(store, false);
+  await store.setJSON('config/latest', { tag: '1.0.0', url: '', notes: '', published: 'p', frozen: true, highWaterTag: '1.0.1' });
+  const res = await send(signed('1.0.1', 'manifest', manifest('1.0.1')));
+  assert.equal(res.status, 409);
+  assert.deepEqual(await res.json(), { error: 'held' });
+});
+
+test('the bytes are checked: too large, manifest version not the tag, not official, no files list, not JSON', async (t) => {
+  const { store } = setup(t);
+  await makeReleaseKey(store, false);
+  const big = Buffer.from(JSON.stringify({ files: [], pad: 'x'.repeat(MAX_PAYLOAD) }));
+  const tooBig = await send(signed('1.0.1', 'integrity', big));
+  assert.equal(tooBig.status, 413);
+  assert.deepEqual(await tooBig.json(), { error: 'too-large' });
+  const cases: [string, Buffer, string][] = [
+    ['manifest', manifest('1.0.2'), 'version-mismatch'],
+    ['manifest', manifest('1.0.1', { channel: 'beta' }), 'not-official'],
+    ['manifest', Buffer.from(JSON.stringify({ version: '1.0.1' })), 'not-official'],
+    ['integrity', Buffer.from(JSON.stringify({ files: {} })), 'no-files'],
+    ['integrity', Buffer.from('not json'), 'not-json'],
+    ['integrity', Buffer.from([0xff, 0xfe, 0x7b, 0x7d]), 'not-json'],
+  ];
+  let stamp = NOW;
+  for (const [kind, bytes, reason] of cases) {
+    const res = await send(signed('1.0.1', kind, bytes, ++stamp));
+    assert.equal(res.status, 400, reason);
+    assert.deepEqual(await res.json(), { error: 'invalid-payload', reason });
+  }
+  assert.equal([...store.data.keys()].filter((k) => k.startsWith(SIGN_LOG)).length, 0);
+});
+
+test('no release key yet: 503 no_release_key', async (t) => {
+  setup(t);
+  const res = await send(signed('1.0.1', 'manifest', manifest('1.0.1')));
+  assert.equal(res.status, 503);
+  assert.deepEqual(await res.json(), { error: 'no_release_key' });
+});
+
+test('GET and other methods are refused by the signing endpoint', async (t) => {
+  setup(t);
+  assert.equal((await signFn(new Request('https://hub.example/api/release-sign'), ctx)).status, 405);
+});
+
+test('make-release-key makes the key once, refuses to replace it without {replace: true}, and the console shows it', async (t) => {
+  const { store, purged } = setup(t);
+  await store.setJSON('devices/mine', { id: 'mine', name: 'browser', added: '', lastSeen: '' });
+  const first = await consoleCall('make-release-key', {});
+  assert.equal(first.status, 200);
+  const made = await first.json() as { publicPem: string; keyId: string; made: string };
+  assert.deepEqual(Object.keys(made).sort(), ['keyId', 'made', 'publicPem']);
+  assert.equal(made.keyId, keyIdOf(made.publicPem));
+  assert.deepEqual(purged, [['release-key']]);
+  const stored = store.data.get(RELEASE_KEY)!;
+  assert.doesNotMatch(stored, /PRIVATE/, 'the private half is sealed in the store');
+
+  const again = await consoleCall('make-release-key', {});
+  assert.equal(again.status, 409);
+  assert.equal(((await again.json()) as { error: string; keyId: string }).keyId, made.keyId);
+  assert.equal((await consoleCall('make-release-key', { replace: 'yes' })).status, 409);
+  assert.equal(store.data.get(RELEASE_KEY), stored, 'unchanged');
+
+  const replaced = await consoleCall('make-release-key', { replace: true });
+  assert.equal(replaced.status, 200);
+  assert.notEqual(((await replaced.json()) as { keyId: string }).keyId, made.keyId);
+
+  const state = await (await consoleCall('state')).json() as { releaseKey: { keyId: string } | null; releaseSigns: unknown[] };
+  assert.equal(state.releaseKey?.keyId, keyIdOf(JSON.parse(store.data.get(RELEASE_KEY)!).publicPem));
+  assert.deepEqual(state.releaseSigns, []);
+  assert.doesNotMatch(JSON.stringify(state.releaseKey), /PRIVATE|"data"|"iv"/);
+  // Not signed in: refused.
+  const outsider = await consoleFn(new Request(`https://hub.example/c/${process.env.CONSOLE_SLUG}/api/make-release-key`, { method: 'POST', headers: { 'X-Console': '1' }, body: '{}' }), ctx);
+  assert.equal(outsider.status, 401);
+});
+
+test('GET /api/release-key: 404 before the key exists, then the public key, its id and date, never the private key', async (t) => {
+  const { store } = setup(t);
+  const none = await keyFn(new Request('https://hub.example/api/release-key'));
+  assert.equal(none.status, 404);
+  const { key } = await makeReleaseKey(store, false);
+  const res = await keyFn(new Request('https://hub.example/api/release-key'));
+  assert.equal(res.status, 200);
+  const text = await res.text();
+  assert.doesNotMatch(text, /PRIVATE/);
+  const body = JSON.parse(text) as Record<string, string>;
+  assert.deepEqual(Object.keys(body).sort(), ['keyId', 'made', 'publicPem']);
+  assert.deepEqual(body, key as unknown as Record<string, string>);
+  assert.match(body.publicPem, /^-----BEGIN PUBLIC KEY-----/);
+  assert.equal((await keyFn(new Request('https://hub.example/api/release-key', { method: 'POST' }))).status, 405);
+});
