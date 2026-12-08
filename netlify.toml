@@ -10,3 +10,18 @@
   directory = "netlify/functions"
   node_bundler = "esbuild"
   included_files = ["netlify/lib/hnmo-pub.pem"]
+
+# The hub's address is https://hnmo.au (owner, 9 Dec 2026). Anyone who still opens the old Netlify address is sent
+# there. API calls get 308 so a POST stays a POST with its body; pages and downloads get a permanent 301.
+# Deploy previews (deploy-preview-N--hnmobug.netlify.app) are other host names and are not redirected.
+[[redirects]]
+  from = "https://hnmobug.netlify.app/api/*"
+  to = "https://hnmo.au/api/:splat"
+  status = 308
+  force = true
+
+[[redirects]]
+  from = "https://hnmobug.netlify.app/*"
+  to = "https://hnmo.au/:splat"
+  status = 301
+  force = true
