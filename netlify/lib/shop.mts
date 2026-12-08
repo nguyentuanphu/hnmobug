@@ -339,7 +339,7 @@ export function hubOrigin(env: NodeJS.ProcessEnv = process.env): string {
       if (url.protocol === 'https:' && url.origin === value) return url.origin;
     } catch { /* next */ }
   }
-  return 'https://hnmobug.netlify.app';
+  return 'https://hnmo.au';
 }
 
 /** The owner's bank for an ordinary transfer from a VietQR code (NAPAS bank BIN, account, its name, the note's prefix). */

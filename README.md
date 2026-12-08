@@ -111,7 +111,7 @@ back. Every package gets every update (owner, 2026-11-28).
 - **Ordinary bank transfer (VietQR, confirmed by hand):** console → Licence packages → Bank transfer: bank BIN, account,
   account name. The server shows the QR code with the amount and the order's note; "Mark as paid" in Orders signs the
   licence. Unpaid transfers end after 7 days.
-- `HUB_ORIGIN` (optional): the address of the hub's own pages after a payment (default `https://hnmobug.netlify.app`).
+- `HUB_ORIGIN` (optional): the address of the hub's own pages after a payment (default `https://hnmo.au`).
 - **Fewer function calls:** `GET /api/licence-packages`, `/api/latest` and `/download` stay on Netlify's CDN for a day
   (purged when the console changes them); `/api/licence` tells servers when to ask again (`retryAfterSeconds`).
 - **Automatic release (`RELEASE_PUBLISH_KEY`):** make a random value once (`openssl rand -hex 32`) and save the same value
