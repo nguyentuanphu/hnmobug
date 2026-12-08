@@ -1,7 +1,7 @@
 // The developer's console is on /c/<CONSOLE_SLUG>/. Any other /c/… path shows the public 404 page.
 // Sign-in always requires the password. An untrusted browser also needs an authenticator code. Every successful sign-in
 // starts a new trust period. The first visit uses the hub key to set the password and create the authenticator key.
-// API under /c/<slug>/api/: status, setup, login, logout, state, make-key, issue, decline, revoke,
+// API under /c/<slug>/api/: status, setup, login, logout, state, make-key, make-release-key, issue, decline, revoke,
 // forget-device, mark (a test machine or a real host), latest (the newest release HNMO servers are told about). Every change needs the session cookie and the X-Console header (no cross-site requests).
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { base32Encode, checkPassword, checkTotp, cookie, cookies, hashPassword, sign, unsign, SESSION_DAYS, TRUST_DAYS } from '../lib/auth.mts';
@@ -9,6 +9,7 @@ import { makeLicenceKey, privatePem, signLicence, type LicenceBody } from '../li
 import { sydneyDay } from '../lib/day.mts';
 import { clientIp, consoleCredentials, countOnce, hub, ipHash, json, licenceKey, listJson, type CloneRecord, type ConsoleCredentials, type Device, type HostRecord, type LicenceRecord, type MachineMark, type RequestRecord, type SeenRecord, type SetupRecord, type Store, isTestMachine } from '../lib/hub.mts';
 import { consolePage, notFoundPage } from '../lib/console-page.mts';
+import { makeReleaseKey, publicReleaseKey, releaseKey, signNotes } from '../lib/release-sign.mts';
 import { purge } from '../lib/cdn.mts';
 import { compareTags, purgeLatest, updateLatest } from '../lib/latest-state.mts';
 import { listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
@@ -146,6 +147,7 @@ export default async (req: Request, context: { ip?: string }) => {
       ? { 'Set-Cookie': cookie('hnmo_session', sign({ exp: Date.now() + SESSION_DAYS * 86400_000, d: session.d }), base, SESSION_DAYS * 86400) }
       : {};
     const key = await licenceKey(store);
+    const [relKey, releaseSigns] = await Promise.all([releaseKey(store), signNotes(store, 20)]);
     const [hosts, requests, licences, devices, setups, seen, marks, clones] = await Promise.all([
       listJson<HostRecord>(store, 'hosts/'),
       listJson<RequestRecord>(store, 'requests/'),
@@ -161,6 +163,8 @@ export default async (req: Request, context: { ip?: string }) => {
     return json({
       today: sydneyDay(),
       licenceKey: key ? { publicPem: key.publicPem, made: key.made } : null,
+      releaseKey: relKey ? publicReleaseKey(relKey) : null,
+      releaseSigns,
       hosts: hosts.sort((a, b) => b.lastSeen.localeCompare(a.lastSeen)).map((h) => ({ ...h, test: isTestMachine(h.latest.test, markOf(h.machine)), marked: !!markOf(h.machine) })),
       requests: requests.map(({ tokenHash: _hidden, ...r }) => r).sort((a, b) => b.at.localeCompare(a.at)),
       licences: licences.sort((a, b) => b.issued.localeCompare(a.issued)).map(({ file, ...l }) => ({ ...l, file, computers: seen.find((s) => s.licenceId === l.id)?.computers ?? [], clone: clones.find((c) => c.licenceId === l.id) ?? null })),
@@ -223,6 +227,14 @@ export default async (req: Request, context: { ip?: string }) => {
     const key = makeLicenceKey();
     await store.setJSON('keys/licence', key);
     return json({ publicPem: key.publicPem, made: key.made });
+  }
+
+  // The release key (lib/release-sign.mts): made once; replacing it needs {replace: true}.
+  if (action === 'make-release-key') {
+    const outcome = await makeReleaseKey(store, body.replace === true);
+    if (!outcome.made) return json({ error: 'exists', ...outcome.key }, 409);
+    await purge('release-key');
+    return json(outcome.key);
   }
 
   if (action === 'issue') {
