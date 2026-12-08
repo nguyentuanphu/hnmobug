@@ -1,0 +1,1022 @@
+@import '../../_content/HNMO.Web.ItemEditor/HNMO.Web.ItemEditor.jkb8jlbirl.bundle.scp.css';
+@import '../../_content/HNMO.Web.Shared/HNMO.Web.Shared.kisa8jeb5z.bundle.scp.css';
+@import '../../_content/Microsoft.AspNetCore.Components.QuickGrid/Microsoft.AspNetCore.Components.QuickGrid.boiwgh0w5b.bundle.scp.css';
+
+/* _content/HNMO.Web.AdminPanel/Components/Dashboard/OnlinePlayersChart.razor.rz.scp.css */
+.online-chart[b-9493lf5kz0] {
+    display: block;
+    width: 100%;
+    height: 12.5rem;
+}
+
+.online-chart-grid[b-9493lf5kz0] {
+    stroke: var(--bs-border-color);
+    stroke-width: 1;
+}
+
+.online-chart-area[b-9493lf5kz0] {
+    fill: var(--bs-primary);
+    fill-opacity: 0.12;
+}
+
+.online-chart-line[b-9493lf5kz0] {
+    fill: none;
+    stroke: var(--bs-primary);
+    stroke-width: 2;
+    stroke-linejoin: round;
+}
+/* _content/HNMO.Web.AdminPanel/Components/Dashboard/SeasonChooser.razor.rz.scp.css */
+.season-chooser[b-tg60amq6c5] { margin: 0 0 1.5rem; }
+.season-chooser-title[b-tg60amq6c5] { font-size: 1.1rem; margin: 0 0 .75rem; }
+.season-chooser-grid[b-tg60amq6c5] { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; }
+.season-button[b-tg60amq6c5] { display: grid; gap: .35rem; align-content: start; min-height: 8.5rem; padding: 1.25rem 1.4rem; border-radius: .75rem; border: 2px solid var(--bs-border-color); background: var(--bs-body-bg); color: inherit; text-decoration: none; transition: border-color .15s, transform .15s; }
+a.season-button:hover[b-tg60amq6c5], a.season-button:focus-visible[b-tg60amq6c5] { transform: translateY(-2px); }
+a.season-button:focus-visible[b-tg60amq6c5] { outline: 3px solid var(--bs-primary); outline-offset: 2px; }
+.season-button-name[b-tg60amq6c5] { font-size: 1.6rem; font-weight: 700; line-height: 1.15; }
+.season-button-hint[b-tg60amq6c5] { color: var(--bs-secondary-color); font-size: .9rem; }
+.season-button-here[b-tg60amq6c5] { justify-self: start; margin-top: .25rem; padding: .1rem .55rem; border-radius: 999px; font-size: .75rem; font-weight: 600; background: var(--bs-secondary-bg); }
+.season-s6[b-tg60amq6c5] { border-color: #b8913f; }
+.season-s6 .season-button-name[b-tg60amq6c5] { color: #a87c22; }
+.season-s9[b-tg60amq6c5] { border-color: #3b8bb0; }
+.season-s9 .season-button-name[b-tg60amq6c5] { color: #2a7fa6; }
+.season-shared[b-tg60amq6c5] { border-style: dashed; }
+.season-shared .season-button-name[b-tg60amq6c5] { font-size: 1.25rem; }
+.season-button.is-current[b-tg60amq6c5] { box-shadow: 0 0 0 4px var(--bs-secondary-bg); }
+.season-button.is-off[b-tg60amq6c5] { opacity: .6; }
+/* _content/HNMO.Web.AdminPanel/Components/Dashboard/StatisticCard.razor.rz.scp.css */
+.statistic-value[b-0x5o0bqwt4] {
+    font-size: 2rem;
+    font-weight: 600;
+    line-height: 1.2;
+}
+/* _content/HNMO.Web.AdminPanel/Components/ItemDrops/DropItemGroupTable.razor.rz.scp.css */
+.drop-group-table .description-column[b-19c4jyvlkc] {
+    min-width: 14rem;
+}
+
+.drop-group-table .number-input[b-19c4jyvlkc] {
+    width: 4.5rem;
+}
+
+.drop-group-table .money-input[b-19c4jyvlkc] {
+    width: 7rem;
+}
+
+.drop-group-table .group-row > td[b-19c4jyvlkc] {
+    border-bottom-width: 0;
+}
+
+.drop-group-table .items-row > td[b-19c4jyvlkc] {
+    padding-top: 0;
+    font-size: 0.875em;
+    white-space: normal;
+}
+
+.drop-group-table .details-row > td[b-19c4jyvlkc] {
+    padding: 0.75rem 1rem;
+    border-left: 3px solid var(--bs-primary, #0d6efd);
+}
+
+.drop-group-table .type-select[b-19c4jyvlkc] {
+    min-width: 9rem;
+}
+/* _content/HNMO.Web.AdminPanel/Components/Layout/ConfigurationSearch.razor.rz.scp.css */
+.configuration-search[b-e5xw58v1qs] {
+    position: relative;
+    width: min(100%, 48rem);
+    min-width: 0;
+    z-index: 90;
+}
+
+.configuration-search__results[b-e5xw58v1qs] {
+    position: absolute;
+    top: calc(100% + 0.15rem);
+    left: 0;
+    width: 100%;
+    max-height: min(68vh, 28rem);
+    z-index: 1060;
+    overflow-y: auto;
+    margin: 0;
+    padding: 0.25rem 0;
+}
+
+.configuration-search__result[b-e5xw58v1qs] {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+    gap: 0.14rem;
+    padding: 0.5rem 1rem;
+    cursor: pointer;
+    white-space: normal;
+}
+
+.configuration-search__result-caption[b-e5xw58v1qs] {
+    font-weight: 600;
+    color: inherit;
+}
+
+.configuration-search__result-path[b-e5xw58v1qs] {
+    font-size: 0.78rem;
+    color: var(--omu-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    width: 100%;
+}
+
+.configuration-search__result:hover .configuration-search__result-path[b-e5xw58v1qs],
+.configuration-search__result:focus .configuration-search__result-path[b-e5xw58v1qs] {
+    color: var(--omu-text);
+}
+
+/* The Ctrl+K hint only from tablet width up; on phones the box is too narrow. */
+@media (min-width: 768px) {
+    .configuration-search__hint[b-e5xw58v1qs] {
+        display: inline-flex !important;
+    }
+}
+
+@media (max-width: 767.98px) {
+    .configuration-search[b-e5xw58v1qs] {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .configuration-search__results[b-e5xw58v1qs] {
+        max-height: min(56vh, 22rem);
+    }
+}
+/* _content/HNMO.Web.AdminPanel/Components/Layout/CreationPanel.razor.rz.scp.css */
+.creation-panel[b-94s3zo23ra] {
+    position: sticky;
+    top: 0;
+    align-self: flex-start;
+    height: 100vh;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: row;
+    background-color: var(--omu-surface-2);
+    color: var(--omu-text);
+    border-left: var(--bs-border-width) solid var(--omu-border);
+    box-shadow: -2px 0 5px rgba(0, 0, 0, 0.08);
+    overflow: hidden;
+    z-index: 2;
+}
+
+.creation-panel.collapsed[b-94s3zo23ra] {
+    width: 1.75rem;
+}
+
+.collapse-toggle[b-94s3zo23ra] {
+    flex-shrink: 0;
+    width: 1.75rem;
+    padding: 0;
+    border: none;
+    border-right: var(--bs-border-width) solid var(--omu-border);
+    background-color: var(--omu-surface-muted);
+    cursor: pointer;
+    color: var(--omu-text);
+}
+
+.collapse-toggle:hover[b-94s3zo23ra] {
+    background-color: var(--omu-surface-hover);
+}
+
+.creation-panel-body[b-94s3zo23ra] {
+    flex: 1;
+    min-width: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 1rem 1.25rem 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.creation-panel-body h3[b-94s3zo23ra] {
+    margin-top: 0;
+    margin-bottom: 1rem;
+    word-break: break-word;
+}
+
+.creation-panel-body[b-94s3zo23ra]  form {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+
+.creation-panel-body[b-94s3zo23ra]  .form-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    background-color: var(--omu-surface-2);
+    margin: 1rem -1.5rem -1rem -1.5rem;
+    padding: 1rem 1.25rem;
+    border-top: var(--bs-border-width) solid var(--omu-border);
+    display: flex;
+    gap: 0.5rem;
+    justify-content: flex-start;
+    box-sizing: border-box;
+}
+
+/* Let the form controls fill the wider panel so the space is actually used. */
+.creation-panel-body[b-94s3zo23ra]  input:not([type="checkbox"]):not([type="radio"]),
+.creation-panel-body[b-94s3zo23ra]  select,
+.creation-panel-body[b-94s3zo23ra]  textarea {
+    width: 100%;
+    box-sizing: border-box;
+}
+/* _content/HNMO.Web.AdminPanel/Components/Layout/LoginLayout.razor.rz.scp.css */
+.login-panel[b-4ykk664r73] {
+    max-width: 26rem;
+}
+
+/* The error bar of the sign-in pages. Its look is the same as the main layout's: scoped styles only reach their own
+   layout, so without these rules the bar showed on every sign-in page. */
+#blazor-error-ui[b-4ykk664r73] {
+    background: var(--omu-error-bg);
+    color: var(--omu-error-text);
+    bottom: 0;
+    box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
+    box-sizing: border-box;
+    display: none;
+    left: 0;
+    padding: 0.6rem 1.25rem 0.7rem 1.25rem;
+    position: fixed;
+    width: 100%;
+    z-index: 1000;
+}
+
+#blazor-error-ui .dismiss[b-4ykk664r73] {
+    cursor: pointer;
+    position: absolute;
+    right: 0.75rem;
+    top: 0.5rem;
+}
+/* _content/HNMO.Web.AdminPanel/Components/Layout/MainLayout.razor.rz.scp.css */
+.page[b-v1jvv60jcb] {
+    display: flex;
+    flex-direction: row;
+    min-height: 100vh;
+    background: var(--hn-bg);
+}
+
+main[b-v1jvv60jcb] {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.header-content[b-v1jvv60jcb] {
+    gap: 0.75rem;
+}
+
+.header-search[b-v1jvv60jcb] {
+    min-width: 0;
+    max-width: 32rem;
+}
+
+.header-tools[b-v1jvv60jcb],
+.header-actions[b-v1jvv60jcb] {
+    gap: 0.75rem;
+    flex: none;
+}
+
+.header-actions[b-v1jvv60jcb] {
+    margin-left: auto;
+}
+
+.main-header[b-v1jvv60jcb] {
+    top: 0;
+    z-index: 99;
+    position: sticky;
+    min-height: var(--hn-header-height);
+    background-color: color-mix(in srgb, var(--hn-surface) 88%, transparent) !important;
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--hn-border) !important;
+}
+
+.breadcrumb-bar[b-v1jvv60jcb] {
+    min-height: 2.75rem;
+    background-color: transparent;
+    border-bottom: none !important;
+    padding-top: 1rem !important;
+    padding-bottom: 0.25rem !important;
+}
+
+.breadcrumb-bar[b-v1jvv60jcb]  .breadcrumb-nav {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    flex: 1;
+}
+
+.breadcrumb-bar[b-v1jvv60jcb]  .breadcrumb {
+    margin-bottom: 0;
+    padding: 0.25rem 0;
+    background-color: transparent;
+}
+
+.breadcrumb-bar[b-v1jvv60jcb]  .btn-group {
+    margin-right: 1rem;
+}
+
+.content[b-v1jvv60jcb] {
+    flex: 1;
+    width: 100%;
+    max-width: 1600px;
+    padding-bottom: 2rem !important;
+}
+
+/* Below 1440 px the season switcher, EN/VI, clock and profile take the first row and the search its own full row,
+   so nothing overlaps (with the sidebar open, a 1280 px screen leaves about 1030 px for the header). */
+@media (min-width: 768px) and (max-width: 1439.98px) {
+    .header-content[b-v1jvv60jcb] {
+        flex-wrap: wrap;
+        padding: 0.4rem 0;
+    }
+
+    .header-search[b-v1jvv60jcb] {
+        order: 5;
+        flex-basis: 100%;
+        max-width: none;
+    }
+}
+
+@media (max-width: 767.98px) {
+    .page[b-v1jvv60jcb] {
+        flex-direction: column;
+    }
+
+    .main-header[b-v1jvv60jcb] {
+        position: static;
+    }
+
+    .header-content[b-v1jvv60jcb] {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        padding: 0.5rem 0;
+    }
+
+    .header-season[b-v1jvv60jcb] {
+        order: 1;
+    }
+
+    .header-actions[b-v1jvv60jcb] {
+        order: 2;
+    }
+
+    .header-tools[b-v1jvv60jcb] {
+        order: 3;
+        flex-basis: 100%;
+        justify-content: space-between;
+    }
+
+    .header-search[b-v1jvv60jcb] {
+        flex-basis: 100%;
+        max-width: none;
+        order: 4;
+    }
+
+    /* The breadcrumb gets its own full row under the back/forward buttons and the scope badge. */
+    .breadcrumb-main[b-v1jvv60jcb] {
+        flex: 1 1 0;
+        min-width: 0;
+    }
+
+    .breadcrumb-bar[b-v1jvv60jcb]  .breadcrumb-nav {
+        order: 10;
+        flex: 1 1 100%;
+    }
+
+    .main-header > .container-fluid[b-v1jvv60jcb],
+    .breadcrumb-bar[b-v1jvv60jcb],
+    .content[b-v1jvv60jcb] {
+        padding-left: 1rem !important;
+        padding-right: 1rem !important;
+    }
+}
+
+#blazor-error-ui[b-v1jvv60jcb] {
+    background: var(--omu-error-bg);
+    color: var(--omu-error-text);
+    bottom: 0;
+    box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
+    box-sizing: border-box;
+    display: none;
+    left: 0;
+    padding: 0.6rem 1.25rem 0.7rem 1.25rem;
+    position: fixed;
+    width: 100%;
+    z-index: 1000;
+}
+
+#blazor-error-ui .dismiss[b-v1jvv60jcb] {
+    cursor: pointer;
+    position: absolute;
+    right: 0.75rem;
+    top: 0.5rem;
+}
+
+/* _content/HNMO.Web.AdminPanel/Components/Layout/NavMenu.razor.rz.scp.css */
+/* The sidebar itself is styled in the shared navigation.css; this only handles the menu button for small screens. */
+.navbar-toggler[b-scno8dxz5l] {
+    appearance: none;
+    cursor: pointer;
+    width: 2.75rem;
+    height: 2.25rem;
+    margin-left: auto;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    background: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3e%3cpath stroke='rgba%28255, 255, 255, 0.8%29' stroke-linecap='round' stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/%3e%3c/svg%3e") no-repeat center/1.4rem rgba(255, 255, 255, 0.06);
+}
+
+.navbar-toggler .navbar-toggler-icon[b-scno8dxz5l] {
+    display: none;
+}
+
+@media (min-width: 768px) {
+    .navbar-toggler[b-scno8dxz5l] {
+        display: none;
+    }
+}
+/* _content/HNMO.Web.AdminPanel/Components/Layout/ReconnectModal.razor.rz.scp.css */
+.components-reconnect-first-attempt-visible[b-vvqyiukh5c],
+.components-reconnect-repeated-attempt-visible[b-vvqyiukh5c],
+.components-reconnect-failed-visible[b-vvqyiukh5c],
+.components-pause-visible[b-vvqyiukh5c],
+.components-resume-failed-visible[b-vvqyiukh5c],
+.components-rejoining-animation[b-vvqyiukh5c] {
+    display: none;
+}
+
+#components-reconnect-modal.components-reconnect-show .components-reconnect-first-attempt-visible[b-vvqyiukh5c],
+#components-reconnect-modal.components-reconnect-show .components-rejoining-animation[b-vvqyiukh5c],
+#components-reconnect-modal.components-reconnect-paused .components-pause-visible[b-vvqyiukh5c],
+#components-reconnect-modal.components-reconnect-resume-failed .components-resume-failed-visible[b-vvqyiukh5c],
+#components-reconnect-modal.components-reconnect-retrying[b-vvqyiukh5c],
+#components-reconnect-modal.components-reconnect-retrying .components-reconnect-repeated-attempt-visible[b-vvqyiukh5c],
+#components-reconnect-modal.components-reconnect-retrying .components-rejoining-animation[b-vvqyiukh5c],
+#components-reconnect-modal.components-reconnect-failed[b-vvqyiukh5c],
+#components-reconnect-modal.components-reconnect-failed .components-reconnect-failed-visible[b-vvqyiukh5c] {
+    display: block;
+}
+
+
+#components-reconnect-modal[b-vvqyiukh5c] {
+    background-color: var(--omu-bg);
+    width: 20rem;
+    margin: 20vh auto;
+    padding: 2rem;
+    border: 0;
+    border-radius: 0.5rem;
+    box-shadow: 0 3px 6px 2px rgba(0, 0, 0, 0.3);
+    opacity: 0;
+    transition: display 0.5s allow-discrete, overlay 0.5s allow-discrete;
+    animation: components-reconnect-modal-fadeOutOpacity-b-vvqyiukh5c 0.5s both;
+    &[open]
+
+{
+    animation: components-reconnect-modal-slideUp-b-vvqyiukh5c 1.5s cubic-bezier(.05, .89, .25, 1.02) 0.3s, components-reconnect-modal-fadeInOpacity-b-vvqyiukh5c 0.5s ease-in-out 0.3s;
+    animation-fill-mode: both;
+}
+
+}
+
+#components-reconnect-modal[b-vvqyiukh5c]::backdrop {
+    background-color: rgba(0, 0, 0, 0.4);
+    animation: components-reconnect-modal-fadeInOpacity-b-vvqyiukh5c 0.5s ease-in-out;
+    opacity: 1;
+}
+
+@keyframes components-reconnect-modal-slideUp-b-vvqyiukh5c {
+    0% {
+        transform: translateY(30px) scale(0.95);
+    }
+
+    100% {
+        transform: translateY(0);
+    }
+}
+
+@keyframes components-reconnect-modal-fadeInOpacity-b-vvqyiukh5c {
+    0% {
+        opacity: 0;
+    }
+
+    100% {
+        opacity: 1;
+    }
+}
+
+@keyframes components-reconnect-modal-fadeOutOpacity-b-vvqyiukh5c {
+    0% {
+        opacity: 1;
+    }
+
+    100% {
+        opacity: 0;
+    }
+}
+
+.components-reconnect-container[b-vvqyiukh5c] {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+}
+
+#components-reconnect-modal p[b-vvqyiukh5c] {
+    margin: 0;
+    text-align: center;
+}
+
+#components-reconnect-modal button[b-vvqyiukh5c] {
+    border: 0;
+    background-color: var(--omu-link-primary);
+    color: #fff;
+    padding: 4px 24px;
+    border-radius: 4px;
+}
+
+    #components-reconnect-modal button:hover[b-vvqyiukh5c] {
+        background-color: var(--omu-link-primary-border);
+    }
+
+    #components-reconnect-modal button:active[b-vvqyiukh5c] {
+        background-color: var(--omu-link-primary);
+    }
+
+.components-rejoining-animation[b-vvqyiukh5c] {
+    position: relative;
+    width: 80px;
+    height: 80px;
+}
+
+    .components-rejoining-animation div[b-vvqyiukh5c] {
+        position: absolute;
+        border: 3px solid var(--omu-link);
+        opacity: 1;
+        border-radius: 50%;
+        animation: components-rejoining-animation-b-vvqyiukh5c 1.5s cubic-bezier(0, 0.2, 0.8, 1) infinite;
+    }
+
+        .components-rejoining-animation div:nth-child(2)[b-vvqyiukh5c] {
+            animation-delay: -0.5s;
+        }
+
+@keyframes components-rejoining-animation-b-vvqyiukh5c {
+    0% {
+        top: 40px;
+        left: 40px;
+        width: 0;
+        height: 0;
+        opacity: 0;
+    }
+
+    4.9% {
+        top: 40px;
+        left: 40px;
+        width: 0;
+        height: 0;
+        opacity: 0;
+    }
+
+    5% {
+        top: 40px;
+        left: 40px;
+        width: 0;
+        height: 0;
+        opacity: 1;
+    }
+
+    100% {
+        top: 0px;
+        left: 0px;
+        width: 80px;
+        height: 80px;
+        opacity: 0;
+    }
+}
+/* _content/HNMO.Web.AdminPanel/Components/NetworkAnalyzer/ArchiveList.razor.rz.scp.css */
+.accordion[b-9vzl4ksxxa] {
+    /* The sessions scroll inside the sidebar, so the page doesn't grow with them. */
+    max-height: 40vh;
+    overflow-y: auto;
+}
+/* _content/HNMO.Web.AdminPanel/Components/NetworkAnalyzer/ConnectionList.razor.rz.scp.css */
+.accordion[b-8v97a5r8ru] {
+    /* The connections scroll inside the sidebar, so the page doesn't grow with them. */
+    max-height: 60vh;
+    overflow-y: auto;
+}
+/* _content/HNMO.Web.AdminPanel/Components/NetworkAnalyzer/PacketDetail.razor.rz.scp.css */
+.packet-detail[b-inw5coew7i] {
+    /* The detail is shown inside the row of its packet, so its height is limited to keep the
+       rows of the grid readable. */
+    margin-top: 0.25rem;
+    max-width: 60rem;
+    white-space: normal;
+}
+
+.packet-raw-data[b-inw5coew7i],
+.packet-extracted-info[b-inw5coew7i] {
+    max-height: 12rem;
+    overflow: auto;
+    background-color: var(--bs-secondary-bg);
+    padding: 0.5rem;
+    border-radius: 0.25rem;
+    margin-bottom: 0.5rem;
+}
+/* _content/HNMO.Web.AdminPanel/Components/NetworkAnalyzer/PacketGrid.razor.rz.scp.css */
+.packet-grid[b-h3mrw1yrio] {
+    /* The grid scrolls inside its own area, so the page doesn't grow with the traffic. Its
+       height is set by the component, based on the number of rows which should be visible.
+       The vertical scrollbar is always shown, so the width doesn't change when the first
+       packets arrive. A horizontal one would appear and disappear with the arriving packets,
+       so it's never shown - the content is kept inside the width instead. */
+    overflow-y: scroll;
+    overflow-x: hidden;
+}
+
+.packet-message[b-h3mrw1yrio] {
+    /* The message of a packet is kept on one line, so that the rows keep their height - the
+       virtualization of the grid depends on it. The whole content is shown in the details of
+       the selected packet. */
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+}
+
+/* The rules below apply to the markup of the QuickGrid, which is a child component - the
+   scope of this stylesheet has to be lifted with ::deep for them. */
+.packet-grid[b-h3mrw1yrio]  thead th {
+    /* The column headers stay visible while the rows are scrolled. */
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background-color: var(--bs-body-bg);
+
+    /* A sticky header loses the border of the collapsed table, so it's drawn as a shadow. */
+    box-shadow: inset 0 -1px 0 var(--bs-border-color);
+}
+
+.packet-grid[b-h3mrw1yrio]  table {
+    margin-bottom: 0;
+}
+
+.packet-grid[b-h3mrw1yrio]  tr {
+    /* The application fades in new table rows. Here the rows change with every arriving
+       packet, so they would be animated again and again - and the animation scales them up
+       slightly, which makes a horizontal scrollbar flicker. */
+    animation: none;
+    opacity: 1;
+    transform: none;
+}
+/* _content/HNMO.Web.AdminPanel/Components/PageHelp.razor.rz.scp.css */
+.page-help__summary[b-zpleprma3m] {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    cursor: pointer;
+    list-style: none;
+    min-width: 0;
+}
+
+/* The shared forms.css gives every summary an info / close icon; this section has its own icon and arrow. */
+.page-help__summary[b-zpleprma3m]::before {
+    content: none;
+}
+
+.page-help__summary[b-zpleprma3m]::-webkit-details-marker {
+    display: none;
+}
+
+.page-help__summary[b-zpleprma3m]::after {
+    content: "";
+    margin-left: auto;
+    flex: 0 0 auto;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(45deg);
+    align-self: center;
+    transition: transform 0.15s ease;
+}
+
+details[open] > .page-help__summary[b-zpleprma3m]::after {
+    transform: rotate(-135deg);
+}
+
+.page-help__icon[b-zpleprma3m] {
+    flex: 0 0 auto;
+    color: var(--bs-info-text-emphasis, #055160);
+}
+
+.page-help__label[b-zpleprma3m] {
+    flex: 0 0 auto;
+    font-weight: 600;
+}
+
+.page-help__line[b-zpleprma3m] {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--bs-secondary-color, #6c757d);
+}
+
+details[open] > .page-help__summary .page-help__line[b-zpleprma3m] {
+    display: none;
+}
+
+.page-help__body > :last-child[b-zpleprma3m] {
+    margin-bottom: 0;
+}
+
+.page-help__intro[b-zpleprma3m] {
+    border-top: 1px solid var(--bs-border-color, #dee2e6);
+    padding-top: 0.75rem;
+    margin-top: 0.75rem;
+}
+/* _content/HNMO.Web.AdminPanel/Components/ShopWorkspace.razor.rz.scp.css */
+.shop-workspace[b-y3nq7ounxi] { min-width: 0; }
+.shop-panes[b-y3nq7ounxi] { display: grid; grid-template-columns: minmax(300px, 420px) minmax(400px, 1fr); gap: 1.5rem; align-items: start; }
+.shop-catalogue[b-y3nq7ounxi] { padding: 1rem; border: 1px solid var(--bs-border-color, #ddd); border-radius: .5rem; background: var(--bs-body-bg, white); }
+.shop-grid-pane[b-y3nq7ounxi] { min-width: 0; }
+.grid-and-details[b-y3nq7ounxi] { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; }
+.shop-grid-scroll[b-y3nq7ounxi] { overflow-x: auto; max-width: 100%; }
+.shop-grid-scroll[b-y3nq7ounxi]  .mu-item-storage, .shop-grid-scroll[b-y3nq7ounxi]  .mu-item { --boxSize: 56px; }
+.shop-details[b-y3nq7ounxi] { flex: 1 1 240px; min-width: 220px; max-width: 420px; }
+.shop-details[b-y3nq7ounxi]  .lookup-field { max-width: 100%; }
+fieldset[disabled][b-y3nq7ounxi]  .mu-item-selector { pointer-events: none; }
+@media (max-width: 1100px) { .shop-panes[b-y3nq7ounxi] { grid-template-columns: minmax(0, 1fr); } }
+/* _content/HNMO.Web.AdminPanel/Pages/AccountSecurity.razor.rz.scp.css */
+.qr-code[b-zj042602dv]  svg {
+    width: 12rem;
+    height: 12rem;
+}
+/* _content/HNMO.Web.AdminPanel/Pages/EditConfigGrid.razor.rz.scp.css */
+.col-title[b-vt5xlwv5fr] {
+    min-width: 0px;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    flex-grow: 1;
+    padding: 0.25rem 0.5rem;
+    border: none;
+    border-radius: var(--bs-border-radius);
+    background: none;
+    cursor: pointer;
+    color: inherit;
+    transition: background-color 0.15s;
+}
+
+.col-title:hover[b-vt5xlwv5fr] {
+    background-color: rgba(128, 128, 128, 0.15);
+}
+
+.col-title-text[b-vt5xlwv5fr] {
+    font-weight: bold;
+}
+
+.col-search[b-vt5xlwv5fr] {
+    width: 50%;
+}
+
+.add-new-bar[b-vt5xlwv5fr] {
+    position: sticky;
+    bottom: 0;
+    background-color: var(--omu-surface-2);
+    padding: 0.5rem 1.5rem;
+    margin: 1rem -1.5rem -1rem -1.5rem;
+    border-top: var(--bs-border-width) solid var(--omu-border);
+}
+
+.add-new-bar hr[b-vt5xlwv5fr] {
+    display: none;
+}
+/* _content/HNMO.Web.AdminPanel/Pages/EditItemDrops.razor.rz.scp.css */
+.item-drops-toolbar[b-druu1vg9r5] {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    padding: 0.5rem 0;
+    background-color: var(--bs-body-bg, #fff);
+}
+
+.monster-max-drops[b-druu1vg9r5] {
+    width: 6rem;
+}
+/* _content/HNMO.Web.AdminPanel/Pages/Index.razor.rz.scp.css */
+.dashboard[b-hwpk8iypy6] {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.dashboard-grid[b-hwpk8iypy6] {
+    display: grid;
+    gap: 1rem;
+}
+
+.dashboard-statistics[b-hwpk8iypy6] {
+    grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+}
+
+.dashboard-main[b-hwpk8iypy6] {
+    grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+}
+
+.dashboard-details[b-hwpk8iypy6] {
+    grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+}
+
+.server-load[b-hwpk8iypy6] {
+    height: 0.375rem;
+}
+
+.quick-links[b-hwpk8iypy6] {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+    gap: 0.5rem;
+}
+
+.quick-link[b-hwpk8iypy6] {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.65rem;
+    border: 1px solid var(--hn-border);
+    border-radius: var(--hn-radius);
+    background: var(--hn-surface-2);
+    color: var(--hn-text);
+    font-size: 0.85rem;
+    font-weight: 500;
+    text-decoration: none;
+    transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.quick-link:hover[b-hwpk8iypy6] {
+    border-color: rgba(var(--hn-brand-rgb), 0.5);
+    background: var(--hn-brand-soft);
+    color: var(--hn-text);
+    text-decoration: none;
+}
+
+.quick-link .oi[b-hwpk8iypy6] {
+    color: var(--hn-brand);
+    font-size: 0.8rem;
+}
+
+.configure-game[b-hwpk8iypy6] {
+    grid-column: span 2;
+}
+
+@media (max-width: 1199.98px) {
+    .configure-game[b-hwpk8iypy6] {
+        grid-column: auto;
+    }
+}
+/* _content/HNMO.Web.AdminPanel/Pages/MerchantShops.razor.rz.scp.css */
+.shop-list[b-u3likuzeww]  table { width: 100%; }
+.shop-list[b-u3likuzeww]  th, .shop-list[b-u3likuzeww]  td { padding: .65rem; border-bottom: 1px solid var(--bs-border-color, #ddd); vertical-align: middle; }
+.shop-preview[b-u3likuzeww] { width: 118px; height: 220px; overflow: hidden; pointer-events: none; border-radius: 3px; background: #1d2733; }
+.shop-preview[b-u3likuzeww]  .mu-item-storage { transform: scale(.35); transform-origin: top left; margin: 0; }
+.shop-save-bar[b-u3likuzeww] { background: var(--bs-tertiary-bg, #f6f8fb); position: sticky; bottom: 0; z-index: 5; }
+.shop-copy[b-u3likuzeww] { max-width: 700px; }
+/* _content/HNMO.Web.AdminPanel/Pages/WebsiteAppearance.razor.rz.scp.css */
+.wa-grid[b-lz0rnun2eo] {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    gap: 1rem;
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+}
+
+.wa-option[b-lz0rnun2eo] {
+    cursor: pointer;
+    overflow: hidden;
+    transition: box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.wa-option.is-selected[b-lz0rnun2eo] {
+    border-color: var(--bs-primary, #0d6efd);
+    box-shadow: 0 0 0 0.2rem rgba(var(--bs-primary-rgb, 13, 110, 253), 0.35);
+}
+
+.wa-preview[b-lz0rnun2eo] {
+    background: var(--wa-bg);
+    color: var(--wa-text);
+    padding: 0.5rem;
+    display: grid;
+    gap: 0.45rem;
+    font-family: 'Noto Serif', Georgia, serif;
+    position: relative;
+}
+
+/* The website's own picture of the theme, over the colour preview; hidden (so the colour preview shows) when it can't load. */
+.wa-preview__picture[b-lz0rnun2eo] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 40%;
+}
+
+.wa-preview__picture[hidden][b-lz0rnun2eo] {
+    display: none;
+}
+
+.wa-preview__header[b-lz0rnun2eo] {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    background: var(--wa-panel);
+    border: 1px solid var(--wa-line);
+    border-radius: var(--wa-radius);
+    padding: 0.3rem 0.45rem;
+}
+
+.wa-preview__logo[b-lz0rnun2eo] {
+    width: 0.8rem;
+    height: 0.8rem;
+    border-radius: 50%;
+    background: var(--wa-accent);
+    margin-right: auto;
+}
+
+.wa-preview__nav[b-lz0rnun2eo] {
+    width: 1.4rem;
+    height: 0.3rem;
+    border-radius: 0.15rem;
+    background: var(--wa-muted);
+    opacity: 0.8;
+}
+
+.wa-preview__hero[b-lz0rnun2eo] {
+    display: grid;
+    gap: 0.3rem;
+    justify-items: start;
+    padding: 0.55rem;
+    border: 1px solid var(--wa-line);
+    border-radius: var(--wa-radius);
+    background: linear-gradient(135deg, var(--wa-panel), var(--wa-bg));
+}
+
+.wa-preview__title[b-lz0rnun2eo] {
+    color: var(--wa-accent);
+    font-weight: 700;
+    font-size: 0.95rem;
+    line-height: 1.1;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wa-preview__line[b-lz0rnun2eo] {
+    width: 85%;
+    height: 0.3rem;
+    border-radius: 0.15rem;
+    background: var(--wa-text);
+    opacity: 0.75;
+}
+
+.wa-preview__line--short[b-lz0rnun2eo] {
+    width: 55%;
+    background: var(--wa-muted);
+}
+
+.wa-preview__button[b-lz0rnun2eo] {
+    margin-top: 0.15rem;
+    padding: 0.1rem 0.6rem;
+    font-size: 0.7rem;
+    font-family: system-ui, sans-serif;
+    font-weight: 600;
+    color: var(--wa-bg);
+    background: var(--wa-accent);
+    border-radius: var(--wa-radius);
+}
+
+.wa-preview__cards[b-lz0rnun2eo] {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.35rem;
+}
+
+.wa-preview__card[b-lz0rnun2eo] {
+    height: 1.6rem;
+    background: var(--wa-panel);
+    border: 1px solid var(--wa-line);
+    border-radius: var(--wa-radius);
+}

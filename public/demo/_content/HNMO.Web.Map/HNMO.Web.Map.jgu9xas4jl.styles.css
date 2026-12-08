@@ -1,0 +1,21 @@
+@import '../../_content/HNMO.Web.ItemEditor/HNMO.Web.ItemEditor.jkb8jlbirl.bundle.scp.css';
+@import '../../_content/HNMO.Web.Shared/HNMO.Web.Shared.kisa8jeb5z.bundle.scp.css';
+@import '../../_content/Microsoft.AspNetCore.Components.QuickGrid/Microsoft.AspNetCore.Components.QuickGrid.boiwgh0w5b.bundle.scp.css';
+
+/* _content/HNMO.Web.Map/Components/LiveMap.razor.rz.scp.css */
+.livemap-target[b-7il68u97kv] {
+    width: auto;
+}
+/* _content/HNMO.Web.Map/Components/Map.razor.rz.scp.css */
+.livemap[b-m6ul60q1nr] {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.livemap-players[b-m6ul60q1nr] {
+    flex: 0 0 500px;
+}
+/* _content/HNMO.Web.Map/Components/MapPlayerList.razor.rz.scp.css */
+.player-row[b-263i4txcg4] {
+    cursor: pointer;
+}
