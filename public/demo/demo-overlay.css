@@ -3,3 +3,4 @@
 .hnmo-demo-toast{position:fixed;left:50%;top:24px;transform:translateX(-50%);z-index:100001;background:#222;color:#fff;font:14px/1.4 system-ui,sans-serif;padding:10px 18px;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.4);opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
 .hnmo-demo-toast.show{opacity:1}
 body{padding-bottom:44px}
+.hn-nav-group__items[hidden]{display:none!important}
