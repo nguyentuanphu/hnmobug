@@ -1,26 +1,113 @@
 // Read-only demo of the HNMO admin panel: pages are snapshots with sample data; nothing is saved.
+// Vietnamese pages are at /demo/<page>, English ones at /demo/en/<page>; both use <base href="/demo/">.
+// What works without a server: the menu button on small screens, opening and closing the menu groups, the page's tabs,
+// the EN/VI switch and moving between the pages of the demo. Everything else shows a notice.
 (() => {
   const PAGES = new Set(["","server-control","logged-in","economy-dashboard","website-appearance","payments","server-plan","accounts","news","character-tools","guilds","leaderboards","anti-cheat","cash-shop-catalog","market","vip","timetable","castle-siege","s9-events","gift-codes","servers","rate-tuning","gameplay-rules","resets-relife","qol-settings","item-definitions","edit-item-drops","seasons","admin-guide"]);
+  const lang = location.pathname.startsWith('/demo/en/') || location.pathname === '/demo/en' ? 'en' : 'vi';
+  const T = lang === 'en'
+    ? { banner: 'HNMO admin panel demo: sample data, changes are not saved.', home: 'Back to HNMO', missing: 'This page is not in the demo. Install HNMO to use every page.', saved: 'Demo: changes are not saved.' }
+    : { banner: 'Bản demo admin panel HNMO, dữ liệu mẫu, không lưu thay đổi.', home: 'Về trang HNMO', missing: 'Trang này chưa có trong bản demo. Cài HNMO để dùng đủ tất cả trang.', saved: 'Bản demo: thay đổi không được lưu.' };
+
   const banner = document.createElement('div');
   banner.className = 'hnmo-demo-banner';
-  banner.innerHTML = 'Bản demo admin panel HNMO, dữ liệu mẫu, không lưu thay đổi. <a href="/">Về trang HNMO</a>';
+  banner.append(T.banner + ' ');
+  const homeLink = document.createElement('a');
+  homeLink.href = '/';
+  homeLink.textContent = T.home;
+  banner.append(homeLink);
   document.body.appendChild(banner);
   const toast = document.createElement('div');
   toast.className = 'hnmo-demo-toast';
+  toast.setAttribute('role', 'status');
   document.body.appendChild(toast);
   let timer;
   const say = (text) => { toast.textContent = text; toast.classList.add('show'); clearTimeout(timer); timer = setTimeout(() => toast.classList.remove('show'), 2600); };
-  const route = (a) => { const u = new URL(a.href, location.href); if (u.origin !== location.origin || u.pathname === '/') return null; if (!u.pathname.startsWith('/demo/')) return '(outside)'; return u.pathname.slice(6).replace(/\/+$/, '').replace(/\/index\.html$/, ''); };
+
+  // The page a link goes to ('' = the dashboard), '(outside)' for another part of the site, null for the home page.
+  const route = (a) => {
+    const u = new URL(a.getAttribute('href'), document.baseURI);
+    if (u.origin !== location.origin || u.pathname === '/') return null;
+    if (!u.pathname.startsWith('/demo/')) return '(outside)';
+    return u.pathname.slice(6).replace(/^en(\/|$)/, '').replace(/\/index\.html$/, '').replace(/\/+$/, '');
+  };
+  const pageUrl = (r, language) => `/demo/${language === 'en' ? 'en/' : ''}${r ? r + '/' : ''}`;
+  const here = location.pathname.slice(6).replace(/^en(\/|$)/, '').replace(/\/index\.html$/, '').replace(/\/+$/, '');
+
+  // Menu groups: open or close one; at first only the group of this page is open, so every group's name shows.
+  const groups = [...document.querySelectorAll('.hn-nav-group')];
+  const itemsOf = (group) => { const next = group.nextElementSibling; return next && next.classList.contains('hn-nav-group__items') ? next : null; };
+  const setOpen = (group, open) => {
+    group.classList.toggle('is-open', open);
+    const toggle = group.querySelector('.hn-nav-group__toggle');
+    if (toggle) toggle.setAttribute('aria-expanded', String(open));
+    const chevron = group.querySelector('.hn-nav-group__chevron');
+    if (chevron) { chevron.classList.toggle('oi-chevron-bottom', open); chevron.classList.toggle('oi-chevron-right', !open); }
+    const items = itemsOf(group);
+    if (items) items.hidden = !open;
+  };
+  for (const group of groups) {
+    const items = itemsOf(group);
+    const current = items && [...items.querySelectorAll('a[href]')].some((a) => route(a) === here);
+    setOpen(group, !!current);
+  }
+
+  // The page's tabs (the snapshot holds each tab's panel in a <template class="hnmo-demo-tab">).
+  const showTab = (tab) => {
+    const id = tab.getAttribute('aria-controls');
+    const saved = document.querySelector(`template.hnmo-demo-tab[data-panel="${CSS.escape(id)}"]`);
+    const shown = document.querySelector('[role="tabpanel"]');
+    if (!saved || !shown) return false;
+    shown.replaceWith(saved.content.cloneNode(true));
+    for (const other of tab.closest('[role="tablist"]')?.querySelectorAll('[role="tab"]') ?? [tab]) {
+      const on = other === tab;
+      other.setAttribute('aria-selected', String(on));
+      other.classList.toggle('active', on);
+    }
+    return true;
+  };
+
   document.addEventListener('click', (e) => {
-    const a = e.target.closest('a[href]');
-    if (a) {
+    const target = e.target instanceof Element ? e.target : null;
+    if (!target) return;
+    const a = target.closest('a[href]');
+    if (a && !a.closest('.hnmo-demo-banner')) {
       const r = route(a);
       if (r === null) return;
-      if (!PAGES.has(r)) { e.preventDefault(); say('Trang này chưa có trong bản demo. Cài HNMO để dùng đủ tất cả trang.'); }
+      e.preventDefault();
+      if (!PAGES.has(r)) { say(T.missing); return; }
+      location.href = pageUrl(r, lang);
       return;
     }
-    const b = e.target.closest('button, input[type=submit], input[type=button], [role=button]');
-    if (b && !b.closest('nav, .sidebar')) { e.preventDefault(); e.stopPropagation(); say('Bản demo: thay đổi không được lưu.'); }
+    const menu = target.closest('.navbar-toggler');
+    if (menu) {
+      e.preventDefault(); e.stopPropagation();
+      const list = document.querySelector('.nav-scrollable');
+      if (list) { const collapsed = list.classList.toggle('collapse'); menu.setAttribute('aria-expanded', String(!collapsed)); }
+      return;
+    }
+    const groupToggle = target.closest('.hn-nav-group__toggle');
+    if (groupToggle) {
+      e.preventDefault(); e.stopPropagation();
+      const group = groupToggle.closest('.hn-nav-group');
+      setOpen(group, !group.classList.contains('is-open'));
+      return;
+    }
+    const language = target.closest('#language-en, #language-vi, .hn-lang-switch__option');
+    if (language) {
+      e.preventDefault(); e.stopPropagation();
+      const wanted = language.getAttribute('lang') === 'en' || language.id === 'language-en' ? 'en' : 'vi';
+      if (wanted !== lang) location.href = pageUrl(here, wanted);
+      return;
+    }
+    const tab = target.closest('[role="tab"][aria-controls]');
+    if (tab) {
+      e.preventDefault(); e.stopPropagation();
+      if (!showTab(tab)) say(T.saved);
+      return;
+    }
+    const b = target.closest('button, input[type=submit], input[type=button], [role=button]');
+    if (b && !b.closest('nav, .sidebar')) { e.preventDefault(); e.stopPropagation(); say(T.saved); }
   }, true);
-  document.addEventListener('submit', (e) => { e.preventDefault(); say('Bản demo: thay đổi không được lưu.'); }, true);
+  document.addEventListener('submit', (e) => { e.preventDefault(); say(T.saved); }, true);
 })();

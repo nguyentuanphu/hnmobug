@@ -9,7 +9,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 out=../../public/demo
 rm -rf "$out" && mkdir -p "$out"
-node snap.mjs "$out"
+node snap.mjs "$out" vi
+node snap.mjs "$out" en
 node abscss.mjs "$out"
 pages=$(node -e "const s=require('fs').readFileSync('snap.mjs','utf8');const m=s.match(/const PAGES = (\[[\s\S]*?\]);/);console.log(JSON.stringify(eval(m[1])))")
 sed "s#__PAGES__#$pages#" demo-overlay.js > "$out/demo-overlay.js"
