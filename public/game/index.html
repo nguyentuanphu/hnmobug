@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="See the HNMO game: seven character classes and the worlds they explore, captured from the game." data-vi-content="Xem game HNMO: bảy lớp nhân vật và các vùng đất để khám phá, chụp trực tiếp từ game.">
+  <meta name="theme-color" content="#111411">
+  <title data-vi="Giới thiệu game — HNMO">The game — HNMO</title>
+  <link rel="stylesheet" href="/showcase.css">
+  <script src="/showcase.js" defer></script>
+  <style>
+    .class-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: 1.1rem; }
+    .map-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); gap: 1.1rem; }
+    .class-card, .map-shot { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: .55rem; overflow: hidden; }
+    .class-card img, .map-shot img { display: block; width: 100%; height: auto; }
+    .class-card figcaption, .map-shot figcaption { display: grid; gap: .3rem; padding: .8rem .9rem 1rem; }
+    .class-card figcaption span, .map-shot figcaption span { color: var(--muted); font-size: .9rem; }
+    .page-note { color: var(--muted); font-size: .875rem; }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main" data-vi="Đến nội dung chính">Skip to content</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="wordmark" href="/" aria-label="HNMO"><span aria-hidden="true">H</span> HNMO</a>
+      <nav aria-label="HNMO">
+        <a href="#classes" data-vi="Lớp nhân vật">Classes</a>
+        <a href="#worlds" data-vi="Bản đồ">Worlds</a>
+        <a href="/demo/" data-vi="Thử bảng quản trị">Try the admin panel</a>
+        <a href="/#setup" data-vi="Tải và cài đặt">Download &amp; setup</a>
+      </nav>
+      <div class="header-actions">
+        <button type="button" data-language lang="vi" hidden>Tiếng Việt</button>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+    <section class="shell section" aria-labelledby="game-title">
+      <p class="eyebrow" data-vi="Giới thiệu game">The game</p>
+      <h1 id="game-title" data-vi="Bảy lớp nhân vật, nhiều vùng đất để khám phá.">Seven classes, many worlds to explore.</h1>
+      <p class="section-lead" data-vi="Mọi ảnh trên trang này được chụp trực tiếp từ game HNMO chạy trong trình duyệt, trên một server mẫu.">Every picture on this page was captured from the HNMO game running in the browser, on a demo server.</p>
+      <figure class="feature-shot">
+        <a href="/game/img/characters.webp" aria-label="Enlarge the character selection" data-vi-label="Phóng to màn hình chọn nhân vật"><img src="/game/img/characters.webp" width="1400" height="788" alt="Five level 400 characters with wings and mounts on the character selection screen" data-vi-alt="Năm nhân vật cấp 400 có cánh và thú cưỡi ở màn hình chọn nhân vật"></a>
+        <figcaption data-vi="Màn hình chọn nhân vật">Character selection</figcaption>
+      </figure>
+    </section>
+
+    <section class="panel-band" id="classes" aria-labelledby="classes-title">
+      <div class="shell section">
+        <p class="eyebrow" data-vi="Lớp nhân vật">Classes</p>
+        <h2 id="classes-title" data-vi="Chọn lối chơi của bạn.">Choose how you play.</h2>
+        <div class="class-grid">
+        <figure class="class-card">
+          <a href="/game/img/class-dk.webp" aria-label="Enlarge Dark Knight" data-vi-label="Phóng to Dark Knight"><img src="/game/img/class-dk.webp" width="330" height="440" loading="lazy" alt="Dark Knight in level 400 gear" data-vi-alt="Dark Knight với trang bị cấp 400"></a>
+          <figcaption><strong>Dark Knight</strong><span data-vi="Kiếm sĩ cận chiến, máu và phòng thủ cao, gánh đầu trong tổ đội.">A close-combat swordsman with high health and defence who leads the charge.</span></figcaption>
+        </figure>
+        <figure class="class-card">
+          <a href="/game/img/class-dw.webp" aria-label="Enlarge Dark Wizard" data-vi-label="Phóng to Dark Wizard"><img src="/game/img/class-dw.webp" width="330" height="440" loading="lazy" alt="Dark Wizard in level 400 gear" data-vi-alt="Dark Wizard với trang bị cấp 400"></a>
+          <figcaption><strong>Dark Wizard</strong><span data-vi="Pháp sư đánh phép tầm xa, gây sát thương diện rộng lên nhiều quái.">A ranged spellcaster whose area spells hit many monsters at once.</span></figcaption>
+        </figure>
+        <figure class="class-card">
+          <a href="/game/img/class-elf.webp" aria-label="Enlarge Fairy Elf" data-vi-label="Phóng to Fairy Elf"><img src="/game/img/class-elf.webp" width="330" height="440" loading="lazy" alt="Fairy Elf in level 400 gear" data-vi-alt="Fairy Elf với trang bị cấp 400"></a>
+          <figcaption><strong>Fairy Elf</strong><span data-vi="Cung thủ tầm xa, có phép tăng máu, công và thủ cho cả tổ đội.">A ranged archer who heals and strengthens the whole party.</span></figcaption>
+        </figure>
+        <figure class="class-card">
+          <a href="/game/img/class-mg.webp" aria-label="Enlarge Magic Gladiator" data-vi-label="Phóng to Magic Gladiator"><img src="/game/img/class-mg.webp" width="330" height="440" loading="lazy" alt="Magic Gladiator in level 400 gear" data-vi-alt="Magic Gladiator với trang bị cấp 400"></a>
+          <figcaption><strong>Magic Gladiator</strong><span data-vi="Vừa cầm kiếm vừa dùng phép, mạnh cả cận chiến lẫn phép thuật.">Fights with both sword and spells, strong up close and at range.</span></figcaption>
+        </figure>
+        <figure class="class-card">
+          <a href="/game/img/class-dl.webp" aria-label="Enlarge Dark Lord" data-vi-label="Phóng to Dark Lord"><img src="/game/img/class-dl.webp" width="330" height="440" loading="lazy" alt="Dark Lord in level 400 gear" data-vi-alt="Dark Lord với trang bị cấp 400"></a>
+          <figcaption><strong>Dark Lord</strong><span data-vi="Thủ lĩnh chỉ huy, đánh bằng quyền trượng và đồng hành cùng ngựa và quạ.">A commander who fights with a sceptre alongside a horse and raven.</span></figcaption>
+        </figure>
+        <figure class="class-card">
+          <a href="/game/img/class-sum.webp" aria-label="Enlarge Summoner" data-vi-label="Phóng to Summoner"><img src="/game/img/class-sum.webp" width="330" height="440" loading="lazy" alt="Summoner in level 400 gear" data-vi-alt="Summoner với trang bị cấp 400"></a>
+          <figcaption><strong>Summoner</strong><span data-vi="Dùng sách phép để triệu hồi, gây hiệu ứng xấu và làm yếu đối thủ.">Uses spell books to summon, curse and weaken enemies.</span></figcaption>
+        </figure>
+        <figure class="class-card">
+          <a href="/game/img/class-rf.webp" aria-label="Enlarge Rage Fighter" data-vi-label="Phóng to Rage Fighter"><img src="/game/img/class-rf.webp" width="330" height="440" loading="lazy" alt="Rage Fighter in level 400 gear" data-vi-alt="Rage Fighter với trang bị cấp 400"></a>
+          <figcaption><strong>Rage Fighter</strong><span data-vi="Võ sĩ đánh tay không với các đòn liên hoàn tốc độ cao.">A martial artist who strikes with fast unarmed combos.</span></figcaption>
+        </figure>
+        </div>
+        <p class="page-note" data-vi="Ảnh: nhân vật cấp 400 trên server mẫu.">Pictures: level 400 characters on the demo server.</p>
+      </div>
+    </section>
+
+    <section class="shell section" id="worlds" aria-labelledby="worlds-title">
+      <p class="eyebrow" data-vi="Bản đồ">Worlds</p>
+      <h2 id="worlds-title" data-vi="Đi từ thành phố đầu tiên đến những vùng đất xa nhất.">From the first town to the far lands.</h2>
+      <div class="map-grid">
+        <figure class="map-shot">
+          <a href="/game/img/map-lorencia.webp" aria-label="Enlarge Lorencia" data-vi-label="Phóng to Lorencia"><img src="/game/img/map-lorencia.webp" width="1280" height="720" loading="lazy" alt="A character in Lorencia" data-vi-alt="Nhân vật ở Lorencia"></a>
+          <figcaption><strong>Lorencia</strong><span data-vi="Thành phố khởi đầu của mọi nhân vật.">The town where every adventure starts.</span></figcaption>
+        </figure>
+        <figure class="map-shot">
+          <a href="/game/img/map-devias.webp" aria-label="Enlarge Devias" data-vi-label="Phóng to Devias"><img src="/game/img/map-devias.webp" width="1280" height="720" loading="lazy" alt="A character in Devias" data-vi-alt="Nhân vật ở Devias"></a>
+          <figcaption><strong>Devias</strong><span data-vi="Vùng đất băng tuyết với quái mạnh hơn.">A snowy land with tougher monsters.</span></figcaption>
+        </figure>
+        <figure class="map-shot">
+          <a href="/game/img/map-noria.webp" aria-label="Enlarge Noria" data-vi-label="Phóng to Noria"><img src="/game/img/map-noria.webp" width="1280" height="720" loading="lazy" alt="A character in Noria" data-vi-alt="Nhân vật ở Noria"></a>
+          <figcaption><strong>Noria</strong><span data-vi="Quê nhà của Elf, nơi đặt Chaos Machine.">The elves' home town, where the Chaos Machine stands.</span></figcaption>
+        </figure>
+        <figure class="map-shot">
+          <a href="/game/img/map-atlans.webp" aria-label="Enlarge Atlans" data-vi-label="Phóng to Atlans"><img src="/game/img/map-atlans.webp" width="1280" height="720" loading="lazy" alt="A character in Atlans" data-vi-alt="Nhân vật ở Atlans"></a>
+          <figcaption><strong>Atlans</strong><span data-vi="Thành phố chìm dưới đáy biển.">A city lost under the sea.</span></figcaption>
+        </figure>
+        <figure class="map-shot">
+          <a href="/game/img/map-losttower.webp" aria-label="Enlarge Lost Tower" data-vi-label="Phóng to Lost Tower"><img src="/game/img/map-losttower.webp" width="1280" height="720" loading="lazy" alt="A character in Lost Tower" data-vi-alt="Nhân vật ở Lost Tower"></a>
+          <figcaption><strong>Lost Tower</strong><span data-vi="Toà tháp tối nhiều tầng.">A dark tower of many floors.</span></figcaption>
+        </figure>
+        <figure class="map-shot">
+          <a href="/game/img/map-tarkan.webp" aria-label="Enlarge Tarkan" data-vi-label="Phóng to Tarkan"><img src="/game/img/map-tarkan.webp" width="1280" height="720" loading="lazy" alt="A character in Tarkan" data-vi-alt="Nhân vật ở Tarkan"></a>
+          <figcaption><strong>Tarkan</strong><span data-vi="Sa mạc khô cằn dành cho nhân vật cấp cao.">A dry desert for high-level characters.</span></figcaption>
+        </figure>
+        <figure class="map-shot">
+          <a href="/game/img/map-raklion.webp" aria-label="Enlarge Raklion" data-vi-label="Phóng to Raklion"><img src="/game/img/map-raklion.webp" width="1280" height="720" loading="lazy" alt="A character in Raklion" data-vi-alt="Nhân vật ở Raklion"></a>
+          <figcaption><strong>Raklion</strong><span data-vi="Đồng băng nơi có boss Selupan.">Frozen fields, home of the boss Selupan.</span></figcaption>
+        </figure>
+      </div>
+      <div class="actions" style="margin-top:2rem">
+        <a class="button primary" href="/download" data-vi="Tải HNMO miễn phí">Download HNMO free</a>
+        <a class="button secondary" href="/demo/" data-vi="Thử bảng quản trị">Try the admin panel</a>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="shell"><a class="wordmark" href="/">HNMO</a><div class="header-actions"><a href="/#support" data-vi="Hỗ trợ">Support</a><a href="/login" data-vi="Đăng nhập">Sign in</a></div></div>
+  </footer>
+</body>
+</html>
