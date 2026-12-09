@@ -25,6 +25,11 @@ function applyLanguage() {
     if (element.dataset.viLabel) element.setAttribute('aria-label', vietnamese ? element.dataset.viLabel : label);
     if (element.dataset.viAlt) element.alt = vietnamese ? element.dataset.viAlt : alt;
   }
+  // Links into the admin panel demo open it in the page's language (Vietnamese at /demo/, English at /demo/en/).
+  for (const link of document.querySelectorAll('a[data-demo-page]')) {
+    const page = link.dataset.demoPage;
+    link.href = `/demo/${vietnamese ? '' : 'en/'}${page ? page + '/' : ''}`;
+  }
 }
 
 languageButton.hidden = false;
