@@ -11,13 +11,15 @@
   node_bundler = "esbuild"
   included_files = ["netlify/lib/hnmo-pub.pem"]
 
-# The hub's address is https://hnmo.au (owner, 9 Dec 2026). Anyone who still opens the old Netlify address is sent
-# there. API calls get 308 so a POST stays a POST with its body; pages and downloads get a permanent 301.
+# The hub's address is https://hnmo.au (owner, 9 Dec 2026). Pages and downloads opened at the old Netlify address are
+# sent there with a permanent 301. The API is NOT redirected: HNMO 1.0.5 and older call hnmobug.netlify.app/api/..., and
+# the server sends its automatic error reports with redirects turned off (the error key must not follow a redirect), so
+# a redirect there would make its weekly report fail. The first rule serves /api/* at the old address as it is.
 # Deploy previews (deploy-preview-N--hnmobug.netlify.app) are other host names and are not redirected.
 [[redirects]]
   from = "https://hnmobug.netlify.app/api/*"
-  to = "https://hnmo.au/api/:splat"
-  status = 308
+  to = "/api/:splat"
+  status = 200
   force = true
 
 [[redirects]]
