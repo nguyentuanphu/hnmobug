@@ -27,3 +27,23 @@
   to = "https://hnmo.au/:splat"
   status = 301
   force = true
+
+[[headers]]
+  for = "/"
+  [headers.values]
+    Cache-Control = "no-store"
+
+[[headers]]
+  for = "/*.html"
+  [headers.values]
+    Cache-Control = "no-store"
+
+[[headers]]
+  for = "/packages"
+  [headers.values]
+    Cache-Control = "no-store"
+
+[[headers]]
+  for = "/setup"
+  [headers.values]
+    Cache-Control = "no-store"
