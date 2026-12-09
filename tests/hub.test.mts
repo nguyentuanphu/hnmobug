@@ -362,6 +362,27 @@ test('the newest release: set in the console, read by HNMO servers at /api/lates
     assert.equal(perSystem.status, 302);
     assert.equal(perSystem.headers.get('location'), `https://updates.example/releases/1.2.0/${file}`, `?os=${os}`);
   }
+  // The desktop game client: sent to the release's HNMO-client.zip only when the storage has it.
+  assert.equal(latest.client_url, 'https://hub.example/download?os=client');
+  const realFetch = globalThis.fetch;
+  const asked: string[] = [];
+  try {
+    for (const [present, status] of [[false, 503], [true, 302]] as const) {
+      globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        asked.push(`${init?.method} ${String(input)}`);
+        return new Response(null, { status: present ? 200 : 404, headers: present ? { 'content-length': '1300000000' } : {} });
+      }) as typeof fetch;
+      const client = await latestFn(new Request('https://hub.example/download?os=client'));
+      assert.equal(client.status, status, `client zip ${present ? 'stored' : 'not stored'}`);
+      if (present) assert.equal(client.headers.get('location'), 'https://updates.example/releases/1.2.0/HNMO-client.zip');
+      else assert.match(await client.text(), /desktop game client/);
+    }
+    globalThis.fetch = (async () => { throw new Error('offline'); }) as typeof fetch;
+    assert.equal((await latestFn(new Request('https://hub.example/download?os=client'))).status, 503, 'storage not answering: not a broken link');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.deepEqual(asked, ['HEAD https://updates.example/releases/1.2.0/HNMO-client.zip', 'HEAD https://updates.example/releases/1.2.0/HNMO-client.zip']);
   process.env.UPDATES_URL = 'https://github.com/example/releases';
   assert.equal((await latestFn(new Request('https://hub.example/download'))).status, 503, 'no repository link for the website download');
   await consoleFn(post(`${base}/api/latest`, { tag: '' }, as), ctx);

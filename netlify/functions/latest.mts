@@ -12,6 +12,27 @@ export type { LatestRelease };
 
 /** /download?os=…: the folder for every system (HNMO.zip, the default), the macOS app or the Debian/Ubuntu package. */
 const ARCHIVES: Record<string, string> = { windows: 'HNMO.zip', all: 'HNMO.zip', macos: 'HNMO-macos.zip', mac: 'HNMO-macos.zip', linux: 'HNMO-linux.deb', deb: 'HNMO-linux.deb' };
+/**
+ * /download?os=client: the desktop game client for players (Windows, HNMO-client.zip; owner, 2026-12-09). Releases
+ * before HNMO 1.0.6 have none, so the storage is asked first; the answer stays on the CDN like the others.
+ */
+const CLIENT = 'HNMO-client.zip';
+const CLIENT_CHECK_MS = 6000;
+
+const unavailable = (head: boolean, client: boolean) => new Response(head ? null : client
+  ? 'Bản game cho máy tính (Windows) sẽ có từ phiên bản HNMO tiếp theo. Hiện bạn có thể chơi ngay trên trình duyệt ở trang web của server.\nThe desktop game client (Windows) comes with the next HNMO release. Meanwhile, play in the browser on your server\'s website.'
+  : 'Tệp tải xuống tạm thời chưa có. Vui lòng thử lại sau.\nThe download is temporarily unavailable. Please try again later.', {
+  status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+});
+
+async function stored(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(CLIENT_CHECK_MS) });
+    return res.status === 200 && Number(res.headers.get('content-length')) > 0;
+  } catch {
+    return false;
+  }
+}
 
 export default async (req: Request) => {
   const url = new URL(req.url);
@@ -20,14 +41,16 @@ export default async (req: Request) => {
   const latest = (await hub().get('config/latest', { type: 'json' })) as LatestRelease | null;
   const base = updatesUrl();
   if (download) {
+    const os = (url.searchParams.get('os') || '').toLowerCase();
+    const client = os === 'client';
     if (latest?.tag && releaseStorage()) {
-      const file = ARCHIVES[(url.searchParams.get('os') || '').toLowerCase()] ?? 'HNMO.zip';
+      const file = client ? CLIENT : ARCHIVES[os] ?? 'HNMO.zip';
       const archive = `${base}/releases/${encodeURIComponent(latest.tag)}/${file}`;
-      return new Response(null, { status: 302, headers: { Location: archive, ...CDN_HEADERS('latest'), 'Netlify-Vary': 'query=os' } });
+      if (!client || await stored(archive)) {
+        return new Response(null, { status: 302, headers: { Location: archive, ...CDN_HEADERS('latest'), 'Netlify-Vary': 'query=os' } });
+      }
     }
-    return new Response(req.method === 'HEAD' ? null : 'Tệp tải xuống tạm thời chưa có. Vui lòng thử lại sau.\nThe download is temporarily unavailable. Please try again later.', {
-      status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
-    });
+    return unavailable(req.method === 'HEAD', client);
   }
   if (!latest || !latest.tag) return json({ error: 'none' }, 404, CDN_HEADERS('latest'));
   const release = base ? `${base}/releases/${encodeURIComponent(latest.tag)}` : '';
@@ -38,6 +61,8 @@ export default async (req: Request) => {
     published_at: latest.published,
     body: latest.notes,
     html_url: latest.url || (release ? `${release}/HNMO.zip` : ''),
+    // The desktop game client's link: /download?os=client on the hub, which sends to the release's HNMO-client.zip.
+    client_url: `${url.origin}/download?os=client`,
     manifest_url: '',
     files_url: '',
   }, 200, CDN_HEADERS('latest'));
