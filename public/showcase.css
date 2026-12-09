@@ -37,6 +37,8 @@ button { font: inherit; }
 .eyebrow { margin: 0 0 .85rem; color: var(--gold); font-size: .875rem; font-weight: 750; letter-spacing: .115em; text-transform: uppercase; }
 h1, h2, h3, p { margin-top: 0; }
 h1, h2 { font-family: Georgia, serif; font-weight: 500; letter-spacing: -.035em; line-height: 1.07; text-wrap: balance; }
+/* Georgia has no Vietnamese letters with two marks (ế, ề, ấ): Vietnamese headings use a serif that has them. */
+:lang(vi) h1, :lang(vi) h2 { font-family: "Noto Serif", "Times New Roman", Times, serif; letter-spacing: -.02em; }
 h1 { max-width: 11ch; margin-bottom: 1.25rem; font-size: clamp(3.2rem, 7.7vw, 6.65rem); }
 .hero h1 { max-width: 13ch; font-size: clamp(3.1rem, 7.2vw, 6.2rem); }
 h2 { margin-bottom: 1.65rem; font-size: clamp(2.2rem, 4vw, 3.75rem); }
