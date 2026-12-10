@@ -383,3 +383,39 @@ test('PayOS keys typed in the console are kept encrypted, read back for checkout
   assert.equal(await savePayos(store, null), true);
   assert.equal(await payosFor(store, none), null, 'removed');
 });
+
+test('i086 policy: trial once per hub account, renewal near expiry stacks, PayOS add-ons default OFF and work in sandbox', async t => {
+  const { store } = setup(t);
+  await saveCatalogue(store, priced());
+  await savePayos(store, { clientId: 'client-12345678', apiKey: 'apikey-12345678', checksumKey: 'checksum-1234567890abcdef' });
+  await store.setJSON('config/bank', { bin: '970436', account: '0123456789', accountName: 'NGUYEN VAN FIXTURE', notePrefix: 'HNMO' });
+
+  // 1. Trial is refused on a second computer with the same hub account contact.
+  const firstReq = await ask(MACHINE, 'a'.repeat(32));
+  await store.setJSON(`requests/${firstReq.request}`, { ...(await store.get(`requests/${firstReq.request}`, { type: 'json' }) as object), contact: 'Owner@Example.COM' });
+  assert.equal((await shopFn(post('/api/licence-trial', { machine: MACHINE, ...firstReq }))).status, 200);
+
+  const secondReq = await ask(OTHER, 'b'.repeat(32));
+  await store.setJSON(`requests/${secondReq.request}`, { ...(await store.get(`requests/${secondReq.request}`, { type: 'json' }) as object), contact: 'owner@example.com' });
+  assert.equal((await shopFn(post('/api/licence-trial', { machine: OTHER, ...secondReq }))).status, 409, 'same hub account cannot take a second trial');
+
+  // 2. Renewal near expiry stacks onto current end date.
+  const thirdMachine = 'c'.repeat(64);
+  const thirdReq = await ask(thirdMachine, 'c'.repeat(32));
+  const buyBank = async (packageId: string) => {
+    const res = await shopFn(post('/api/licence-checkout', { machine: thirdMachine, ...thirdReq, packageId, currency: 'vnd', provider: 'bank' }));
+    const body = await res.json() as { order: string };
+    await markTransferPaid(store, body.order);
+  };
+  await buyBank('starter-month');
+  await buyBank('pro-month');
+  const stacked = checkLicence((await poll(thirdMachine, thirdReq)).licence, today(), await licenceKeys(store));
+  assert.ok(stacked.valid && stacked.expires === plus(62) && stacked.maxPlayers === 1000, 'buying higher plan stacks 31 + 31 days');
+
+  // 3. PayOS add-ons are OFF by default, and work when explicitly enabled in sandbox.
+  const payosOff = await shopFn(post('/api/licence-checkout', { machine: thirdMachine, ...thirdReq, packageId: 'players-100', currency: 'vnd', provider: 'payos' }));
+  assert.equal(payosOff.status, 400);
+  await store.setJSON('config/payos-addons', { enabled: true });
+  const payosOn = await shopFn(post('/api/licence-checkout', { machine: thirdMachine, ...thirdReq, packageId: 'players-100', currency: 'vnd', provider: 'payos' }));
+  assert.equal(payosOn.status, 200);
+});
