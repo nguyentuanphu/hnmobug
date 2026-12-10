@@ -1,11 +1,12 @@
-// POST /api/weekly: an HNMO server's weekly report (once in 6 days per computer): its licence, version, players, health,
+// POST /api/weekly: an HNMO server's weekly report (once in 6 days per server folder; the developer sets the days): its licence, version, players, health,
 // features and up to 50 bug reports its owner forwarded. The answer tells the server whether its licence was withdrawn.
 // The bug reports wait for the daily GitHub Action (tools/reports-to-issues.mts). A licence seen on 2 or more computers
 // lately is withdrawn by itself (owner, 2026-11-21); a server that moved to the real machine id sends its old id too
 // (legacyMachine), and its record moves to the new id.
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { checkLicence } from '../lib/license.mts';
-import { cleanAutoError, cleanMachine, cleanWeekly, WEEKLY_MIN_DAYS, type Stored } from '../lib/report.mts';
+import { cleanAutoError, cleanMachine, cleanWeekly, type Stored } from '../lib/report.mts';
+import { lastSentKey, readReportSettings } from '../lib/report-settings.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { checkAutoErrorKey } from '../lib/shop.mts';
 import { cleanFolder, folderEntitlement, noteFolder, readLimits } from '../lib/limits.mts';
@@ -55,9 +56,15 @@ export default async (req: Request, context: { ip?: string }) => {
     // The same server under its old id: its record moves to the new one.
     previous = (await store.get(`hosts/${legacy}`, { type: 'json' })) as HostRecord | null;
   }
-  if (previous && now.getTime() - Date.parse(previous.lastSeen) < WEEKLY_MIN_DAYS * DAY) {
-    const next = new Date(Date.parse(previous.lastSeen) + WEEKLY_MIN_DAYS * DAY).toISOString();
-    return json({ error: 'too soon', next }, 429);
+  // The gap counts per server folder (owner, 10 Dec 2026): a new folder on a computer that already reports is welcome.
+  // An older server sends no folder; its gap counts per computer as before.
+  const reports = await readReportSettings(store);
+  const folder = cleanFolder(body.folder);
+  const sentKey = lastSentKey('weekly', machine, folder);
+  const lastSent = folder ? ((await store.get(sentKey, { type: 'text' })) as string | null) : (previous?.lastSeen ?? null);
+  if (lastSent && now.getTime() - Date.parse(lastSent) < reports.weeklyMinDays * DAY) {
+    const next = new Date(Date.parse(lastSent) + reports.weeklyMinDays * DAY).toISOString();
+    return json({ error: 'too soon', next, reports }, 429);
   }
   // Many servers behind one connection are fine; a flood from one is not.
   const ip = clientIp(req, context);
@@ -78,7 +85,7 @@ export default async (req: Request, context: { ip?: string }) => {
     }, now);
   }
   const entitlement = folderEntitlement(licence, issued, machine, legacy, today, keys, revoked);
-  await noteFolder(store, { machine, folder: cleanFolder(body.folder), ip, ...entitlement }, now);
+  await noteFolder(store, { machine, folder, ip, ...entitlement }, now);
   const { bugs, ...latest } = weekly;
   const record: HostRecord = {
     machine,
@@ -109,13 +116,14 @@ export default async (req: Request, context: { ip?: string }) => {
   }
 
   await store.setJSON(key, record);
+  if (folder) await store.set(sentKey, now.toISOString());
   if (legacy && legacy !== machine && previous?.machine === legacy) await store.delete(`hosts/${legacy}`);
 
   for (const bug of bugs) {
     const stored: Stored = { kind: 'bug', receivedAt: now.toISOString(), machine, version: latest.version, licensee: record.licensee, licenceProblem: record.licenceProblem, bug };
     await store.setJSON(`pending/${now.toISOString()}-${randomUUID().slice(0, 8)}`, stored);
   }
-  return json({ ok: true, bugs: bugs.length, autoAccepted: [...autoAccepted], revoked, limits: await readLimits(store), next: new Date(now.getTime() + WEEKLY_MIN_DAYS * DAY).toISOString() });
+  return json({ ok: true, bugs: bugs.length, autoAccepted: [...autoAccepted], revoked, limits: await readLimits(store), reports, next: new Date(now.getTime() + reports.weeklyMinDays * DAY).toISOString() });
 };
 
 export const config = { path: '/api/weekly' };
