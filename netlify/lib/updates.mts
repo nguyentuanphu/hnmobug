@@ -132,16 +132,24 @@ const fromCache = (cached: StoredManifest, files: ManifestFile[]): ResolvedManif
  * to it. Only a 404 counts as "no signature"; a signature that can't be read or isn't the format makes it null: the hub
  * never offers a signed release without its pair.
  */
-async function fetchManifest(base: string, tag: string, pinned?: string | null): Promise<StoredManifest | null> {
+export const VALID_OS_TARGETS = new Set(['win-x64', 'macos', 'linux-x64', 'linux-arm64']);
+
+export function cleanOsTarget(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return VALID_OS_TARGETS.has(trimmed) ? trimmed : undefined;
+}
+
+async function fetchManifest(base: string, tag: string, pinned?: string | null, fileName = 'manifest.json'): Promise<StoredManifest | null> {
   const releaseUrl = `${base}/releases/${encodeURIComponent(tag)}`;
-  const manifest = await fetchObject(`${releaseUrl}/manifest.json`, MAX_MANIFEST_BYTES);
+  const manifest = await fetchObject(`${releaseUrl}/${fileName}`, MAX_MANIFEST_BYTES);
   if (manifest.status !== 'ok') return null;
   const parsed = parseManifest(manifest.bytes, tag);
   if (!parsed.ok || (pinned && parsed.sha256 !== pinned)) return null;
   const buildMetadata = cleanBuildMetadata((parseJson(manifest.bytes) as { buildMetadata?: unknown }).buildMetadata);
   const entry: StoredManifest = { format: CACHE_FORMAT, version: tag, sha256: parsed.sha256, files: parsed.files, buildMetadata };
 
-  const signature = await fetchObject(`${releaseUrl}/manifest.json.sig`, MAX_SIGNATURE_BYTES);
+  const signature = await fetchObject(`${releaseUrl}/${fileName}.sig`, MAX_SIGNATURE_BYTES);
   if (signature.status === 'error') return null;
   if (signature.status === 'missing') return entry;
   if (!looksLikeSignature(signature.bytes)) return null;
@@ -158,7 +166,25 @@ async function fetchManifest(base: string, tag: string, pinned?: string | null):
  * release's checked manifest hash is known (`pinned`), its hash is that one. A cache entry from before format 2 is read
  * again from the storage once; if the storage can't be read it is used as before (files only, unsigned).
  */
-export async function resolveManifest(store: ReturnType<typeof hub>, tag: string, pinned?: string | null): Promise<ResolvedManifest | null> {
+export async function resolveManifest(store: ReturnType<typeof hub>, tag: string, pinned?: string | null, target?: string): Promise<ResolvedManifest | null> {
+  const cleanTarget = cleanOsTarget(target);
+  if (cleanTarget) {
+    const cacheKey = `releases/${tag}/manifest-${cleanTarget}`;
+    const cachedOs = (await store.get(cacheKey, { type: 'json' })) as StoredManifest | null;
+    const cachedOsFiles = cachedOs?.version === tag ? cleanFiles(cachedOs.files) : null;
+    const osWhole = cachedOs && (typeof cachedOs.signedManifest === 'string') === (typeof cachedOs.manifestSignature === 'string');
+    if (cachedOs && cachedOsFiles && cachedOs.format === CACHE_FORMAT && osWhole) return fromCache(cachedOs, cachedOsFiles);
+
+    const base = updatesUrl();
+    if (base) {
+      const freshOs = await fetchManifest(base, tag, null, `manifest-${cleanTarget}.json`);
+      if (freshOs) {
+        await store.setJSON(cacheKey, freshOs);
+        return fromCache(freshOs, freshOs.files ?? []);
+      }
+    }
+  }
+
   const cached = (await store.get(`releases/${tag}/manifest`, { type: 'json' })) as StoredManifest | null;
   const cachedFiles = cached?.version === tag && (!pinned || cached.sha256 === pinned) ? cleanFiles(cached.files) : null;
   const whole = cached && (typeof cached.signedManifest === 'string') === (typeof cached.manifestSignature === 'string');
@@ -174,8 +200,8 @@ export async function resolveManifest(store: ReturnType<typeof hub>, tag: string
 }
 
 /** The files of a release's manifest (see resolveManifest). */
-export async function resolveManifestFiles(store: ReturnType<typeof hub>, tag: string, pinned?: string | null): Promise<ManifestFile[] | null> {
-  return (await resolveManifest(store, tag, pinned))?.files ?? null;
+export async function resolveManifestFiles(store: ReturnType<typeof hub>, tag: string, pinned?: string | null, target?: string): Promise<ManifestFile[] | null> {
+  return (await resolveManifest(store, tag, pinned, target))?.files ?? null;
 }
 
 export async function isLicenceWithdrawn(store: ReturnType<typeof hub>, licenceId: string): Promise<boolean> {
