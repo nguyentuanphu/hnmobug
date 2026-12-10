@@ -7,7 +7,7 @@ import { readLimits } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { clientIp, countOnce, hub, ipHash, json, licenceKeys, signUpdateToken, type UpdateCheckRecord } from '../lib/hub.mts';
-import { isLicenceWithdrawn, resolveManifest } from '../lib/updates.mts';
+import { cleanOsTarget, isLicenceWithdrawn, resolveManifest } from '../lib/updates.mts';
 import type { LatestRelease } from './latest.mts';
 
 /** The licence id of a server without a licence file (the free build). */
@@ -76,6 +76,7 @@ export default async (req: Request, context: { ip?: string }) => {
   const machineId = cleanMachine(body.machineId);
   const legacyMachineId = cleanMachine(body.legacyMachineId);
   const buildStamp = cleanStamp(body.buildStamp);
+  const target = cleanOsTarget(body.target);
   const requestedLicenceId = typeof body.licenceId === 'string' ? body.licenceId.trim().slice(0, 64) : '';
   const licenceB64 = typeof body.licence === 'string' ? body.licence.trim() : '';
 
@@ -101,7 +102,7 @@ export default async (req: Request, context: { ip?: string }) => {
     return json({ error: 'none', limits: await readLimits(store) }, 404);
   }
 
-  const manifest = await resolveManifest(store, latest.tag, latest.manifestSha256);
+  const manifest = await resolveManifest(store, latest.tag, latest.manifestSha256, target);
   if (!manifest) {
     return json({ error: 'manifest_unavailable', limits: await readLimits(store) }, 404);
   }
@@ -112,6 +113,7 @@ export default async (req: Request, context: { ip?: string }) => {
     machineId,
     legacyMachineId: legacyMachineId ?? null,
     buildStamp,
+    ...(target ? { target } : {}),
     version: latest.tag,
     exp: now.getTime() + 15 * 60_000,
   });
