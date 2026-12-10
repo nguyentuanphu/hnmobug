@@ -23,6 +23,7 @@ test('a manual downgrade keeps the high-water version and holds the workflow; a 
   const s = setup(t);
   const consolePost = await owner(s);
   assert.equal((await publish(s, '1.0.3')).status, 200);
+  s.release('1.0.1');
   const down = await consolePost('latest', { tag: '1.0.1', url: '', notes: 'back' });
   assert.equal(down.status, 200);
   const body = await down.json() as { held: boolean; latest: { tag: string } };
@@ -48,6 +49,7 @@ test('resuming from the console lets a higher version through again, but never o
   const s = setup(t);
   const consolePost = await owner(s);
   await publish(s, '1.0.3');
+  s.release('1.0.1');
   await consolePost('latest', { tag: '1.0.1', url: '', notes: '' });
   const resumed = await consolePost('latest-resume', {});
   assert.deepEqual(await resumed.json(), { ok: true, resumed: true });
@@ -84,6 +86,8 @@ test('setting a version at or above the high-water version by hand ends the hold
   const s = setup(t);
   const consolePost = await owner(s);
   await publish(s, '1.0.3');
+  s.release('1.0.1');
+  s.release('1.0.5');
   await consolePost('latest', { tag: '1.0.1', url: '', notes: '' });
   const up = await consolePost('latest', { tag: '1.0.5', url: '', notes: 'by hand' });
   assert.equal(((await up.json()) as { held: boolean }).held, false);
@@ -96,6 +100,7 @@ test('the console and the workflow racing on the record: a downgrade that lands 
   const s = setup(t);
   const consolePost = await owner(s);
   await publish(s, '1.0.2');
+  s.release('1.0.1');
   s.release('1.0.3');
   let open!: () => void;
   const gate = new Promise<void>((resolve) => { open = resolve; });
@@ -114,6 +119,7 @@ test('the console and the workflow racing on the record: a downgrade that lands 
 test('a console write answers a purge failure as a warning, and the shop test of a plain set still purges latest', async (t) => {
   const s = setup(t);
   const consolePost = await owner(s);
+  s.release('1.0.1');
   s.failPurge = true;
   const res = await consolePost('latest', { tag: '1.0.1', url: '', notes: '' });
   assert.equal(res.status, 200);

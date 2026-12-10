@@ -12,6 +12,8 @@ import { consolePage, notFoundPage } from '../lib/console-page.mts';
 import { makeReleaseKey, publicReleaseKey, releaseKey, signNotes } from '../lib/release-sign.mts';
 import { purge } from '../lib/cdn.mts';
 import { compareTags, purgeLatest, updateLatest } from '../lib/latest-state.mts';
+import { verifyRelease } from '../lib/release-check.mts';
+import { releaseStorage } from '../lib/updates.mts';
 import { listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
 import { amountText, bankSettings, cancelTransfer, listOrders, markTransferPaid, paymentStatus, providers, readCatalogue, saveBankSettings, saveCatalogue, savePayos, ShopError } from '../lib/shop.mts';
 import { licenceOrdersCsv, listLicenceOrders, parseLicenceOrderFilters } from '../lib/licence-orders.mts';
@@ -294,6 +296,21 @@ export default async (req: Request, context: { ip?: string }) => {
     const url = cleanText(body.url, 500);
     if (url && !/^https:\/\/[^\s]+$/.test(url)) return json({ error: 'The link starts with https://.' }, 400);
     if (tag && !/^\d+\.\d+\.\d+$/.test(tag)) return json({ error: 'The version is like 1.0.0.' }, 400);
+    let manifestSha256: string | undefined;
+    if (tag && releaseStorage()) {
+      const verified = await verifyRelease(tag);
+      if (!verified.ok) {
+        if (verified.kind === 'storage') {
+          return json({ error: 'Could not reach release storage to verify files.' }, 502);
+        }
+        return json({
+          error: `Release ${tag} files are missing or invalid in storage (${verified.reason}).`,
+          reason: verified.reason,
+          ...(verified.missing ? { missing: verified.missing } : {}),
+        }, 409);
+      }
+      manifestSha256 = verified.manifestSha256;
+    }
     const published = new Date().toISOString();
     // Same record and same compare-and-set as the package workflow's publish (lib/latest-state.mts). Going below the
     // highest version ever offered, or unpublishing, freezes the workflow's endpoint until the owner resumes it.
@@ -304,7 +321,17 @@ export default async (req: Request, context: { ip?: string }) => {
       }
       // The download link may stay empty: the release's own HNMO.zip on the update storage is used then.
       const back = Boolean(current?.highWaterTag) && compareTags(tag, current!.highWaterTag!) < 0;
-      return { next: { tag, url, notes: cleanText(body.notes, 4000), published, ...(back ? { frozen: true } : {}) }, result: { held: back } };
+      return {
+        next: {
+          tag,
+          url,
+          notes: cleanText(body.notes, 4000),
+          published,
+          ...(manifestSha256 ? { manifestSha256 } : {}),
+          ...(back ? { frozen: true } : {}),
+        },
+        result: { held: back },
+      };
     });
     if (outcome.busy) return json({ error: 'The release record changed at the same moment. Try again.' }, 503);
     const purged = await purgeLatest();
