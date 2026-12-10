@@ -7,18 +7,26 @@
   <meta name="theme-color" content="#111411">
   <title data-vi="HNMO — Tự mở server game miễn phí">HNMO — Start your own game server for free</title>
   <link rel="stylesheet" href="/showcase.css">
+  <script>
+    // Old links to sections of this page (/#panel, /#setup, ...) now open the page that holds them.
+    (() => {
+      const moved = { '#game': '/game/', '#panel': '/panel/', '#setup': '/downloads/', '#hosting': '/setup.html', '#support': '/support/' };
+      if (moved[location.hash]) location.replace(moved[location.hash]);
+    })();
+  </script>
   <script src="/showcase.js" defer></script>
 </head>
 <body>
   <a class="skip" href="#main" data-vi="Đến nội dung chính">Skip to content</a>
   <header class="site-header">
     <div class="shell header-inner">
-      <a class="wordmark" href="/" aria-label="HNMO"><span aria-hidden="true">H</span> HNMO</a>
-      <nav aria-label="HNMO">
-        <a href="/game/" data-vi="Game">The game</a>
-        <a href="#panel" data-vi="Quản trị">Admin panel</a>
-        <a href="#setup" data-vi="Tải và cài đặt">Download &amp; setup</a>
-        <a href="#hosting" data-vi="Chơi cùng nhau">Ways to host</a>
+      <a class="wordmark" href="/" aria-label="HNMO home" data-vi-label="Trang chủ HNMO"><span aria-hidden="true">H</span> HNMO</a>
+      <nav class="main-nav" aria-label="Main menu" data-vi-label="Menu chính">
+        <a href="/game/" data-vi="Game">Game</a>
+        <a href="/panel/" data-vi="Bảng quản trị">Admin panel</a>
+        <a href="/downloads/" data-vi="Tải về">Download</a>
+        <a href="/setup.html" data-vi="Hướng dẫn">Guides</a>
+        <a href="/support/" data-vi="Hỗ trợ">Support</a>
       </nav>
       <div class="header-actions">
         <button type="button" data-language lang="vi" hidden>Tiếng Việt</button>
@@ -33,188 +41,65 @@
         <h1 id="hero-title" data-vi="Tự mở server HNMO miễn phí.">Start your own HNMO server for free.</h1>
         <p class="hero-lead" data-vi="Mở thế giới nhập vai 3D của riêng bạn trên Windows, macOS hoặc Linux. Người chơi vào game bằng trình duyệt, còn bạn tự quyết định tốc độ lên cấp, vật phẩm rơi và cách vận hành cộng đồng.">Run your own 3D RPG world on Windows, macOS or Linux. Players join in their browsers while you set the pace of progression, tune item drops, and run your community.</p>
         <div class="actions">
-          <a class="button primary" href="#setup" data-vi="Bắt đầu miễn phí">Get started free</a>
-          <a class="button secondary" href="/game/" data-vi="Khám phá gameplay">Explore the game</a>
+          <a class="button primary" href="/downloads/" data-vi="Tải HNMO miễn phí">Download HNMO free</a>
+          <a class="button secondary" href="/game/" data-vi="Khám phá game">Explore the game</a>
           <a class="button secondary" href="/demo/en/" data-demo-page="" data-vi="Thử bảng quản trị">Try the admin panel</a>
         </div>
       </div>
     </section>
 
-    <section class="shell section" id="game" aria-labelledby="game-title">
-      <p class="eyebrow" data-vi="Gameplay">Gameplay</p>
-      <h2 id="game-title" data-vi="Một thế giới để khám phá cùng nhau.">A world to explore together.</h2>
-      <div class="game-layout">
-        <figure class="feature-shot">
+    <section class="shell section" aria-labelledby="explore-title">
+      <p class="eyebrow" data-vi="Bắt đầu từ đây">Start here</p>
+      <h2 id="explore-title" data-vi="Mọi thứ bạn cần để mở server.">Everything you need to run a server.</h2>
+      <div class="explore-grid">
+        <a class="explore-card" href="/game/">
           <img src="/images/hnmo-gameplay.webp" width="1200" height="564" loading="lazy" alt="An HNMO character on a stone path in the 3D browser game" data-vi-alt="Nhân vật HNMO trên đường lát đá trong game 3D chạy trên trình duyệt">
-          <figcaption data-vi="Ảnh chụp gameplay trong trình duyệt">Gameplay captured in the browser</figcaption>
-        </figure>
-        <div class="feature-list">
-          <article>
-            <h3 data-vi="Chọn lớp nhân vật và xây dựng lối chơi">Build a character</h3>
-            <p data-vi="Chọn Pháp sư đánh phép tầm xa, Kiếm sĩ cận chiến hoặc Tiên nữ dùng cung và hỗ trợ tổ đội. Lên cấp để học kỹ năng và làm nhiệm vụ chuyển lớp.">Cast spells as a Dark Wizard, fight up close as a Dark Knight, or play a Fairy Elf with ranged attacks and party support. Level up to learn skills and take on class-change quests.</p>
-          </article>
-          <article>
-            <h3 data-vi="Săn đồ, nâng cấp và chế tạo">Hunt, upgrade, and craft</h3>
-            <p data-vi="Săn quái để kiếm trang bị và nguyên liệu. Đến Noria để xem công thức, tỉ lệ thành công và ghép vật phẩm hoặc cánh tại Chaos Machine.">Fight monsters for gear and materials. Visit the Chaos Machine in Noria to check recipes and success rates before mixing equipment or wings.</p>
-          </article>
-          <article>
-            <h3 data-vi="Lập nhóm, vào bang hội và tham gia sự kiện">Play together</h3>
-            <p data-vi="Luyện cấp theo tổ đội, lập bang hội để tham gia Castle Siege, hoặc thử sức ở Blood Castle và Devil Square. Lịch sự kiện và bảng xếp hạng có ngay trên trang game.">Level with a party, join a guild for Castle Siege, or take on Blood Castle and Devil Square. The game site shows event times and rankings.</p>
-          </article>
-          <article>
-            <h3 data-vi="Chọn mùa và thử sức ở Arena">Seasons and Arena</h3>
-            <p data-vi="Bắt đầu với Season 6.3. Bật Season 9 hoặc Arena trong Host settings rồi khởi động lại HNMO. Arena có đấu xếp hạng 1v1 và đấu đội 5v5.">Start with Season 6.3. Enable Season 9 or Arena in Host settings and restart HNMO when you're ready. Arena offers ranked 1v1 duels and 5v5 team battles.</p>
-          </article>
-        </div>
+          <div><strong data-vi="Game">The game</strong><span data-vi="Bảy lớp nhân vật, nhiều vùng đất, sự kiện, Season 6.3, Season 9 và Arena.">Seven classes, many worlds, events, Season 6.3, Season 9 and Arena.</span><em data-vi="Xem game →">See the game →</em></div>
+        </a>
+        <a class="explore-card" href="/panel/">
+          <img src="/images/hnmo-admin.webp" width="1200" height="660" loading="lazy" alt="The HNMO dashboard with season selection, server status, and player counts" data-vi-alt="Dashboard HNMO hiển thị các mùa, trạng thái server và số người chơi">
+          <div><strong data-vi="Bảng quản trị">Admin panel</strong><span data-vi="Quản lý server, người chơi, vật phẩm rơi, sự kiện và bản đồ ngay trong trình duyệt.">Run servers, players, item drops, events and maps from your browser.</span><em data-vi="Xem bảng quản trị →">See the admin panel →</em></div>
+        </a>
+        <a class="explore-card" href="/downloads/">
+          <img src="/images/first-launch.webp" width="948" height="375" loading="lazy" alt="HNMO setup wizard with fields for the game name, address, language, and ports" data-vi-alt="Màn hình thiết lập HNMO có ô nhập tên game, địa chỉ, ngôn ngữ và các cổng">
+          <div><strong data-vi="Tải về">Download</strong><span data-vi="Tải cho Windows, macOS hoặc Linux và mở server đầu tiên trong vài phút.">Get HNMO for Windows, macOS or Linux and start your first server in minutes.</span><em data-vi="Đến trang tải →">Go to downloads →</em></div>
+        </a>
+        <a class="explore-card" href="/setup.html">
+          <img src="/images/admin-servers.webp" width="1150" height="680" loading="lazy" alt="Servers screen with a server list and controls" data-vi-alt="Màn hình Servers có danh sách server và nút điều khiển">
+          <div><strong data-vi="Hướng dẫn">Guides</strong><span data-vi="Chơi qua LAN, mời bạn qua Tailscale, mở online tại nhà hoặc chạy trên VPS.">Play over LAN, invite friends with Tailscale, go public from home or run on a VPS.</span><em data-vi="Đọc hướng dẫn →">Read the guides →</em></div>
+        </a>
       </div>
+      <p class="player-note"><strong data-vi="Bạn là người chơi?">Looking for a server to play on?</strong> <span data-vi="hnmo.au không có danh sách server. Mỗi chủ server tự gửi địa chỉ game cho người chơi của mình; hãy hỏi chủ server của bạn.">hnmo.au doesn't list servers. Each host shares their own game address with their players, so ask your host.</span></p>
     </section>
 
-    <section class="panel-band" id="panel" aria-labelledby="panel-title">
-      <div class="shell section">
-        <p class="eyebrow" data-vi="Bảng quản trị">Built-in admin panel</p>
-        <h2 id="panel-title" data-vi="Chỉnh luật chơi ngay trong trình duyệt.">Configure your game from the browser.</h2>
-        <p class="section-lead" data-vi="Dùng cùng một bảng quản trị để xem ai đang chơi, quản lý tài khoản và tùy chỉnh trải nghiệm của người chơi.">Use one panel to see who's playing, manage accounts, and change how your world plays.</p>
-        <div class="actions">
-          <a class="button primary" href="/demo/en/" data-demo-page="" data-vi="Mở bản demo bảng quản trị">Open the live admin panel demo</a>
-        </div>
-        <p class="tour-note" data-vi="Bản demo là bảng quản trị thật chụp từ server mẫu: bấm qua menu, các tab và đổi tiếng Anh/tiếng Việt; thay đổi không được lưu.">The demo is the real admin panel captured from a demo server: browse the menu and tabs and switch English/Vietnamese; nothing is saved.</p>
-        <figure class="feature-shot admin-shot">
-          <a href="/demo/en/" data-demo-page="" aria-label="Open the dashboard in the demo" data-vi-label="Mở bảng điều khiển trong bản demo"><img src="/images/hnmo-admin.webp" width="1200" height="660" loading="lazy" alt="The HNMO dashboard with season selection, server status, and player counts" data-vi-alt="Dashboard HNMO hiển thị các mùa, trạng thái server và số người chơi"></a>
-          <figcaption data-vi="Bảng điều khiển: bấm ảnh để mở trong bản demo">Dashboard: open it in the demo</figcaption>
-        </figure>
-        <h3 class="tour-title" data-vi="Mở thẳng từng màn hình trong bản demo">Jump into a screen of the demo</h3>
-        <div class="admin-gallery">
-          <figure class="feature-shot">
-            <a href="/demo/en/servers/" data-demo-page="servers" aria-label="Open Servers in the demo" data-vi-label="Mở Servers trong bản demo"><img src="/images/admin-servers.webp" width="1150" height="680" loading="lazy" alt="Servers screen with a server list, controls, and the global message form" data-vi-alt="Màn hình Servers có danh sách server, nút điều khiển và ô gửi thông báo chung"></a>
-            <figcaption><strong data-vi="Theo dõi và vận hành từng server">Operate your servers</strong><span data-vi="Xem số người online, bật hoặc tắt từng server game và gửi thông báo cho một server hoặc toàn bộ cụm.">See who is online, start or stop each game server, and broadcast a message to one server or the whole group.</span></figcaption>
-          </figure>
-          <figure class="feature-shot">
-            <a href="/demo/en/accounts/" data-demo-page="accounts" aria-label="Open Accounts in the demo" data-vi-label="Mở Accounts trong bản demo"><img src="/images/admin-players.webp" width="1150" height="680" loading="lazy" alt="Accounts screen with search, account states, and player management actions" data-vi-alt="Màn hình Accounts có ô tìm kiếm, trạng thái tài khoản và các thao tác quản lý người chơi"></a>
-            <figcaption><strong data-vi="Quản lý người chơi và hỗ trợ cộng đồng">Manage your players</strong><span data-vi="Tìm tài khoản để xem nhân vật, chỉnh trạng thái hoặc phân quyền quản trò. Dùng Online accounts để xem ai đang chơi.">Find an account to inspect characters, change its status, or assign a game master. Use Online accounts to see who is playing.</span></figcaption>
-          </figure>
-          <figure class="feature-shot">
-            <a href="/demo/en/edit-item-drops/" data-demo-page="edit-item-drops" aria-label="Open Item Drops in the demo" data-vi-label="Mở Item Drops trong bản demo"><img src="/images/admin-drops.webp" width="1150" height="680" loading="lazy" alt="Item Drops screen with a monster drop overview and drop groups" data-vi-alt="Màn hình Item Drops có bảng tỉ lệ rơi đồ theo quái và các nhóm vật phẩm rơi"></a>
-            <figcaption><strong data-vi="Tự cân bằng vật phẩm rơi">Tune your loot tables</strong><span data-vi="Xem tỉ lệ rơi theo từng quái, chỉnh nhóm vật phẩm theo bản đồ, nhiệm vụ hoặc sự kiện rồi lưu thay đổi.">Review drop chances per monster, adjust loot groups by map, quest, or event, and save the changes.</span></figcaption>
-          </figure>
-          <figure class="feature-shot">
-            <a href="/demo/en/timetable/" data-demo-page="timetable" aria-label="Open the event timetable in the demo" data-vi-label="Mở lịch sự kiện trong bản demo"><img src="/images/admin-events.webp" width="1150" height="680" loading="lazy" alt="Event and boss timetable with invasion times and durations" data-vi-alt="Lịch sự kiện và boss với giờ chạy và thời lượng các cuộc xâm lăng"></a>
-            <figcaption><strong data-vi="Tự lên lịch sự kiện và boss">Schedule events and bosses</strong><span data-vi="Đặt giờ cho các cuộc xâm lăng, mini-game và boss thế giới theo một lịch chung; người chơi thấy giờ đếm ngược trong game và trên website.">Set the times of invasions, mini-games and world bosses in one timetable; players see the countdowns in game and on the website.</span></figcaption>
-          </figure>
-        </div>
-        <div class="game-layout admin-example">
-          <figure class="feature-shot">
-            <img src="/images/hnmo-map-editor.webp" width="1200" height="650" loading="lazy" alt="HNMO map editor showing Lorencia and the controls for placing monsters and gates" data-vi-alt="Trình sửa bản đồ HNMO hiển thị Lorencia và các nút đặt quái và cổng">
-            <figcaption data-vi="Trình sửa bản đồ Lorencia trong bảng quản trị HNMO">The Lorencia map editor in the HNMO admin panel</figcaption>
-          </figure>
-          <div>
-            <h3 data-vi="Tạo bãi luyện cấp cho nhóm của bạn">Build a training area for your group</h3>
-            <ol>
-              <li data-vi="Mở Map editor và chọn bản đồ bạn muốn chỉnh.">Open Map editor and choose a map.</li>
-              <li data-vi="Thêm Monster Spawn Area, vẽ vùng xuất hiện trên bản đồ, rồi chọn loại và số lượng quái.">Add a Monster Spawn Area, draw it on the map, and set the monster type and quantity.</li>
-              <li data-vi="Lưu, tải lại cấu hình rồi vào game để thử bãi quái mới.">Save, reload the configuration, and test the new spawn in game.</li>
-            </ol>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="shell section" id="setup" aria-labelledby="setup-title">
-      <h2 id="setup-title" data-vi="Tải HNMO và mở server đầu tiên.">Download HNMO and start your server.</h2>
-      <p class="section-lead" data-vi="Một gói tải có game chạy trên trình duyệt, server và bảng quản trị cho cả ba hệ điều hành. Bắt đầu miễn phí với tối đa 10 người chơi cùng lúc.">One download includes the browser game, server, and admin panel for all three host platforms. Start free with up to 10 players online at once.</p>
-      <div class="actions download-actions">
-        <a class="button primary" href="/download" data-vi="Tải HNMO miễn phí">Download HNMO free</a>
-        <a class="button secondary" href="/setup.html#local" data-vi="Xem hướng dẫn từng bước">Read the step-by-step guide</a>
-      </div>
-      <div class="platform-guides">
-        <details open>
-          <summary>Windows <span>64-bit</span></summary>
-          <ol>
-            <li data-vi="Giải nén HNMO.zip. PostgreSQL có sẵn trong gói.">Extract HNMO.zip. PostgreSQL is bundled.</li>
-            <li data-vi="Nhấp đúp Start HNMO.bat. Mở game, bảng quản trị hoặc dừng HNMO từ biểu tượng cạnh đồng hồ.">Double-click Start HNMO.bat. Use the tray icon to open the game, open the admin panel, or stop HNMO.</li>
-          </ol>
-        </details>
-        <details open>
-          <summary>macOS <span>Apple Silicon · Intel</span></summary>
-          <p><a href="/download?os=macos" data-vi="Tải bản macOS (Start HNMO.app)">Download for macOS (Start HNMO.app)</a></p>
-          <ol>
-            <li data-vi="Giải nén HNMO.zip và cài PostgreSQL 16, ví dụ bằng Homebrew.">Extract HNMO.zip and install PostgreSQL 16, for example with Homebrew.</li>
-            <li><code>brew install postgresql@16</code></li>
-            <li data-vi="Mở Terminal trong thư mục HNMO và chạy trình khởi động bên dưới.">Open Terminal in the HNMO folder and run the launcher below.</li>
-            <li><code>./start-hnmo.sh</code></li>
-          </ol>
-        </details>
-        <details open>
-          <summary>Linux <span>x86-64</span></summary>
-          <p><a href="/download?os=linux" data-vi="Tải gói Ubuntu/Debian (.deb)">Download for Ubuntu/Debian (.deb)</a></p>
-          <ol>
-            <li data-vi="Giải nén HNMO.zip. PostgreSQL có sẵn trong gói, không cần cài thêm.">Extract HNMO.zip. PostgreSQL is bundled, so there is nothing else to install.</li>
-            <li data-vi="Mở terminal trong thư mục HNMO và chạy trình khởi động.">Open a terminal in the HNMO folder and run the launcher.</li>
-            <li><code>./start-hnmo.sh</code></li>
-          </ol>
-        </details>
-      </div>
-      <p class="tour-note"><span data-vi="Người chơi vào game trên trình duyệt. Muốn chơi bản cài trên máy tính Windows?">Players join in the browser. Prefer an installed game on Windows?</span> <a href="/download?os=client" data-vi="Tải bản game cho máy tính">Download the desktop game</a> · <a href="/setup.html#desktop-client" data-vi="Cách cài">How to install</a></p>
-      <div class="first-run">
-        <h3 data-vi="Sau khi khởi động">After launch</h3>
-        <ol class="steps">
-          <li><strong data-vi="Mở trang game">Open the game</strong><p data-vi="Lần đầu, HNMO cần vài phút để tạo dữ liệu lưu. Khi đã sẵn sàng, mở localhost:8080 trên máy chủ.">Allow a few minutes for the first run to create your save data. When ready, open localhost:8080 on the host.</p></li>
-          <li><strong data-vi="Tạo tài khoản chủ server">Create the host account</strong><p data-vi="Trên máy chủ, mở localhost:8080/control. Lần đầu, trang này hỏi tài khoản chủ server: tên, e-mail riêng tư và mật khẩu ít nhất 12 ký tự. Sau đó đăng nhập vào bảng quản trị.">On the host, open localhost:8080/control. The first time, it asks for the host account: a name, a private e-mail and a password of at least 12 characters. Then sign in to the admin panel.</p></li>
-          <li><strong data-vi="Giữ tiến trình của người chơi">Keep your progress</strong><p data-vi="Dữ liệu nằm trong thư mục save. Mở localhost:8080/control trên máy chủ để xem nhật ký, sao lưu hoặc dừng HNMO.">Progress lives in the save folder. On the host, localhost:8080/control provides logs, backups, and shutdown controls.</p></li>
-        </ol>
-      </div>
-    </section>
-
-    <section class="shell section" id="hosting" aria-labelledby="hosting-title">
-      <h2 id="hosting-title" data-vi="Chơi tại nhà, ở tiệm net hoặc mở server toàn cầu.">Host at home, in a gaming café, or worldwide.</h2>
-      <div class="hosting-options">
-        <article>
-          <h3 data-vi="Ở nhà hoặc tiệm net">Home or gaming café</h3>
-          <p data-vi="Chạy HNMO trên một máy trong mạng nội bộ. Khách hoặc bạn bè dùng trình duyệt trên các máy cùng mạng để vào game.">Run HNMO on one computer. Guests on the same network join through their browsers.</p>
-          <a href="/setup.html#local" data-vi="Cài trên máy và chơi qua LAN">Set up and play over LAN</a>
-        </article>
-        <article>
-          <h3 data-vi="Chơi với bạn bè qua Tailscale">Play with friends over Tailscale</h3>
-          <p data-vi="Chia sẻ máy chủ với từng người bạn. Khi đã kết nối mạng riêng, họ vào game bằng trình duyệt qua địa chỉ Tailscale của máy chủ.">Share your host with individual friends. Once they connect to the private network, they play in their browsers using the host’s Tailscale address.</p>
-          <a href="/setup.html#tailscale" data-vi="Xem ví dụ gửi lời mời và địa chỉ">Follow the invite example</a>
-        </article>
-        <article>
-          <h3 data-vi="Mở online tại nhà">Go public from home</h3>
-          <p data-vi="Dùng IP công khai và tên miền HTTPS để người chơi ở ngoài mạng nhà có thể vào game.">Use a public IP and HTTPS domain so players outside your home network can join.</p>
-          <a href="/setup.html#home" data-vi="Cấu hình router, tên miền và HTTPS">Set up your router, domain, and HTTPS</a>
-        </article>
-        <article>
-          <h3 data-vi="Mở server trên VPS">Host on a VPS</h3>
-          <p data-vi="Chạy HNMO trên Ubuntu, quản trị riêng qua SSH và gửi người chơi một địa chỉ HTTPS công khai.">Run HNMO on Ubuntu, manage it privately over SSH, and give players a public HTTPS address.</p>
-          <a href="/setup.html#vps" data-vi="Xem lệnh cài đặt trên VPS">See the VPS commands</a>
-        </article>
-      </div>
-    </section>
-
-    <section class="support-band" id="support" aria-labelledby="support-title">
+    <section class="support-band" aria-labelledby="help-title">
       <div class="shell support-layout">
         <div>
-          <h2 id="support-title" data-vi="Hỗ trợ">Support</h2>
-          <p data-vi="Tìm cách kiểm tra khi game chưa mở hoặc người chơi không vào được server.">What to check when the game fails to start or players cannot connect.</p>
+          <h2 id="help-title" data-vi="Cần giúp đỡ?">Need help?</h2>
+          <p data-vi="Câu hỏi thường gặp, cách xem lỗi khởi động và cách gửi báo lỗi.">Common questions, startup problems and how to report a bug.</p>
         </div>
-        <div class="faq">
-          <details>
-            <summary data-vi="Game chưa mở thì kiểm tra ở đâu?">Where do I check a startup problem?</summary>
-            <p data-vi="Chờ vài phút trong lần đầu. Mở localhost:8080/control trên máy chủ hoặc xem thư mục save/logs. Nếu máy chủ vào được game mà máy khác không vào được, kiểm tra địa chỉ đã chia sẻ và kết nối mạng của máy đó.">Allow a few minutes for first launch. On the host, check localhost:8080/control or the save/logs folder. If the host can play and another computer cannot, verify the shared address and that computer’s network connection.</p>
-          </details>
-          <details>
-            <summary data-vi="Xem báo lỗi của người chơi ở đâu?">Where do I review player bug reports?</summary>
-            <p data-vi="Trên máy chủ, mở mục Bug reports trong bảng quản trị để xem các lỗi người chơi đã gửi. Khi chuyển tiếp một lỗi, ghi rõ phiên bản, lỗi xảy ra ở đâu và các bước để gặp lại lỗi.">On the host, open Bug reports in the admin panel to review player submissions. When forwarding a report, include the version, where the issue happened, and the steps that reproduce it.</p>
-          </details>
-          <details>
-            <summary data-vi="Server gửi dữ liệu gì đến HNMO?">What does the server share with HNMO?</summary>
-            <p data-vi="Các phiên bản có tính năng báo cáo về HNMO gửi thông tin hệ thống và cấu hình game ở lần thiết lập đầu tiên. HNMO lưu địa chỉ IP nguồn và quốc gia của báo cáo đó. Báo cáo định kỳ gồm số liệu sử dụng, lỗi và các báo cáo lỗi do chủ server chuyển tiếp.">Builds with hub reporting send system and game configuration details on first setup. HNMO records the source IP and country for that report. Periodic reports include usage totals, errors, and bug reports the host forwards.</p>
-          </details>
+        <div class="actions">
+          <a class="button secondary" href="/support/" data-vi="Đến trang hỗ trợ">Go to Support</a>
+          <a class="button secondary" href="https://www.facebook.com/hnmodevelopments" rel="noopener" target="_blank" data-vi="Trang Facebook">Facebook page</a>
         </div>
       </div>
     </section>
   </main>
   <footer class="site-footer">
-    <div class="shell"><a class="wordmark" href="/">HNMO</a><div class="header-actions"><a href="#support" data-vi="Hỗ trợ">Support</a><a href="/login" data-vi="Đăng nhập">Sign in</a></div></div>
+    <div class="shell footer-inner">
+      <div>
+        <a class="wordmark" href="/">HNMO</a>
+        <p class="footer-note" data-vi="hnmo.au là nơi chủ server tải HNMO. Người chơi: hãy hỏi chủ server địa chỉ để vào game.">hnmo.au is where hosts download HNMO. Players: ask your host for the game address.</p>
+      </div>
+      <nav class="footer-nav" aria-label="Site links" data-vi-label="Liên kết">
+        <a href="/game/" data-vi="Game">Game</a>
+        <a href="/panel/" data-vi="Bảng quản trị">Admin panel</a>
+        <a href="/downloads/" data-vi="Tải về">Download</a>
+        <a href="/setup.html" data-vi="Hướng dẫn">Guides</a>
+        <a href="/support/" data-vi="Hỗ trợ">Support</a>
+        <a href="https://www.facebook.com/hnmodevelopments" rel="noopener" target="_blank">Facebook</a>
+      </nav>
+    </div>
   </footer>
 </body>
 </html>

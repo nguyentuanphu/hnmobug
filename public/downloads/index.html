@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Download HNMO for Windows, macOS or Linux and start your first game server." data-vi-content="Tải HNMO cho Windows, macOS hoặc Linux và mở server game đầu tiên.">
+  <meta name="theme-color" content="#111411">
+  <title data-vi="Tải về — HNMO">Download — HNMO</title>
+  <link rel="stylesheet" href="/showcase.css">
+  <script src="/showcase.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main" data-vi="Đến nội dung chính">Skip to content</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="wordmark" href="/" aria-label="HNMO home" data-vi-label="Trang chủ HNMO"><span aria-hidden="true">H</span> HNMO</a>
+      <nav class="main-nav" aria-label="Main menu" data-vi-label="Menu chính">
+        <a href="/game/" data-vi="Game">Game</a>
+        <a href="/panel/" data-vi="Bảng quản trị">Admin panel</a>
+        <a href="/downloads/" aria-current="page" data-vi="Tải về">Download</a>
+        <a href="/setup.html" data-vi="Hướng dẫn">Guides</a>
+        <a href="/support/" data-vi="Hỗ trợ">Support</a>
+      </nav>
+      <div class="header-actions">
+        <button type="button" data-language lang="vi" hidden>Tiếng Việt</button>
+        <a href="/login" class="sign-in" data-vi="Đăng nhập">Sign in</a>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+    <header class="shell page-head">
+      <p class="eyebrow" data-vi="Tải về">Download</p>
+      <h1 data-vi="Tải HNMO và mở server đầu tiên.">Download HNMO and start your server.</h1>
+      <p class="section-lead" data-vi="Một gói tải có game chạy trên trình duyệt, server và bảng quản trị. Bắt đầu miễn phí với tối đa 10 người chơi cùng lúc.">One download includes the browser game, the server and the admin panel. Start free with up to 10 players online at once.</p>
+      <nav class="page-nav" aria-label="On this page" data-vi-label="Trong trang này">
+        <a href="#get" data-vi="Chọn hệ điều hành">Choose your system</a>
+        <a href="#first-run" data-vi="Sau khi khởi động">After launch</a>
+        <a href="#next" data-vi="Mời người chơi">Invite players</a>
+      </nav>
+    </header>
+
+    <section class="shell section" id="get" aria-labelledby="get-title" style="padding-top:1rem">
+      <h2 id="get-title" class="visually-hidden" data-vi="Chọn hệ điều hành">Choose your system</h2>
+      <div class="download-grid">
+        <article>
+          <h3>Windows <span class="sample-label">64-bit</span></h3>
+          <p data-vi="Giải nén HNMO.zip. PostgreSQL có sẵn trong gói. Bấm đúp Start HNMO.bat; bấm chuột phải vào biểu tượng HNMO cạnh đồng hồ để mở game, bảng quản trị, nhật ký hoặc dừng HNMO.">Extract HNMO.zip. PostgreSQL is bundled. Double-click Start HNMO.bat, then right-click the HNMO icon next to the clock to open the game, the admin panel, the log, or stop HNMO.</p>
+          <a class="button primary" href="/download" data-vi="Tải cho Windows">Download for Windows</a>
+        </article>
+        <article>
+          <h3>macOS <span class="sample-label">Apple Silicon · Intel</span></h3>
+          <p data-vi="Giải nén HNMO-macos.zip rồi bấm đúp Start HNMO.app. PostgreSQL có sẵn trong gói. Dữ liệu lưu nằm ở Library/Application Support/HNMO trong thư mục người dùng.">Extract HNMO-macos.zip and double-click Start HNMO.app. PostgreSQL is bundled. Your save is under Library/Application Support/HNMO in your home folder.</p>
+          <a class="button primary" href="/download?os=macos" data-vi="Tải cho macOS">Download for macOS</a>
+        </article>
+        <article>
+          <h3>Linux <span class="sample-label">Ubuntu · Debian · x64 · ARM64</span></h3>
+          <p data-vi="Mở HNMO-linux.deb bằng trình cài ứng dụng, chọn Cài đặt, rồi mở HNMO từ danh sách ứng dụng. PostgreSQL có sẵn trong gói.">Open HNMO-linux.deb in the software installer, choose Install, then open HNMO from the applications menu. PostgreSQL is bundled.</p>
+          <a class="button primary" href="/download?os=linux" data-vi="Tải cho Linux (.deb)">Download for Linux (.deb)</a>
+        </article>
+      </div>
+      <p class="tour-note"><a href="/setup.html#local" data-vi="Hướng dẫn cài đặt từng bước cho cả ba hệ điều hành">Step-by-step setup guide for all three systems</a></p>
+      <p class="tour-note"><span data-vi="Người chơi vào game trên trình duyệt. Muốn chơi bản cài trên máy tính Windows?">Players join in the browser. Prefer an installed game on Windows?</span> <a href="/download?os=client" data-vi="Tải bản game cho máy tính">Download the desktop game</a> · <a href="/setup.html#desktop-client" data-vi="Cách cài">How to install</a></p>
+    </section>
+
+    <section class="panel-band" id="first-run" aria-labelledby="first-run-title">
+      <div class="shell section">
+        <h2 id="first-run-title" data-vi="Sau khi khởi động">After launch</h2>
+        <ol class="steps">
+          <li><strong data-vi="Mở trang game">Open the game</strong><p data-vi="Lần đầu, HNMO cần vài phút để tạo dữ liệu lưu. Khi đã sẵn sàng, mở localhost:8080 trên máy chủ.">Allow a few minutes for the first run to create your save data. When ready, open localhost:8080 on the host.</p></li>
+          <li><strong data-vi="Tạo tài khoản chủ server">Create the host account</strong><p data-vi="Trên máy chủ, mở localhost:8080/control. Lần đầu, trang này hỏi tài khoản chủ server: tên, e-mail riêng tư và mật khẩu ít nhất 12 ký tự. Sau đó đăng nhập vào bảng quản trị.">On the host, open localhost:8080/control. The first time, it asks for the host account: a name, a private e-mail and a password of at least 12 characters. Then sign in to the admin panel.</p></li>
+          <li><strong data-vi="Giữ tiến trình của người chơi">Keep your progress</strong><p data-vi="Dữ liệu nằm trong thư mục save. Mở localhost:8080/control trên máy chủ để xem nhật ký, sao lưu hoặc dừng HNMO.">Progress lives in the save folder. On the host, localhost:8080/control provides logs, backups, and shutdown controls.</p></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="shell section" id="next" aria-labelledby="next-title">
+      <h2 id="next-title" data-vi="Chơi tại nhà, ở tiệm net hoặc mở server toàn cầu.">Host at home, in a gaming café, or worldwide.</h2>
+      <div class="hosting-options">
+        <article>
+          <h3 data-vi="Ở nhà hoặc tiệm net">Home or gaming café</h3>
+          <p data-vi="Chạy HNMO trên một máy trong mạng nội bộ. Khách hoặc bạn bè dùng trình duyệt trên các máy cùng mạng để vào game.">Run HNMO on one computer. Guests on the same network join through their browsers.</p>
+          <a href="/setup.html#local" data-vi="Cài trên máy và chơi qua LAN">Set up and play over LAN</a>
+        </article>
+        <article>
+          <h3 data-vi="Chơi với bạn bè qua Tailscale">Play with friends over Tailscale</h3>
+          <p data-vi="Chia sẻ máy chủ với từng người bạn. Khi đã kết nối mạng riêng, họ vào game bằng trình duyệt qua địa chỉ Tailscale của máy chủ.">Share your host with individual friends. Once they connect to the private network, they play in their browsers using the host’s Tailscale address.</p>
+          <a href="/setup.html#tailscale" data-vi="Xem ví dụ gửi lời mời và địa chỉ">Follow the invite example</a>
+        </article>
+        <article>
+          <h3 data-vi="Mở online tại nhà">Go public from home</h3>
+          <p data-vi="Dùng IP công khai và tên miền HTTPS để người chơi ở ngoài mạng nhà có thể vào game.">Use a public IP and HTTPS domain so players outside your home network can join.</p>
+          <a href="/setup.html#home" data-vi="Cấu hình router, tên miền và HTTPS">Set up your router, domain, and HTTPS</a>
+        </article>
+        <article>
+          <h3 data-vi="Mở server trên VPS">Host on a VPS</h3>
+          <p data-vi="Chạy HNMO trên Ubuntu, quản trị riêng qua SSH và gửi người chơi một địa chỉ HTTPS công khai.">Run HNMO on Ubuntu, manage it privately over SSH, and give players a public HTTPS address.</p>
+          <a href="/setup.html#vps" data-vi="Xem lệnh cài đặt trên VPS">See the VPS commands</a>
+        </article>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <div>
+        <a class="wordmark" href="/">HNMO</a>
+        <p class="footer-note" data-vi="hnmo.au là nơi chủ server tải HNMO. Người chơi: hãy hỏi chủ server địa chỉ để vào game.">hnmo.au is where hosts download HNMO. Players: ask your host for the game address.</p>
+      </div>
+      <nav class="footer-nav" aria-label="Site links" data-vi-label="Liên kết">
+        <a href="/game/" data-vi="Game">Game</a>
+        <a href="/panel/" data-vi="Bảng quản trị">Admin panel</a>
+        <a href="/downloads/" data-vi="Tải về">Download</a>
+        <a href="/setup.html" data-vi="Hướng dẫn">Guides</a>
+        <a href="/support/" data-vi="Hỗ trợ">Support</a>
+        <a href="https://www.facebook.com/hnmodevelopments" rel="noopener" target="_blank">Facebook</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
