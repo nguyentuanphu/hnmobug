@@ -383,6 +383,15 @@ test('the newest release: set in the console, read by HNMO servers at /api/lates
     }
     globalThis.fetch = (async () => { throw new Error('offline'); }) as typeof fetch;
     assert.equal((await latestFn(new Request('https://hub.example/download?os=client'))).status, 503, 'storage not answering: not a broken link');
+    // J8: the signed manifest and its signature, the same way (only when stored).
+    assert.equal(latest.client_manifest_url, 'https://hub.example/download?os=client-manifest');
+    assert.equal(latest.client_signature_url, 'https://hub.example/download?os=client-signature');
+    globalThis.fetch = (async () => new Response(null, { status: 200, headers: { 'content-length': '400' } })) as typeof fetch;
+    for (const [os, file] of [['client-manifest', 'HNMO-client.manifest.json'], ['client-signature', 'HNMO-client.manifest.json.sig']]) {
+      const res = await latestFn(new Request(`https://hub.example/download?os=${os}`));
+      assert.equal(res.status, 302, os);
+      assert.equal(res.headers.get('location'), `https://updates.example/releases/1.2.0/${file}`, os);
+    }
   } finally {
     globalThis.fetch = realFetch;
   }

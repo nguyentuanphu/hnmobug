@@ -17,6 +17,15 @@ const ARCHIVES: Record<string, string> = { windows: 'HNMO.zip', all: 'HNMO.zip',
  * before HNMO 1.0.6 have none, so the storage is asked first; the answer stays on the CDN like the others.
  */
 const CLIENT = 'HNMO-client.zip';
+/**
+ * The client's signed manifest and its Ed25519 signature (J8, 2026-12-10): /download?os=client-manifest and
+ * os=client-signature. The launcher and the servers' download pages check the zip against them before offering it.
+ */
+const CLIENT_FILES: Record<string, string> = {
+  client: CLIENT,
+  'client-manifest': 'HNMO-client.manifest.json',
+  'client-signature': 'HNMO-client.manifest.json.sig',
+};
 const CLIENT_CHECK_MS = 6000;
 
 const unavailable = (head: boolean, client: boolean) => new Response(head ? null : client
@@ -42,9 +51,9 @@ export default async (req: Request) => {
   const base = updatesUrl();
   if (download) {
     const os = (url.searchParams.get('os') || '').toLowerCase();
-    const client = os === 'client';
+    const client = Object.hasOwn(CLIENT_FILES, os);
     if (latest?.tag && releaseStorage()) {
-      const file = client ? CLIENT : ARCHIVES[os] ?? 'HNMO.zip';
+      const file = client ? CLIENT_FILES[os] : ARCHIVES[os] ?? 'HNMO.zip';
       const archive = `${base}/releases/${encodeURIComponent(latest.tag)}/${file}`;
       if (!client || await stored(archive)) {
         return new Response(null, { status: 302, headers: { Location: archive, ...CDN_HEADERS('latest'), 'Netlify-Vary': 'query=os' } });
@@ -63,6 +72,9 @@ export default async (req: Request) => {
     html_url: latest.url || (release ? `${release}/HNMO.zip` : ''),
     // The desktop game client's link: /download?os=client on the hub, which sends to the release's HNMO-client.zip.
     client_url: `${url.origin}/download?os=client`,
+    // Its signed manifest (SHA-256, version, key id) and the Ed25519 signature over "HNMO-CLIENT-MANIFEST-V1\n" + it.
+    client_manifest_url: `${url.origin}/download?os=client-manifest`,
+    client_signature_url: `${url.origin}/download?os=client-signature`,
     manifest_url: '',
     files_url: '',
   }, 200, CDN_HEADERS('latest'));
