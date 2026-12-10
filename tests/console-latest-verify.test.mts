@@ -1,0 +1,39 @@
+// i097 (C9): console action=latest checks that release files exist in storage before accepting a non-empty tag.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { sign as signSession } from '../netlify/lib/auth.mts';
+import consoleFn from '../netlify/functions/console.mts';
+import { latest, setup } from './release-fixtures.mts';
+
+process.env.SESSION_SECRET ??= 's'.repeat(40);
+process.env.LICENCE_KEY_SECRET ??= 'k'.repeat(40);
+process.env.CONSOLE_SLUG ??= 'a1b2c3d4e5f6a7b8';
+
+test('i097: console rejects latest release with 409 when storage is missing archives/manifest, accepts when present', async (t) => {
+  const s = setup(t);
+  await s.store.setJSON('devices/fixture', { id: 'fixture' });
+  const cookie = 'hnmo_session=' + signSession({ d: 'fixture', exp: Date.now() + 60_000 });
+  const postLatest = (tag: string) => consoleFn(new Request(`https://hub.example/c/${process.env.CONSOLE_SLUG}/api/latest`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-Console': '1' },
+    body: JSON.stringify({ action: 'latest', tag, url: '', notes: 'check' }),
+  }), { ip: '203.0.113.9' });
+
+  s.release('1.0.6', { omit: ['HNMO.zip'] });
+  const missingRes = await postLatest('1.0.6');
+  assert.equal(missingRes.status, 409);
+  const missingBody = await missingRes.json() as { reason: string };
+  assert.equal(missingBody.reason, 'archive-missing');
+  assert.equal(await latest(s), null);
+
+  s.release('1.0.6');
+  const okRes = await postLatest('1.0.6');
+  assert.equal(okRes.status, 200);
+  const okBody = await okRes.json() as { latest: { tag: string; manifestSha256: string } };
+  assert.equal(okBody.latest.tag, '1.0.6');
+  assert.ok(okBody.latest.manifestSha256);
+
+  // Unpublishing (empty tag) works without checking storage.
+  const unpubRes = await postLatest('');
+  assert.equal(unpubRes.status, 200);
+});

@@ -137,7 +137,10 @@ test('GET /api/licence-packages is the same for everyone and stays on the CDN; s
   assert.equal((await consolePost('licence-commerce', { packages: priced() })).status, 200);
   assert.equal((await consolePost('shop-bank', { bank: { bin: '970436', account: '0123456789', accountName: 'Nguyen Van Fixture' } })).status, 200);
   assert.equal((await consolePost('shop-bank', { bank: { bin: '97043', account: '1', accountName: '' } })).status, 400);
+  const prevUpdates = process.env.UPDATES_URL;
+  delete process.env.UPDATES_URL;
   assert.equal((await consolePost('latest', { tag: '1.0.1', url: '', notes: '' })).status, 200);
+  if (prevUpdates !== undefined) process.env.UPDATES_URL = prevUpdates;
   assert.deepEqual(purged, [['licence-packages'], ['licence-packages'], ['latest']]);
 
   const latest = await latestFn(new Request('https://hub.example/api/latest'));
