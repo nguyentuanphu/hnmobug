@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="HNMO support: what to check when the game fails to start or players cannot connect, and how to report a bug." data-vi-content="Hỗ trợ HNMO: kiểm tra gì khi game chưa mở hoặc người chơi không vào được, và cách gửi báo lỗi.">
+  <meta name="theme-color" content="#111411">
+  <title data-vi="Hỗ trợ — HNMO">Support — HNMO</title>
+  <link rel="stylesheet" href="/showcase.css">
+  <script src="/showcase.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main" data-vi="Đến nội dung chính">Skip to content</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="wordmark" href="/" aria-label="HNMO home" data-vi-label="Trang chủ HNMO"><span aria-hidden="true">H</span> HNMO</a>
+      <nav class="main-nav" aria-label="Main menu" data-vi-label="Menu chính">
+        <a href="/game/" data-vi="Game">Game</a>
+        <a href="/panel/" data-vi="Bảng quản trị">Admin panel</a>
+        <a href="/downloads/" data-vi="Tải về">Download</a>
+        <a href="/setup.html" data-vi="Hướng dẫn">Guides</a>
+        <a href="/support/" aria-current="page" data-vi="Hỗ trợ">Support</a>
+      </nav>
+      <div class="header-actions">
+        <button type="button" data-language lang="vi" hidden>Tiếng Việt</button>
+        <a href="/login" class="sign-in" data-vi="Đăng nhập">Sign in</a>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+    <header class="shell page-head">
+      <p class="eyebrow" data-vi="Hỗ trợ">Support</p>
+      <h1 data-vi="Cần giúp đỡ?">Need help?</h1>
+      <p class="section-lead" data-vi="Tìm cách kiểm tra khi game chưa mở hoặc người chơi không vào được server, và cách gửi báo lỗi.">What to check when the game fails to start or players cannot connect, and how to report a bug.</p>
+      <nav class="page-nav" aria-label="On this page" data-vi-label="Trong trang này">
+        <a href="#faq" data-vi="Câu hỏi thường gặp">Common questions</a>
+        <a href="#bugs" data-vi="Báo lỗi">Report a bug</a>
+        <a href="#community" data-vi="Cộng đồng">Community</a>
+      </nav>
+    </header>
+
+    <section class="shell section" id="faq" aria-labelledby="faq-title" style="padding-top:1rem">
+      <h2 id="faq-title" data-vi="Câu hỏi thường gặp">Common questions</h2>
+      <div class="faq">
+        <details>
+          <summary data-vi="Game chưa mở thì kiểm tra ở đâu?">Where do I check a startup problem?</summary>
+          <p data-vi="Chờ vài phút trong lần đầu. Mở localhost:8080/control trên máy chủ hoặc xem thư mục save/logs. Nếu máy chủ vào được game mà máy khác không vào được, kiểm tra địa chỉ đã chia sẻ và kết nối mạng của máy đó.">Allow a few minutes for first launch. On the host, check localhost:8080/control or the save/logs folder. If the host can play and another computer cannot, verify the shared address and that computer’s network connection.</p>
+        </details>
+        <details>
+          <summary data-vi="Windows báo &quot;Windows protected your PC&quot;?">Windows says "Windows protected your PC"?</summary>
+          <p data-vi="Các file HNMO chưa được ký số nên Windows có thể cảnh báo. Trước khi giải nén, bấm chuột phải HNMO.zip, chọn Properties, đánh dấu Unblock rồi bấm OK.">HNMO's files are not code-signed, so Windows may warn you. Before extracting, right-click HNMO.zip, choose Properties, tick Unblock and select OK.</p>
+        </details>
+        <details>
+          <summary data-vi="Người chơi ở máy khác không vào được?">Players on another device cannot connect?</summary>
+          <p data-vi="Trong cùng mạng: dùng địa chỉ IPv4 của máy chủ với cổng 8080 và cho phép cổng này qua tường lửa. Bạn bè ở xa: dùng Tailscale. Người chơi công khai: dùng tên miền HTTPS. Xem phần Hướng dẫn.">On the same network, use the host's IPv4 address with port 8080 and allow that port through the firewall. Friends far away: use Tailscale. Public players: use an HTTPS domain. See the Guides.</p>
+        </details>
+        <details>
+          <summary data-vi="Người chơi tìm server trên hnmo.au được không?">Can players find servers on hnmo.au?</summary>
+          <p data-vi="Không. hnmo.au là nơi chủ server tải HNMO, không có danh sách server. Mỗi chủ server tự gửi địa chỉ game cho người chơi của mình.">No. hnmo.au is where hosts download HNMO; it has no server list. Each host shares their own game address with their players.</p>
+        </details>
+        <details>
+          <summary data-vi="Server gửi dữ liệu gì đến HNMO?">What does the server share with HNMO?</summary>
+          <p data-vi="Các phiên bản có tính năng báo cáo về HNMO gửi thông tin hệ thống và cấu hình game ở lần thiết lập đầu tiên. HNMO lưu địa chỉ IP nguồn và quốc gia của báo cáo đó. Báo cáo định kỳ gồm số liệu sử dụng, lỗi và các báo cáo lỗi do chủ server chuyển tiếp.">Builds with hub reporting send system and game configuration details on first setup. HNMO records the source IP and country for that report. Periodic reports include usage totals, errors, and bug reports the host forwards.</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="panel-band" id="bugs" aria-labelledby="bugs-title">
+      <div class="shell section">
+        <h2 id="bugs-title" data-vi="Báo lỗi">Report a bug</h2>
+        <ol class="guide-steps">
+          <li data-vi="Người chơi bấm nút Report a bug trong game để gửi lỗi cho chủ server.">Players use the Report a bug button in the game to send a report to their host.</li>
+          <li data-vi="Trên máy chủ, mở mục Bug reports trong bảng quản trị để xem các lỗi người chơi đã gửi.">On the host, open Bug reports in the admin panel to review player submissions.</li>
+          <li data-vi="Khi chuyển tiếp một lỗi cho HNMO, ghi rõ phiên bản, lỗi xảy ra ở đâu và các bước để gặp lại lỗi.">When forwarding a report to HNMO, include the version, where the issue happened, and the steps that reproduce it.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="shell section" id="community" aria-labelledby="community-title">
+      <h2 id="community-title" data-vi="Cộng đồng">Community</h2>
+      <p class="section-lead" data-vi="Theo dõi trang Facebook của HNMO để xem tính năng mới, video hướng dẫn và thông báo phiên bản.">Follow the HNMO Facebook page for new features, how-to videos and release news.</p>
+      <div class="actions">
+        <a class="button primary" href="https://www.facebook.com/hnmodevelopments" rel="noopener" target="_blank" data-vi="Mở trang Facebook">Open the Facebook page</a>
+        <a class="button secondary" href="/setup.html" data-vi="Đọc hướng dẫn">Read the guides</a>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <div>
+        <a class="wordmark" href="/">HNMO</a>
+        <p class="footer-note" data-vi="hnmo.au là nơi chủ server tải HNMO. Người chơi: hãy hỏi chủ server địa chỉ để vào game.">hnmo.au is where hosts download HNMO. Players: ask your host for the game address.</p>
+      </div>
+      <nav class="footer-nav" aria-label="Site links" data-vi-label="Liên kết">
+        <a href="/game/" data-vi="Game">Game</a>
+        <a href="/panel/" data-vi="Bảng quản trị">Admin panel</a>
+        <a href="/downloads/" data-vi="Tải về">Download</a>
+        <a href="/setup.html" data-vi="Hướng dẫn">Guides</a>
+        <a href="/support/" data-vi="Hỗ trợ">Support</a>
+        <a href="https://www.facebook.com/hnmodevelopments" rel="noopener" target="_blank">Facebook</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

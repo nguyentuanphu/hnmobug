@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Set up and host HNMO locally, invite friends through Tailscale, or publish a game server from home or a VPS." data-vi-content="Hướng dẫn cài HNMO, chơi trong mạng nội bộ, mời bạn qua Tailscale và mở server công khai tại nhà hoặc trên VPS.">
   <meta name="theme-color" content="#111411">
-  <title data-vi="HNMO — Hướng dẫn mở server">HNMO — Hosting guide</title>
+  <title data-vi="Hướng dẫn — HNMO">Guides — HNMO</title>
   <link rel="stylesheet" href="/showcase.css">
   <script src="/showcase.js" defer></script>
 </head>
@@ -13,23 +13,26 @@
   <a class="skip" href="#main" data-vi="Đến nội dung chính">Skip to content</a>
   <header class="site-header">
     <div class="shell header-inner">
-      <a class="wordmark" href="/" aria-label="HNMO"><span aria-hidden="true">H</span> HNMO</a>
-      <nav aria-label="HNMO">
-        <a href="/#game" data-vi="Game">The game</a>
-        <a href="/#panel" data-vi="Quản trị">Admin panel</a>
-        <a href="/download" data-vi="Tải HNMO">Download HNMO</a>
+      <a class="wordmark" href="/" aria-label="HNMO home" data-vi-label="Trang chủ HNMO"><span aria-hidden="true">H</span> HNMO</a>
+      <nav class="main-nav" aria-label="Main menu" data-vi-label="Menu chính">
+        <a href="/game/" data-vi="Game">Game</a>
+        <a href="/panel/" data-vi="Bảng quản trị">Admin panel</a>
+        <a href="/downloads/" data-vi="Tải về">Download</a>
+        <a href="/setup.html" aria-current="page" data-vi="Hướng dẫn">Guides</a>
+        <a href="/support/" data-vi="Hỗ trợ">Support</a>
       </nav>
       <div class="header-actions">
         <button type="button" data-language lang="vi" hidden>Tiếng Việt</button>
-        <a href="/login" data-vi="Đăng nhập">Sign in</a>
+        <a href="/login" class="sign-in" data-vi="Đăng nhập">Sign in</a>
       </div>
     </div>
   </header>
   <main id="main" class="shell guide-page">
     <header class="guide-intro">
+      <p class="eyebrow" data-vi="Hướng dẫn">Guides</p>
       <h1 data-vi="Hướng dẫn mở server HNMO">Host your HNMO server</h1>
       <p class="section-lead" data-vi="Chạy thử trên máy của bạn trước. Sau đó chọn cách mời người chơi phù hợp với nhóm bạn, tiệm net hoặc cộng đồng của bạn.">Start by getting the game running on your own machine. Then choose how to bring in friends, café guests, or a public community.</p>
-      <nav class="guide-nav" aria-label="Hosting options" data-vi-label="Các cách mở server">
+      <nav class="page-nav" aria-label="Hosting options" data-vi-label="Các cách mở server">
         <a href="#local" data-vi="Cài và chơi nội bộ">Local setup</a>
         <a href="#tailscale" data-vi="Mời qua Tailscale">Tailscale</a>
         <a href="#home" data-vi="Mở online tại nhà">Public from home</a>
@@ -39,8 +42,8 @@
 
     <section id="local" class="guide-section" aria-labelledby="local-title">
       <h2 id="local-title" data-vi="Cài trên máy của bạn">Set up on your own computer</h2>
-      <p data-vi="Tải và giải nén HNMO.zip rồi chọn cách khởi động cho hệ điều hành của bạn.">Download and extract HNMO.zip, then use the launcher for your operating system.</p>
-      <a class="button primary" href="/download" data-vi="Tải HNMO miễn phí">Download HNMO free</a>
+      <p data-vi="Tải gói cho hệ điều hành của bạn rồi làm theo hướng dẫn bên dưới.">Download the package for your operating system, then follow the steps below.</p>
+      <a class="button primary" href="/downloads/" data-vi="Tải HNMO miễn phí">Download HNMO free</a>
       <div class="platform-guides guide-platforms">
         <details open>
           <summary>Windows <span>x86-64</span></summary>
@@ -49,14 +52,12 @@
         <details open>
           <summary>macOS <span>Apple Silicon · Intel</span></summary>
           <p><a href="/download?os=macos" data-vi="Tải bản macOS (Start HNMO.app)">Download for macOS (Start HNMO.app)</a></p>
-          <p data-vi="Cài PostgreSQL 16. Mở Terminal trong thư mục HNMO rồi chạy trình khởi động. Ví dụ dưới đây dùng Homebrew.">Install PostgreSQL 16. Open Terminal in the HNMO folder and start HNMO. This example uses Homebrew.</p>
-          <pre><code>brew install postgresql@16
-./start-hnmo.sh</code></pre>
+          <p data-vi="Giải nén HNMO-macos.zip rồi bấm đúp Start HNMO.app. PostgreSQL có sẵn trong gói. Dữ liệu lưu nằm ở Library/Application Support/HNMO trong thư mục người dùng. Để dừng, chọn Stop HNMO trên trang /control.">Extract HNMO-macos.zip and double-click Start HNMO.app. PostgreSQL is bundled. Your save is under Library/Application Support/HNMO in your home folder. To stop, choose Stop HNMO on the /control page.</p>
         </details>
         <details open>
-          <summary>Linux <span>x86-64</span></summary>
+          <summary>Linux <span>Ubuntu · Debian · x64 · ARM64</span></summary>
           <p><a href="/download?os=linux" data-vi="Tải gói Ubuntu/Debian (.deb)">Download for Ubuntu/Debian (.deb)</a></p>
-          <p data-vi="PostgreSQL có sẵn trong gói cho Linux x86-64, không cần cài thêm. Chạy trình khởi động trong thư mục HNMO bằng tài khoản thường.">PostgreSQL is bundled for Linux x86-64, so there is nothing else to install. Run the launcher from the HNMO folder as a regular user.</p>
+          <p data-vi="Mở HNMO-linux.deb bằng trình cài ứng dụng, chọn Cài đặt, rồi mở HNMO từ danh sách ứng dụng. PostgreSQL có sẵn trong gói. Trên các bản Linux khác, giải nén HNMO.zip và chạy trình khởi động trong thư mục HNMO bằng tài khoản thường.">Open HNMO-linux.deb in the software installer, choose Install, then open HNMO from the applications menu. PostgreSQL is bundled. On other Linux desktops, extract HNMO.zip and run the launcher from the HNMO folder as a regular user.</p>
           <pre><code>./start-hnmo.sh</code></pre>
         </details>
       </div>
@@ -138,12 +139,25 @@ sudo systemctl reload caddy</code></pre>
       <p data-vi="Nếu chạy Caddy trực tiếp trên máy nhà, lưu cấu hình vào Caddyfile rồi dùng caddy run --config Caddyfile. Kiểm tra từ mạng khác rằng game chạy qua HTTPS và /control công khai trả 404.">If running Caddy directly at home, save the example into Caddyfile and run caddy run --config Caddyfile. From a separate network, verify that the game plays over HTTPS and the public /control path returns 404.</p>
     </section>
     <div class="actions guide-end">
-      <a class="button primary" href="/download" data-vi="Tải HNMO miễn phí">Download HNMO free</a>
-      <a class="button secondary" href="/#panel" data-vi="Xem bảng quản trị">Explore the admin panel</a>
+      <a class="button primary" href="/downloads/" data-vi="Tải HNMO miễn phí">Download HNMO free</a>
+      <a class="button secondary" href="/panel/" data-vi="Xem bảng quản trị">Explore the admin panel</a>
     </div>
   </main>
   <footer class="site-footer">
-    <div class="shell"><a class="wordmark" href="/">HNMO</a><a href="/#support" data-vi="Hỗ trợ">Support</a></div>
+    <div class="shell footer-inner">
+      <div>
+        <a class="wordmark" href="/">HNMO</a>
+        <p class="footer-note" data-vi="hnmo.au là nơi chủ server tải HNMO. Người chơi: hãy hỏi chủ server địa chỉ để vào game.">hnmo.au is where hosts download HNMO. Players: ask your host for the game address.</p>
+      </div>
+      <nav class="footer-nav" aria-label="Site links" data-vi-label="Liên kết">
+        <a href="/game/" data-vi="Game">Game</a>
+        <a href="/panel/" data-vi="Bảng quản trị">Admin panel</a>
+        <a href="/downloads/" data-vi="Tải về">Download</a>
+        <a href="/setup.html" data-vi="Hướng dẫn">Guides</a>
+        <a href="/support/" data-vi="Hỗ trợ">Support</a>
+        <a href="https://www.facebook.com/hnmodevelopments" rel="noopener" target="_blank">Facebook</a>
+      </nav>
+    </div>
   </footer>
 </body>
 </html>
