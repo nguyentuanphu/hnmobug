@@ -340,13 +340,17 @@ test('the newest release: set in the console, read by HNMO servers at /api/lates
   assert.equal((await latestFn(new Request('https://hub.example/download'))).status, 503, 'no archive when no release is published');
   assert.equal((await consoleFn(post(`${base}/api/latest`, { tag: '1.0.0', url: 'http://plain.example/HNMO.zip' }, as), ctx)).status, 400, 'https only');
   assert.equal((await consoleFn(post(`${base}/api/latest`, { tag: 'v1' }, as), ctx)).status, 400, 'a version like 1.0.0');
-  process.env.UPDATES_URL = 'https://updates.example/';
+  const prevUpdates = process.env.UPDATES_URL;
+  delete process.env.UPDATES_URL;
   await consoleFn(post(`${base}/api/latest`, { tag: '1.2.0', notes: 'Arena' }, as), ctx);
+  process.env.UPDATES_URL = 'https://updates.example/';
   const fromStorage = await (await latestFn(new Request('https://hub.example/api/latest'))).json() as Record<string, string>;
   assert.equal(fromStorage.html_url, 'https://updates.example/releases/1.2.0/HNMO.zip', 'no link: the release\'s own zip');
   assert.equal(fromStorage.manifest_url, '');
   assert.equal(fromStorage.files_url, '');
+  delete process.env.UPDATES_URL;
   await consoleFn(post(`${base}/api/latest`, { tag: '1.2.0', url: 'https://downloads.example/HNMO.zip', notes: 'Arena' }, as), ctx);
+  process.env.UPDATES_URL = 'https://updates.example/';
   const latest = await (await latestFn(new Request('https://hub.example/api/latest'))).json() as Record<string, string>;
   assert.equal(latest.tag_name, '1.2.0');
   assert.equal(latest.html_url, 'https://downloads.example/HNMO.zip');

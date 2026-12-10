@@ -27,3 +27,24 @@
   to = "https://hnmo.au/:splat"
   status = 301
   force = true
+
+# Prevent iPhone Safari / mobile browsers from serving stale HTML pages after hub updates (B3).
+[[headers]]
+  for = "/"
+  [headers.values]
+    Cache-Control = "no-store"
+
+[[headers]]
+  for = "/*.html"
+  [headers.values]
+    Cache-Control = "no-store"
+
+[[headers]]
+  for = "/packages"
+  [headers.values]
+    Cache-Control = "no-store"
+
+[[headers]]
+  for = "/setup"
+  [headers.values]
+    Cache-Control = "no-store"
