@@ -20,7 +20,13 @@ const MIN_KEY_LENGTH = 32;
 export const MAX_PAYLOAD = 5 * 1024 * 1024;
 /** Signing notes kept in the store; the console shows the newest 20. */
 export const LOG_KEEP = 200;
-export const KINDS = ['integrity', 'manifest'] as const;
+export const KINDS = ['integrity', 'manifest', 'client-manifest'] as const;
+/**
+ * The desktop client's manifest is signed with this prefix (J8; package-signing.py CLIENT_SIGN_DOMAIN), so a client
+ * signature can never stand for an update manifest or an integrity list, and the other way round.
+ */
+export const CLIENT_SIGN_DOMAIN = 'HNMO-CLIENT-MANIFEST-V1\n';
+const CLIENT_ARTIFACT = 'hnmo-desktop-client';
 export type SignKind = (typeof KINDS)[number];
 
 export interface PublicReleaseKey { publicPem: string; keyId: string; made: string }
@@ -67,14 +73,27 @@ const isBase64 = (text: string): boolean => text.length % 4 === 0 && /^[A-Za-z0-
 
 /** Why the bytes may not be signed as this kind for this tag, or null when they may. */
 function payloadProblem(bytes: Buffer, tag: string, kind: SignKind): string | null {
+  const domain = Buffer.from(CLIENT_SIGN_DOMAIN, 'utf-8');
+  const isClient = kind === 'client-manifest';
+  if (isClient && !bytes.subarray(0, domain.length).equals(domain)) return 'no-client-domain';
   let value: unknown;
   try {
-    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(isClient ? bytes.subarray(domain.length) : bytes));
   } catch {
     return 'not-json';
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) return 'not-json';
   const doc = value as Record<string, unknown>;
+  if (isClient) {
+    if (doc.schemaVersion !== 1 || doc.artifactType !== CLIENT_ARTIFACT) return 'not-client-manifest';
+    if (doc.version !== tag) return 'version-mismatch';
+    if (typeof doc.file !== 'string' || !/^[A-Za-z0-9._-]{1,80}\.zip$/.test(doc.file)) return 'bad-file';
+    if (!['windows', 'macos', 'linux'].includes(doc.platform as string) || !['x64', 'arm64'].includes(doc.arch as string)) return 'bad-platform';
+    if (typeof doc.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(doc.sha256)) return 'bad-sha256';
+    if (!Number.isSafeInteger(doc.size) || (doc.size as number) <= 0) return 'bad-size';
+    if (typeof doc.commit !== 'string' || !doc.commit || typeof doc.keyId !== 'string') return 'bad-fields';
+    return null;
+  }
   if (kind === 'manifest') {
     if (doc.version !== tag) return 'version-mismatch';
     if (doc.channel !== 'official') return 'not-official';
@@ -139,6 +158,11 @@ export async function releaseSign(req: Request, context: { ip?: string }, store:
 
   const key = await releaseKey(store);
   if (!key) return json({ error: 'no_release_key' }, 503);
+  if (kind === 'client-manifest') {
+    // The manifest names the key that must sign it; another key id means it was built for another hub.
+    const doc = JSON.parse(bytes.subarray(Buffer.byteLength(CLIENT_SIGN_DOMAIN)).toString('utf-8')) as { keyId: string };
+    if (doc.keyId.toLowerCase() !== keyIdOf(key.publicPem)) return json({ error: 'invalid-payload', reason: 'key-mismatch' }, 400);
+  }
   const signed = edSign(null, bytes, privatePem(key));
   await note(store, { at: now.toISOString(), tag, kind: kind as SignKind, sha256: payloadSha256, ip });
   return json({ signature: signed.toString('base64'), keyId: keyIdOf(key.publicPem) });

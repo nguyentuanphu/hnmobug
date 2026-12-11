@@ -6,7 +6,7 @@ import { createHash, createHmac, verify } from 'node:crypto';
 import { useStoreForTests } from '../netlify/lib/hub.mts';
 import { usePurgerForTests } from '../netlify/lib/cdn.mts';
 import { sign as signCookie } from '../netlify/lib/auth.mts';
-import { keyIdOf, makeReleaseKey, MAX_PAYLOAD, RELEASE_KEY, signRequestSignature, SIGN_LOG } from '../netlify/lib/release-sign.mts';
+import { CLIENT_SIGN_DOMAIN, keyIdOf, makeReleaseKey, MAX_PAYLOAD, RELEASE_KEY, signRequestSignature, SIGN_LOG } from '../netlify/lib/release-sign.mts';
 import { memoryStore } from './memory-store.mts';
 import signFn from '../netlify/functions/release-sign.mts';
 import keyFn from '../netlify/functions/release-key.mts';
@@ -222,4 +222,62 @@ test('GET /api/release-key: 404 before the key exists, then the public key, its 
   assert.deepEqual(body, key as unknown as Record<string, string>);
   assert.match(body.publicPem, /^-----BEGIN PUBLIC KEY-----/);
   assert.equal((await keyFn(new Request('https://hub.example/api/release-key', { method: 'POST' }))).status, 405);
+});
+
+// J8: the desktop client's manifest, signed with its own domain prefix (package-signing.py build_client_manifest).
+const clientDoc = (tag: string, keyId: string, extra: Record<string, unknown> = {}) => ({
+  schemaVersion: 1, artifactType: 'hnmo-desktop-client', file: 'HNMO-client.zip', platform: 'windows', arch: 'x64',
+  version: tag, commit: 'c'.repeat(40), size: 123456, sha256: 'a'.repeat(64), keyId, ...extra,
+});
+const clientBytes = (doc: Record<string, unknown>) => Buffer.concat([Buffer.from(CLIENT_SIGN_DOMAIN), Buffer.from(JSON.stringify(doc, null, 2) + '\n')]);
+
+test('client-manifest: the domain-prefixed client manifest is signed and verifies; it is noted as its own kind', async (t) => {
+  const { store } = setup(t);
+  const { key } = await makeReleaseKey(store, false);
+  const bytes = clientBytes(clientDoc('1.0.6', key.keyId));
+  const res = await send(signed('1.0.6', 'client-manifest', bytes));
+  assert.equal(res.status, 200);
+  const answer = await res.json() as { signature: string; keyId: string };
+  assert.equal(answer.keyId, key.keyId);
+  assert.ok(verify(null, bytes, key.publicPem, Buffer.from(answer.signature, 'base64')));
+  // The same JSON without the prefix does not verify with that signature (domain separation).
+  assert.ok(!verify(null, bytes.subarray(Buffer.byteLength(CLIENT_SIGN_DOMAIN)), key.publicPem, Buffer.from(answer.signature, 'base64')));
+  const notes = [...store.data.entries()].filter(([k]) => k.startsWith(SIGN_LOG)).map(([, v]) => JSON.parse(v));
+  assert.deepEqual(notes.map((n) => n.kind), ['client-manifest']);
+});
+
+test('client-manifest: wrong prefix, wrong kind mixes and bad fields are refused, nothing is signed', async (t) => {
+  const { store } = setup(t);
+  const { key } = await makeReleaseKey(store, false);
+  const good = clientDoc('1.0.6', key.keyId);
+  const cases: [string, Buffer, string][] = [
+    ['client-manifest', Buffer.from(JSON.stringify(good)), 'no-client-domain'],
+    ['client-manifest', Buffer.concat([Buffer.from(CLIENT_SIGN_DOMAIN), manifest('1.0.6')]), 'not-client-manifest'],
+    ['client-manifest', clientBytes({ ...good, version: '1.0.7' }), 'version-mismatch'],
+    ['client-manifest', clientBytes({ ...good, artifactType: 'hnmo-folder' }), 'not-client-manifest'],
+    ['client-manifest', clientBytes({ ...good, file: '../HNMO.zip' }), 'bad-file'],
+    ['client-manifest', clientBytes({ ...good, platform: 'android' }), 'bad-platform'],
+    ['client-manifest', clientBytes({ ...good, sha256: 'A'.repeat(64) }), 'bad-sha256'],
+    ['client-manifest', clientBytes({ ...good, size: 0 }), 'bad-size'],
+    ['client-manifest', clientBytes({ ...good, commit: '' }), 'bad-fields'],
+    ['client-manifest', clientBytes({ ...good, keyId: '0123456789abcdef' }), 'key-mismatch'],
+    ['client-manifest', Buffer.concat([Buffer.from(CLIENT_SIGN_DOMAIN), Buffer.from('not json')]), 'not-json'],
+    // A client manifest can't be passed off as an update manifest or an integrity list.
+    ['manifest', clientBytes(good), 'not-json'],
+    ['integrity', clientBytes(good), 'not-json'],
+  ];
+  let stamp = NOW;
+  for (const [kind, bytes, reason] of cases) {
+    const res = await send(signed('1.0.6', kind, bytes, ++stamp));
+    assert.equal(res.status, 400, `${kind} ${reason}`);
+    assert.deepEqual(await res.json(), { error: 'invalid-payload', reason }, `${kind} ${reason}`);
+  }
+  assert.equal([...store.data.keys()].filter((k) => k.startsWith(SIGN_LOG)).length, 0);
+});
+
+test('an unknown kind is refused before anything is checked', async (t) => {
+  const { store } = setup(t);
+  await makeReleaseKey(store, false);
+  const res = await send(signed('1.0.6', 'client', clientBytes(clientDoc('1.0.6', 'x'))));
+  assert.equal(res.status, 403);
 });
