@@ -60,8 +60,15 @@ export default async (req: Request, context: { ip?: string }) => {
   // An older server sends no folder; its gap counts per computer as before.
   const reports = await readReportSettings(store);
   const folder = cleanFolder(body.folder);
+  // From 1.0.6 the folder id no longer hashes the path; the id the folder had up to 1.0.5 comes as legacyFolder, so its
+  // gap goes on under the new id instead of starting again.
+  const legacyFolder = folder ? cleanFolder(body.legacyFolder) : '';
   const sentKey = lastSentKey('weekly', machine, folder);
-  const lastSent = folder ? ((await store.get(sentKey, { type: 'text' })) as string | null) : (previous?.lastSeen ?? null);
+  const legacySentKey = legacyFolder && legacyFolder !== folder ? lastSentKey('weekly', machine, legacyFolder) : '';
+  const lastSent = folder
+    ? ((await store.get(sentKey, { type: 'text' })) as string | null)
+      ?? (legacySentKey ? (await store.get(legacySentKey, { type: 'text' })) as string | null : null)
+    : (previous?.lastSeen ?? null);
   if (lastSent && now.getTime() - Date.parse(lastSent) < reports.weeklyMinDays * DAY) {
     const next = new Date(Date.parse(lastSent) + reports.weeklyMinDays * DAY).toISOString();
     return json({ error: 'too soon', next, reports }, 429);
@@ -85,7 +92,7 @@ export default async (req: Request, context: { ip?: string }) => {
     }, now);
   }
   const entitlement = folderEntitlement(licence, issued, machine, legacy, today, keys, revoked);
-  await noteFolder(store, { machine, folder, ip, ...entitlement }, now);
+  await noteFolder(store, { machine, folder, legacyFolder, ip, ...entitlement }, now);
   const { bugs, ...latest } = weekly;
   const record: HostRecord = {
     machine,
@@ -117,6 +124,7 @@ export default async (req: Request, context: { ip?: string }) => {
 
   await store.setJSON(key, record);
   if (folder) await store.set(sentKey, now.toISOString());
+  if (legacySentKey) await store.delete(legacySentKey);
   if (legacy && legacy !== machine && previous?.machine === legacy) await store.delete(`hosts/${legacy}`);
 
   for (const bug of bugs) {

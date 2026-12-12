@@ -89,10 +89,17 @@ async function updateRecord<T>(store: Store, key: string, update: (previous: T |
   throw new Error('Concurrent folder-limit telemetry update did not settle');
 }
 
-/** Notes one report: the computer's folder, and the computer at its public address. */
+/**
+ * Notes one report: the computer's folder, and the computer at its public address.
+ *
+ * From HNMO 1.0.6 a folder's id is made from its install id alone (owner, 13 Dec 2026); up to 1.0.5 it also hashed the
+ * folder's path. A 1.0.6 server sends its old id as `legacyFolder`: the folder's entry under the old id is the same
+ * folder, so it is taken over (removed) instead of counting as a second folder of the computer. Older servers send only
+ * `folder` (the old id) and are noted as before.
+ */
 export async function noteFolder(
   store: Store,
-  info: { machine: string; folder: string; ip: string; licenceId: string | null; allowed: number },
+  info: { machine: string; folder: string; legacyFolder?: string; ip: string; licenceId: string | null; allowed: number },
   now: Date,
 ): Promise<void> {
   const at = now.toISOString();
@@ -103,11 +110,16 @@ export async function noteFolder(
       const observedAt = at < priorAt ? priorAt : at;
       const entitlement = previous && at < priorAt ? previous : info;
       const changed = entitlement.licenceId !== previous?.licenceId || entitlement.allowed !== previous?.allowed;
-      if (previous && (folders[info.folder] ?? '') >= at && !changed) return null;
+      const legacy = info.legacyFolder && info.legacyFolder !== info.folder && Object.hasOwn(folders, info.legacyFolder)
+        ? info.legacyFolder : '';
+      if (previous && (folders[info.folder] ?? '') >= at && !changed && !legacy) return null;
+      const kept = { ...folders };
+      if (legacy) delete kept[legacy];
       return {
         machine: info.machine, licenceId: entitlement.licenceId, allowed: entitlement.allowed, observedAt,
         entitlementChangedAt: changed ? at : previous?.entitlementChangedAt,
-        folders: prune({ ...folders, [info.folder]: at }, last => last, new Date(observedAt), MAX_FOLDER_SIGHTINGS),
+        folders: prune({ ...kept, [info.folder]: (folders[info.folder] ?? '') > at ? folders[info.folder] : at },
+          last => last, new Date(observedAt), MAX_FOLDER_SIGHTINGS),
       };
     });
   }

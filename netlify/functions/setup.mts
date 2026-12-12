@@ -70,7 +70,8 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
   const issued = licence.valid && licence.id
     ? (await store.get(`licences/${licence.id}`, { type: 'json' })) as LicenceRecord | null : null;
   const entitlement = folderEntitlement(licence, issued, machine, legacy, today, keys);
-  await noteFolder(store, { machine, folder: cleanFolder(body.folder), ip, ...entitlement }, receivedAt);
+  const folder = cleanFolder(body.folder);
+  await noteFolder(store, { machine, folder, legacyFolder: folder ? cleanFolder(body.legacyFolder) : '', ip, ...entitlement }, receivedAt);
   // The computer's automatic error key, the first time only (the server keeps it; it asks /api/licence for a new one).
   const autoErrorKey = await firstAutoErrorKey(store, machine);
   return json({ ok: true, limits: await readLimits(store), reports: await readReportSettings(store), ...(autoErrorKey ? { autoErrorKey } : {}) });
