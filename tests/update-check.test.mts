@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { makeLicenceKey, privatePem, signLicence } from '../netlify/lib/keys.mts';
 import { signUpdateToken, useStoreForTests, verifyUpdateToken } from '../netlify/lib/hub.mts';
 import { memoryStore } from './memory-store.mts';
-import updateCheckFn from '../netlify/functions/update-check.mts';
+import updateCheckFn, { updateDownloadBase } from '../netlify/functions/update-check.mts';
 import { handleUpdateFile } from '../netlify/functions/update-file.mts';
 import latestFn from '../netlify/functions/latest.mts';
 
@@ -60,7 +60,8 @@ test('POST /api/update-check issues manifest + short-lived token for a valid hub
   assert.equal(res.status, 200);
   const body = await res.json() as { manifestVersion: string; files: { path: string; sha256: string }[]; downloadBase: string; token: string };
   assert.equal(body.manifestVersion, '1.2.3');
-  assert.equal(body.downloadBase, 'https://hub.example/api/update-file');
+  // Straight to the storage: HNMO 1.0.4/1.0.5 launchers refuse the 302 that /api/update-file answers.
+  assert.equal(body.downloadBase, 'https://cdn.example/hnmo/files');
   assert.equal(body.files.length, 1);
   assert.equal(body.files[0].path, 'server/HNMO.Startup.dll');
 
@@ -559,4 +560,16 @@ else:
   assert.ok(readFileSync(join(work, 'hub.json')).equals(manifestBytes));
   assert.ok(readFileSync(join(work, 'hub.sig')).equals(sigBytes));
   assert.match(execFileSync(python, ['-I', join(work, 'helper.py'), tool, 'verify', work]).toString(), /verified/);
+});
+test('update-check keeps /api/update-file as the download base only when no storage address is set', () => {
+  const prev = process.env.UPDATES_URL;
+  try {
+    delete process.env.UPDATES_URL;
+    assert.equal(updateDownloadBase('https://hub.example'), 'https://hub.example/api/update-file');
+    process.env.UPDATES_URL = 'https://cdn.example/hnmo/';
+    assert.equal(updateDownloadBase('https://hub.example'), 'https://cdn.example/hnmo/files');
+  } finally {
+    if (prev === undefined) delete process.env.UPDATES_URL;
+    else process.env.UPDATES_URL = prev;
+  }
 });
