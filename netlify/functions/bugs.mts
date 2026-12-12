@@ -32,7 +32,11 @@ export default async (req: Request, context: { ip?: string }) => {
   const today = sydneyDay(now);
   const folder = cleanFolder(body.folder);
   const sentKey = lastSentKey('bugs', machine, folder);
-  const lastSent = (await store.get(sentKey, { type: 'text' })) as string | null;
+  // A 1.0.6 server's folder id no longer hashes the path; its gap goes on from the id it had up to 1.0.5 (legacyFolder).
+  const legacyFolder = folder ? cleanFolder(body.legacyFolder) : '';
+  const legacySentKey = legacyFolder && legacyFolder !== folder ? lastSentKey('bugs', machine, legacyFolder) : '';
+  const lastSent = ((await store.get(sentKey, { type: 'text' })) as string | null)
+    ?? (legacySentKey ? (await store.get(legacySentKey, { type: 'text' })) as string | null : null);
   if (lastSent && now.getTime() - Date.parse(lastSent) < reports.bugHours * HOUR) {
     return json({ error: 'too soon', next: new Date(Date.parse(lastSent) + reports.bugHours * HOUR).toISOString(), reports }, 429);
   }
@@ -54,6 +58,7 @@ export default async (req: Request, context: { ip?: string }) => {
   if (bugs.length) await store.set(dayKey, String(usedToday + bugs.length));
   if (host && bugs.length) await store.setJSON(`hosts/${machine}`, { ...host, bugsSent: (host.bugsSent ?? 0) + bugs.length });
   await store.set(sentKey, now.toISOString());
+  if (legacySentKey) await store.delete(legacySentKey);
   return json({ ok: true, bugs: bugs.length, left: Math.max(0, reports.bugsPerDay - usedToday - bugs.length), reports, next: new Date(now.getTime() + reports.bugHours * HOUR).toISOString() });
 };
 
