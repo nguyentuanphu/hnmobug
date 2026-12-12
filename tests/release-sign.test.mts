@@ -6,7 +6,7 @@ import { createHash, createHmac, verify } from 'node:crypto';
 import { useStoreForTests } from '../netlify/lib/hub.mts';
 import { usePurgerForTests } from '../netlify/lib/cdn.mts';
 import { sign as signCookie } from '../netlify/lib/auth.mts';
-import { CLIENT_SIGN_DOMAIN, keyIdOf, makeReleaseKey, MAX_PAYLOAD, RELEASE_KEY, signRequestSignature, SIGN_LOG } from '../netlify/lib/release-sign.mts';
+import { CLIENT_SIGN_DOMAIN, keyIdOf, LATEST_SIGN_DOMAIN, makeReleaseKey, MAX_PAYLOAD, RELEASE_KEY, signRequestSignature, SIGN_LOG } from '../netlify/lib/release-sign.mts';
 import { memoryStore } from './memory-store.mts';
 import signFn from '../netlify/functions/release-sign.mts';
 import keyFn from '../netlify/functions/release-key.mts';
@@ -37,7 +37,7 @@ function setup(t: { after: (fn: () => void) => void }, key: string | undefined =
   return { store, purged };
 }
 
-const manifest = (tag: string, extra: Record<string, unknown> = {}) => Buffer.from(JSON.stringify({ version: tag, channel: 'official', files: [], ...extra }));
+const manifest = (tag: string, extra: Record<string, unknown> = {}) => Buffer.from(JSON.stringify({ version: tag, channel: 'official', files: [{ path: 'server/a.dll', sha256: 'a'.repeat(64), size: 1 }], ...extra }));
 const integrity = () => Buffer.from(JSON.stringify({ files: [{ path: 'server/a.dll', sha256: 'a'.repeat(64) }] }));
 const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
@@ -280,4 +280,69 @@ test('an unknown kind is refused before anything is checked', async (t) => {
   await makeReleaseKey(store, false);
   const res = await send(signed('1.0.6', 'client', clientBytes(clientDoc('1.0.6', 'x'))));
   assert.equal(res.status, 403);
+});
+
+// HNMO 1.0.6 host update flow: latest.json, signed with its own prefix (write-latest-file.py LATEST_SIGN_DOMAIN). An
+// unprefixed signature over a file-less JSON would pass the server's integrity check (an empty list) for any folder.
+const latestDoc = (tag: string, extra: Record<string, unknown> = {}) => ({
+  schemaVersion: 1, artifactType: 'hnmo-latest', channel: 'official', version: tag, releaseDate: '2026-12-14',
+  notes: { en: 'Fixes.', vi: 'Sửa lỗi.' }, ...extra,
+});
+const latestBytes = (doc: Record<string, unknown>) => Buffer.concat([Buffer.from(LATEST_SIGN_DOMAIN), Buffer.from(JSON.stringify(doc) + '\n')]);
+
+test('latest: the prefixed latest file is signed and verifies only with the prefix; it is noted as its own kind', async (t) => {
+  const { store } = setup(t);
+  const { key } = await makeReleaseKey(store, false);
+  const bytes = latestBytes(latestDoc('1.0.6'));
+  const res = await send(signed('1.0.6', 'latest', bytes));
+  assert.equal(res.status, 200);
+  const answer = await res.json() as { signature: string; keyId: string };
+  const raw = Buffer.from(answer.signature, 'base64');
+  assert.ok(verify(null, bytes, key.publicPem, raw));
+  // Without the prefix (the stored latest.json, or the same bytes saved as an integrity list) it does not verify.
+  assert.ok(!verify(null, bytes.subarray(Buffer.byteLength(LATEST_SIGN_DOMAIN)), key.publicPem, raw));
+  const notes = [...store.data.entries()].filter(([k]) => k.startsWith(SIGN_LOG)).map(([, v]) => JSON.parse(v));
+  assert.deepEqual(notes.map((n) => n.kind), ['latest']);
+});
+
+test('latest: no prefix, wrong fields, files, another tag and kind mixes are refused, nothing is signed', async (t) => {
+  const { store } = setup(t);
+  await makeReleaseKey(store, false);
+  const good = latestDoc('1.0.6');
+  const plain = Buffer.from(JSON.stringify(good));
+  const cases: [string, Buffer, string][] = [
+    ['latest', plain, 'no-latest-domain'],
+    ['latest', Buffer.concat([Buffer.from(CLIENT_SIGN_DOMAIN), plain]), 'no-latest-domain'],
+    ['latest', latestBytes({ ...good, files: [] }), 'unexpected-field'],
+    ['latest', latestBytes({ ...good, files: [{ path: 'a', sha256: 'a'.repeat(64) }] }), 'unexpected-field'],
+    ['latest', latestBytes({ ...good, artifactType: 'hnmo-folder' }), 'not-latest'],
+    ['latest', latestBytes({ ...good, schemaVersion: 2 }), 'not-latest'],
+    ['latest', latestBytes({ ...good, channel: 'development' }), 'not-official'],
+    ['latest', latestBytes({ ...good, version: '1.0.7' }), 'version-mismatch'],
+    ['latest', latestBytes({ ...good, releaseDate: '2026-02-30' }), 'bad-release-date'],
+    ['latest', latestBytes({ ...good, releaseDate: '14/12/2026' }), 'bad-release-date'],
+    ['latest', latestBytes({ ...good, notes: { en: 'x'.repeat(2001) } }), 'bad-notes'],
+    ['latest', latestBytes({ ...good, notes: { de: 'x' } }), 'bad-notes'],
+    ['latest', Buffer.concat([Buffer.from(LATEST_SIGN_DOMAIN), Buffer.from('not json')]), 'not-json'],
+    ['latest', Buffer.concat([Buffer.from(LATEST_SIGN_DOMAIN), manifest('1.0.6')]), 'unexpected-field'],
+    // A latest file (prefixed or not) is never signed as an update manifest or an integrity list.
+    ['manifest', plain, 'not-manifest'],
+    ['integrity', plain, 'not-integrity'],
+    ['manifest', latestBytes(good), 'not-json'],
+    ['integrity', latestBytes(good), 'not-json'],
+    // A file-less document is never signed without a prefix.
+    ['manifest', Buffer.from(JSON.stringify({ version: '1.0.6', channel: 'official' })), 'no-files'],
+    ['manifest', Buffer.from(JSON.stringify({ version: '1.0.6', channel: 'official', files: [] })), 'no-files'],
+    ['integrity', Buffer.from(JSON.stringify({ files: [] })), 'no-files'],
+    ['integrity', Buffer.from(JSON.stringify({ version: '1.0.6' })), 'no-files'],
+  ];
+  let stamp = NOW;
+  for (const [kind, bytes, reason] of cases) {
+    const res = await send(signed('1.0.6', kind, bytes, ++stamp));
+    assert.equal(res.status, 400, `${kind} ${reason}`);
+    assert.deepEqual(await res.json(), { error: 'invalid-payload', reason }, `${kind} ${reason}`);
+  }
+  assert.equal([...store.data.keys()].filter((k) => k.startsWith(SIGN_LOG)).length, 0);
+  // Negative control: the good prefixed document is signed.
+  assert.equal((await send(signed('1.0.6', 'latest', latestBytes(good), ++stamp))).status, 200);
 });

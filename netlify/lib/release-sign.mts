@@ -1,10 +1,13 @@
 // The release key: an Ed25519 key only for signing HNMO releases (owner, 2026-12-08: made and kept on the hub, never in
 // GitHub). The console makes it once (make-release-key); its private half is sealed in the store with LICENCE_KEY_SECRET,
 // like the licence key (lib/keys.mts), and never leaves the hub. The package workflow sends the exact bytes of a release
-// file (the integrity list or the update manifest) to POST /api/release-sign, signed with RELEASE_PUBLISH_KEY like
+// file (the integrity list, the update manifest, the client manifest or the latest file) to POST /api/release-sign, signed with RELEASE_PUBLISH_KEY like
 // /api/publish-release: HMAC-SHA256 over "release-sign\n<tag>\n<kind>\n<sha256 hex of the bytes>\n<unix seconds>".
 // The hub checks the bytes, signs them and answers the raw 64-byte signature (base64) and the key id. Every signature
 // is noted (time, tag, kind, sha256 of the bytes, address), never the bytes or the key.
+// Kinds: the integrity list and the update manifest are signed as they are and must list files (a file-less document
+// signed without a prefix would pass the server's integrity check as an empty list); the client manifest and the latest
+// file are signed with their own prefix (CLIENT_SIGN_DOMAIN, LATEST_SIGN_DOMAIN), so no signature crosses kinds.
 // Trade-off the owner chose: whoever takes over the hub (its settings and store) could sign releases too.
 import { createHash, createHmac, createPublicKey, randomBytes, sign as edSign, timingSafeEqual } from 'node:crypto';
 import { clientIp, ipHash, json, type Store } from './hub.mts';
@@ -20,13 +23,22 @@ const MIN_KEY_LENGTH = 32;
 export const MAX_PAYLOAD = 5 * 1024 * 1024;
 /** Signing notes kept in the store; the console shows the newest 20. */
 export const LOG_KEEP = 200;
-export const KINDS = ['integrity', 'manifest', 'client-manifest'] as const;
+export const KINDS = ['integrity', 'manifest', 'client-manifest', 'latest'] as const;
 /**
  * The desktop client's manifest is signed with this prefix (J8; package-signing.py CLIENT_SIGN_DOMAIN), so a client
  * signature can never stand for an update manifest or an integrity list, and the other way round.
  */
 export const CLIENT_SIGN_DOMAIN = 'HNMO-CLIENT-MANIFEST-V1\n';
 const CLIENT_ARTIFACT = 'hnmo-desktop-client';
+/**
+ * The host update flow's latest file (latest.json at the root of the update storage, HNMO 1.0.6) is signed with this
+ * prefix, so its signature can never stand for an integrity list or an update manifest (both are signed without a
+ * prefix and carry a non-empty "files"), nor the other way round (write-latest-file.py LATEST_SIGN_DOMAIN).
+ */
+export const LATEST_SIGN_DOMAIN = 'HNMO-LATEST-V1\n';
+const LATEST_ARTIFACT = 'hnmo-latest';
+/** The top-level keys a latest file may have. */
+const LATEST_KEYS = new Set(['schemaVersion', 'artifactType', 'channel', 'version', 'releaseDate', 'notes']);
 export type SignKind = (typeof KINDS)[number];
 
 export interface PublicReleaseKey { publicPem: string; keyId: string; made: string }
@@ -73,12 +85,13 @@ const isBase64 = (text: string): boolean => text.length % 4 === 0 && /^[A-Za-z0-
 
 /** Why the bytes may not be signed as this kind for this tag, or null when they may. */
 function payloadProblem(bytes: Buffer, tag: string, kind: SignKind): string | null {
-  const domain = Buffer.from(CLIENT_SIGN_DOMAIN, 'utf-8');
+  const domain = Buffer.from(kind === 'latest' ? LATEST_SIGN_DOMAIN : CLIENT_SIGN_DOMAIN, 'utf-8');
   const isClient = kind === 'client-manifest';
-  if (isClient && !bytes.subarray(0, domain.length).equals(domain)) return 'no-client-domain';
+  const prefixed = isClient || kind === 'latest';
+  if (prefixed && !bytes.subarray(0, domain.length).equals(domain)) return isClient ? 'no-client-domain' : 'no-latest-domain';
   let value: unknown;
   try {
-    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(isClient ? bytes.subarray(domain.length) : bytes));
+    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(prefixed ? bytes.subarray(domain.length) : bytes));
   } catch {
     return 'not-json';
   }
@@ -94,12 +107,33 @@ function payloadProblem(bytes: Buffer, tag: string, kind: SignKind): string | nu
     if (typeof doc.commit !== 'string' || !doc.commit || typeof doc.keyId !== 'string') return 'bad-fields';
     return null;
   }
+  if (kind === 'latest') {
+    if (Object.keys(doc).some((k) => !LATEST_KEYS.has(k))) return 'unexpected-field';
+    if (doc.schemaVersion !== 1 || doc.artifactType !== LATEST_ARTIFACT) return 'not-latest';
+    if (doc.channel !== 'official') return 'not-official';
+    if (doc.version !== tag) return 'version-mismatch';
+    if (typeof doc.releaseDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(doc.releaseDate)
+      || Number.isNaN(Date.parse(`${doc.releaseDate}T00:00:00Z`))
+      || new Date(`${doc.releaseDate}T00:00:00Z`).toISOString().slice(0, 10) !== doc.releaseDate) return 'bad-release-date';
+    if (doc.notes !== undefined) {
+      const notes = doc.notes as Record<string, unknown>;
+      if (!notes || typeof notes !== 'object' || Array.isArray(notes)) return 'bad-notes';
+      for (const [lang, text] of Object.entries(notes)) {
+        if (!['en', 'vi'].includes(lang) || typeof text !== 'string' || text.length > 2000) return 'bad-notes';
+      }
+    }
+    return null;
+  }
+  // The update manifest and the integrity list always list files; a file-less document signed without a prefix could
+  // stand for either (an empty integrity list verifies any folder).
+  const hasFiles = Array.isArray(doc.files) && doc.files.length > 0;
+  if (doc.artifactType === LATEST_ARTIFACT) return 'not-' + kind;
   if (kind === 'manifest') {
     if (doc.version !== tag) return 'version-mismatch';
     if (doc.channel !== 'official') return 'not-official';
-    return null;
+    return hasFiles ? null : 'no-files';
   }
-  return Array.isArray(doc.files) ? null : 'no-files';
+  return hasFiles ? null : 'no-files';
 }
 
 export async function releaseSign(req: Request, context: { ip?: string }, store: Store, now = new Date(Date.now())): Promise<Response> {
