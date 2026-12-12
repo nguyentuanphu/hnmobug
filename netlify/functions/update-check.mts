@@ -7,7 +7,7 @@ import { readLimits } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { clientIp, countOnce, hub, ipHash, json, licenceKeys, signUpdateToken, type UpdateCheckRecord } from '../lib/hub.mts';
-import { isLicenceWithdrawn, resolveManifest, updatesUrl } from '../lib/updates.mts';
+import { isLicenceWithdrawn, releaseStorage, resolveManifest } from '../lib/updates.mts';
 import type { LatestRelease } from './latest.mts';
 
 /** The licence id of a server without a licence file (the free build). */
@@ -55,12 +55,12 @@ async function checkSentLicence(
 }
 
 // Where the launcher downloads the files from. HNMO 1.0.4/1.0.5 launchers refuse any redirect, and /api/update-file
-// always answers 302 to the storage, so an update through it failed before installing. With the storage address set,
+// always answers 302 to the storage, so an update through it failed before installing. With a valid https storage address set (releaseStorage),
 // the launcher GETs <storage>/files/<sha256> straight from Cloudflare (no Netlify function per file); the licence,
 // withdrawal and manifest checks stay here in update-check. Without it, the old /api/update-file path is kept.
 export const updateDownloadBase = (origin: string): string => {
-  const storage = updatesUrl();
-  return storage ? `${storage}/files` : `${origin}/api/update-file`;
+  const storage = releaseStorage();
+  return storage ? `${storage.replace(/\/+$/, '')}/files` : `${origin}/api/update-file`;
 };
 
 export default async (req: Request, context: { ip?: string }) => {

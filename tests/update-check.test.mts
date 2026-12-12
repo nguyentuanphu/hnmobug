@@ -568,6 +568,11 @@ test('update-check keeps /api/update-file as the download base only when no stor
     assert.equal(updateDownloadBase('https://hub.example'), 'https://hub.example/api/update-file');
     process.env.UPDATES_URL = 'https://cdn.example/hnmo/';
     assert.equal(updateDownloadBase('https://hub.example'), 'https://cdn.example/hnmo/files');
+    // An address launchers would refuse (plain http) or a GitHub host is never handed out.
+    process.env.UPDATES_URL = 'http://cdn.example/hnmo';
+    assert.equal(updateDownloadBase('https://hub.example'), 'https://hub.example/api/update-file');
+    process.env.UPDATES_URL = 'https://example.github.io/hnmo';
+    assert.equal(updateDownloadBase('https://hub.example'), 'https://hub.example/api/update-file');
   } finally {
     if (prev === undefined) delete process.env.UPDATES_URL;
     else process.env.UPDATES_URL = prev;
