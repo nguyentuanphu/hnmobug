@@ -22,15 +22,17 @@
   <a class="skip" href="#main" data-vi="Đến nội dung chính">Skip to content</a>
   <header class="site-header">
     <div class="shell header-inner">
-      <a class="wordmark" href="/" aria-label="HNMO"><span aria-hidden="true">H</span> HNMO</a>
-      <nav aria-label="HNMO">
-        <a href="#classes" data-vi="Lớp nhân vật">Classes</a>
-        <a href="#worlds" data-vi="Bản đồ">Worlds</a>
-        <a href="/demo/en/" data-demo-page="" data-vi="Thử bảng quản trị">Try the admin panel</a>
-        <a href="/#setup" data-vi="Tải và cài đặt">Download &amp; setup</a>
+      <a class="wordmark" href="/" aria-label="HNMO home" data-vi-label="Trang chủ HNMO"><span aria-hidden="true">H</span> HNMO</a>
+      <nav class="main-nav" aria-label="Main menu" data-vi-label="Menu chính">
+        <a href="/game/" aria-current="page" data-vi="Game">Game</a>
+        <a href="/panel/" data-vi="Bảng quản trị">Admin panel</a>
+        <a href="/downloads/" data-vi="Tải về">Download</a>
+        <a href="/setup.html" data-vi="Hướng dẫn">Guides</a>
+        <a href="/support/" data-vi="Hỗ trợ">Support</a>
       </nav>
       <div class="header-actions">
         <button type="button" data-language lang="vi" hidden>Tiếng Việt</button>
+        <a href="/login" class="sign-in" data-vi="Đăng nhập">Sign in</a>
       </div>
     </div>
   </header>
@@ -39,10 +41,44 @@
       <p class="eyebrow" data-vi="Giới thiệu game">The game</p>
       <h1 id="game-title" data-vi="Bảy lớp nhân vật, nhiều vùng đất để khám phá.">Seven classes, many worlds to explore.</h1>
       <p class="section-lead" data-vi="Mọi ảnh trên trang này được chụp trực tiếp từ game HNMO chạy trong trình duyệt, trên một server mẫu.">Every picture on this page was captured from the HNMO game running in the browser, on a demo server.</p>
+      <nav class="page-nav" aria-label="On this page" data-vi-label="Trong trang này">
+        <a href="#gameplay" data-vi="Lối chơi">Gameplay</a>
+        <a href="#classes" data-vi="Lớp nhân vật">Classes</a>
+        <a href="#worlds" data-vi="Bản đồ">Worlds</a>
+      </nav>
       <figure class="feature-shot">
         <a href="/game/img/characters.webp" aria-label="Enlarge the character selection" data-vi-label="Phóng to màn hình chọn nhân vật"><img src="/game/img/characters.webp" width="1400" height="788" alt="Five level 400 characters with wings and mounts on the character selection screen" data-vi-alt="Năm nhân vật cấp 400 có cánh và thú cưỡi ở màn hình chọn nhân vật"></a>
         <figcaption data-vi="Màn hình chọn nhân vật">Character selection</figcaption>
       </figure>
+    </section>
+
+    <section class="shell section" id="gameplay" aria-labelledby="gameplay-title">
+      <p class="eyebrow" data-vi="Lối chơi">Gameplay</p>
+      <h2 id="gameplay-title" data-vi="Một thế giới để khám phá cùng nhau.">A world to explore together.</h2>
+      <div class="game-layout">
+        <figure class="feature-shot">
+          <img src="/images/hnmo-gameplay.webp" width="1200" height="564" loading="lazy" alt="An HNMO character on a stone path in the 3D browser game" data-vi-alt="Nhân vật HNMO trên đường lát đá trong game 3D chạy trên trình duyệt">
+          <figcaption data-vi="Ảnh chụp gameplay trong trình duyệt">Gameplay captured in the browser</figcaption>
+        </figure>
+        <div class="feature-list">
+          <article>
+            <h3 data-vi="Chọn lớp nhân vật và xây dựng lối chơi">Build a character</h3>
+            <p data-vi="Chọn Pháp sư đánh phép tầm xa, Kiếm sĩ cận chiến hoặc Tiên nữ dùng cung và hỗ trợ tổ đội. Lên cấp để học kỹ năng và làm nhiệm vụ chuyển lớp.">Cast spells as a Dark Wizard, fight up close as a Dark Knight, or play a Fairy Elf with ranged attacks and party support. Level up to learn skills and take on class-change quests.</p>
+          </article>
+          <article>
+            <h3 data-vi="Săn đồ, nâng cấp và chế tạo">Hunt, upgrade, and craft</h3>
+            <p data-vi="Săn quái để kiếm trang bị và nguyên liệu. Đến Noria để xem công thức, tỉ lệ thành công và ghép vật phẩm hoặc cánh tại Chaos Machine.">Fight monsters for gear and materials. Visit the Chaos Machine in Noria to check recipes and success rates before mixing equipment or wings.</p>
+          </article>
+          <article>
+            <h3 data-vi="Lập nhóm, vào bang hội và tham gia sự kiện">Play together</h3>
+            <p data-vi="Luyện cấp theo tổ đội, lập bang hội để tham gia Castle Siege, hoặc thử sức ở Blood Castle và Devil Square. Lịch sự kiện và bảng xếp hạng có ngay trên trang game.">Level with a party, join a guild for Castle Siege, or take on Blood Castle and Devil Square. The game site shows event times and rankings.</p>
+          </article>
+          <article>
+            <h3 data-vi="Chọn mùa và thử sức ở Arena">Seasons and Arena</h3>
+            <p data-vi="Bắt đầu với Season 6.3. Bật Season 9 hoặc Arena trong Host settings rồi khởi động lại HNMO. Arena có đấu xếp hạng 1v1 và đấu đội 5v5.">Start with Season 6.3. Enable Season 9 or Arena in Host settings and restart HNMO when you're ready. Arena offers ranked 1v1 duels and 5v5 team battles.</p>
+          </article>
+        </div>
+      </div>
     </section>
 
     <section class="panel-band" id="classes" aria-labelledby="classes-title">
@@ -117,13 +153,26 @@
         </figure>
       </div>
       <div class="actions" style="margin-top:2rem">
-        <a class="button primary" href="/download" data-vi="Tải HNMO miễn phí">Download HNMO free</a>
-        <a class="button secondary" href="/demo/en/" data-demo-page="" data-vi="Thử bảng quản trị">Try the admin panel</a>
+        <a class="button primary" href="/downloads/" data-vi="Tải HNMO miễn phí">Download HNMO free</a>
+        <a class="button secondary" href="/panel/" data-vi="Xem bảng quản trị">See the admin panel</a>
       </div>
     </section>
   </main>
   <footer class="site-footer">
-    <div class="shell"><a class="wordmark" href="/">HNMO</a><div class="header-actions"><a href="/#support" data-vi="Hỗ trợ">Support</a><a href="/login" data-vi="Đăng nhập">Sign in</a></div></div>
+    <div class="shell footer-inner">
+      <div>
+        <a class="wordmark" href="/">HNMO</a>
+        <p class="footer-note" data-vi="hnmo.au là nơi chủ server tải HNMO. Người chơi: hãy hỏi chủ server địa chỉ để vào game.">hnmo.au is where hosts download HNMO. Players: ask your host for the game address.</p>
+      </div>
+      <nav class="footer-nav" aria-label="Site links" data-vi-label="Liên kết">
+        <a href="/game/" data-vi="Game">Game</a>
+        <a href="/panel/" data-vi="Bảng quản trị">Admin panel</a>
+        <a href="/downloads/" data-vi="Tải về">Download</a>
+        <a href="/setup.html" data-vi="Hướng dẫn">Guides</a>
+        <a href="/support/" data-vi="Hỗ trợ">Support</a>
+        <a href="https://www.facebook.com/hnmodevelopments" rel="noopener" target="_blank">Facebook</a>
+      </nav>
+    </div>
   </footer>
 </body>
 </html>

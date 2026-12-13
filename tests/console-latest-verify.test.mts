@@ -37,3 +37,39 @@ test('i097: console rejects latest release with 409 when storage is missing arch
   const unpubRes = await postLatest('');
   assert.equal(unpubRes.status, 200);
 });
+
+test('per-OS manifests in release check: accepts complete set, rejects missing target or missing per-OS file object', async (t) => {
+  const s = setup(t);
+  await s.store.setJSON('devices/fixture', { id: 'fixture' });
+  const cookie = 'hnmo_session=' + signSession({ d: 'fixture', exp: Date.now() + 60_000 });
+  const postLatest = (tag: string) => consoleFn(new Request(`https://hub.example/c/${process.env.CONSOLE_SLUG}/api/latest`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-Console': '1' },
+    body: JSON.stringify({ action: 'latest', tag, url: '', notes: 'per-os' }),
+  }), { ip: '203.0.113.9' });
+
+  s.release('1.0.7');
+  const dir = 'https://cdn.example/hnmo/releases/1.0.7';
+  const macSha = 'e'.repeat(64);
+  const makeTarget = (path: string, sha256: string) => JSON.stringify({ version: '1.0.7', files: [{ path, sha256, size: 10 }] });
+  s.objects.set(`${dir}/manifest-win-x64.json`, { body: makeTarget('server/win.dll', '0'.repeat(64)) });
+  s.objects.set(`${dir}/manifest-macos.json`, { body: makeTarget('server/mac.dylib', macSha) });
+  s.objects.set(`${dir}/manifest-linux-x64.json`, { body: makeTarget('server/linux.so', '0'.repeat(64)) });
+  s.objects.set('https://cdn.example/hnmo/files/' + '0'.repeat(64), { length: 10 });
+
+  // Missing linux-arm64 manifest -> 409 manifest-missing.
+  const missingTarget = await postLatest('1.0.7');
+  assert.equal(missingTarget.status, 409);
+  assert.equal(((await missingTarget.json()) as { reason: string }).reason, 'manifest-missing');
+
+  // All 4 present, but mac-only file object missing -> 409 files-missing.
+  s.objects.set(`${dir}/manifest-linux-arm64.json`, { body: makeTarget('server/arm.so', '0'.repeat(64)) });
+  const missingFile = await postLatest('1.0.7');
+  assert.equal(missingFile.status, 409);
+  assert.equal(((await missingFile.json()) as { reason: string }).reason, 'files-missing');
+
+  // Upload the mac-only file object -> 200 OK.
+  s.objects.set(`https://cdn.example/hnmo/files/${macSha}`, { length: 10 });
+  const okRes = await postLatest('1.0.7');
+  assert.equal(okRes.status, 200);
+});

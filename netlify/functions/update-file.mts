@@ -12,6 +12,7 @@ interface UpdateTokenClaims {
   machineId: string;
   legacyMachineId?: string | null;
   buildStamp: string;
+  target?: string;
   version: string;
   exp: number;
 }

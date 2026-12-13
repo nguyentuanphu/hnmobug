@@ -3,7 +3,7 @@
 // the manifest names. A half-uploaded release is refused (409 not-uploaded); a storage that fails or does not answer is
 // told apart (502 storage), so the workflow retries only that.
 import { readBounded, MAX_MANIFEST_BYTES, parseManifest, sampleHashes } from './release-files.mts';
-import { releaseStorage } from './updates.mts';
+import { releaseStorage, VALID_OS_TARGETS } from './updates.mts';
 
 export const ARCHIVES = ['HNMO.zip', 'HNMO-macos.zip', 'HNMO-linux.deb'] as const;
 const REQUEST_MS = 6000;
@@ -53,7 +53,9 @@ export async function verifyRelease(tag: string): Promise<Verification> {
 
   const names = [...ARCHIVES, 'manifest.json'];
   const [probes, manifest] = await Promise.all([
-    run(names, (name) => head(`${release}/${name}`, true)),
+    // The archives must declare a length; manifest.json is read in full below, and a CDN that compresses JSON (Cloudflare
+    // brotli in front of download.hnmo.au) answers its HEAD without one, so only its status counts here.
+    run(names, (name) => head(`${release}/${name}`, name !== "manifest.json")),
     (async (): Promise<{ kind: 'bytes'; bytes: Uint8Array } | { kind: 'missing' | 'error' }> => {
       try {
         const res = await fetch(`${release}/manifest.json`, { method: 'GET', redirect: 'manual', headers: { Accept: 'application/json' }, signal: signal() });
@@ -77,9 +79,54 @@ export async function verifyRelease(tag: string): Promise<Verification> {
   if (!parsed.ok) return { ok: false, kind: 'missing', reason: parsed.reason };
 
   const sample = sampleHashes(parsed.files);
+  const checkedHashes = new Set(sample);
   const results = await run(sample, (sha) => head(`${base}/files/${sha}`, false));
   const absent = results.filter((r) => r === 'missing').length;
   if (absent) return { ok: false, kind: 'missing', reason: 'files-missing', missingFiles: absent };
   if (results.includes('error')) return { ok: false, kind: 'storage' };
+
+  // When per-OS manifests (manifest-<target>.json) are published alongside manifest.json,
+  // verify that all targets are present, valid, and have their referenced file objects in storage.
+  const targets = [...VALID_OS_TARGETS];
+  const targetManifests = await run(targets, async (target) => {
+    const fileName = `manifest-${target}.json`;
+    try {
+      const res = await fetch(`${release}/${fileName}`, { method: 'GET', redirect: 'manual', headers: { Accept: 'application/json' }, signal: signal() });
+      if (res.status !== 200) return { target, fileName, kind: (res.status >= 500 || res.status === 429 || res.status === 408 ? 'error' : 'missing') as 'error' | 'missing' };
+      const bytes = await readBounded(res, MAX_MANIFEST_BYTES);
+      return bytes ? { target, fileName, kind: 'bytes' as const, bytes } : { target, fileName, kind: 'missing' as const };
+    } catch {
+      return { target, fileName, kind: 'error' as const };
+    }
+  });
+
+  if (targetManifests.some((m) => m.kind === 'error')) return { ok: false, kind: 'storage' };
+  const presentTargets = targetManifests.filter((m): m is { target: string; fileName: string; kind: 'bytes'; bytes: Uint8Array } => m.kind === 'bytes');
+  if (presentTargets.length > 0) {
+    const missingTargets = targetManifests.filter((m) => m.kind === 'missing').map((m) => m.fileName);
+    if (missingTargets.length > 0) {
+      return { ok: false, kind: 'missing', reason: 'manifest-missing', missing: missingTargets };
+    }
+
+    const extraHashes: string[] = [];
+    for (const tm of presentTargets) {
+      const parsedTarget = parseManifest(tm.bytes, tag);
+      if (!parsedTarget.ok) return { ok: false, kind: 'missing', reason: parsedTarget.reason };
+      for (const sha of sampleHashes(parsedTarget.files)) {
+        if (!checkedHashes.has(sha)) {
+          checkedHashes.add(sha);
+          extraHashes.push(sha);
+        }
+      }
+    }
+
+    if (extraHashes.length > 0) {
+      const extraResults = await run(extraHashes, (sha) => head(`${base}/files/${sha}`, false));
+      const extraAbsent = extraResults.filter((r) => r === 'missing').length;
+      if (extraAbsent) return { ok: false, kind: 'missing', reason: 'files-missing', missingFiles: extraAbsent };
+      if (extraResults.includes('error')) return { ok: false, kind: 'storage' };
+    }
+  }
+
   return { ok: true, manifestSha256: parsed.sha256, files: parsed.files.length };
 }
