@@ -98,7 +98,7 @@ export async function computeHubStats(store: Store, now = new Date()): Promise<H
     const firstMs = Date.parse(firstSeen);
     const lastMs = Date.parse(lastSeen);
     const ageDays = Number.isFinite(lastMs) ? (nowMs - lastMs) / DAY_MS : 0;
-    const silent = host ? ageDays >= SILENT_DAYS : ageDays >= SILENT_DAYS;
+    const silent = ageDays >= SILENT_DAYS;
     if (silent) silentHosts++;
     else activeHosts++;
 

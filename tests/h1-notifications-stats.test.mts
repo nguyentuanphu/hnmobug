@@ -9,6 +9,7 @@ import { notifyCrashSpike, notifyIntegrityModified, notifyNewHost, notifySharedL
 import { computeHubStats } from '../netlify/lib/stats.mts';
 import consoleFn from '../netlify/functions/console.mts';
 import latestFn from '../netlify/functions/latest.mts';
+import weeklyFn from '../netlify/functions/weekly.mts';
 
 function makeVapidEnv() {
   const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -254,6 +255,47 @@ test('console serves scoped PWA manifest and service worker and gates push/stats
     assert.equal(unauthPush.status, 401);
   } finally {
     process.env.CONSOLE_SLUG = prevSlug;
+    useStoreForTests(null);
+  }
+});
+
+test('weekly totalUptimeHours uses delta without restart and adds full uptime on restart', async () => {
+  const store = memoryStore();
+  useStoreForTests(store);
+  try {
+    const postWeekly = (uptimeHours: number) => weeklyFn(new Request('https://hnmo.au/api/weekly', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        machine: 'cafebabe12345678',
+        version: '1.0.6',
+        os: 'Ubuntu 26.04',
+        uptimeHours,
+        players: { peak: 5, limit: 10, accounts: 10, characters: 10, online: 2 },
+        health: { crashes: 0, errors: 0, integrity: 'ok' },
+        features: { season9: false, arena: false, expRate: 100, dropRate: 30, plugins: [] },
+        game: { name: 'MU Uptime' },
+        host: { name: 'Tester', contact: '' },
+        bugs: [],
+      }),
+    }), {});
+
+    // First report: 100h
+    assert.equal((await postWeekly(100)).status, 200);
+    assert.equal(((await store.get('hosts/cafebabe12345678', { type: 'json' })) as HostRecord).totalUptimeHours, 100);
+
+    // Simulate 7 days passing so weekly rate limit allows next report; continuous uptime 100 -> 250 (+150)
+    const h1 = (await store.get('hosts/cafebabe12345678', { type: 'json' })) as HostRecord;
+    await store.setJSON('hosts/cafebabe12345678', { ...h1, lastSeen: '2020-01-01T00:00:00Z' });
+    assert.equal((await postWeekly(250)).status, 200);
+    assert.equal(((await store.get('hosts/cafebabe12345678', { type: 'json' })) as HostRecord).totalUptimeHours, 250);
+
+    // Simulate restart: uptime resets from 250 -> 10 (+10 => 260)
+    const h2 = (await store.get('hosts/cafebabe12345678', { type: 'json' })) as HostRecord;
+    await store.setJSON('hosts/cafebabe12345678', { ...h2, lastSeen: '2020-01-01T00:00:00Z' });
+    assert.equal((await postWeekly(10)).status, 200);
+    assert.equal(((await store.get('hosts/cafebabe12345678', { type: 'json' })) as HostRecord).totalUptimeHours, 260);
+  } finally {
     useStoreForTests(null);
   }
 });

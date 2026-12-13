@@ -97,6 +97,11 @@ export default async (req: Request, context: { ip?: string }) => {
   const entitlement = folderEntitlement(licence, issued, machine, legacy, today, keys, revoked);
   await noteFolder(store, { machine, folder, legacyFolder, ip, ...entitlement }, now);
   const { bugs, ...latest } = weekly;
+  const prevLatestUptime = previous?.latest.uptimeHours ?? 0;
+  const prevTotalUptime = previous ? (previous.totalUptimeHours ?? prevLatestUptime) : 0;
+  const uptimeDelta = previous
+    ? (latest.uptimeHours >= prevLatestUptime ? latest.uptimeHours - prevLatestUptime : latest.uptimeHours)
+    : latest.uptimeHours;
   const record: HostRecord = {
     machine,
     firstSeen: previous?.firstSeen ?? now.toISOString(),
@@ -107,7 +112,7 @@ export default async (req: Request, context: { ip?: string }) => {
     licenceProblem: licence.valid ? (revoked ? 'withdrawn' : null) : (licence.reason === 'none' ? null : licence.reason),
     latest,
     bugsSent: (previous?.bugsSent ?? 0) + bugs.length,
-    totalUptimeHours: (previous?.totalUptimeHours ?? 0) + latest.uptimeHours,
+    totalUptimeHours: prevTotalUptime + uptimeDelta,
     weeks: [...(previous?.weeks ?? []), { at: now.toISOString(), peak: latest.players.peak, crashes: latest.health.crashes, errors: latest.health.errors, online: latest.players.online }].slice(-12),
   };
   const previousCrashes = previous?.latest.health.crashes ?? 0;
