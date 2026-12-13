@@ -65,7 +65,7 @@ export default async (req: Request) => {
     const os = (url.searchParams.get('os') || '').toLowerCase();
     const client = Object.hasOwn(CLIENT_FILES, os);
     if (latest?.tag && releaseStorage()) {
-      const file = client ? CLIENT_FILES[os] : ARCHIVES[os] ?? 'HNMO-windows-x64.zip';
+      const file = client ? CLIENT_FILES[os] : (Object.hasOwn(ARCHIVES, os) ? ARCHIVES[os] : 'HNMO-windows-x64.zip');
       const archive = `${base}/releases/${encodeURIComponent(latest.tag)}/${file}`;
       if (!client || await stored(archive, file.endsWith('.zip'))) {
         return new Response(null, { status: 302, headers: { Location: archive, ...CDN_HEADERS('latest'), 'Netlify-Vary': 'query=os' } });
