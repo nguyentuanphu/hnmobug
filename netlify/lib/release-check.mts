@@ -53,7 +53,9 @@ export async function verifyRelease(tag: string): Promise<Verification> {
 
   const names = [...ARCHIVES, 'manifest.json'];
   const [probes, manifest] = await Promise.all([
-    run(names, (name) => head(`${release}/${name}`, true)),
+    // The archives must declare a length; manifest.json is read in full below, and a CDN that compresses JSON (Cloudflare
+    // brotli in front of download.hnmo.au) answers its HEAD without one, so only its status counts here.
+    run(names, (name) => head(`${release}/${name}`, name !== "manifest.json")),
     (async (): Promise<{ kind: 'bytes'; bytes: Uint8Array } | { kind: 'missing' | 'error' }> => {
       try {
         const res = await fetch(`${release}/manifest.json`, { method: 'GET', redirect: 'manual', headers: { Accept: 'application/json' }, signal: signal() });
