@@ -15,6 +15,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { buildKey } from './license.mts';
 import type { StoredKey } from './keys.mts';
 import type { Setup, Weekly } from './report.mts';
+import type { SourceTag } from './source.mts';
 
 export type Store = ReturnType<typeof getStore>;
 
@@ -37,6 +38,7 @@ export interface HostRecord {
   licenceProblem: string | null;
   latest: Omit<Weekly, 'bugs'>;
   bugsSent: number;
+  totalUptimeHours?: number;
   weeks: { at: string; peak: number; crashes: number; errors: number; online: number }[];
 }
 
@@ -87,6 +89,7 @@ export interface SetupRecord {
   system: Setup['system'];
   game: Setup['game'];
   host: Setup['host'];
+  heardFrom?: SourceTag | null;
   test?: boolean;
 }
 

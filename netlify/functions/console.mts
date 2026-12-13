@@ -16,6 +16,9 @@ import { verifyRelease } from '../lib/release-check.mts';
 import { releaseStorage } from '../lib/updates.mts';
 import { listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
 import { readReportSettings, saveReportSettings } from '../lib/report-settings.mts';
+import { readNotifySettings, saveNotifySettings } from '../lib/notify.mts';
+import { deletePushSubscription, listPushSubscriptions, savePushSubscription, sendPushToAll, vapidConfig } from '../lib/push.mts';
+import { computeHubStats } from '../lib/stats.mts';
 import { amountText, bankSettings, cancelTransfer, listOrders, markTransferPaid, paymentStatus, providers, readCatalogue, saveBankSettings, saveCatalogue, savePayos, ShopError } from '../lib/shop.mts';
 import { licenceOrdersCsv, listLicenceOrders, parseLicenceOrderFilters } from '../lib/licence-orders.mts';
 
@@ -44,6 +47,55 @@ export default async (req: Request, context: { ip?: string }) => {
   const parts = url.pathname.split('/').filter(Boolean); // c, slug, …
   if (slug.length < 12 || parts[1] !== slug) return html(notFoundPage(), 404);
   const base = `/c/${slug}`;
+  if (parts[2] === 'manifest.webmanifest' && req.method === 'GET') {
+    return new Response(JSON.stringify({
+      name: 'HNMO Console',
+      short_name: 'HNMO',
+      start_url: `${base}/`,
+      scope: `${base}/`,
+      display: 'standalone',
+      background_color: '#111411',
+      theme_color: '#111411',
+      icons: [{ src: `${base}/icon.svg`, sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
+    }), { headers: { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
+  }
+  if (parts[2] === 'icon.svg' && req.method === 'GET') {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="36" fill="#111411"/><text x="96" y="128" text-anchor="middle" font-family="system-ui,sans-serif" font-size="108" font-weight="700" fill="#e6efe6">H</text></svg>';
+    return new Response(svg, { headers: { 'Content-Type': 'image/svg+xml; charset=utf-8', 'Cache-Control': 'public, max-age=86400', 'X-Robots-Tag': 'noindex' } });
+  }
+  if (parts[2] === 'sw.js' && req.method === 'GET') {
+    const sw = `self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch {}
+  const title = typeof data.title === 'string' && data.title ? data.title : 'HNMO Console';
+  const body = typeof data.body === 'string' ? data.body : '';
+  const url = typeof data.url === 'string' && data.url.startsWith(${JSON.stringify(base)}) ? data.url : ${JSON.stringify(base + '/')};
+  const tag = typeof data.tag === 'string' ? data.tag : 'hnmo';
+  event.waitUntil(self.registration.showNotification(title, { body, tag, icon: ${JSON.stringify(base + '/icon.svg')}, data: { url } }));
+});
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || ${JSON.stringify(base + '/')};
+  event.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    for (const c of list) {
+      if (c.url.includes(${JSON.stringify(base)}) && 'focus' in c) {
+        if ('navigate' in c) c.navigate(target);
+        return c.focus();
+      }
+    }
+    return clients.openWindow(target);
+  }));
+});
+`;
+    return new Response(sw, {
+      headers: {
+        'Content-Type': 'application/javascript; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Service-Worker-Allowed': `${base}/`,
+        'X-Robots-Tag': 'noindex',
+      },
+    });
+  }
   const action = parts[2] === 'api' ? parts[3] ?? '' : '';
   if (!action) return html(consolePage(base));
 
@@ -116,6 +168,16 @@ export default async (req: Request, context: { ip?: string }) => {
   // The folder limits: the switch and what looks like more than allowed.
   if (req.method === 'GET' && action === 'limits') return json({ ...(await readLimits(store)), flags: await listLimitFlags(store) });
   if (req.method === 'GET' && action === 'reports') return json(await readReportSettings(store));
+  if (req.method === 'GET' && action === 'stats') return json(await computeHubStats(store));
+  if (req.method === 'GET' && action === 'push-status') {
+    const vapid = vapidConfig();
+    return json({
+      configured: Boolean(vapid),
+      publicKey: vapid?.publicKey ?? '',
+      subscriptions: await listPushSubscriptions(store),
+      settings: await readNotifySettings(store),
+    });
+  }
 
   if (req.method === 'GET' && (action === 'licence-commerce' || action === 'licence-orders' || action === 'licence-orders.csv')) {
     const filters = parseLicenceOrderFilters(url.searchParams);
@@ -383,6 +445,33 @@ export default async (req: Request, context: { ip?: string }) => {
     const id = cleanText(body.device, 60);
     await store.delete(`devices/${id}`);
     return json({ ok: true });
+  }
+
+  if (action === 'push-subscribe') {
+    const label = cleanText(body.label, 120) || cleanText(req.headers.get('user-agent'), 120) || 'Browser';
+    const sub = await savePushSubscription(store, body.subscription, label, new Date());
+    if (!sub) return json({ error: 'subscription' }, 400);
+    return json({ ok: true, subscription: sub });
+  }
+
+  if (action === 'push-unsubscribe') {
+    const ok = await deletePushSubscription(store, cleanText(body.id, 40));
+    return ok ? json({ ok: true }) : json({ error: 'subscription' }, 404);
+  }
+
+  if (action === 'push-test') {
+    const result = await sendPushToAll(store, {
+      title: 'HNMO console test',
+      body: 'Push notifications are active on this device.',
+      url: `${base}/#stats`,
+      tag: 'hnmo-test',
+    });
+    return json({ ok: true, ...result });
+  }
+
+  if (action === 'notify-settings') {
+    const saved = await saveNotifySettings(store, body);
+    return saved ? json({ ok: true, ...saved }) : json({ error: 'settings' }, 400);
   }
 
   return json({ error: 'unknown' }, 404);

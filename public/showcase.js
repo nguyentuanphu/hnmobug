@@ -54,3 +54,15 @@ document.getElementById('rate-demo')?.addEventListener('submit', event => {
   event.preventDefault();
   document.getElementById('applied-rate').textContent = document.getElementById('demo-rate').value;
 });
+
+const rawFrom = new URLSearchParams(location.search).get('from');
+if (rawFrom && rawFrom.trim()) {
+  const from = ['fb', 'yt', 'google', 'friend', 'other'].includes(rawFrom.trim().toLowerCase())
+    ? rawFrom.trim().toLowerCase()
+    : 'other';
+  for (const link of document.querySelectorAll('a[href^="/download"]')) {
+    const target = new URL(link.getAttribute('href'), location.origin);
+    if (!target.searchParams.has('from')) target.searchParams.set('from', from);
+    link.setAttribute('href', target.pathname + target.search);
+  }
+}

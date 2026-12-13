@@ -5,7 +5,9 @@
 // answers stay on the CDN (tag `latest`, purged when the console publishes a release): one function call a day, not one
 // per visitor.
 import { CDN_HEADERS } from '../lib/cdn.mts';
+import { sydneyDay } from '../lib/day.mts';
 import { hub, json } from '../lib/hub.mts';
+import { recordDownloadSource } from '../lib/source.mts';
 import { releaseStorage, updatesUrl, type LatestRelease } from '../lib/updates.mts';
 
 export type { LatestRelease };
@@ -50,13 +52,24 @@ export default async (req: Request) => {
   const latest = (await hub().get('config/latest', { type: 'json' })) as LatestRelease | null;
   const base = updatesUrl();
   if (download) {
+    const rawFrom = req.method === 'GET' ? url.searchParams.get('from') : null;
+    if (rawFrom !== null && rawFrom.trim()) {
+      try {
+        await recordDownloadSource(hub(), sydneyDay(), rawFrom);
+      } catch {
+        // Source counting never blocks a download.
+      }
+    }
     const os = (url.searchParams.get('os') || '').toLowerCase();
     const client = Object.hasOwn(CLIENT_FILES, os);
     if (latest?.tag && releaseStorage()) {
       const file = client ? CLIENT_FILES[os] : ARCHIVES[os] ?? 'HNMO.zip';
       const archive = `${base}/releases/${encodeURIComponent(latest.tag)}/${file}`;
       if (!client || await stored(archive)) {
-        return new Response(null, { status: 302, headers: { Location: archive, ...CDN_HEADERS('latest'), 'Netlify-Vary': 'query=os' } });
+        const headers: Record<string, string> = rawFrom !== null && rawFrom.trim()
+          ? { Location: archive, 'Cache-Control': 'no-store' }
+          : { Location: archive, ...CDN_HEADERS('latest'), 'Netlify-Vary': 'query=os' };
+        return new Response(null, { status: 302, headers });
       }
     }
     return unavailable(req.method === 'HEAD', client);

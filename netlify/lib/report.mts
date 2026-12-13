@@ -1,6 +1,8 @@
 // What a game server may send, cleaned and cut to size. Nothing else is kept: no player login, e-mail or password. The IP
 // only as a salted hash for the limits, except the first-setup report, which keeps the IP it came from and its country
 // (owner's choice, 2026-11-21; the server's setup page tells the host).
+import { cleanSource, type SourceTag } from './source.mts';
+
 export const CATEGORIES = ['display', 'skill', 'item', 'quest', 'connection', 'other'] as const;
 
 const cut = (value: unknown, max: number): string => (typeof value === 'string' ? value.replace(/\u0000/g, '').trim().slice(0, max) : '');
@@ -133,6 +135,7 @@ export interface Setup {
   system: { os: string; arch: string; cpu: string; cores: number; ramGb: number; freeDiskGb: number | null; dotnet: string };
   game: { name: string; servers: number[]; seasons: string[]; publicAddress: string; language: string };
   host: { name: string; contact: string };
+  heardFrom: SourceTag | null;
   test: boolean;
 }
 
@@ -159,6 +162,7 @@ export function cleanSetup(value: unknown): Setup | null {
       language: cut(game.language, 20),
     },
     host: { name: cut(host.name, 80), contact: cut(host.contact, 120) },
+    heardFrom: cleanSource(b.heardFrom),
     test: flag(b.test),
   };
 }

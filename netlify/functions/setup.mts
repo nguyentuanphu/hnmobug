@@ -10,6 +10,7 @@ import { cleanFolder, folderEntitlement, noteFolder, readLimits } from '../lib/l
 import { clientIp, countOnce, hub, ipHash, json, licenceKeys, noteCloneSighting, type LicenceRecord, type SetupRecord } from '../lib/hub.mts';
 import { firstAutoErrorKey } from '../lib/shop.mts';
 import { readReportSettings } from '../lib/report-settings.mts';
+import { notifyNewHost } from '../lib/notify.mts';
 
 interface Geo { country?: { code?: string; name?: string } }
 
@@ -52,8 +53,14 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
     ip: ip.slice(0, 60),
     country,
     ...setup,
+    heardFrom: setup.heardFrom ?? previous?.heardFrom ?? null,
   };
   await store.setJSON(`setups/${machine}`, record);
+  try {
+    await notifyNewHost(store, record, !previous);
+  } catch {
+    // Push failure never blocks setup reporting.
+  }
   if (licence.valid && licence.id) {
     await noteCloneSighting(store, licence.id, {
       machine,
