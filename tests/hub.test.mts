@@ -392,6 +392,15 @@ test('the newest release: set in the console, read by HNMO servers at /api/lates
       assert.equal(res.status, 302, os);
       assert.equal(res.headers.get('location'), `https://updates.example/releases/1.2.0/${file}`, os);
     }
+    // As the CDN really answers (brotli JSON): a 200 with no length is stored for the manifest and its signature...
+    globalThis.fetch = (async () => new Response(null, { status: 200 })) as typeof fetch;
+    for (const os of ['client-manifest', 'client-signature']) {
+      assert.equal((await latestFn(new Request(`https://hub.example/download?os=${os}`))).status, 302, `${os} without a length`);
+    }
+    // ...but not for the zip (negative control), and a 404 is never stored.
+    assert.equal((await latestFn(new Request('https://hub.example/download?os=client'))).status, 503, 'zip without a length');
+    globalThis.fetch = (async () => new Response(null, { status: 404 })) as typeof fetch;
+    assert.equal((await latestFn(new Request('https://hub.example/download?os=client-manifest'))).status, 503, 'manifest 404');
   } finally {
     globalThis.fetch = realFetch;
   }
