@@ -37,8 +37,12 @@ function setup(t: { after: (fn: () => void) => void }, key: string | undefined =
   return { store, purged };
 }
 
-const manifest = (tag: string, extra: Record<string, unknown> = {}) => Buffer.from(JSON.stringify({ version: tag, channel: 'official', files: [{ path: 'server/a.dll', sha256: 'a'.repeat(64), size: 1 }], ...extra }));
-const integrity = () => Buffer.from(JSON.stringify({ files: [{ path: 'server/a.dll', sha256: 'a'.repeat(64) }] }));
+// A real file list names the program files (package-signing.py required_files) and version.json.
+const PROGRAM = ['server/HNMO.Startup.dll', 'web/HNMO.dll', 'version.json'];
+const entries = (paths: string[] = PROGRAM) => paths.map((path, i) => ({ path, sha256: String(i % 10).repeat(64) }));
+const manifest = (tag: string, extra: Record<string, unknown> = {}) => Buffer.from(JSON.stringify({ version: tag, channel: 'official', files: entries().map((e) => ({ ...e, size: 1 })), ...extra }));
+const integrity = () => Buffer.from(JSON.stringify({ buildStamp: 'x', files: entries() }));
+const listOf = (files: unknown[]) => Buffer.from(JSON.stringify({ files }));
 const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
 const signed = (tag: string, kind: string, bytes: Buffer, stamp = NOW, key = KEY) => ({
@@ -336,11 +340,29 @@ test('latest: no prefix, wrong fields, files, another tag and kind mixes are ref
     ['integrity', Buffer.from(JSON.stringify({ files: [] })), 'no-files'],
     ['integrity', Buffer.from(JSON.stringify({ files: [{}] })), 'no-files'],
     ['integrity', Buffer.from(JSON.stringify({ files: [null] })), 'no-files'],
-    ['integrity', Buffer.from(JSON.stringify({ files: [{ path: 'server/a.dll' }] })), 'no-files'],
+    ['integrity', Buffer.from(JSON.stringify({ files: [{ path: 'server/HNMO.Startup.dll' }] })), 'no-files'],
     ['integrity', Buffer.from(JSON.stringify({ files: [{ path: '', sha256: 'a'.repeat(64) }] })), 'no-files'],
-    ['integrity', Buffer.from(JSON.stringify({ files: [{ path: 'server/a.dll', sha256: 'a'.repeat(64) }, { sha256: 'b'.repeat(64) }] })), 'no-files'],
+    ['integrity', Buffer.from(JSON.stringify({ files: [...entries(), { sha256: 'b'.repeat(64) }] })), 'no-files'],
     ['manifest', Buffer.from(JSON.stringify({ version: '1.0.6', channel: 'official', files: [{}] })), 'no-files'],
-    ['integrity', Buffer.from(JSON.stringify({ version: '1.0.6' })), 'no-files'],
+    // A list that does not cover the program, or a path that leaves the folder, verifies any folder: never signed.
+    ['integrity', listOf(entries(['version.json'])), 'missing-program-files'],
+    ['integrity', listOf(entries(['server/HNMO.Startup.dll', 'version.json'])), 'missing-program-files'],
+    ['integrity', listOf(entries([...PROGRAM, 'C:/Windows/win.ini'])), 'bad-path'],
+    ['integrity', listOf(entries([...PROGRAM, '/etc/hosts'])), 'bad-path'],
+    ['integrity', listOf(entries([...PROGRAM, '../x.dll'])), 'bad-path'],
+    ['integrity', listOf(entries([...PROGRAM, 'server/./a.dll'])), 'bad-path'],
+    ['integrity', listOf(entries([...PROGRAM, 'server//a.dll'])), 'bad-path'],
+    ['integrity', listOf(entries([...PROGRAM, 'server\\a.dll'])), 'bad-path'],
+    ['integrity', listOf(entries([...PROGRAM, 'server/a\u0001.dll'])), 'bad-path'],
+    ['integrity', listOf(entries([...PROGRAM, 'VERSION.json'])), 'duplicate-path'],
+    ['manifest', Buffer.from(JSON.stringify({ version: '1.0.6', channel: 'official', files: entries(['version.json']) })), 'missing-program-files'],
+    // An integrity list never carries a version or channel (it could stand for a manifest of any version).
+    ['integrity', Buffer.from(JSON.stringify({ version: '9.9.9', channel: 'official', files: entries() })), 'unexpected-field'],
+    ['integrity', Buffer.from(JSON.stringify({ channel: 'official', files: entries() })), 'unexpected-field'],
+    // A leading BOM: the server can't parse it.
+    ['integrity', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), integrity()]), 'bom'],
+    ['manifest', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), manifest('1.0.6')]), 'bom'],
+    ['integrity', Buffer.from(JSON.stringify({ version: '1.0.6' })), 'unexpected-field'],
   ];
   let stamp = NOW;
   for (const [kind, bytes, reason] of cases) {

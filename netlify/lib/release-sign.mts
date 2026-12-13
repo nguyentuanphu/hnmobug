@@ -89,9 +89,12 @@ function payloadProblem(bytes: Buffer, tag: string, kind: SignKind): string | nu
   const isClient = kind === 'client-manifest';
   const prefixed = isClient || kind === 'latest';
   if (prefixed && !bytes.subarray(0, domain.length).equals(domain)) return isClient ? 'no-client-domain' : 'no-latest-domain';
+  const body = prefixed ? bytes.subarray(domain.length) : bytes;
+  // The server can't parse a leading BOM; never sign what it can't read.
+  if (body[0] === 0xef && body[1] === 0xbb && body[2] === 0xbf) return 'bom';
   let value: unknown;
   try {
-    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(prefixed ? bytes.subarray(domain.length) : bytes));
+    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
   } catch {
     return 'not-json';
   }
@@ -124,22 +127,43 @@ function payloadProblem(bytes: Buffer, tag: string, kind: SignKind): string | nu
     }
     return null;
   }
-  // The update manifest and the integrity list always list files; a file-less document signed without a prefix could
-  // stand for either (an empty integrity list verifies any folder).
-  // Every entry must name a file and its hash: the shipped server skips an entry without "path" or "sha256", so
-  // [{}] would verify as an empty list just like a missing "files".
-  const hasFiles = Array.isArray(doc.files) && doc.files.length > 0 && doc.files.every((entry: unknown) => {
-    const e = entry as Record<string, unknown> | null;
-    return !!e && typeof e === 'object' && !Array.isArray(e) && typeof e.path === 'string' && e.path.length > 0
-      && typeof e.sha256 === 'string' && /^[0-9a-fA-F]{64}$/.test(e.sha256);
-  });
   if (doc.artifactType === LATEST_ARTIFACT) return 'not-' + kind;
   if (kind === 'manifest') {
     if (doc.version !== tag) return 'version-mismatch';
     if (doc.channel !== 'official') return 'not-official';
-    return hasFiles ? null : 'no-files';
+  } else if ('version' in doc || 'channel' in doc) {
+    // An integrity list has no version or channel; one that had them could stand for an update manifest of any
+    // version, since both are signed with the same key and no prefix.
+    return 'unexpected-field';
   }
-  return hasFiles ? null : 'no-files';
+  return filesProblem(doc.files);
+}
+
+/**
+ * The update manifest and the integrity list are signed without a prefix and a manifest verifies as an integrity list,
+ * so both must carry a real file list. The shipped server checks only the listed files and skips an entry without
+ * "path" or "sha256": a missing or empty "files", [{}], a list of one harmless file, or a path that leaves the folder
+ * (an absolute path drops the folder in Path.Combine) would verify any folder. So every entry needs a plain relative
+ * path inside the folder (UpdatePaths.Problem rules) and a sha256, no path twice, and the program files must be listed
+ * (package-signing.py required_files, any target, and version.json).
+ */
+function filesProblem(files: unknown): string | null {
+  if (!Array.isArray(files) || files.length === 0) return 'no-files';
+  const seen = new Set<string>();
+  for (const entry of files as unknown[]) {
+    const e = entry as Record<string, unknown> | null;
+    if (!e || typeof e !== 'object' || Array.isArray(e)) return 'no-files';
+    if (typeof e.path !== 'string' || !e.path || typeof e.sha256 !== 'string' || !/^[0-9a-fA-F]{64}$/.test(e.sha256)) return 'no-files';
+    const path = e.path;
+    if (path.length > 400 || /[\\:\u0000-\u001f\u007f]/.test(path) || path.startsWith('/')
+      || path.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')) return 'bad-path';
+    const key = path.toLowerCase();
+    if (seen.has(key)) return 'duplicate-path';
+    seen.add(key);
+  }
+  const has = (p: string) => seen.has(p.toLowerCase());
+  if (!has('version.json') || !has('server/HNMO.Startup.dll') || !['web/HNMO.dll', 'web/HNMO.exe', 'web/HNMO'].some(has)) return 'missing-program-files';
+  return null;
 }
 
 export async function releaseSign(req: Request, context: { ip?: string }, store: Store, now = new Date(Date.now())): Promise<Response> {
