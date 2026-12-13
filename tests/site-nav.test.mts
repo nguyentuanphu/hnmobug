@@ -52,3 +52,17 @@ test('the menu never offers prices or licences (owner, 10 Dec 2026)', () => {
     assert.doesNotMatch(nav, /packages|pricing|licen/i, file);
   }
 });
+
+test('D1: downloads page splits host/player sections with desktop client CTA and home page links to /downloads/#players without GitHub links', () => {
+  const homeHtml = readFileSync(join(root, 'index.html'), 'utf8');
+  assert.match(homeHtml, /href="\/downloads\/#players"[^>]*data-vi="[^"]+"/);
+  assert.doesNotMatch(homeHtml, /github\.com/i);
+
+  const downloadsHtml = readFileSync(join(root, 'downloads', 'index.html'), 'utf8');
+  assert.match(downloadsHtml, /id="get-title"[^>]*data-vi="[^"]+"/);
+  assert.match(downloadsHtml, /id="players"/);
+  assert.match(downloadsHtml, /id="players-title"[^>]*data-vi="[^"]+"/);
+  assert.match(downloadsHtml, /href="\/download\?os=client"[^>]*data-vi="[^"]+"/);
+  assert.match(downloadsHtml, /href="\/setup\.html#desktop-client"[^>]*data-vi="[^"]+"/);
+  assert.doesNotMatch(downloadsHtml, /github\.com/i);
+});
