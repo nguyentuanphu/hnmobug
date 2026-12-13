@@ -134,6 +134,22 @@ test('an empty archive (content-length 0 or none) or a redirect counts as missin
   }
 });
 
+test('a compressed manifest.json (HEAD without content-length, as Cloudflare serves it) is accepted; an archive is not', async (t) => {
+  const s = setup(t);
+  s.release('1.0.5');
+  const url = `${BASE}/releases/1.0.5/manifest.json`;
+  s.objects.set(url, { ...s.objects.get(url)!, length: undefined });
+  const res = await send(signed('1.0.5'));
+  assert.equal(res.status, 200, await res.clone().text());
+  assert.equal((await latest(s))!.tag, '1.0.5');
+  // Negative control: the same missing length on an archive is still refused.
+  const z = setup(t);
+  z.release('1.0.5');
+  const zip = `${BASE}/releases/1.0.5/HNMO.zip`;
+  z.objects.set(zip, { ...z.objects.get(zip)!, length: undefined });
+  assert.equal(((await (await send(signed('1.0.5'))).json()) as { reason: string }).reason, 'archive-missing');
+});
+
 test('a manifest that is not this release is refused: wrong version, no files, bad hash, unsafe path, not JSON, too big', async (t) => {
   const bad: [unknown, string, string?][] = [
     [manifestOf('1.0.4'), 'version-mismatch'],
