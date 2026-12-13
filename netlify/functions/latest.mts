@@ -36,10 +36,12 @@ const unavailable = (head: boolean, client: boolean) => new Response(head ? null
   status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
 });
 
-async function stored(url: string): Promise<boolean> {
+// The zip must declare a length; the JSON manifest (and anything else the CDN compresses: Cloudflare brotli in front of
+// download.hnmo.au) is answered without one, so for those a 200 is enough.
+async function stored(url: string, needLength: boolean): Promise<boolean> {
   try {
     const res = await fetch(url, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(CLIENT_CHECK_MS) });
-    return res.status === 200 && Number(res.headers.get('content-length')) > 0;
+    return res.status === 200 && (!needLength || Number(res.headers.get('content-length')) > 0);
   } catch {
     return false;
   }
@@ -65,7 +67,7 @@ export default async (req: Request) => {
     if (latest?.tag && releaseStorage()) {
       const file = client ? CLIENT_FILES[os] : ARCHIVES[os] ?? 'HNMO.zip';
       const archive = `${base}/releases/${encodeURIComponent(latest.tag)}/${file}`;
-      if (!client || await stored(archive)) {
+      if (!client || await stored(archive, file.endsWith('.zip'))) {
         const headers: Record<string, string> = rawFrom !== null && rawFrom.trim()
           ? { Location: archive, 'Cache-Control': 'no-store' }
           : { Location: archive, ...CDN_HEADERS('latest'), 'Netlify-Vary': 'query=os' };
