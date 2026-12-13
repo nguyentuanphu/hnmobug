@@ -145,8 +145,11 @@ function payloadProblem(bytes: Buffer, tag: string, kind: SignKind): string | nu
  * "path" or "sha256": a missing or empty "files", [{}], a list of one harmless file, or a path that leaves the folder
  * (an absolute path drops the folder in Path.Combine) would verify any folder. So every entry needs a plain relative
  * path inside the folder (UpdatePaths.Problem rules) and a sha256, no path twice, and the program files must be listed
- * (package-signing.py required_files, any target, and version.json).
+ * (package-signing.py required_files, any target, and version.json), with the server assemblies the licence and the
+ * player cap live in (integrity_files lists every server/HNMO.*.dll; the manifest lists every file).
  */
+const REQUIRED_FILES = ['version.json', 'server/HNMO.Startup.dll', 'server/HNMO.GameLogic.dll', 'server/HNMO.Integrity.dll',
+  'server/HNMO.GameServer.dll', 'server/HNMO.Persistence.dll'];
 function filesProblem(files: unknown): string | null {
   if (!Array.isArray(files) || files.length === 0) return 'no-files';
   const seen = new Set<string>();
@@ -162,7 +165,7 @@ function filesProblem(files: unknown): string | null {
     seen.add(key);
   }
   const has = (p: string) => seen.has(p.toLowerCase());
-  if (!has('version.json') || !has('server/HNMO.Startup.dll') || !['web/HNMO.dll', 'web/HNMO.exe', 'web/HNMO'].some(has)) return 'missing-program-files';
+  if (!REQUIRED_FILES.every(has) || !['web/HNMO.dll', 'web/HNMO.exe', 'web/HNMO'].some(has)) return 'missing-program-files';
   return null;
 }
 
