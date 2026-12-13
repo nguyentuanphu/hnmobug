@@ -334,6 +334,12 @@ test('latest: no prefix, wrong fields, files, another tag and kind mixes are ref
     ['manifest', Buffer.from(JSON.stringify({ version: '1.0.6', channel: 'official' })), 'no-files'],
     ['manifest', Buffer.from(JSON.stringify({ version: '1.0.6', channel: 'official', files: [] })), 'no-files'],
     ['integrity', Buffer.from(JSON.stringify({ files: [] })), 'no-files'],
+    ['integrity', Buffer.from(JSON.stringify({ files: [{}] })), 'no-files'],
+    ['integrity', Buffer.from(JSON.stringify({ files: [null] })), 'no-files'],
+    ['integrity', Buffer.from(JSON.stringify({ files: [{ path: 'server/a.dll' }] })), 'no-files'],
+    ['integrity', Buffer.from(JSON.stringify({ files: [{ path: '', sha256: 'a'.repeat(64) }] })), 'no-files'],
+    ['integrity', Buffer.from(JSON.stringify({ files: [{ path: 'server/a.dll', sha256: 'a'.repeat(64) }, { sha256: 'b'.repeat(64) }] })), 'no-files'],
+    ['manifest', Buffer.from(JSON.stringify({ version: '1.0.6', channel: 'official', files: [{}] })), 'no-files'],
     ['integrity', Buffer.from(JSON.stringify({ version: '1.0.6' })), 'no-files'],
   ];
   let stamp = NOW;
@@ -346,3 +352,4 @@ test('latest: no prefix, wrong fields, files, another tag and kind mixes are ref
   // Negative control: the good prefixed document is signed.
   assert.equal((await send(signed('1.0.6', 'latest', latestBytes(good), ++stamp))).status, 200);
 });
+

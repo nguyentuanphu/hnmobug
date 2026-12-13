@@ -126,7 +126,13 @@ function payloadProblem(bytes: Buffer, tag: string, kind: SignKind): string | nu
   }
   // The update manifest and the integrity list always list files; a file-less document signed without a prefix could
   // stand for either (an empty integrity list verifies any folder).
-  const hasFiles = Array.isArray(doc.files) && doc.files.length > 0;
+  // Every entry must name a file and its hash: the shipped server skips an entry without "path" or "sha256", so
+  // [{}] would verify as an empty list just like a missing "files".
+  const hasFiles = Array.isArray(doc.files) && doc.files.length > 0 && doc.files.every((entry: unknown) => {
+    const e = entry as Record<string, unknown> | null;
+    return !!e && typeof e === 'object' && !Array.isArray(e) && typeof e.path === 'string' && e.path.length > 0
+      && typeof e.sha256 === 'string' && /^[0-9a-fA-F]{64}$/.test(e.sha256);
+  });
   if (doc.artifactType === LATEST_ARTIFACT) return 'not-' + kind;
   if (kind === 'manifest') {
     if (doc.version !== tag) return 'version-mismatch';
