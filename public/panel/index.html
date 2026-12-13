@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="The HNMO admin panel: run your servers, players, item drops, events and maps from the browser. Try the live demo." data-vi-content="Bảng quản trị HNMO: quản lý server, người chơi, vật phẩm rơi, sự kiện và bản đồ ngay trong trình duyệt. Dùng thử bản demo.">
+  <meta name="theme-color" content="#111411">
+  <title data-vi="Bảng quản trị — HNMO">Admin panel — HNMO</title>
+  <link rel="stylesheet" href="/showcase.css">
+  <script src="/showcase.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main" data-vi="Đến nội dung chính">Skip to content</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="wordmark" href="/" aria-label="HNMO home" data-vi-label="Trang chủ HNMO"><span aria-hidden="true">H</span> HNMO</a>
+      <nav class="main-nav" aria-label="Main menu" data-vi-label="Menu chính">
+        <a href="/game/" data-vi="Game">Game</a>
+        <a href="/panel/" aria-current="page" data-vi="Bảng quản trị">Admin panel</a>
+        <a href="/downloads/" data-vi="Tải về">Download</a>
+        <a href="/setup.html" data-vi="Hướng dẫn">Guides</a>
+        <a href="/support/" data-vi="Hỗ trợ">Support</a>
+      </nav>
+      <div class="header-actions">
+        <button type="button" data-language lang="vi" hidden>Tiếng Việt</button>
+        <a href="/login" class="sign-in" data-vi="Đăng nhập">Sign in</a>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+    <header class="shell page-head">
+      <p class="eyebrow" data-vi="Bảng quản trị">Built-in admin panel</p>
+      <h1 data-vi="Chỉnh luật chơi ngay trong trình duyệt.">Configure your game from the browser.</h1>
+      <p class="section-lead" data-vi="Dùng cùng một bảng quản trị để xem ai đang chơi, quản lý tài khoản và tùy chỉnh trải nghiệm của người chơi.">Use one panel to see who's playing, manage accounts, and change how your world plays.</p>
+      <div class="actions">
+        <a class="button primary" href="/demo/en/" data-demo-page="" data-vi="Mở bản demo bảng quản trị">Open the live admin panel demo</a>
+      </div>
+      <p class="tour-note" data-vi="Bản demo là bảng quản trị thật chụp từ server mẫu: bấm qua menu, các tab và đổi tiếng Anh/tiếng Việt; thay đổi không được lưu.">The demo is the real admin panel captured from a demo server: browse the menu and tabs and switch English/Vietnamese; nothing is saved.</p>
+      <nav class="page-nav" aria-label="On this page" data-vi-label="Trong trang này">
+        <a href="#features" data-vi="Tính năng">Features</a>
+        <a href="#screens" data-vi="Màn hình">Screens</a>
+        <a href="#example" data-vi="Ví dụ">Example</a>
+      </nav>
+    </header>
+
+    <section class="panel-band" id="features" aria-labelledby="features-title">
+      <div class="shell section">
+        <h2 id="features-title" data-vi="Bạn quản lý được những gì.">What you can manage.</h2>
+        <div class="hosting-options">
+          <article>
+            <h3 data-vi="Bảng điều khiển và server">Dashboard and servers</h3>
+            <p data-vi="Trạng thái từng server game, tài khoản đang online, bật/tắt server và gửi thông báo cho toàn bộ người chơi.">Status of every game server, who is online, start or stop servers and broadcast messages to all players.</p>
+            <a href="/demo/en/server-control/" data-demo-page="server-control" data-vi="Xem trong demo">See it in the demo</a>
+          </article>
+          <article>
+            <h3 data-vi="Người chơi và cộng đồng">Players and community</h3>
+            <p data-vi="Tài khoản, khóa tài khoản, công cụ nhân vật, bang hội, bảng xếp hạng, nhật ký chat, từ cấm, chống gian lận và quản trò (GM).">Accounts, bans, character tools, guilds, leaderboards, chat log, banned words, anti-cheat and game masters.</p>
+            <a href="/demo/en/accounts/" data-demo-page="accounts" data-vi="Xem trong demo">See it in the demo</a>
+          </article>
+          <article>
+            <h3 data-vi="Sự kiện">Events</h3>
+            <p data-vi="Lịch sự kiện và boss, thông báo sự kiện, Castle Siege, sự kiện Season 6 và Season 9, boss thế giới, nhiệm vụ, mã quà tặng và hộp quà.">Event and boss timetable, event alerts, Castle Siege, Season 6 and Season 9 events, world bosses, missions, gift codes and gift boxes.</p>
+            <a href="/demo/en/timetable/" data-demo-page="timetable" data-vi="Xem trong demo">See it in the demo</a>
+          </article>
+          <article>
+            <h3 data-vi="Luật chơi">Game rules</h3>
+            <p data-vi="Server và tỉ lệ EXP, chỉnh tỉ lệ, reset, tính năng tiện ích, tự động chơi, cấp bậc riêng, kết hôn, thú cưỡi và bật/tắt từng nội dung.">Servers and rates, rate tuning, resets, quality-of-life features, autoplay, custom ranks, marriage, mounts and switching content on or off.</p>
+            <a href="/demo/en/gameplay-rules/" data-demo-page="gameplay-rules" data-vi="Xem trong demo">See it in the demo</a>
+          </article>
+          <article>
+            <h3 data-vi="Vật phẩm">Items</h3>
+            <p data-vi="Định nghĩa vật phẩm, tỉ lệ rơi đồ theo quái và bản đồ, dòng chỉ số cố định và công thức Chaos Machine.">Item definitions, drops by monster and map, fixed options and Chaos Machine recipes.</p>
+            <a href="/demo/en/edit-item-drops/" data-demo-page="edit-item-drops" data-vi="Xem trong demo">See it in the demo</a>
+          </article>
+          <article>
+            <h3 data-vi="Thế giới">World</h3>
+            <p data-vi="Bản đồ, trình sửa thế giới 3D, vùng xuất hiện quái, địa hình, NPC bán hàng, NPC buff, NPC dịch chuyển và sức mạnh quái.">Maps, the 3D world editor, monster spawn areas, terrain, merchants, buffer and teleport NPCs, and monster strength.</p>
+            <a href="/demo/en/" data-demo-page="" data-vi="Xem trong demo">See it in the demo</a>
+          </article>
+          <article>
+            <h3 data-vi="Cửa hàng trong game">In-game shops</h3>
+            <p data-vi="Cash shop, chợ F6, giao dịch đảm bảo Shift+F6, ngân hàng ngọc F7, bán hàng offline và VIP.">Cash shop, market (F6), escrow (Shift+F6), jewel bank (F7), offline trade and VIP.</p>
+            <a href="/demo/en/market/" data-demo-page="market" data-vi="Xem trong demo">See it in the demo</a>
+          </article>
+          <article>
+            <h3 data-vi="Hệ thống">System</h3>
+            <p data-vi="Season, cài đặt host, cập nhật, theo dõi lỗi crash, sao lưu, nhật ký, plugin, tạo game server, đội quản trị, xác thực 2 bước và nhật ký quản trị.">Seasons, host settings, updates, crash watch, backups, logs, plug-ins, creating game servers, admin team, two-step sign-in and admin audit.</p>
+            <a href="/demo/en/seasons/" data-demo-page="seasons" data-vi="Xem trong demo">See it in the demo</a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="shell section" id="screens" aria-labelledby="screens-title">
+      <h2 id="screens-title" data-vi="Mở thẳng từng màn hình trong bản demo.">Jump into a screen of the demo.</h2>
+      <figure class="feature-shot admin-shot">
+        <a href="/demo/en/" data-demo-page="" aria-label="Open the dashboard in the demo" data-vi-label="Mở bảng điều khiển trong bản demo"><img src="/images/hnmo-admin.webp" width="1200" height="660" loading="lazy" alt="The HNMO dashboard with season selection, server status, and player counts" data-vi-alt="Dashboard HNMO hiển thị các mùa, trạng thái server và số người chơi"></a>
+        <figcaption data-vi="Bảng điều khiển: bấm ảnh để mở trong bản demo">Dashboard: open it in the demo</figcaption>
+      </figure>
+      <div class="admin-gallery">
+        <figure class="feature-shot">
+          <a href="/demo/en/servers/" data-demo-page="servers" aria-label="Open Servers in the demo" data-vi-label="Mở Servers trong bản demo"><img src="/images/admin-servers.webp" width="1150" height="680" loading="lazy" alt="Servers screen with a server list, controls, and the global message form" data-vi-alt="Màn hình Servers có danh sách server, nút điều khiển và ô gửi thông báo chung"></a>
+          <figcaption><strong data-vi="Theo dõi và vận hành từng server">Operate your servers</strong><span data-vi="Xem số người online, bật hoặc tắt từng server game và gửi thông báo cho một server hoặc toàn bộ cụm.">See who is online, start or stop each game server, and broadcast a message to one server or the whole group.</span></figcaption>
+        </figure>
+        <figure class="feature-shot">
+          <a href="/demo/en/accounts/" data-demo-page="accounts" aria-label="Open Accounts in the demo" data-vi-label="Mở Accounts trong bản demo"><img src="/images/admin-players.webp" width="1150" height="680" loading="lazy" alt="Accounts screen with search, account states, and player management actions" data-vi-alt="Màn hình Accounts có ô tìm kiếm, trạng thái tài khoản và các thao tác quản lý người chơi"></a>
+          <figcaption><strong data-vi="Quản lý người chơi và hỗ trợ cộng đồng">Manage your players</strong><span data-vi="Tìm tài khoản để xem nhân vật, chỉnh trạng thái hoặc phân quyền quản trò. Dùng Online accounts để xem ai đang chơi.">Find an account to inspect characters, change its status, or assign a game master. Use Online accounts to see who is playing.</span></figcaption>
+        </figure>
+        <figure class="feature-shot">
+          <a href="/demo/en/edit-item-drops/" data-demo-page="edit-item-drops" aria-label="Open Item Drops in the demo" data-vi-label="Mở Item Drops trong bản demo"><img src="/images/admin-drops.webp" width="1150" height="680" loading="lazy" alt="Item Drops screen with a monster drop overview and drop groups" data-vi-alt="Màn hình Item Drops có bảng tỉ lệ rơi đồ theo quái và các nhóm vật phẩm rơi"></a>
+          <figcaption><strong data-vi="Tự cân bằng vật phẩm rơi">Tune your loot tables</strong><span data-vi="Xem tỉ lệ rơi theo từng quái, chỉnh nhóm vật phẩm theo bản đồ, nhiệm vụ hoặc sự kiện rồi lưu thay đổi.">Review drop chances per monster, adjust loot groups by map, quest, or event, and save the changes.</span></figcaption>
+        </figure>
+        <figure class="feature-shot">
+          <a href="/demo/en/timetable/" data-demo-page="timetable" aria-label="Open the event timetable in the demo" data-vi-label="Mở lịch sự kiện trong bản demo"><img src="/images/admin-events.webp" width="1150" height="680" loading="lazy" alt="Event and boss timetable with invasion times and durations" data-vi-alt="Lịch sự kiện và boss với giờ chạy và thời lượng các cuộc xâm lăng"></a>
+          <figcaption><strong data-vi="Tự lên lịch sự kiện và boss">Schedule events and bosses</strong><span data-vi="Đặt giờ cho các cuộc xâm lăng, mini-game và boss thế giới theo một lịch chung; người chơi thấy giờ đếm ngược trong game và trên website.">Set the times of invasions, mini-games and world bosses in one timetable; players see the countdowns in game and on the website.</span></figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="panel-band" id="example" aria-labelledby="example-title">
+      <div class="shell section">
+        <h2 id="example-title" data-vi="Ví dụ: tạo bãi luyện cấp.">Example: build a training area.</h2>
+        <div class="game-layout admin-example">
+          <figure class="feature-shot">
+            <img src="/images/hnmo-map-editor.webp" width="1200" height="650" loading="lazy" alt="HNMO map editor showing Lorencia and the controls for placing monsters and gates" data-vi-alt="Trình sửa bản đồ HNMO hiển thị Lorencia và các nút đặt quái và cổng">
+            <figcaption data-vi="Trình sửa bản đồ Lorencia trong bảng quản trị HNMO">The Lorencia map editor in the HNMO admin panel</figcaption>
+          </figure>
+          <div>
+            <h3 data-vi="Tạo bãi luyện cấp cho nhóm của bạn">Build a training area for your group</h3>
+            <ol>
+              <li data-vi="Mở Map editor và chọn bản đồ bạn muốn chỉnh.">Open Map editor and choose a map.</li>
+              <li data-vi="Thêm Monster Spawn Area, vẽ vùng xuất hiện trên bản đồ, rồi chọn loại và số lượng quái.">Add a Monster Spawn Area, draw it on the map, and set the monster type and quantity.</li>
+              <li data-vi="Lưu, tải lại cấu hình rồi vào game để thử bãi quái mới.">Save, reload the configuration, and test the new spawn in game.</li>
+            </ol>
+          </div>
+        </div>
+        <div class="actions" style="margin-top:2rem">
+          <a class="button primary" href="/downloads/" data-vi="Tải HNMO miễn phí">Download HNMO free</a>
+          <a class="button secondary" href="/demo/en/" data-demo-page="" data-vi="Mở bản demo">Open the demo</a>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <div>
+        <a class="wordmark" href="/">HNMO</a>
+        <p class="footer-note" data-vi="hnmo.au là nơi chủ server tải HNMO. Người chơi: hãy hỏi chủ server địa chỉ để vào game.">hnmo.au is where hosts download HNMO. Players: ask your host for the game address.</p>
+      </div>
+      <nav class="footer-nav" aria-label="Site links" data-vi-label="Liên kết">
+        <a href="/game/" data-vi="Game">Game</a>
+        <a href="/panel/" data-vi="Bảng quản trị">Admin panel</a>
+        <a href="/downloads/" data-vi="Tải về">Download</a>
+        <a href="/setup.html" data-vi="Hướng dẫn">Guides</a>
+        <a href="/support/" data-vi="Hỗ trợ">Support</a>
+        <a href="https://www.facebook.com/hnmodevelopments" rel="noopener" target="_blank">Facebook</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

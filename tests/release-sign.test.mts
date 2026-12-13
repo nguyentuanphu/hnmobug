@@ -6,7 +6,7 @@ import { createHash, createHmac, verify } from 'node:crypto';
 import { useStoreForTests } from '../netlify/lib/hub.mts';
 import { usePurgerForTests } from '../netlify/lib/cdn.mts';
 import { sign as signCookie } from '../netlify/lib/auth.mts';
-import { keyIdOf, makeReleaseKey, MAX_PAYLOAD, RELEASE_KEY, signRequestSignature, SIGN_LOG } from '../netlify/lib/release-sign.mts';
+import { CLIENT_SIGN_DOMAIN, keyIdOf, LATEST_SIGN_DOMAIN, makeReleaseKey, MAX_PAYLOAD, RELEASE_KEY, signRequestSignature, SIGN_LOG } from '../netlify/lib/release-sign.mts';
 import { memoryStore } from './memory-store.mts';
 import signFn from '../netlify/functions/release-sign.mts';
 import keyFn from '../netlify/functions/release-key.mts';
@@ -37,8 +37,13 @@ function setup(t: { after: (fn: () => void) => void }, key: string | undefined =
   return { store, purged };
 }
 
-const manifest = (tag: string, extra: Record<string, unknown> = {}) => Buffer.from(JSON.stringify({ version: tag, channel: 'official', files: [], ...extra }));
-const integrity = () => Buffer.from(JSON.stringify({ files: [{ path: 'server/a.dll', sha256: 'a'.repeat(64) }] }));
+// A real file list names the program files (package-signing.py required_files) and version.json.
+const PROGRAM = ['server/HNMO.Startup.dll', 'server/HNMO.GameLogic.dll', 'server/HNMO.Integrity.dll', 'server/HNMO.GameServer.dll',
+  'server/HNMO.Persistence.dll', 'web/HNMO.dll', 'version.json'];
+const entries = (paths: string[] = PROGRAM) => paths.map((path, i) => ({ path, sha256: String(i % 10).repeat(64) }));
+const manifest = (tag: string, extra: Record<string, unknown> = {}) => Buffer.from(JSON.stringify({ version: tag, channel: 'official', files: entries().map((e) => ({ ...e, size: 1 })), ...extra }));
+const integrity = () => Buffer.from(JSON.stringify({ buildStamp: 'x', files: entries() }));
+const listOf = (files: unknown[]) => Buffer.from(JSON.stringify({ files }));
 const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
 const signed = (tag: string, kind: string, bytes: Buffer, stamp = NOW, key = KEY) => ({
@@ -223,3 +228,155 @@ test('GET /api/release-key: 404 before the key exists, then the public key, its 
   assert.match(body.publicPem, /^-----BEGIN PUBLIC KEY-----/);
   assert.equal((await keyFn(new Request('https://hub.example/api/release-key', { method: 'POST' }))).status, 405);
 });
+
+// J8: the desktop client's manifest, signed with its own domain prefix (package-signing.py build_client_manifest).
+const clientDoc = (tag: string, keyId: string, extra: Record<string, unknown> = {}) => ({
+  schemaVersion: 1, artifactType: 'hnmo-desktop-client', file: 'HNMO-client.zip', platform: 'windows', arch: 'x64',
+  version: tag, commit: 'c'.repeat(40), size: 123456, sha256: 'a'.repeat(64), keyId, ...extra,
+});
+const clientBytes = (doc: Record<string, unknown>) => Buffer.concat([Buffer.from(CLIENT_SIGN_DOMAIN), Buffer.from(JSON.stringify(doc, null, 2) + '\n')]);
+
+test('client-manifest: the domain-prefixed client manifest is signed and verifies; it is noted as its own kind', async (t) => {
+  const { store } = setup(t);
+  const { key } = await makeReleaseKey(store, false);
+  const bytes = clientBytes(clientDoc('1.0.6', key.keyId));
+  const res = await send(signed('1.0.6', 'client-manifest', bytes));
+  assert.equal(res.status, 200);
+  const answer = await res.json() as { signature: string; keyId: string };
+  assert.equal(answer.keyId, key.keyId);
+  assert.ok(verify(null, bytes, key.publicPem, Buffer.from(answer.signature, 'base64')));
+  // The same JSON without the prefix does not verify with that signature (domain separation).
+  assert.ok(!verify(null, bytes.subarray(Buffer.byteLength(CLIENT_SIGN_DOMAIN)), key.publicPem, Buffer.from(answer.signature, 'base64')));
+  const notes = [...store.data.entries()].filter(([k]) => k.startsWith(SIGN_LOG)).map(([, v]) => JSON.parse(v));
+  assert.deepEqual(notes.map((n) => n.kind), ['client-manifest']);
+});
+
+test('client-manifest: wrong prefix, wrong kind mixes and bad fields are refused, nothing is signed', async (t) => {
+  const { store } = setup(t);
+  const { key } = await makeReleaseKey(store, false);
+  const good = clientDoc('1.0.6', key.keyId);
+  const cases: [string, Buffer, string][] = [
+    ['client-manifest', Buffer.from(JSON.stringify(good)), 'no-client-domain'],
+    ['client-manifest', Buffer.concat([Buffer.from(CLIENT_SIGN_DOMAIN), manifest('1.0.6')]), 'not-client-manifest'],
+    ['client-manifest', clientBytes({ ...good, version: '1.0.7' }), 'version-mismatch'],
+    ['client-manifest', clientBytes({ ...good, artifactType: 'hnmo-folder' }), 'not-client-manifest'],
+    ['client-manifest', clientBytes({ ...good, file: '../HNMO.zip' }), 'bad-file'],
+    ['client-manifest', clientBytes({ ...good, platform: 'android' }), 'bad-platform'],
+    ['client-manifest', clientBytes({ ...good, sha256: 'A'.repeat(64) }), 'bad-sha256'],
+    ['client-manifest', clientBytes({ ...good, size: 0 }), 'bad-size'],
+    ['client-manifest', clientBytes({ ...good, commit: '' }), 'bad-fields'],
+    ['client-manifest', clientBytes({ ...good, keyId: '0123456789abcdef' }), 'key-mismatch'],
+    ['client-manifest', Buffer.concat([Buffer.from(CLIENT_SIGN_DOMAIN), Buffer.from('not json')]), 'not-json'],
+    // A client manifest can't be passed off as an update manifest or an integrity list.
+    ['manifest', clientBytes(good), 'not-json'],
+    ['integrity', clientBytes(good), 'not-json'],
+  ];
+  let stamp = NOW;
+  for (const [kind, bytes, reason] of cases) {
+    const res = await send(signed('1.0.6', kind, bytes, ++stamp));
+    assert.equal(res.status, 400, `${kind} ${reason}`);
+    assert.deepEqual(await res.json(), { error: 'invalid-payload', reason }, `${kind} ${reason}`);
+  }
+  assert.equal([...store.data.keys()].filter((k) => k.startsWith(SIGN_LOG)).length, 0);
+});
+
+test('an unknown kind is refused before anything is checked', async (t) => {
+  const { store } = setup(t);
+  await makeReleaseKey(store, false);
+  const res = await send(signed('1.0.6', 'client', clientBytes(clientDoc('1.0.6', 'x'))));
+  assert.equal(res.status, 403);
+});
+
+// HNMO 1.0.6 host update flow: latest.json, signed with its own prefix (write-latest-file.py LATEST_SIGN_DOMAIN). An
+// unprefixed signature over a file-less JSON would pass the server's integrity check (an empty list) for any folder.
+const latestDoc = (tag: string, extra: Record<string, unknown> = {}) => ({
+  schemaVersion: 1, artifactType: 'hnmo-latest', channel: 'official', version: tag, releaseDate: '2026-12-14',
+  notes: { en: 'Fixes.', vi: 'Sửa lỗi.' }, ...extra,
+});
+const latestBytes = (doc: Record<string, unknown>) => Buffer.concat([Buffer.from(LATEST_SIGN_DOMAIN), Buffer.from(JSON.stringify(doc) + '\n')]);
+
+test('latest: the prefixed latest file is signed and verifies only with the prefix; it is noted as its own kind', async (t) => {
+  const { store } = setup(t);
+  const { key } = await makeReleaseKey(store, false);
+  const bytes = latestBytes(latestDoc('1.0.6'));
+  const res = await send(signed('1.0.6', 'latest', bytes));
+  assert.equal(res.status, 200);
+  const answer = await res.json() as { signature: string; keyId: string };
+  const raw = Buffer.from(answer.signature, 'base64');
+  assert.ok(verify(null, bytes, key.publicPem, raw));
+  // Without the prefix (the stored latest.json, or the same bytes saved as an integrity list) it does not verify.
+  assert.ok(!verify(null, bytes.subarray(Buffer.byteLength(LATEST_SIGN_DOMAIN)), key.publicPem, raw));
+  const notes = [...store.data.entries()].filter(([k]) => k.startsWith(SIGN_LOG)).map(([, v]) => JSON.parse(v));
+  assert.deepEqual(notes.map((n) => n.kind), ['latest']);
+});
+
+test('latest: no prefix, wrong fields, files, another tag and kind mixes are refused, nothing is signed', async (t) => {
+  const { store } = setup(t);
+  await makeReleaseKey(store, false);
+  const good = latestDoc('1.0.6');
+  const plain = Buffer.from(JSON.stringify(good));
+  const cases: [string, Buffer, string][] = [
+    ['latest', plain, 'no-latest-domain'],
+    ['latest', Buffer.concat([Buffer.from(CLIENT_SIGN_DOMAIN), plain]), 'no-latest-domain'],
+    ['latest', latestBytes({ ...good, files: [] }), 'unexpected-field'],
+    ['latest', latestBytes({ ...good, files: [{ path: 'a', sha256: 'a'.repeat(64) }] }), 'unexpected-field'],
+    ['latest', latestBytes({ ...good, artifactType: 'hnmo-folder' }), 'not-latest'],
+    ['latest', latestBytes({ ...good, schemaVersion: 2 }), 'not-latest'],
+    ['latest', latestBytes({ ...good, channel: 'development' }), 'not-official'],
+    ['latest', latestBytes({ ...good, version: '1.0.7' }), 'version-mismatch'],
+    ['latest', latestBytes({ ...good, releaseDate: '2026-02-30' }), 'bad-release-date'],
+    ['latest', latestBytes({ ...good, releaseDate: '14/12/2026' }), 'bad-release-date'],
+    ['latest', latestBytes({ ...good, notes: { en: 'x'.repeat(2001) } }), 'bad-notes'],
+    ['latest', latestBytes({ ...good, notes: { de: 'x' } }), 'bad-notes'],
+    ['latest', Buffer.concat([Buffer.from(LATEST_SIGN_DOMAIN), Buffer.from('not json')]), 'not-json'],
+    ['latest', Buffer.concat([Buffer.from(LATEST_SIGN_DOMAIN), manifest('1.0.6')]), 'unexpected-field'],
+    // A latest file (prefixed or not) is never signed as an update manifest or an integrity list.
+    ['manifest', plain, 'not-manifest'],
+    ['integrity', plain, 'not-integrity'],
+    ['manifest', latestBytes(good), 'not-json'],
+    ['integrity', latestBytes(good), 'not-json'],
+    // A file-less document is never signed without a prefix.
+    ['manifest', Buffer.from(JSON.stringify({ version: '1.0.6', channel: 'official' })), 'no-files'],
+    ['manifest', Buffer.from(JSON.stringify({ version: '1.0.6', channel: 'official', files: [] })), 'no-files'],
+    ['integrity', Buffer.from(JSON.stringify({ files: [] })), 'no-files'],
+    ['integrity', Buffer.from(JSON.stringify({ files: [{}] })), 'no-files'],
+    ['integrity', Buffer.from(JSON.stringify({ files: [null] })), 'no-files'],
+    ['integrity', Buffer.from(JSON.stringify({ files: [{ path: 'server/HNMO.Startup.dll' }] })), 'no-files'],
+    ['integrity', Buffer.from(JSON.stringify({ files: [{ path: '', sha256: 'a'.repeat(64) }] })), 'no-files'],
+    ['integrity', Buffer.from(JSON.stringify({ files: [...entries(), { sha256: 'b'.repeat(64) }] })), 'no-files'],
+    ['manifest', Buffer.from(JSON.stringify({ version: '1.0.6', channel: 'official', files: [{}] })), 'no-files'],
+    // A list that does not cover the program, or a path that leaves the folder, verifies any folder: never signed.
+    ['integrity', listOf(entries(['version.json'])), 'missing-program-files'],
+    ['integrity', listOf(entries(['server/HNMO.Startup.dll', 'version.json'])), 'missing-program-files'],
+    // The licence and the player cap live in these: a list without them would pass a patched copy.
+    ['integrity', listOf(entries(PROGRAM.filter((p) => p !== 'server/HNMO.GameLogic.dll'))), 'missing-program-files'],
+    ['integrity', listOf(entries(PROGRAM.filter((p) => p !== 'server/HNMO.Integrity.dll'))), 'missing-program-files'],
+    ['integrity', listOf(entries(PROGRAM.filter((p) => p !== 'web/HNMO.dll'))), 'missing-program-files'],
+    ['integrity', listOf(entries([...PROGRAM, 'C:/Windows/win.ini'])), 'bad-path'],
+    ['integrity', listOf(entries([...PROGRAM, '/etc/hosts'])), 'bad-path'],
+    ['integrity', listOf(entries([...PROGRAM, '../x.dll'])), 'bad-path'],
+    ['integrity', listOf(entries([...PROGRAM, 'server/./a.dll'])), 'bad-path'],
+    ['integrity', listOf(entries([...PROGRAM, 'server//a.dll'])), 'bad-path'],
+    ['integrity', listOf(entries([...PROGRAM, 'server\\a.dll'])), 'bad-path'],
+    ['integrity', listOf(entries([...PROGRAM, 'server/a\u0001.dll'])), 'bad-path'],
+    ['integrity', listOf(entries([...PROGRAM, 'VERSION.json'])), 'duplicate-path'],
+    ['manifest', Buffer.from(JSON.stringify({ version: '1.0.6', channel: 'official', files: entries(['version.json']) })), 'missing-program-files'],
+    // An integrity list never carries a version or channel (it could stand for a manifest of any version).
+    ['integrity', Buffer.from(JSON.stringify({ version: '9.9.9', channel: 'official', files: entries() })), 'unexpected-field'],
+    ['integrity', Buffer.from(JSON.stringify({ channel: 'official', files: entries() })), 'unexpected-field'],
+    // A leading BOM: the server can't parse it.
+    ['integrity', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), integrity()]), 'bom'],
+    ['manifest', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), manifest('1.0.6')]), 'bom'],
+    ['integrity', Buffer.from(JSON.stringify({ version: '1.0.6' })), 'unexpected-field'],
+  ];
+  let stamp = NOW;
+  for (const [kind, bytes, reason] of cases) {
+    const res = await send(signed('1.0.6', kind, bytes, ++stamp));
+    assert.equal(res.status, 400, `${kind} ${reason}`);
+    assert.deepEqual(await res.json(), { error: 'invalid-payload', reason }, `${kind} ${reason}`);
+  }
+  assert.equal([...store.data.keys()].filter((k) => k.startsWith(SIGN_LOG)).length, 0);
+  // Negative control: the good prefixed document is signed.
+  assert.equal((await send(signed('1.0.6', 'latest', latestBytes(good), ++stamp))).status, 200);
+});
+

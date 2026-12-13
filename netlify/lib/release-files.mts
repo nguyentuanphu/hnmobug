@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 
 export const SHA256 = /^[0-9a-f]{64}$/i;
-/** A manifest bigger than this is refused (the real one is a few hundred KB at most). */
+/** A manifest bigger than this is refused (the 1.0.6 one is about 1.2 MB). */
 export const MAX_MANIFEST_BYTES = 4 * 1024 * 1024;
 export const MAX_MANIFEST_FILES = 20000;
 
