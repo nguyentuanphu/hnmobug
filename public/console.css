@@ -118,7 +118,6 @@ details.pkg[open] > summary.pkg-head { border-bottom: 1px solid var(--line); bac
 .methods { display: grid; gap: .6rem; grid-template-columns: 1fr; margin-bottom: .85rem; }
 .fold-body { padding: 0 1rem 1rem; }
 .fold-body > :first-child { margin-top: 0; }
-.methods .card { margin: 0; }
 .list .chips { display: inline-flex; margin-inline-start: .4rem; }
 
 /* Packages in groups; swipe to delete */
@@ -138,3 +137,8 @@ details.pkg > summary.pkg-head .facts { flex: 1 1 100%; margin-inline-start: 1.4
 .swipe-del:hover { background: #983630; border: 0; }
 li > .swipe { margin: 0; }
 .order-row { padding: .4rem 0; }
+
+/* Lists that grow: search box and Show more. */
+.list-search { margin-bottom: .6rem; }
+.list-search input { width: 100%; }
+button.more { margin-top: .4rem; width: 100%; }
