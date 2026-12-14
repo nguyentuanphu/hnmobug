@@ -78,8 +78,10 @@ export async function resolveVapid(store: Store, env: Record<string, string | un
     c ? vapidConfig({ VAPID_PUBLIC_KEY: c.publicKey, VAPID_PRIVATE_KEY: c.privateKey, VAPID_SUBJECT: subject }) : null;
   const existing = check(stored);
   if (existing) return existing;
-  await store.setJSON(VAPID_STORE_KEY, newVapidKeys(subject));
-  // Read back so two first calls at the same moment settle on whichever pair was written last.
+  // First pair: only if none exists, so two first calls at the same moment both end up with the
+  // one pair that was stored first. A broken stored pair is overwritten.
+  if (stored) await store.setJSON(VAPID_STORE_KEY, newVapidKeys(subject));
+  else await store.setJSON(VAPID_STORE_KEY, newVapidKeys(subject), { onlyIfNew: true });
   const saved = check((await store.get(VAPID_STORE_KEY, { type: 'json' })) as Partial<VapidConfig> | null);
   if (!saved) throw new Error('VAPID keys could not be stored');
   return saved;
