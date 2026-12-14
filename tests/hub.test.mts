@@ -359,9 +359,20 @@ test('the newest release: set in the console, read by HNMO servers at /api/lates
   for (const method of ['GET', 'HEAD']) {
     const download = await latestFn(new Request('https://hub.example/download', { method }));
     assert.equal(download.status, 302);
-    assert.equal(download.headers.get('location'), fromStorage.html_url, 'the website always uses release storage');
+    assert.equal(download.headers.get('location'), 'https://updates.example/releases/1.2.0/HNMO-windows-x64.zip', 'default /download serves Windows x64 per-OS package');
   }
-  for (const [os, file] of [['macos', 'HNMO-macos.zip'], ['linux', 'HNMO-linux.deb'], ['windows', 'HNMO.zip'], ['nonsense', 'HNMO.zip']]) {
+  for (const [os, file] of [
+    ['macos', 'HNMO-macos.zip'],
+    ['mac', 'HNMO-macos.zip'],
+    ['linux', 'HNMO-linux-x64.deb'],
+    ['deb', 'HNMO-linux-x64.deb'],
+    ['linux-tar', 'HNMO-linux-x64.tar.gz'],
+    ['linux-arm64', 'HNMO-linux-arm64.deb'],
+    ['linux-arm64-tar', 'HNMO-linux-arm64.tar.gz'],
+    ['windows', 'HNMO-windows-x64.zip'],
+    ['all', 'HNMO.zip'],
+    ['nonsense', 'HNMO-windows-x64.zip'],
+  ]) {
     const perSystem = await latestFn(new Request(`https://hub.example/download?os=${os}`));
     assert.equal(perSystem.status, 302);
     assert.equal(perSystem.headers.get('location'), `https://updates.example/releases/1.2.0/${file}`, `?os=${os}`);

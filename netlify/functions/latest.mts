@@ -10,8 +10,18 @@ import { releaseStorage, updatesUrl, type LatestRelease } from '../lib/updates.m
 
 export type { LatestRelease };
 
-/** /download?os=…: the folder for every system (HNMO.zip, the default), the macOS app or the Debian/Ubuntu package. */
-const ARCHIVES: Record<string, string> = { windows: 'HNMO.zip', all: 'HNMO.zip', macos: 'HNMO-macos.zip', mac: 'HNMO-macos.zip', linux: 'HNMO-linux.deb', deb: 'HNMO-linux.deb' };
+/** /download?os=…: per-OS first-download packages (Windows x64, macOS, Linux x64/arm64 .deb & .tar.gz) and legacy portable alias. */
+const ARCHIVES: Record<string, string> = {
+  windows: 'HNMO-windows-x64.zip',
+  all: 'HNMO.zip',
+  macos: 'HNMO-macos.zip',
+  mac: 'HNMO-macos.zip',
+  linux: 'HNMO-linux-x64.deb',
+  deb: 'HNMO-linux-x64.deb',
+  'linux-tar': 'HNMO-linux-x64.tar.gz',
+  'linux-arm64': 'HNMO-linux-arm64.deb',
+  'linux-arm64-tar': 'HNMO-linux-arm64.tar.gz',
+};
 /**
  * /download?os=client: the desktop game client for players (Windows, HNMO-client.zip; owner, 2026-12-09). Releases
  * before HNMO 1.0.6 have none, so the storage is asked first; the answer stays on the CDN like the others.
@@ -55,7 +65,7 @@ export default async (req: Request) => {
     const os = (url.searchParams.get('os') || '').toLowerCase();
     const client = Object.hasOwn(CLIENT_FILES, os);
     if (latest?.tag && releaseStorage()) {
-      const file = client ? CLIENT_FILES[os] : ARCHIVES[os] ?? 'HNMO.zip';
+      const file = client ? CLIENT_FILES[os] : (Object.hasOwn(ARCHIVES, os) ? ARCHIVES[os] : 'HNMO-windows-x64.zip');
       const archive = `${base}/releases/${encodeURIComponent(latest.tag)}/${file}`;
       if (!client || await stored(archive, file.endsWith('.zip'))) {
         return new Response(null, { status: 302, headers: { Location: archive, ...CDN_HEADERS('latest'), 'Netlify-Vary': 'query=os' } });

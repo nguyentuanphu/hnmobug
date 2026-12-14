@@ -46,7 +46,16 @@ export function setup(t: { after: (fn: () => void) => void }, key: string | unde
     release(tag, options = {}) {
       const omit = new Set(options.omit ?? []);
       const dir = `${BASE}/releases/${tag}`;
-      for (const name of ['HNMO.zip', 'HNMO-macos.zip', 'HNMO-linux.deb']) if (!omit.has(name)) fixture.objects.set(`${dir}/${name}`, { length: 1000 });
+      for (const name of [
+        'HNMO.zip',
+        'HNMO-windows-x64.zip',
+        'HNMO-macos.zip',
+        'HNMO-linux.deb',
+        'HNMO-linux-x64.deb',
+        'HNMO-linux-x64.tar.gz',
+        'HNMO-linux-arm64.deb',
+        'HNMO-linux-arm64.tar.gz',
+      ]) if (!omit.has(name)) fixture.objects.set(`${dir}/${name}`, { length: 1000 });
       const body = options.manifestText ?? JSON.stringify(options.manifest ?? manifestOf(tag, options.files ?? 3));
       if (!omit.has('manifest.json')) fixture.objects.set(`${dir}/manifest.json`, { length: body.length, body });
       for (let i = 0; i < (options.files ?? 3); i++) if (!omit.has(`files/${i}`)) fixture.objects.set(`${BASE}/files/${sha(i)}`, { length: 10 + i });

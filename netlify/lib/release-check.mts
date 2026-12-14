@@ -5,7 +5,16 @@
 import { readBounded, MAX_MANIFEST_BYTES, parseManifest, sampleHashes } from './release-files.mts';
 import { releaseStorage } from './updates.mts';
 
-export const ARCHIVES = ['HNMO.zip', 'HNMO-macos.zip', 'HNMO-linux.deb'] as const;
+export const ARCHIVES = [
+  'HNMO.zip',
+  'HNMO-windows-x64.zip',
+  'HNMO-macos.zip',
+  'HNMO-linux.deb',
+  'HNMO-linux-x64.deb',
+  'HNMO-linux-x64.tar.gz',
+  'HNMO-linux-arm64.deb',
+  'HNMO-linux-arm64.tar.gz',
+] as const;
 const REQUEST_MS = 6000;
 const TOTAL_MS = 25000;
 const PARALLEL = 16;
