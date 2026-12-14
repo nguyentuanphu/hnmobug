@@ -6,7 +6,7 @@ import { createHash, createHmac, verify } from 'node:crypto';
 import { useStoreForTests } from '../netlify/lib/hub.mts';
 import { usePurgerForTests } from '../netlify/lib/cdn.mts';
 import { sign as signCookie } from '../netlify/lib/auth.mts';
-import { CLIENT_SIGN_DOMAIN, keyIdOf, LATEST_SIGN_DOMAIN, makeReleaseKey, MAX_PAYLOAD, RELEASE_KEY, signRequestSignature, SIGN_LOG } from '../netlify/lib/release-sign.mts';
+import { CLIENT_SIGN_DOMAIN, keyIdOf, LATEST_SIGN_DOMAIN, makeReleaseKey, MAX_PAYLOAD, PAK_SIGN_DOMAIN, RELEASE_KEY, signRequestSignature, SIGN_LOG } from '../netlify/lib/release-sign.mts';
 import { memoryStore } from './memory-store.mts';
 import signFn from '../netlify/functions/release-sign.mts';
 import keyFn from '../netlify/functions/release-key.mts';
@@ -378,5 +378,81 @@ test('latest: no prefix, wrong fields, files, another tag and kind mixes are ref
   assert.equal([...store.data.keys()].filter((k) => k.startsWith(SIGN_LOG)).length, 0);
   // Negative control: the good prefixed document is signed.
   assert.equal((await send(signed('1.0.6', 'latest', latestBytes(good), ++stamp))).status, 200);
+});
+
+const pakManifestDoc = (extra: Record<string, unknown> = {}) => ({
+  schemaVersion: 1,
+  format: 'HNMOPAK1',
+  entryCount: 1,
+  indexOffset: 64,
+  indexSha256: 'a'.repeat(64),
+  pakSize: 128,
+  entries: [{
+    layer: 0,
+    path: 'data/local/item.bmd',
+    offset: 24,
+    compressedSize: 40,
+    uncompressedSize: 80,
+    compressed: true,
+    sha256: 'b'.repeat(64),
+  }],
+  ...extra,
+});
+const pakBytes = (doc: Record<string, unknown>) =>
+  Buffer.concat([Buffer.from(PAK_SIGN_DOMAIN), Buffer.from(JSON.stringify(doc))]);
+
+test('pak-manifest: prefixed pak manifest is signed, verifies only with prefix, and is logged as pak-manifest', async (t) => {
+  const { store } = setup(t);
+  const { key } = await makeReleaseKey(store, false);
+  const bytes = pakBytes(pakManifestDoc());
+  const res = await send(signed('1.0.7', 'pak-manifest', bytes));
+  assert.equal(res.status, 200);
+  const answer = await res.json() as { signature: string; keyId: string };
+  const raw = Buffer.from(answer.signature, 'base64');
+  assert.ok(verify(null, bytes, key.publicPem, raw));
+  assert.ok(!verify(null, bytes.subarray(Buffer.byteLength(PAK_SIGN_DOMAIN)), key.publicPem, raw));
+  const notes = [...store.data.entries()].filter(([k]) => k.startsWith(SIGN_LOG)).map(([, v]) => JSON.parse(v));
+  assert.deepEqual(notes.map((n) => n.kind), ['pak-manifest']);
+});
+
+test('pak-manifest: no prefix, vacuous manifest, bad fields, and cross-kind mixes are refused', async (t) => {
+  const { store } = setup(t);
+  await makeReleaseKey(store, false);
+  const good = pakManifestDoc();
+  const plain = Buffer.from(JSON.stringify(good));
+  const cases: [string, Buffer, string][] = [
+    ['pak-manifest', plain, 'no-pak-domain'],
+    ['pak-manifest', Buffer.concat([Buffer.from(CLIENT_SIGN_DOMAIN), plain]), 'no-pak-domain'],
+    ['pak-manifest', Buffer.concat([Buffer.from(LATEST_SIGN_DOMAIN), plain]), 'no-pak-domain'],
+    ['pak-manifest', pakBytes({ ...good, entryCount: 0, entries: [] }), 'no-entries'],
+    ['pak-manifest', pakBytes({ ...good, entries: [] }), 'no-entries'],
+    ['pak-manifest', pakBytes({ ...good, entryCount: 2 }), 'no-entries'],
+    ['pak-manifest', pakBytes({ ...good, format: 'OTHER' }), 'not-pak-manifest'],
+    ['pak-manifest', pakBytes({ ...good, schemaVersion: 2 }), 'not-pak-manifest'],
+    ['pak-manifest', pakBytes({ ...good, indexSha256: 'bad' }), 'bad-index'],
+    ['pak-manifest', pakBytes({ ...good, pakSize: 0 }), 'bad-size'],
+    ['pak-manifest', pakBytes({ ...good, extra: 1 }), 'unexpected-field'],
+    ['pak-manifest', pakBytes({ ...good, entries: [{ ...good.entries[0], path: '../secret' }] }), 'bad-path'],
+    ['pak-manifest', Buffer.concat([Buffer.from(PAK_SIGN_DOMAIN), manifest('1.0.7')]), 'unexpected-field'],
+    ['pak-manifest', Buffer.concat([Buffer.from(PAK_SIGN_DOMAIN), Buffer.from(JSON.stringify(latestDoc('1.0.7')))]), 'unexpected-field'],
+    // Other 4 kinds cannot sign a pak manifest (with or without pak prefix).
+    ['integrity', plain, 'not-integrity'],
+    ['manifest', plain, 'not-manifest'],
+    ['client-manifest', plain, 'no-client-domain'],
+    ['latest', plain, 'no-latest-domain'],
+    ['integrity', pakBytes(good), 'not-json'],
+    ['manifest', pakBytes(good), 'not-json'],
+    ['client-manifest', pakBytes(good), 'no-client-domain'],
+    ['latest', pakBytes(good), 'no-latest-domain'],
+  ];
+  let stamp = NOW;
+  for (const [kind, bytes, reason] of cases) {
+    const res = await send(signed('1.0.7', kind, bytes, ++stamp));
+    assert.equal(res.status, 400, `${kind} ${reason}`);
+    assert.deepEqual(await res.json(), { error: 'invalid-payload', reason }, `${kind} ${reason}`);
+  }
+  assert.equal([...store.data.keys()].filter((k) => k.startsWith(SIGN_LOG)).length, 0);
+  // Negative control: good prefixed pak manifest succeeds.
+  assert.equal((await send(signed('1.0.7', 'pak-manifest', pakBytes(good), ++stamp))).status, 200);
 });
 

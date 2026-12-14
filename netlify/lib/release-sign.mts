@@ -23,7 +23,7 @@ const MIN_KEY_LENGTH = 32;
 export const MAX_PAYLOAD = 5 * 1024 * 1024;
 /** Signing notes kept in the store; the console shows the newest 20. */
 export const LOG_KEEP = 200;
-export const KINDS = ['integrity', 'manifest', 'client-manifest', 'latest'] as const;
+export const KINDS = ['integrity', 'manifest', 'client-manifest', 'latest', 'pak-manifest'] as const;
 /**
  * The desktop client's manifest is signed with this prefix (J8; package-signing.py CLIENT_SIGN_DOMAIN), so a client
  * signature can never stand for an update manifest or an integrity list, and the other way round.
@@ -39,6 +39,14 @@ export const LATEST_SIGN_DOMAIN = 'HNMO-LATEST-V1\n';
 const LATEST_ARTIFACT = 'hnmo-latest';
 /** The top-level keys a latest file may have. */
 const LATEST_KEYS = new Set(['schemaVersion', 'artifactType', 'channel', 'version', 'releaseDate', 'notes']);
+/**
+ * The desktop client's packed data manifest (hnmo.pak.manifest.json) is signed with this prefix (HnmoPak::SignDomain
+ * / package-signing.py PAK_SIGN_DOMAIN), so a pak signature can never stand for any other kind and the reverse.
+ */
+export const PAK_SIGN_DOMAIN = 'HNMO-PAK-MANIFEST-V1\n';
+const PAK_FORMAT = 'HNMOPAK1';
+const PAK_KEYS = new Set(['schemaVersion', 'format', 'entryCount', 'indexOffset', 'indexSha256', 'pakSize', 'entries']);
+const PAK_ENTRY_KEYS = new Set(['layer', 'path', 'offset', 'compressedSize', 'uncompressedSize', 'compressed', 'sha256']);
 export type SignKind = (typeof KINDS)[number];
 
 export interface PublicReleaseKey { publicPem: string; keyId: string; made: string }
@@ -85,11 +93,16 @@ const isBase64 = (text: string): boolean => text.length % 4 === 0 && /^[A-Za-z0-
 
 /** Why the bytes may not be signed as this kind for this tag, or null when they may. */
 function payloadProblem(bytes: Buffer, tag: string, kind: SignKind): string | null {
-  const domain = Buffer.from(kind === 'latest' ? LATEST_SIGN_DOMAIN : CLIENT_SIGN_DOMAIN, 'utf-8');
+  const domainMap: Partial<Record<SignKind, [string, string]>> = {
+    'client-manifest': ['no-client-domain', CLIENT_SIGN_DOMAIN],
+    'latest': ['no-latest-domain', LATEST_SIGN_DOMAIN],
+    'pak-manifest': ['no-pak-domain', PAK_SIGN_DOMAIN],
+  };
+  const domainSpec = domainMap[kind];
+  const domain = domainSpec ? Buffer.from(domainSpec[1], 'utf-8') : null;
+  if (domain && !bytes.subarray(0, domain.length).equals(domain)) return domainSpec![0];
+  const body = domain ? bytes.subarray(domain.length) : bytes;
   const isClient = kind === 'client-manifest';
-  const prefixed = isClient || kind === 'latest';
-  if (prefixed && !bytes.subarray(0, domain.length).equals(domain)) return isClient ? 'no-client-domain' : 'no-latest-domain';
-  const body = prefixed ? bytes.subarray(domain.length) : bytes;
   // The server can't parse a leading BOM; never sign what it can't read.
   if (body[0] === 0xef && body[1] === 0xbb && body[2] === 0xbf) return 'bom';
   let value: unknown;
@@ -127,7 +140,30 @@ function payloadProblem(bytes: Buffer, tag: string, kind: SignKind): string | nu
     }
     return null;
   }
-  if (doc.artifactType === LATEST_ARTIFACT) return 'not-' + kind;
+  if (kind === 'pak-manifest') {
+    if (Object.keys(doc).some((k) => !PAK_KEYS.has(k))) return 'unexpected-field';
+    if (doc.schemaVersion !== 1 || doc.format !== PAK_FORMAT) return 'not-pak-manifest';
+    if (!Number.isSafeInteger(doc.entryCount) || (doc.entryCount as number) <= 0) return 'no-entries';
+    if (!Number.isSafeInteger(doc.indexOffset) || (doc.indexOffset as number) < 0) return 'bad-index';
+    if (typeof doc.indexSha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(doc.indexSha256)) return 'bad-index';
+    if (!Number.isSafeInteger(doc.pakSize) || (doc.pakSize as number) <= 0) return 'bad-size';
+    if (!Array.isArray(doc.entries) || doc.entries.length === 0 || doc.entries.length !== doc.entryCount) return 'no-entries';
+    for (const entry of doc.entries as unknown[]) {
+      const e = entry as Record<string, unknown> | null;
+      if (!e || typeof e !== 'object' || Array.isArray(e)) return 'no-entries';
+      if (Object.keys(e).some((k) => !PAK_ENTRY_KEYS.has(k))) return 'unexpected-field';
+      if (e.layer !== 0 && e.layer !== 1) return 'bad-entry';
+      if (typeof e.path !== 'string' || !e.path || e.path.length > 400 || /[\\:\u0000-\u001f\u007f]/.test(e.path)
+        || e.path.startsWith('/') || e.path.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')) return 'bad-path';
+      if (!Number.isSafeInteger(e.offset) || (e.offset as number) < 0
+        || !Number.isSafeInteger(e.compressedSize) || (e.compressedSize as number) < 0
+        || !Number.isSafeInteger(e.uncompressedSize) || (e.uncompressedSize as number) < 0
+        || typeof e.compressed !== 'boolean') return 'bad-entry';
+      if (typeof e.sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(e.sha256)) return 'bad-entry';
+    }
+    return null;
+  }
+  if (doc.artifactType === LATEST_ARTIFACT || doc.format === PAK_FORMAT) return 'not-' + kind;
   if (kind === 'manifest') {
     if (doc.version !== tag) return 'version-mismatch';
     if (doc.channel !== 'official') return 'not-official';
