@@ -146,8 +146,9 @@ test('GET /api/licence-packages is the same for everyone and stays on the CDN; s
   const latest = await latestFn(new Request('https://hub.example/api/latest'));
   assert.equal(latest.headers.get('Netlify-Cache-Tag'), 'latest');
   const download = await latestFn(new Request('https://hub.example/download?os=macos'));
-  assert.equal(download.headers.get('Netlify-Vary'), 'query=os');
-  assert.match(download.headers.get('Netlify-CDN-Cache-Control') ?? '', /durable/);
+  // Downloads are never cached at the edge (14 Dec 2026): the redirect depends on ?os and on the release's files.
+  assert.equal(download.headers.get('Cache-Control'), 'no-store');
+  assert.equal(download.headers.get('Netlify-CDN-Cache-Control'), null);
 });
 
 test('checkout is only for the server that made the request; a paid Stripe checkout signs the licence by itself', async t => {

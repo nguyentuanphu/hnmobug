@@ -106,9 +106,9 @@ export default async (req: Request) => {
       }
       const archive = at(file);
       if (ok) {
-        const headers: Record<string, string> = rawFrom !== null && rawFrom.trim()
-          ? { Location: archive, 'Cache-Control': 'no-store' }
-          : { Location: archive, ...CDN_HEADERS('latest'), 'Netlify-Vary': 'query=os' };
+        // Never cached at the edge (14 Dec 2026): the answer depends on ?os and on which files the release holds, and a
+        // shared cache entry was seen sending Linux arm64 / .tar.gz visitors to another build's file.
+        const headers: Record<string, string> = { Location: archive, 'Cache-Control': 'no-store' };
         return new Response(null, { status: 302, headers });
       }
     }
