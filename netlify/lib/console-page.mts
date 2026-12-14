@@ -74,7 +74,7 @@ const T = {
     lastSeen:'Last report', licence:'Licence', version:'Version', players:'Players (most at once / limit)', accounts:'Accounts / characters', health:'Crashes / errors this week', files:'Files', features:'Features',
     none:'None yet.', free:'free (10 players)', issue:'Issue a licence', decline:'Decline', revoke:'Withdraw', undo:'Give back', name:'Name', contact:'Contact', asked:'Players asked', note:'Note', machine:'Computer id', expires:'Last day (empty: none)', maxPlayers:'Players at once', bind:'Only this computer',
     open:'waiting', issued:'issued', declined:'declined', withdrawn:'withdrawn', copy:'Copy file', copied:'Copied', pending:'reports wait for the daily filing as issues', openIssues:'Open the issues',
-    showPublicKey:'Show public key', signsNewest:'newest', lastSeenAt:'last used', fullAgent:'Full browser details', thisDevice:'this browser',
+    searchList:'Search…', showMore:'Show more', noMatch:'Nothing matches.', showPublicKey:'Show public key', signsNewest:'newest', lastSeenAt:'last used', fullAgent:'Full browser details', thisDevice:'this browser',
     makeKey:'Make the licence key', keyMade:'Licence key made', keyHint:'Give this public key to Claude to put into HNMO (licence-pub.pem), once:', relKeyTitle:'Release signing key', relKeyHint:'Signs every HNMO release (the integrity list and the update manifest). It is made here and never leaves the hub: the package workflow asks the hub to sign. Give the public key and its id to Claude to put into HNMO, once:', makeRelKey:'Make the release key', relKeyMade:'Release key made', relKeyId:'Key id', replaceRelKey:'Replace the release key', replaceRelKeyAsk:'Replace the release key? HNMO builds that know only the old key will not trust releases signed with the new one.', relSigns:'Last signatures', noRelSigns:'Nothing signed yet.', devices:'Trusted browsers', forget:'Remove', thisOne:'this browser', saved:'Done.', grace:'over the limit since', uptime:'Up', os:'System', integrity:{ok:'unchanged', modified:'MODIFIED', unsigned:'unsigned build', unknown:'unknown'},
     host:'Host', system:'System', game:'Game', place:'IP and country', autoWithdrawn:'withdrawn by itself', computers:'Computers seen', cloneFlagged:'clone flagged (passive)', manyOk:'more computers allowed', sentTimes:'times sent', oldId:'old id',
     noMuName:'(unnamed server)', noHost:'host not filled in', markTest:'It is a test machine', markReal:'It is a real host', allTest:'Mark every real host here as a test machine', allTestAsk:'Mark all these as your test machines?', details:'Details', firstSetup:'First setup', noReport:'no weekly report yet', latestTitle:'Newest HNMO release', latestHint:'The version HNMO servers are offered (their admin panel shows it with an Update button). Build it first: the package workflow uploads each version to the update storage. Empty version: none offered. The download link may stay empty (the version’s HNMO.zip on the update storage).', latestTag:'Version (1.0.0)', latestHeld:'Held by you: the package workflow cannot publish a release until you resume it. The highest version offered so far is ', latestResume:'Resume automatic publishing', latestResumed:'Resumed.', latestHeldSaved:'Saved. Automatic publishing is held until you resume it.', latestUrl:'Download link of the whole folder (optional)', latestNotes:'Notes', save:'Save', machineId:'Machine id', plugins:'plug-ins', reportsSent:'bug reports', none2:'No test machines.',
@@ -92,7 +92,7 @@ const T = {
     lastSeen:'Báo cáo gần nhất', licence:'Giấy phép', version:'Phiên bản', players:'Người chơi (cao nhất / giới hạn)', accounts:'Tài khoản / nhân vật', health:'Sập / lỗi tuần này', files:'File', features:'Tính năng',
     none:'Chưa có.', free:'miễn phí (10 người)', issue:'Cấp giấy phép', decline:'Từ chối', revoke:'Thu hồi', undo:'Trả lại', name:'Tên', contact:'Liên lạc', asked:'Số người xin', note:'Ghi chú', machine:'Mã máy', expires:'Ngày cuối (trống: không hạn)', maxPlayers:'Số người cùng lúc', bind:'Chỉ máy này',
     open:'đang chờ', issued:'đã cấp', declined:'đã từ chối', withdrawn:'đã thu hồi', copy:'Copy file', copied:'Đã copy', pending:'báo lỗi chờ được chuyển thành issue mỗi ngày', openIssues:'Mở danh sách issue',
-    showPublicKey:'Xem khóa công khai', signsNewest:'mới nhất', lastSeenAt:'dùng lần cuối', fullAgent:'Chi tiết trình duyệt', thisDevice:'trình duyệt này',
+    searchList:'Tìm…', showMore:'Xem thêm', noMatch:'Không có kết quả.', showPublicKey:'Xem khóa công khai', signsNewest:'mới nhất', lastSeenAt:'dùng lần cuối', fullAgent:'Chi tiết trình duyệt', thisDevice:'trình duyệt này',
     makeKey:'Tạo khóa giấy phép', keyMade:'Đã có khóa giấy phép', keyHint:'Đưa public key này cho Claude để đặt vào HNMO (licence-pub.pem), một lần:', relKeyTitle:'Khóa ký bản phát hành', relKeyHint:'Ký mọi bản HNMO (danh sách toàn vẹn và manifest cập nhật). Khóa được tạo ở đây và không bao giờ rời hub: workflow đóng gói nhờ hub ký. Đưa public key và mã khóa này cho Claude để đặt vào HNMO, một lần:', makeRelKey:'Tạo khóa ký bản phát hành', relKeyMade:'Đã có khóa ký bản phát hành', relKeyId:'Mã khóa', replaceRelKey:'Thay khóa ký bản phát hành', replaceRelKeyAsk:'Thay khóa ký bản phát hành? Các bản HNMO chỉ biết khóa cũ sẽ không tin các bản được ký bằng khóa mới.', relSigns:'Các lần ký gần nhất', noRelSigns:'Chưa ký lần nào.', devices:'Trình duyệt tin cậy', forget:'Xóa', thisOne:'trình duyệt này', saved:'Xong.', grace:'vượt giới hạn từ', uptime:'Chạy', os:'Hệ điều hành', integrity:{ok:'nguyên vẹn', modified:'BỊ SỬA', unsigned:'bản chưa ký', unknown:'chưa rõ'},
     host:'Chủ server', system:'Hệ thống', game:'Game', place:'IP và quốc gia', autoWithdrawn:'tự thu hồi', computers:'Các máy đã thấy', cloneFlagged:'nghi nhân bản (chỉ gắn cờ)', manyOk:'cho phép nhiều máy', sentTimes:'lần gửi', oldId:'mã cũ',
     noMuName:'(server chưa có tên)', noHost:'chưa điền chủ server', markTest:'Đây là máy test', markReal:'Đây là máy thật', allTest:'Đánh dấu tất cả máy ở đây là máy test', allTestAsk:'Đánh dấu tất cả những máy này là máy test của anh?', details:'Chi tiết', firstSetup:'Cài đặt lần đầu', noReport:'chưa có báo cáo tuần', latestTitle:'Bản HNMO mới nhất', latestHint:'Phiên bản được đưa cho các server HNMO (admin panel của họ hiện kèm nút Cập nhật). Build trước: workflow đóng gói tự đưa mỗi phiên bản lên kho cập nhật. Để trống phiên bản: không đưa bản nào. Link tải có thể để trống (dùng HNMO.zip của phiên bản đó trên kho cập nhật).', latestTag:'Phiên bản (1.0.0)', latestHeld:'Đang giữ theo ý anh: workflow đóng gói không thể đưa bản mới lên cho tới khi anh bật lại. Phiên bản cao nhất từng được đưa là ', latestResume:'Bật lại tự đăng bản mới', latestResumed:'Đã bật lại.', latestHeldSaved:'Đã lưu. Tự đăng bản mới đang bị giữ cho tới khi anh bật lại.', latestUrl:'Link tải trọn bộ (không bắt buộc)', latestNotes:'Ghi chú', save:'Lưu', machineId:'Mã máy', plugins:'plug-in', reportsSent:'báo lỗi', none2:'Không có máy test.',
@@ -105,6 +105,29 @@ const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag)
 const when = (iso) => iso ? new Intl.DateTimeFormat(lang === 'vi' ? 'vi-VN' : 'en-AU', { timeZone:'Australia/Sydney', dateStyle:'medium', timeStyle:'short' }).format(new Date(iso)) : '';
 const shortAt = (iso) => { if (!iso) return ''; const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone:'Australia/Sydney', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false }).formatToParts(new Date(iso)).map((x) => [x.type, x.value])); return p.hour + ':' + p.minute + ' ' + p.day + '/' + p.month; };
 const uaName = (ua) => { ua = String(ua || ''); const has = (x) => ua.includes(x); const dev = has('iPhone') ? 'iPhone' : has('iPad') ? 'iPad' : has('Android') ? 'Android' : has('Windows') ? 'Windows' : (has('Mac OS X') || has('Macintosh')) ? 'Mac' : has('Linux') ? 'Linux' : '?'; const br = has('Edg/') ? 'Edge' : has('Firefox/') ? 'Firefox' : (has('CriOS') || has('Chrome/')) ? 'Chrome' : has('Safari/') ? 'Safari' : ''; return br ? dev + ' · ' + br : dev; };
+// Lists that grow over time (owner, 14 Dec 2026): show the first few, a search box once the list is long, and
+// "Show more". What was typed and how far it was opened survive a re-render of the tab.
+const growMem = {};
+function grow(key, items, render, text, size = 20) {
+  const mem = growMem[key] || (growMem[key] = { q:'', n:size });
+  const box = el('div', { class:'grow' }), list = el('div'), more = el('button', { type:'button', class:'more' });
+  const search = text && items.length > size ? el('input', { type:'search', placeholder:t('searchList'), 'aria-label':t('searchList') }) : null;
+  if (!search) mem.q = '';
+  const draw = () => {
+    const q = mem.q.trim().toLowerCase();
+    const hits = q ? items.filter((i) => String(text(i)).toLowerCase().includes(q)) : items;
+    list.replaceChildren(...hits.slice(0, mem.n).map(render));
+    if (!hits.length && items.length) list.append(el('p', { class:'muted', text:t('noMatch') }));
+    const rest = hits.length - mem.n;
+    more.hidden = rest <= 0;
+    more.textContent = t('showMore') + ' (' + Math.max(rest, 0) + ')';
+  };
+  more.addEventListener('click', () => { mem.n += size; draw(); });
+  if (search) { search.value = mem.q; search.addEventListener('input', () => { mem.q = search.value; mem.n = size; draw(); }); box.append(el('div', { class:'list-search' }, search)); }
+  box.append(list, more);
+  draw();
+  return box;
+}
 async function api(action, body) {
   const r = await fetch(BASE + '/api/' + action, body === undefined ? { credentials:'same-origin' } : { method:'POST', credentials:'same-origin', headers:{ 'Content-Type':'application/json', 'X-Console':'1' }, body:JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
@@ -270,7 +293,8 @@ const VIEWS = {
   requests() {
     const wrap = el('div');
     if (!state.requests.length) wrap.append(el('p', { class:'muted', text:t('none') })); else wrap.append(el('p', { class:'muted', text:t('swipeHint') }));
-    for (const r of state.requests) {
+    const reqs = [...state.requests].sort((a, b) => (b.status === 'open') - (a.status === 'open') || String(b.at).localeCompare(String(a.at)));
+    wrap.append(grow('requests', reqs, (r) => {
       const status = r.status === 'open' ? 'warn' : r.status === 'issued' ? 'ok' : 'muted';
       const card = el('article', { class:'card manage-card' },
         el('div', { class:'host-head' }, el('h3', { text: r.name }), el('span', { class:'badge ' + status, text:t(r.status) })),
@@ -280,8 +304,8 @@ const VIEWS = {
         r.message ? el('p', { text:r.message }) : null);
       if (r.status === 'open') card.append(issueForm({ request:r.id, licensee:r.name, maxPlayers:r.players || 30, machine:r.machine }),
         el('div', { class:'row' }, el('button', { type:'button', class:'danger', text:t('decline'), on:{ click:async () => { await api('decline', { request:r.id }); await load(); } } })));
-      wrap.append(swipeable(card, t('askRequest'), () => forget('request', r.id)));
-    }
+      return swipeable(card, t('askRequest'), () => forget('request', r.id));
+    }, (r) => JSON.stringify(r), 10));
     return wrap;
   },
   commerce() {
@@ -570,11 +594,11 @@ const VIEWS = {
     const open = state.requests.filter((r) => r.status === 'open').length;
     const wrap = el('div', {}, el('h2', { text: t('requests') + ' (' + open + ')' }), VIEWS.requests(),
       el('h2', { text: t('licences') }), el('div', { class:'card' }, el('h2', { text: t('issue') }), issueForm({})));
-    for (const l of state.licences) {
+    wrap.append(grow('licences', state.licences, (l) => {
       const copy = el('button', { type:'button', text: t('copy'), on:{ click: async () => { await navigator.clipboard.writeText(l.file); copy.textContent = t('copied'); } } });
       const expired = l.expires && l.expires < state.today;
       const status = l.revoked ? (l.revokedReason ? 'autoWithdrawn' : 'withdrawn') : expired ? 'expired' : 'active';
-      wrap.append(el('article', { class:'card manage-card' },
+      return el('article', { class:'card manage-card' },
         el('div', { class:'host-head' }, el('h3', { text:l.licensee }),
           el('span', { class:'badge ' + (l.revoked ? 'bad' : expired ? 'warn' : 'ok'), text:t(status) })),
         el('div', { class:'stats' }, stat('licence', l.id), stat('maxPlayers', l.maxPlayers),
@@ -584,9 +608,8 @@ const VIEWS = {
         l.clone && l.clone.flagged ? el('div', { class:'warn', text:t('cloneFlagged') + (l.clone.reason ? ': ' + l.clone.reason : '') }) : null,
         l.manyComputers ? el('div', { class:'muted', text:t('manyOk') }) : null,
         l.computers.length ? el('div', { class:'muted', text:t('computers') + ': ' + l.computers.map((c) => c.machine + (c.legacy ? ' (' + t('oldId') + ' ' + c.legacy + ')' : '') + ' ' + when(c.last)).join(' · ') }) : null,
-        el('div', { class:'row' }, copy, el('button', { type:'button', class:l.revoked ? '' : 'danger', text:t(l.revoked ? 'undo' : 'revoke'), on:{ click:async () => { await api('revoke', { licence:l.id, undo:!!l.revoked }); await load(); } } }))));
-
-    }
+        el('div', { class:'row' }, copy, el('button', { type:'button', class:l.revoked ? '' : 'danger', text:t(l.revoked ? 'undo' : 'revoke'), on:{ click:async () => { await api('revoke', { licence:l.id, undo:!!l.revoked }); await load(); } } })));
+    }, (l) => JSON.stringify(l)));
     return wrap;
   },
   bugs() {
@@ -633,8 +656,8 @@ const VIEWS = {
       const kindText = (k) => Object.entries(k).map(([kind, c]) => kind + (c > 1 ? ' ×' + c : '')).join(', ');
       const box = el('details', { class:'grp' }, el('summary', { class:'grp-head' }, el('strong', { text: t('relSigns') + ' (' + signs.length + ')' }), el('span', { class:'muted', text: t('signsNewest') + ': ' + shortAt(signs[0].at) + ' · ' + signs[0].tag })));
       const list = el('div', { style:'padding:0 1rem .6rem' });
-      for (const g of groups) list.append(el('details', {}, el('summary', { text: shortAt(g.at) + ' · ' + g.tag + ' · ' + kindText(g.kinds) }),
-        el('div', { class:'muted', text: g.ip }), ...g.items.map((n) => el('div', { class:'muted', text: n.kind + ' · ' + n.sha256.slice(0, 16) + '…' }))));
+      list.append(grow('signs', groups, (g) => el('details', {}, el('summary', { text: shortAt(g.at) + ' · ' + g.tag + ' · ' + kindText(g.kinds) }),
+        el('div', { class:'muted', text: g.ip }), ...g.items.map((n) => el('div', { class:'muted', text: n.kind + ' · ' + n.sha256.slice(0, 16) + '…' }))), (g) => g.tag + ' ' + g.ip + ' ' + Object.keys(g.kinds).join(' '), 15));
       box.append(list);
       relCard.append(el('div', { style:'margin-top:12px' }, box));
     }
@@ -642,10 +665,10 @@ const VIEWS = {
     const devList = el('div', { style:'padding:0 1rem .6rem' }, el('p', { class:'muted', text:t('trustHint') }));
     const devSum = el('strong', { text: t('devices') + ' (' + state.devices.length + ')' });
     const devs = [...state.devices].sort((a, b) => (b.current ? 1 : 0) - (a.current ? 1 : 0) || String(b.lastSeen).localeCompare(String(a.lastSeen)));
-    for (const d of devs) devList.append(el('div', { class:'row device' },
+    devList.append(grow('devices', devs, (d) => el('div', { class:'row device' },
       el('details', { style:'flex:1;min-width:0' }, el('summary', { text: uaName(d.name) + ' · ' + t('lastSeenAt') + ' ' + shortAt(d.lastSeen) + (d.current ? ' (' + t('thisDevice') + ')' : '') }),
         el('div', { class:'muted', text: when(d.added) + ' → ' + when(d.lastSeen) }), el('div', { class:'muted', style:'word-break:break-word', text: d.name })),
-      el('button', { type:'button', class:'danger', text: t('forget'), on:{ click: async (e) => { await api('forget-device', { device: d.id }); state.devices = state.devices.filter((x) => x.id !== d.id); e.target.closest('.device').remove(); devSum.textContent = t('devices') + ' (' + state.devices.length + ')'; } } })));
+      el('button', { type:'button', class:'danger', text: t('forget'), on:{ click: async (e) => { await api('forget-device', { device: d.id }); state.devices = state.devices.filter((x) => x.id !== d.id); devs.splice(devs.indexOf(d), 1); e.target.closest('.device').remove(); devSum.textContent = t('devices') + ' (' + state.devices.length + ')'; } } })), (d) => d.name, 10));
     const devices = el('div', { class:'card' }, el('details', { class:'grp' }, el('summary', { class:'grp-head' }, devSum), devList));
     const latest = state.latest || {};
     const tagInput = el('input', { value: latest.tag || '' });
@@ -693,7 +716,7 @@ const VIEWS = {
         } } });
         const subList = el('div');
         if (!ps.subscriptions?.length) subList.append(el('p', { class:'muted', text: t('pushNone') }));
-        else for (const s of ps.subscriptions) subList.append(el('div', { class:'row' }, el('span', { text: s.label + ' · ' + when(s.addedAt) }), el('button', { type:'button', text: t('forget'), on:{ click: async () => { await api('push-unsubscribe', { id: s.id }); await loadPush(); } } })));
+        else subList.append(grow('push', ps.subscriptions, (s) => el('div', { class:'row' }, el('span', { text: s.label + ' · ' + when(s.addedAt) }), el('button', { type:'button', text: t('forget'), on:{ click: async () => { await api('push-unsubscribe', { id: s.id }); await loadPush(); } } })), (s) => s.label, 10));
         pushBody.replaceChildren(
           el('p', { class: ps.configured ? 'ok' : 'warn', text: ps.configured ? t('pushReady') : t('pushOff') }),
           el('div', { class:'row', style:'margin-bottom:8px' }, enableBtn, testBtn, msg),
@@ -712,7 +735,7 @@ const VIEWS = {
     const mapCard = (titleKey, obj) => {
       const entries = Object.entries(obj || {}).sort((a, b) => b[1] - a[1]);
       return el('div', { class:'card' }, el('h3', { text: t(titleKey) }),
-        ...(entries.length ? entries.map(([k, v]) => el('div', { class:'row' }, el('span', { text: k }), el('strong', { text: String(v) }))) : [el('p', { class:'muted', text: t('none') })]));
+        entries.length ? grow('stats-' + titleKey, entries, ([k, v]) => el('div', { class:'row' }, el('span', { text: k }), el('strong', { text: String(v) })), ([k]) => k, 10) : el('p', { class:'muted', text: t('none') }));
     };
     api('stats').then((s) => {
       const summary = el('div', { class:'card stats' },
@@ -722,11 +745,11 @@ const VIEWS = {
         stat('statsUptime', String(s.totalUptimeHours)));
       const dlCard = el('div', { class:'card' }, el('h3', { text: t('statsDownloads') }),
         el('p', { text: Object.entries(s.downloads?.total || {}).map(([k, v]) => k + ': ' + v).join(' · ') || t('none') }),
-        ...(s.downloads?.byDay || []).slice(0, 14).map((d) => el('div', { class:'muted', text: d.day + ': ' + Object.entries(d.counts).filter(([, v]) => v > 0).map(([k, v]) => k + '=' + v).join(', ') })));
+        grow('stats-dl', s.downloads?.byDay || [], (d) => el('div', { class:'muted', text: d.day + ': ' + Object.entries(d.counts).filter(([, v]) => v > 0).map(([k, v]) => k + '=' + v).join(', ') }), null, 14));
       const weekCard = el('div', { class:'card' }, el('h3', { text: t('statsNewWeek') }),
-        ...(s.newPerWeek?.length ? s.newPerWeek.map((w) => el('div', { class:'row' }, el('span', { text: w.week }), el('strong', { text: String(w.count) }))) : [el('p', { class:'muted', text: t('none') })]));
+        s.newPerWeek?.length ? grow('stats-week', s.newPerWeek, (w) => el('div', { class:'row' }, el('span', { text: w.week }), el('strong', { text: String(w.count) })), null, 12) : el('p', { class:'muted', text: t('none') }));
       const hostsCard = el('div', { class:'card' }, el('h3', { text: t('statsHosts') }),
-        ...(s.hosts?.length ? s.hosts.map((h) => el('div', { class:'muted', text: h.gameName + ' · ' + h.country + ' · ' + h.os + ' · v' + h.version + ' · ' + h.runDays + ' ' + t('statsRunDays') + ' (' + h.uptimeHours + 'h, peak ' + h.peakPlayers + ')' + (h.silent ? ' [silent]' : '') })) : [el('p', { class:'muted', text: t('none') })]));
+        s.hosts?.length ? grow('stats-hosts', s.hosts, (h) => el('div', { class:'muted', text: h.gameName + ' · ' + h.country + ' · ' + h.os + ' · v' + h.version + ' · ' + h.runDays + ' ' + t('statsRunDays') + ' (' + h.uptimeHours + 'h, peak ' + h.peakPlayers + ')' + (h.silent ? ' [silent]' : '') }), (h) => JSON.stringify(h), 15) : el('p', { class:'muted', text: t('none') }));
       wrap.replaceChildren(summary, mapCard('statsCountries', s.byCountry), mapCard('statsOs', s.byOs), mapCard('statsVersions', s.byVersion), mapCard('statsSources', s.bySource), weekCard, dlCard, hostsCard);
     }).catch((e) => wrap.replaceChildren(el('p', { class:'bad', text: String(e.message || e) })));
     return wrap;
@@ -827,7 +850,7 @@ function machineList(test) {
   if (!list.length) { wrap.append(el('p', { class:'muted', text: test ? t('none2') : t('none') })); return wrap; }
   if (!test) wrap.append(el('div', { class:'row', style:'margin-bottom:12px' }, el('button', { type:'button', text: t('allTest'), on:{ click: async () => { if (!confirm(t('allTestAsk'))) return; await api('mark', { machines: list.map((m) => m.machine), test: true }); await load(); } } })));
   wrap.append(el('p', { class:'muted', text:t('swipeHint') }));
-  for (const m of list) wrap.append(swipeable(machineCard(m), t('askMachine'), () => forget('machine', m.machine)));
+  wrap.append(grow(test ? 'test' : 'real', list, (m) => swipeable(machineCard(m), t('askMachine'), () => forget('machine', m.machine)), (m) => JSON.stringify(m)));
   return wrap;
 }
 function issueForm(start) {
@@ -898,7 +921,10 @@ function applyHash() {
   if (h.startsWith('#host=') && state) {
     const target = decodeURIComponent(h.slice(6));
     const isTest = machines(true).some((m) => m.machine === target);
-    goTo(isTest ? 'test' : 'real');
+    // A link to one host must show it even past "Show more" or behind an old search.
+    const key = isTest ? 'test' : 'real', at = machines(isTest).findIndex((m) => m.machine === target);
+    growMem[key] = { q:'', n:Math.max(growMem[key]?.n ?? 20, at + 1) };
+    goTo(key);
     const card = view.querySelector('[data-machine="' + CSS.escape(target) + '"]');
     if (card) { const d = card.querySelector('details'); if (d) d.open = true; card.scrollIntoView({ block:'center' }); }
   }
@@ -909,7 +935,7 @@ fetch(BASE + '/api/status', { credentials: 'same-origin' }).then((r) => r.json()
   load().then(applyHash).catch(() => showLogin());
   // New requests, reports and servers show up when the tab is opened again after a while (a refresh asks the hub for
   // everything, so there is no timer), or when the Refresh button is pressed; never while a form has unsaved typing.
-  document.getElementById('view').addEventListener('input', () => { editing = true; });
+  document.getElementById('view').addEventListener('input', (e) => { if (e.target.type !== 'search') editing = true; });
   const refresh = () => { if (document.visibilityState === 'visible' && !document.getElementById('app').hidden && !editing && Date.now() - lastLoad > 10 * 60000) load(true).catch(() => {}); };
   document.addEventListener('visibilitychange', refresh);
   document.getElementById('reload').addEventListener('click', () => { editing = false; load().catch(() => {}); });
