@@ -626,12 +626,13 @@ const VIEWS = {
     }
     // Trusted browsers: one short line each, details on tap (owner, 14 Dec 2026).
     const devList = el('div', { style:'padding:0 1rem .6rem' }, el('p', { class:'muted', text:t('trustHint') }));
+    const devSum = el('strong', { text: t('devices') + ' (' + state.devices.length + ')' });
     const devs = [...state.devices].sort((a, b) => (b.current ? 1 : 0) - (a.current ? 1 : 0) || String(b.lastSeen).localeCompare(String(a.lastSeen)));
     for (const d of devs) devList.append(el('div', { class:'row device' },
       el('details', { style:'flex:1;min-width:0' }, el('summary', { text: uaName(d.name) + ' · ' + t('lastSeenAt') + ' ' + shortAt(d.lastSeen) + (d.current ? ' (' + t('thisDevice') + ')' : '') }),
         el('div', { class:'muted', text: when(d.added) + ' → ' + when(d.lastSeen) }), el('div', { class:'muted', style:'word-break:break-word', text: d.name })),
-      el('button', { type:'button', class:'danger', text: t('forget'), on:{ click: async () => { await api('forget-device', { device: d.id }); await load(); } } })));
-    const devices = el('div', { class:'card' }, el('details', { class:'grp' }, el('summary', { class:'grp-head' }, el('strong', { text: t('devices') + ' (' + devs.length + ')' })), devList));
+      el('button', { type:'button', class:'danger', text: t('forget'), on:{ click: async (e) => { await api('forget-device', { device: d.id }); state.devices = state.devices.filter((x) => x.id !== d.id); e.target.closest('.device').remove(); devSum.textContent = t('devices') + ' (' + state.devices.length + ')'; } } })));
+    const devices = el('div', { class:'card' }, el('details', { class:'grp' }, el('summary', { class:'grp-head' }, devSum), devList));
     const latest = state.latest || {};
     const tagInput = el('input', { value: latest.tag || '' });
     const urlInput = el('input', { value: latest.url || '', placeholder: 'https://' });
@@ -662,8 +663,12 @@ const VIEWS = {
             if (perm !== 'granted') { msg.textContent = perm; return; }
             const reg = await navigator.serviceWorker.register(BASE + '/sw.js', { scope: BASE + '/' });
             await navigator.serviceWorker.ready;
-            const old = await reg.pushManager.getSubscription(); if (old) await old.unsubscribe();
-            const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(ps.publicKey) });
+            // Drop an old subscription only when it was made with a different key; the same key reuses its endpoint.
+            const key = b64ToU8(ps.publicKey);
+            const old = await reg.pushManager.getSubscription();
+            const oldKey = old && old.options && old.options.applicationServerKey ? new Uint8Array(old.options.applicationServerKey) : null;
+            if (old && !(oldKey && oldKey.length === key.length && oldKey.every((b, i) => b === key[i]))) await old.unsubscribe();
+            const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
             await api('push-subscribe', { subscription: sub.toJSON(), label: navigator.userAgent.slice(0, 80) });
             msg.textContent = t('saved');
             await loadPush();
