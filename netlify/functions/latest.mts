@@ -39,6 +39,15 @@ const CLIENT_FILES: Record<string, string> = {
   'client-signature': 'HNMO-client.manifest.json.sig',
 };
 const CLIENT_CHECK_MS = 6000;
+/**
+ * Releases before the per-OS packages (1.0.6 and older) hold only HNMO.zip, HNMO-macos.zip and HNMO-linux.deb. When the
+ * latest release answers 404 for a per-OS name, Windows and Linux x64 fall back to those; arm64 and .tar.gz have no
+ * older equivalent and are never swapped for another architecture (#569, 14 Dec 2026).
+ */
+const LEGACY: Record<string, string> = {
+  'HNMO-windows-x64.zip': 'HNMO.zip',
+  'HNMO-linux-x64.deb': 'HNMO-linux.deb',
+};
 
 const unavailable = (head: boolean, client: boolean) => new Response(head ? null : client
   ? 'Bản game cho máy tính (Windows) sẽ có từ phiên bản HNMO tiếp theo. Hiện bạn có thể chơi ngay trên trình duyệt ở trang web của server.\nThe desktop game client (Windows) comes with the next HNMO release. Meanwhile, play in the browser on your server\'s website.'
@@ -48,6 +57,16 @@ const unavailable = (head: boolean, client: boolean) => new Response(head ? null
 
 // The zip must declare a length; the JSON manifest (and anything else the CDN compresses: Cloudflare brotli in front of
 // download.hnmo.au) is answered without one, so for those a 200 is enough.
+/** 'missing' only for a real 404/410 from the storage; a timeout or network error is 'unknown'. */
+async function probe(url: string): Promise<'present' | 'missing' | 'unknown'> {
+  try {
+    const res = await fetch(url, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(CLIENT_CHECK_MS) });
+    if (res.status === 200) return 'present';
+    return res.status === 404 || res.status === 410 ? 'missing' : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
 async function stored(url: string, needLength: boolean): Promise<boolean> {
   try {
     const res = await fetch(url, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(CLIENT_CHECK_MS) });
@@ -75,9 +94,18 @@ export default async (req: Request) => {
     const os = (url.searchParams.get('os') || '').toLowerCase();
     const client = Object.hasOwn(CLIENT_FILES, os);
     if (latest?.tag && releaseStorage()) {
-      const file = client ? CLIENT_FILES[os] : (Object.hasOwn(ARCHIVES, os) ? ARCHIVES[os] : 'HNMO-windows-x64.zip');
-      const archive = `${base}/releases/${encodeURIComponent(latest.tag)}/${file}`;
-      if (!client || await stored(archive, file.endsWith('.zip'))) {
+      let file = client ? CLIENT_FILES[os] : (Object.hasOwn(ARCHIVES, os) ? ARCHIVES[os] : 'HNMO-windows-x64.zip');
+      const at = (name: string) => `${base}/releases/${encodeURIComponent(latest.tag)}/${name}`;
+      let ok = true;
+      if (client) ok = await stored(at(file), file.endsWith('.zip'));
+      else if (file !== 'HNMO.zip' && file !== 'HNMO-macos.zip' && await probe(at(file)) === 'missing') {
+        // An older release without per-OS packages: its own name for the same system, or nothing.
+        const older = LEGACY[file];
+        ok = Boolean(older) && await probe(at(older)) !== 'missing';
+        if (ok) file = older;
+      }
+      const archive = at(file);
+      if (ok) {
         const headers: Record<string, string> = rawFrom !== null && rawFrom.trim()
           ? { Location: archive, 'Cache-Control': 'no-store' }
           : { Location: archive, ...CDN_HEADERS('latest'), 'Netlify-Vary': 'query=os' };
