@@ -699,6 +699,12 @@ function bankAnswer(order: ShopOrder, bank: BankSettings): CheckoutAnswer {
   return { order: order.id, bank: { bin: bank.bin, account: bank.account, accountName: bank.accountName }, amount: order.amount, note: order.transferCode! };
 }
 
+export async function payosAddonsEnabled(store: Store, env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
+  if (env.HNMO_PAYOS_ADDONS === '1') return true;
+  const saved = (await store.get('config/payos-addons', { type: 'json' })) as { enabled?: boolean } | null;
+  return saved?.enabled === true;
+}
+
 export async function startCheckout(store: Store, input: CheckoutInput, send: typeof fetch = fetch, env: NodeJS.ProcessEnv = process.env, now = new Date()): Promise<CheckoutAnswer> {
   const item = forSale(await readCatalogue(store)).find(p => p.id === input.packageId);
   if (!item || item.kind === 'trial') throw new ShopError('package', 404);
@@ -721,8 +727,10 @@ export async function startCheckout(store: Store, input: CheckoutInput, send: ty
     if (folders > MAX_FOLDERS - have) throw new ShopError('folder-capacity', 409, { current: have, requested: folders, remaining: MAX_FOLDERS - have, max: MAX_FOLDERS });
   }
 
-  // Add-ons are paid by card or bank transfer only; PayOS stays off for them until the owner has checked it (2026-11-29).
-  if (item.kind === 'addon' && provider === 'payos') throw new ShopError('addon-provider', 400);
+  // Add-ons via PayOS stay OFF by default until explicitly enabled (i086).
+  if (item.kind === 'addon' && provider === 'payos' && !(await payosAddonsEnabled(store, env))) {
+    throw new ShopError('addon-provider', 400);
+  }
 
   const stripe = stripeSettings(env);
   const payos = await payosFor(store, env);
@@ -1147,6 +1155,13 @@ async function withdraw(store: Store, order: ShopOrder, reason: string, now: Dat
   await revokeLicence(store, order.licenceId, reason, `revoke:${order.id}`, now);
   await releaseHold(store, order.heldFolders ? order.targetLicence : undefined, order.id);
   await updateOrder(store, order.id, o => o.status === 'refunded' ? null : { ...o, status: 'refunded', refundedAt: now.toISOString(), note: reason });
+  await store.setJSON(`audit/shop-${now.toISOString()}-${order.id}`, {
+    at: now.toISOString(),
+    action: 'withdraw',
+    orderId: order.id,
+    licenceId: order.licenceId ?? null,
+    reason,
+  });
 }
 
 type StripeObject = {
@@ -1323,8 +1338,15 @@ export async function startTrial(store: Store, request: RequestRecord, now = new
   const trial = (await readCatalogue(store)).find(p => p.kind === 'trial' && p.active);
   if (!trial) throw new ShopError('no trial', 404);
   const machine = request.machine;
+  const rawAccount = (request.contact || '').trim().toLowerCase();
+  const accountKey = rawAccount ? createHash('sha256').update(rawAccount).digest('hex') : '';
   if (await store.get(`trials/${machine}`) || await store.get(`machine-licences/${machine}`)) throw new ShopError('trial used', 409);
+  if (accountKey && await store.get(`trials-accounts/${accountKey}`)) throw new ShopError('trial used', 409);
   if ((await store.setJSON(`trials/${machine}`, { at: now.toISOString(), request: request.id }, { onlyIfNew: true })).modified === false) throw new ShopError('trial used', 409);
+  if (accountKey && (await store.setJSON(`trials-accounts/${accountKey}`, { at: now.toISOString(), machine, request: request.id }, { onlyIfNew: true })).modified === false) {
+    await store.delete(`trials/${machine}`);
+    throw new ShopError('trial used', 409);
+  }
   const id = newLicenceId(now);
   const pem = await signingKey(store);
   const done = await commitEffect(store, id, 'trial', now, async (_base, _ledger, rev) => ({
