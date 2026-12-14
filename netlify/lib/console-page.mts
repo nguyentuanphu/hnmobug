@@ -668,7 +668,7 @@ const VIEWS = {
     devList.append(grow('devices', devs, (d) => el('div', { class:'row device' },
       el('details', { style:'flex:1;min-width:0' }, el('summary', { text: uaName(d.name) + ' · ' + t('lastSeenAt') + ' ' + shortAt(d.lastSeen) + (d.current ? ' (' + t('thisDevice') + ')' : '') }),
         el('div', { class:'muted', text: when(d.added) + ' → ' + when(d.lastSeen) }), el('div', { class:'muted', style:'word-break:break-word', text: d.name })),
-      el('button', { type:'button', class:'danger', text: t('forget'), on:{ click: async (e) => { await api('forget-device', { device: d.id }); state.devices = state.devices.filter((x) => x.id !== d.id); e.target.closest('.device').remove(); devSum.textContent = t('devices') + ' (' + state.devices.length + ')'; } } })), (d) => d.name, 10));
+      el('button', { type:'button', class:'danger', text: t('forget'), on:{ click: async (e) => { await api('forget-device', { device: d.id }); state.devices = state.devices.filter((x) => x.id !== d.id); devs.splice(devs.indexOf(d), 1); e.target.closest('.device').remove(); devSum.textContent = t('devices') + ' (' + state.devices.length + ')'; } } })), (d) => d.name, 10));
     const devices = el('div', { class:'card' }, el('details', { class:'grp' }, el('summary', { class:'grp-head' }, devSum), devList));
     const latest = state.latest || {};
     const tagInput = el('input', { value: latest.tag || '' });
@@ -921,7 +921,10 @@ function applyHash() {
   if (h.startsWith('#host=') && state) {
     const target = decodeURIComponent(h.slice(6));
     const isTest = machines(true).some((m) => m.machine === target);
-    goTo(isTest ? 'test' : 'real');
+    // A link to one host must show it even past "Show more" or behind an old search.
+    const key = isTest ? 'test' : 'real', at = machines(isTest).findIndex((m) => m.machine === target);
+    growMem[key] = { q:'', n:Math.max(growMem[key]?.n ?? 20, at + 1) };
+    goTo(key);
     const card = view.querySelector('[data-machine="' + CSS.escape(target) + '"]');
     if (card) { const d = card.querySelector('details'); if (d) d.open = true; card.scrollIntoView({ block:'center' }); }
   }
@@ -932,7 +935,7 @@ fetch(BASE + '/api/status', { credentials: 'same-origin' }).then((r) => r.json()
   load().then(applyHash).catch(() => showLogin());
   // New requests, reports and servers show up when the tab is opened again after a while (a refresh asks the hub for
   // everything, so there is no timer), or when the Refresh button is pressed; never while a form has unsaved typing.
-  document.getElementById('view').addEventListener('input', () => { editing = true; });
+  document.getElementById('view').addEventListener('input', (e) => { if (e.target.type !== 'search') editing = true; });
   const refresh = () => { if (document.visibilityState === 'visible' && !document.getElementById('app').hidden && !editing && Date.now() - lastLoad > 10 * 60000) load(true).catch(() => {}); };
   document.addEventListener('visibilitychange', refresh);
   document.getElementById('reload').addEventListener('click', () => { editing = false; load().catch(() => {}); });
