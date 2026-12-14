@@ -57,7 +57,7 @@ h3 { margin-bottom: .4rem; line-height: 1.3; }
 .feature-shot { min-width: 0; margin: 0; }
 .feature-shot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: .55rem; }
 .feature-shot figcaption { margin-top: .55rem; color: var(--muted); font-size: .875rem; }
-.game-layout img { aspect-ratio: 1.45; object-fit: cover; }
+.game-layout img { width: 100%; height: auto; }
 .feature-list article { border-top: 1px solid var(--line); padding-block: 1rem; }
 .feature-list article:last-child { border-bottom: 1px solid var(--line); }
 .feature-list p { margin-bottom: 0; }
@@ -172,10 +172,12 @@ h3 { margin-bottom: .4rem; line-height: 1.3; }
 .page-nav { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1.4rem; }
 .page-nav a { min-height: 2.75rem; display: inline-flex; align-items: center; padding: .4rem .8rem; border: 1px solid var(--line); border-radius: .35rem; background: var(--panel); color: var(--text); font-weight: 600; text-decoration: none; }
 .page-nav a:hover { border-color: var(--gold); color: var(--gold); }
-.explore-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1rem; }
+.explore-grid { display: grid; grid-template-columns: 1fr; gap: 1rem; }
+@media (min-width: 40rem) { .explore-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 70rem) { .explore-grid { grid-template-columns: repeat(4, 1fr); } }
 .explore-card { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: .6rem; background: var(--panel); color: var(--text); text-decoration: none; }
 .explore-card:hover { border-color: #a68c5f; }
-.explore-card img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-bottom: 1px solid var(--line); }
+.explore-card img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: contain; background: #0c0d0c; border-bottom: 1px solid var(--line); }
 .explore-card div { display: grid; gap: .35rem; padding: 1rem 1.1rem 1.2rem; }
 .explore-card strong { font-size: 1.15rem; }
 .explore-card span { color: var(--muted); }

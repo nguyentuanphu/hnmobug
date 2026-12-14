@@ -155,13 +155,13 @@ menu.addEventListener('click', () => {
   menu.setAttribute('aria-expanded', String(menu.getAttribute('aria-expanded') !== 'true'));
 });
 const tabButtons = new Map();
-for (const id of ['real', 'test', 'stats', 'requests', 'licences', 'commerce', 'bugs', 'security']) {
+for (const id of ['real', 'test', 'stats', 'licences', 'commerce', 'bugs', 'security']) {
   const button = el('button', { type:'button', on:{ click:() => goTo(id) } });
   tabButtons.set(id, button);
   tabs.append(button);
 }
 const queueActions = document.getElementById('queue-actions');
-const queues = [['requests', 'pendingRequests'], ['bugs', 'pendingReports']].map(([id, label]) => {
+const queues = [['licences', 'pendingRequests'], ['bugs', 'pendingReports']].map(([id, label]) => {
   const count = el('strong');
   const title = el('span');
   queueActions.append(el('button', { type:'button', on:{ click:() => goTo(id) } }, count, title));
@@ -170,7 +170,7 @@ const queues = [['requests', 'pendingRequests'], ['bugs', 'pendingReports']].map
 function render() {
   labels();
   const openRequests = state.requests.filter((r) => r.status === 'open').length;
-  const counts = { real: machines(false).length, test: machines(true).length, requests: openRequests, bugs: state.pendingBugs };
+  const counts = { real: machines(false).length, test: machines(true).length, licences: openRequests, bugs: state.pendingBugs };
   menu.textContent = t('menu') + ' · ' + t(tab);
   tabs.setAttribute('aria-label', t('menu'));
   for (const [id, button] of tabButtons) {
@@ -516,6 +516,17 @@ const VIEWS = {
         el('p', { class:'row' }, el('button', { type:'submit', class:'primary', text:t('save') }),
           el('button', { type:'button', text:t('bankClear'), on:{ click:() => sendBank(null) } })), bankMessage);
 
+      // One folding row per payment method (owner, 14 Dec 2026): status on the row, details on tap.
+      const fold = (box) => {
+        const head = box.querySelector('h2');
+        const summary = el('summary', { class:'grp-head' }, el('strong', {}, ...head.childNodes));
+        head.remove();
+        const body = el('div', { class:'fold-body' }, ...box.childNodes);
+        box.classList.remove('card');
+        box.append(el('details', { class:'grp' }, summary, body));
+        return box;
+      };
+      [stripeBox, payosBox, bankForm].forEach(fold);
       const limitsBox = el('div', { class:'card' }, el('h2', { text:t('limitsTitle') }), el('p', { class:'muted', text:t('limitsHint') }), el('p', { class:'muted', text:t('commerceUnavailable') }));
       const drawLimits = state => {
         const toggle = el('button', { type:'button', class:state.enforce ? '' : 'primary', text:state.enforce ? t('limitsTurnOff') : t('limitsTurnOn'), on:{ click:async () => {
@@ -555,7 +566,10 @@ const VIEWS = {
     return panel;
   },
   licences() {
-    const wrap = el('div', {}, el('div', { class:'card' }, el('h2', { text: t('issue') }), issueForm({})));
+    // Requests and licences on one tab (owner, 14 Dec 2026): requests first, then the issue form and every licence.
+    const open = state.requests.filter((r) => r.status === 'open').length;
+    const wrap = el('div', {}, el('h2', { text: t('requests') + ' (' + open + ')' }), VIEWS.requests(),
+      el('h2', { text: t('licences') }), el('div', { class:'card' }, el('h2', { text: t('issue') }), issueForm({})));
     for (const l of state.licences) {
       const copy = el('button', { type:'button', text: t('copy'), on:{ click: async () => { await navigator.clipboard.writeText(l.file); copy.textContent = t('copied'); } } });
       const expired = l.expires && l.expires < state.today;

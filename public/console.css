@@ -115,7 +115,9 @@ details.pkg[open] > summary.pkg-head { border-bottom: 1px solid var(--line); bac
 .toolbar select { width: auto; min-width: 12rem; }
 .savebar { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding: .75rem 1rem; margin: 0 0 1rem; background: var(--panel); border: 1px solid #7b6a4a; border-radius: .6rem; }
 .savebar p { margin: 0; }
-.methods { display: grid; gap: .85rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); align-items: start; }
+.methods { display: grid; gap: .6rem; grid-template-columns: 1fr; margin-bottom: .85rem; }
+.fold-body { padding: 0 1rem 1rem; }
+.fold-body > :first-child { margin-top: 0; }
 .methods .card { margin: 0; }
 .list .chips { display: inline-flex; margin-inline-start: .4rem; }
 
