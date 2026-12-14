@@ -1,5 +1,6 @@
 // Web Push (RFC 8291 aes128gcm + RFC 8292 VAPID ES256) using Node's built-in node:crypto.
-// Missing VAPID_* env vars disable push cleanly without crashing.
+// Keys come from VAPID_* env vars when set; otherwise the hub creates its own key pair once and
+// keeps it in the hub store, so push works on Netlify with no setup by the owner.
 import { createCipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, sign } from 'node:crypto';
 import { listJson, type Store } from './hub.mts';
 
@@ -50,6 +51,38 @@ export function vapidConfig(env: Record<string, string | undefined> = process.en
   } catch {
     return null;
   }
+}
+
+const VAPID_STORE_KEY = 'vapid/keys';
+
+function newVapidKeys(subject: string): VapidConfig {
+  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const pubJwk = publicKey.export({ format: 'jwk' });
+  const privJwk = privateKey.export({ format: 'jwk' });
+  const pub = Buffer.concat([Buffer.from([0x04]), unb64u(pubJwk.x!), unb64u(pubJwk.y!)]);
+  return { publicKey: b64u(pub), privateKey: privJwk.d!, subject };
+}
+
+/**
+ * The VAPID keys to use: the env vars when all three are valid, else the pair kept in the hub store,
+ * created on first use. The stored pair never changes once made, because browser subscriptions are
+ * tied to its public key.
+ */
+export async function resolveVapid(store: Store, env: Record<string, string | undefined> = process.env): Promise<VapidConfig> {
+  const fromEnv = vapidConfig(env);
+  if (fromEnv) return fromEnv;
+  const site = (env.URL ?? '').trim();
+  const subject = site.startsWith('https://') ? site : 'https://hnmo.au';
+  const stored = (await store.get(VAPID_STORE_KEY, { type: 'json' })) as Partial<VapidConfig> | null;
+  const check = (c: Partial<VapidConfig> | null) =>
+    c ? vapidConfig({ VAPID_PUBLIC_KEY: c.publicKey, VAPID_PRIVATE_KEY: c.privateKey, VAPID_SUBJECT: subject }) : null;
+  const existing = check(stored);
+  if (existing) return existing;
+  await store.setJSON(VAPID_STORE_KEY, newVapidKeys(subject));
+  // Read back so two first calls at the same moment settle on whichever pair was written last.
+  const saved = check((await store.get(VAPID_STORE_KEY, { type: 'json' })) as Partial<VapidConfig> | null);
+  if (!saved) throw new Error('VAPID keys could not be stored');
+  return saved;
 }
 
 export function subscriptionId(endpoint: string): string {
@@ -158,8 +191,7 @@ export async function sendPushToAll(
   fetchFn: FetchLike = (u, i) => fetch(u, i),
   env: Record<string, string | undefined> = process.env,
 ): Promise<PushSendResult> {
-  const vapid = vapidConfig(env);
-  if (!vapid) return { configured: false, sent: 0, removed: 0, failed: 0 };
+  const vapid = await resolveVapid(store, env);
   const subs = await listPushSubscriptions(store);
   if (!subs.length) return { configured: true, sent: 0, removed: 0, failed: 0 };
 
