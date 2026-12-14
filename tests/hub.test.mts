@@ -394,6 +394,31 @@ test('the newest release: set in the console, read by HNMO servers at /api/lates
     }
     globalThis.fetch = (async () => { throw new Error('offline'); }) as typeof fetch;
     assert.equal((await latestFn(new Request('https://hub.example/download?os=client'))).status, 503, 'storage not answering: not a broken link');
+    // #569 (14 Dec 2026): a release without per-OS packages (1.0.6) answers 404 for them; Windows and Linux x64 fall
+    // back to that release's HNMO.zip / HNMO-linux.deb, arm64 and .tar.gz are unavailable (never another architecture).
+    const legacy = new Set(['HNMO.zip', 'HNMO-macos.zip', 'HNMO-linux.deb', 'HNMO-client.zip']);
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const name = String(input).split('/').pop() || '';
+      return new Response(null, { status: legacy.has(name) ? 200 : 404, headers: { 'content-length': '900' } });
+    }) as typeof fetch;
+    for (const [os, file] of [['', 'HNMO.zip'], ['windows', 'HNMO.zip'], ['nonsense', 'HNMO.zip'], ['linux', 'HNMO-linux.deb'], ['deb', 'HNMO-linux.deb'], ['macos', 'HNMO-macos.zip'], ['all', 'HNMO.zip']]) {
+      for (const method of ['GET', 'HEAD']) {
+        const res = await latestFn(new Request(`https://hub.example/download${os ? '?os=' + os : ''}`, { method }));
+        assert.equal(res.status, 302, `legacy ${os || 'default'} ${method}`);
+        assert.equal(res.headers.get('location'), `https://updates.example/releases/1.2.0/${file}`, `legacy ${os || 'default'}`);
+      }
+    }
+    for (const os of ['linux-tar', 'linux-arm64', 'linux-arm64-tar']) {
+      assert.equal((await latestFn(new Request(`https://hub.example/download?os=${os}`))).status, 503, `legacy ${os}: none, not x64`);
+    }
+    // A per-OS release answers 200 for its own names: they are used as they are.
+    globalThis.fetch = (async () => new Response(null, { status: 200, headers: { 'content-length': '900' } })) as typeof fetch;
+    for (const [os, file] of [['windows', 'HNMO-windows-x64.zip'], ['linux', 'HNMO-linux-x64.deb'], ['linux-arm64', 'HNMO-linux-arm64.deb']]) {
+      assert.equal((await latestFn(new Request(`https://hub.example/download?os=${os}`))).headers.get('location'), `https://updates.example/releases/1.2.0/${file}`, `per-OS ${os}`);
+    }
+    // Storage not answering (not a 404): keep the per-OS name rather than guess.
+    globalThis.fetch = (async () => new Response(null, { status: 503 })) as typeof fetch;
+    assert.equal((await latestFn(new Request('https://hub.example/download?os=windows'))).headers.get('location'), 'https://updates.example/releases/1.2.0/HNMO-windows-x64.zip', 'storage 503');
     // J8: the signed manifest and its signature, the same way (only when stored).
     assert.equal(latest.client_manifest_url, 'https://hub.example/download?os=client-manifest');
     assert.equal(latest.client_signature_url, 'https://hub.example/download?os=client-signature');
