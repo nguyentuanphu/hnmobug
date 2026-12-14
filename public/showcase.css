@@ -200,3 +200,17 @@ h3 { margin-bottom: .4rem; line-height: 1.3; }
   .download-grid { grid-template-columns: minmax(0, 1fr); }
 }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Panel features: the whole card opens the demo page (owner, 14 Dec 2026: no repeated "See it in the demo"). */
+.hosting-options a.demo-card { margin-top: 0; font-weight: 400; }
+.demo-card { position: relative; display: flex; flex-direction: column; gap: .35rem; padding: 1.2rem 2.6rem 1.2rem 1.2rem; border: 1px solid var(--line); border-radius: .55rem; background: var(--panel); color: var(--text); text-decoration: none; transition: border-color .15s, background .15s; }
+.demo-card h3 { margin: 0; font-weight: 700; }
+.demo-card p { margin: 0; color: var(--muted); }
+.demo-card:hover, .demo-card:focus-visible { border-color: #a68c5f; background: #1f211d; }
+.demo-card-go { position: absolute; top: 50%; right: 1rem; transform: translateY(-50%); color: var(--gold); font-size: 1.6rem; line-height: 1; }
+
+/* Phones: every row of action buttons stacks at one even width. */
+@media (max-width: 40rem) {
+  .actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; width: 100%; }
+  .actions .button { width: 100%; }
+}
