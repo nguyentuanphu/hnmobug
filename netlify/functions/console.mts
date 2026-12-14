@@ -17,7 +17,7 @@ import { releaseStorage } from '../lib/updates.mts';
 import { listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
 import { readReportSettings, saveReportSettings } from '../lib/report-settings.mts';
 import { readNotifySettings, saveNotifySettings } from '../lib/notify.mts';
-import { deletePushSubscription, listPushSubscriptions, savePushSubscription, sendPushToAll, vapidConfig } from '../lib/push.mts';
+import { deletePushSubscription, listPushSubscriptions, savePushSubscription, resolveVapid, sendPushToAll } from '../lib/push.mts';
 import { computeHubStats } from '../lib/stats.mts';
 import { amountText, bankSettings, cancelTransfer, listOrders, markTransferPaid, paymentStatus, providers, readCatalogue, saveBankSettings, saveCatalogue, savePayos, ShopError } from '../lib/shop.mts';
 import { licenceOrdersCsv, listLicenceOrders, parseLicenceOrderFilters } from '../lib/licence-orders.mts';
@@ -170,10 +170,10 @@ self.addEventListener('notificationclick', (event) => {
   if (req.method === 'GET' && action === 'reports') return json(await readReportSettings(store));
   if (req.method === 'GET' && action === 'stats') return json(await computeHubStats(store));
   if (req.method === 'GET' && action === 'push-status') {
-    const vapid = vapidConfig();
+    const vapid = await resolveVapid(store);
     return json({
-      configured: Boolean(vapid),
-      publicKey: vapid?.publicKey ?? '',
+      configured: true,
+      publicKey: vapid.publicKey,
       subscriptions: await listPushSubscriptions(store),
       settings: await readNotifySettings(store),
     });

@@ -4,7 +4,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { memoryStore } from './memory-store.mts';
 import { useStoreForTests, type HostRecord, type SetupRecord } from '../netlify/lib/hub.mts';
 import { cleanSource, readDownloadStats, recordDownloadSource } from '../netlify/lib/source.mts';
-import { deletePushSubscription, listPushSubscriptions, savePushSubscription, sendPushToAll, vapidConfig } from '../netlify/lib/push.mts';
+import { deletePushSubscription, listPushSubscriptions, resolveVapid, savePushSubscription, sendPushToAll, vapidConfig } from '../netlify/lib/push.mts';
 import { notifyCrashSpike, notifyIntegrityModified, notifyNewHost, notifySharedLicence, saveNotifySettings, sendDailyDigest } from '../netlify/lib/notify.mts';
 import { computeHubStats } from '../netlify/lib/stats.mts';
 import consoleFn from '../netlify/functions/console.mts';
@@ -47,12 +47,34 @@ test('subscription store saves, deduplicates by endpoint, rejects invalid, and d
   assert.equal((await listPushSubscriptions(store)).length, 0);
 });
 
-test('sendPushToAll skips cleanly when VAPID env vars are missing', async () => {
+test('without VAPID env vars the hub creates one key pair, keeps it, and still sends', async () => {
   const store = memoryStore();
   await savePushSubscription(store, makeSub(), 'Desktop', new Date());
   assert.equal(vapidConfig({}), null);
-  const res = await sendPushToAll(store, { title: 'Test', body: 'Body', url: '/c/slug/' }, undefined, {});
-  assert.deepEqual(res, { configured: false, sent: 0, removed: 0, failed: 0 });
+  const first = await resolveVapid(store, {});
+  assert.ok(vapidConfig({ VAPID_PUBLIC_KEY: first.publicKey, VAPID_PRIVATE_KEY: first.privateKey, VAPID_SUBJECT: first.subject }));
+  assert.equal(first.subject, 'https://hnmo.au');
+  const again = await resolveVapid(store, { URL: 'https://hnmo.au' });
+  assert.equal(again.publicKey, first.publicKey);
+  assert.equal(again.privateKey, first.privateKey);
+  const seen: string[] = [];
+  const res = await sendPushToAll(store, { title: 'Test', body: 'Body', url: '/c/slug/' }, async (_u, init) => {
+    seen.push(String((init.headers as Record<string, string>).Authorization));
+    return { status: 201, ok: true };
+  }, {});
+  assert.deepEqual(res, { configured: true, sent: 1, removed: 0, failed: 0 });
+  assert.ok(seen[0].endsWith(', k=' + first.publicKey));
+});
+
+test('valid VAPID env vars win over the stored pair; a broken stored pair is replaced', async () => {
+  const store = memoryStore();
+  const env = makeVapidEnv();
+  assert.equal((await resolveVapid(store, env)).publicKey, env.VAPID_PUBLIC_KEY);
+  assert.equal(await store.get('vapid/keys'), null);
+  await store.setJSON('vapid/keys', { publicKey: 'bad', privateKey: 'bad' });
+  const made = await resolveVapid(store, {});
+  assert.notEqual(made.publicKey, 'bad');
+  assert.equal((await resolveVapid(store, {})).publicKey, made.publicKey);
 });
 
 test('sendPushToAll encrypts payload, sends VAPID headers, and removes 404/410 subscriptions', async () => {
