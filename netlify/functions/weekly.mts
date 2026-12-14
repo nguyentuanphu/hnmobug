@@ -11,6 +11,7 @@ import { sydneyDay } from '../lib/day.mts';
 import { checkAutoErrorKey } from '../lib/shop.mts';
 import { cleanFolder, folderEntitlement, noteFolder, readLimits } from '../lib/limits.mts';
 import { clientIp, countOnce, hub, ipHash, json, licenceKeys, noteCloneSighting, noteLicenceUse, withdrawIfShared, type HostRecord, type LicenceRecord } from '../lib/hub.mts';
+import { notifyCrashSpike, notifyIntegrityModified, notifySharedLicence } from '../lib/notify.mts';
 
 const DAY = 24 * 3600 * 1000;
 
@@ -80,8 +81,10 @@ export default async (req: Request, context: { ip?: string }) => {
   const keys = await licenceKeys(store);
   const licence = checkLicence(body.licence ?? null, today, keys);
   const issued = licence.valid && licence.id ? (await store.get(`licences/${licence.id}`, { type: 'json' })) as LicenceRecord | null : null;
+  const wasRevoked = Boolean(issued?.revoked);
   const computers = issued ? await noteLicenceUse(store, issued.id, machine, legacy && legacy !== machine ? legacy : null, now) : [];
   const revoked = issued ? await withdrawIfShared(store, issued, computers, now) : false;
+  const newlyWithdrawn = Boolean(issued && revoked && !wasRevoked);
   if (licence.valid && licence.id) {
     await noteCloneSighting(store, licence.id, {
       machine,
@@ -94,6 +97,11 @@ export default async (req: Request, context: { ip?: string }) => {
   const entitlement = folderEntitlement(licence, issued, machine, legacy, today, keys, revoked);
   await noteFolder(store, { machine, folder, legacyFolder, ip, ...entitlement }, now);
   const { bugs, ...latest } = weekly;
+  const prevLatestUptime = previous?.latest.uptimeHours ?? 0;
+  const prevTotalUptime = previous ? (previous.totalUptimeHours ?? prevLatestUptime) : 0;
+  const uptimeDelta = previous
+    ? (latest.uptimeHours >= prevLatestUptime ? latest.uptimeHours - prevLatestUptime : latest.uptimeHours)
+    : latest.uptimeHours;
   const record: HostRecord = {
     machine,
     firstSeen: previous?.firstSeen ?? now.toISOString(),
@@ -104,8 +112,19 @@ export default async (req: Request, context: { ip?: string }) => {
     licenceProblem: licence.valid ? (revoked ? 'withdrawn' : null) : (licence.reason === 'none' ? null : licence.reason),
     latest,
     bugsSent: (previous?.bugsSent ?? 0) + bugs.length,
+    totalUptimeHours: prevTotalUptime + uptimeDelta,
     weeks: [...(previous?.weeks ?? []), { at: now.toISOString(), peak: latest.players.peak, crashes: latest.health.crashes, errors: latest.health.errors, online: latest.players.online }].slice(-12),
   };
+  const previousCrashes = previous?.latest.health.crashes ?? 0;
+  if (!record.latest.test) {
+    try {
+      await notifyIntegrityModified(store, record);
+      await notifySharedLicence(store, machine, record.latest.game.name, computers.length, newlyWithdrawn);
+      await notifyCrashSpike(store, record, previousCrashes);
+    } catch {
+      // Push failure never blocks weekly reporting.
+    }
+  }
   const autoAccepted = new Set<string>();
   for (const entry of automatic) {
     const auto = cleanAutoError(entry);

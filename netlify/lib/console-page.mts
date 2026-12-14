@@ -10,7 +10,8 @@ export function notFoundPage(): string {
 export function consolePage(base: string): string {
   return `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex"><title>HNMO console</title>
+<meta name="robots" content="noindex"><meta name="theme-color" content="#111411"><meta name="apple-mobile-web-app-capable" content="yes"><title>HNMO console</title>
+<link rel="manifest" href="${base}/manifest.webmanifest"><link rel="apple-touch-icon" href="${base}/icon.svg">
 <link rel="stylesheet" href="/console.css"></head>
 <body>
 <header class="topbar">
@@ -75,7 +76,8 @@ const T = {
     open:'waiting', issued:'issued', declined:'declined', withdrawn:'withdrawn', copy:'Copy file', copied:'Copied', pending:'reports wait for the daily filing as issues', openIssues:'Open the issues',
     makeKey:'Make the licence key', keyMade:'Licence key made', keyHint:'Give this public key to Claude to put into HNMO (licence-pub.pem), once:', relKeyTitle:'Release signing key', relKeyHint:'Signs every HNMO release (the integrity list and the update manifest). It is made here and never leaves the hub: the package workflow asks the hub to sign. Give the public key and its id to Claude to put into HNMO, once:', makeRelKey:'Make the release key', relKeyMade:'Release key made', relKeyId:'Key id', replaceRelKey:'Replace the release key', replaceRelKeyAsk:'Replace the release key? HNMO builds that know only the old key will not trust releases signed with the new one.', relSigns:'Last signatures', noRelSigns:'Nothing signed yet.', devices:'Trusted browsers', forget:'Remove', thisOne:'this browser', saved:'Done.', grace:'over the limit since', uptime:'Up', os:'System', integrity:{ok:'unchanged', modified:'MODIFIED', unsigned:'unsigned build', unknown:'unknown'},
     host:'Host', system:'System', game:'Game', place:'IP and country', autoWithdrawn:'withdrawn by itself', computers:'Computers seen', cloneFlagged:'clone flagged (passive)', manyOk:'more computers allowed', sentTimes:'times sent', oldId:'old id',
-    noMuName:'(unnamed server)', noHost:'host not filled in', markTest:'It is a test machine', markReal:'It is a real host', allTest:'Mark every real host here as a test machine', allTestAsk:'Mark all these as your test machines?', details:'Details', firstSetup:'First setup', noReport:'no weekly report yet', latestTitle:'Newest HNMO release', latestHint:'The version HNMO servers are offered (their admin panel shows it with an Update button). Build it first: the package workflow uploads each version to the update storage. Empty version: none offered. The download link may stay empty (the version’s HNMO.zip on the update storage).', latestTag:'Version (1.0.0)', latestHeld:'Held by you: the package workflow cannot publish a release until you resume it. The highest version offered so far is ', latestResume:'Resume automatic publishing', latestResumed:'Resumed.', latestHeldSaved:'Saved. Automatic publishing is held until you resume it.', latestUrl:'Download link of the whole folder (optional)', latestNotes:'Notes', save:'Save', machineId:'Machine id', plugins:'plug-ins', reportsSent:'bug reports', none2:'No test machines.' },
+    noMuName:'(unnamed server)', noHost:'host not filled in', markTest:'It is a test machine', markReal:'It is a real host', allTest:'Mark every real host here as a test machine', allTestAsk:'Mark all these as your test machines?', details:'Details', firstSetup:'First setup', noReport:'no weekly report yet', latestTitle:'Newest HNMO release', latestHint:'The version HNMO servers are offered (their admin panel shows it with an Update button). Build it first: the package workflow uploads each version to the update storage. Empty version: none offered. The download link may stay empty (the version’s HNMO.zip on the update storage).', latestTag:'Version (1.0.0)', latestHeld:'Held by you: the package workflow cannot publish a release until you resume it. The highest version offered so far is ', latestResume:'Resume automatic publishing', latestResumed:'Resumed.', latestHeldSaved:'Saved. Automatic publishing is held until you resume it.', latestUrl:'Download link of the whole folder (optional)', latestNotes:'Notes', save:'Save', machineId:'Machine id', plugins:'plug-ins', reportsSent:'bug reports', none2:'No test machines.',
+    stats:'Statistics', notifications:'Notifications', turnOnPush:'Turn on notifications', sendTestPush:'Send test notification', pushOff:'Push keys (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) are not set on the site.', pushReady:'Push notifications ready.', pushNeedHttps:'Push requires HTTPS and a supported browser.', pushIosHint:'iPhone / iPad: requires iOS 16.4+ and adding this console to your Home Screen from Safari.', pushDevices:'Notification devices', pushNone:'No notification devices yet.', crashThreshold:'Crash spike alert threshold (weekly crashes)', statsActive:'Active hosts', statsSilent:'Silent (14+ days)', statsPeak:'Highest player peak', statsUptime:'Total uptime (hours)', statsCountries:'By country', statsOs:'By OS', statsVersions:'By version', statsSources:'Host sources', statsNewWeek:'New hosts per week', statsDownloads:'Downloads by source', statsHosts:'Host runtimes', statsRunDays:'days' },
   vi: { console:'Quản lý HNMO', pendingRequests:'Yêu cầu giấy phép đang chờ', pendingReports:'Báo lỗi đang chờ', menu:'Các mục', trustHint:'Mỗi lần đăng nhập, trình duyệt được tin cậy thêm 365 ngày. Xóa một trình duyệt để hủy tin cậy và đăng xuất trình duyệt đó.', active:'Đang hoạt động', expired:'Đã hết hạn', unbound:'Bất kỳ máy nào', noExpiry:'Không hết hạn', setupTitle:'Lần đầu: đặt cách đăng nhập', setupHint:'Dán khoá hub (HUB_KEY trong cài đặt site) để chứng minh là anh, rồi chọn mật khẩu khu quản lý. Chỉ hỏi một lần.', hubKey:'Khoá hub (HUB_KEY)', newPassword:'Mật khẩu mới (12 ký tự trở lên)', again:'Nhập lại mật khẩu', setupSave:'Lưu', differ:'Hai mật khẩu khác nhau hoặc ngắn hơn 12 ký tự.', appTitle:'Thêm khu quản lý vào app xác thực', appHint:'Trong Google Authenticator hoặc Microsoft Authenticator: thêm tài khoản, chọn "Nhập khoá thiết lập", đặt tên HNMO console, gõ khoá bên dưới (theo thời gian). Rồi gõ mã 6 số app hiện ra.', appKey:'Khoá:', appLink:'hoặc mở link này trên điện thoại', password:'Mật khẩu', code:'Mã 6 số từ app xác thực (trình duyệt mới)', signIn:'Đăng nhập', wrong:'Sai mật khẩu hoặc mã.', wait:'Thử quá nhiều lần; đợi một giờ.', signOut:'Đăng xuất',
     kindPlan:'Gói', kindAddon:'Mua thêm', kindTrial:'Dùng thử miễn phí', bMonth:'Theo tháng', bYear:'Theo năm', bLifetime:'Mua một lần, vĩnh viễn', bOnce:'Mua một lần', aPlayers:'Thêm người chơi', aUpgrade:'Nâng lên gói khác', aMove:'Chuyển sang máy khác', aSecond:'Máy thứ hai', pkgId:'Mã (chữ, số, gạch ngang)', pkgKind:'Loại', pkgName:'Tên', pkgDesc:'Mô tả', pkgPlayers:'Người chơi cùng lúc', pkgBilling:'Cách trả tiền', pkgOrder:'Thứ tự (nhỏ trước)', seasonsLabel:'Season:', 'season-s6':'Season 6.3', 'season-s9':'Season 9', 'season-arena':'Arena', pkgActive:'Đang bán', pkgHighlight:'Nổi bật', addonKind:'Mua thêm để', addPlayers:'Số người chơi thêm', upgradeTo:'Nâng lên gói', priceVnd:'VND (số đồng)', priceAud:'AUD (đô la, vd 19.90)', priceUsd:'USD (đô la, vd 12.50)', addPackage:'Thêm gói', removePackage:'Xoá gói này', removePackageAsk:'Xoá gói này? Gói sẽ mất khi anh bấm Lưu.', stripeLive:'Thanh toán thẻ: sẵn sàng (đã có khoá thật).', stripeTest:'Thanh toán thẻ: đang dùng khoá thử (không mất tiền thật).', stripeOff:'Thanh toán thẻ: chưa có khoá Stripe (đặt STRIPE_SECRET_KEY và STRIPE_WEBHOOK_SECRET trong cài đặt site rồi deploy).', webhookIs:'Địa chỉ webhook:', stripeMin:'Stripe không nhận thanh toán thẻ dưới khoảng 0,50 AUD hoặc USD, nên thử bằng tiền thật không thể chỉ 1-2 cent.', payosOn:'Đã lưu khoá PayOS', payosOff:'PayOS: chưa có khoá, nút PayOS đang ẩn', payosSite:'Khoá PayOS đang đặt trong cài đặt site', payosHint:'Dán ba khoá từ kênh PayOS của anh (Client ID, API Key, Checksum Key) rồi lưu. Khoá được lưu mã hoá và không hiện lại. Điền địa chỉ webhook bên dưới vào PayOS.', invalidPayos:'Không lưu được khoá PayOS. Kiểm tra lại ba giá trị.', pickBank:'Chọn ngân hàng',
     pkgIdAuto:'(tự đặt theo tên nếu để trống)', aFolders:'Thêm folder server', addFolders:'Số folder thêm', playersShort:'người chơi', daysShort:'ngày', stFree:'Miễn phí', stOff:'Tắt', stOn:'Đang bán', stNoPrice:'Chưa có giá', newPackage:'Gói mới', pricesTitle:'Giá', pricesHint:'Điền giá ở tiền tệ nào cũng được; để trống là không bán bằng tiền tệ đó. Stripe nhận thẻ từ khoảng 0,50 AUD hoặc USD. VND dành cho chuyển khoản (PayOS, VietQR).', advanced:'Nâng cao (mã, thứ tự)', copyPackage:'Nhân bản', statsLine:'{on} đang bán · {none} chưa có giá · {off} đang tắt', previewTitle:'Người mua thấy gì', previewHint:'Trang License của mọi server hiện đúng danh sách này sau khi anh bấm Lưu.', previewPlans:'Gói', previewExtras:'Mua thêm', previewNone:'Chưa gói nào được bán: hãy đặt giá cho một gói.', unsaved:'Có thay đổi chưa lưu', 'tpl-month':'Gói theo tháng', 'tpl-year':'Gói theo năm', 'tpl-lifetime':'Gói vĩnh viễn', 'tpl-players':'Thêm người chơi', 'tpl-folders':'Thêm folder server', 'tpl-second':'Máy thứ hai', 'tpl-upgrade':'Nâng cấp gói', 'tpl-move':'Chuyển sang máy khác', createFromTemplate:'Tạo', newPackageTitle:'Tạo gói mới từ mẫu:', ready:'sẵn sàng', notReady:'chưa cài', paymentTitle:'Cách thanh toán', limitsTitle:'Một folder mỗi máy', limitsHint:'Một licence chạy một folder server trên một máy; gói Thêm folder cho phép nhiều hơn. Các máy miễn phí cùng một địa chỉ công cộng cũng bị cắm cờ.', limitsTurnOn:'Bật', limitsTurnOff:'Tắt', limitsOn:'đang bật', limitsOff:'đang tắt', limitsOnNote:'Bật: server giữ một chỗ cho mỗi folder trên máy của nó; folder thứ hai không có người chơi cho tới khi có chỗ trống.', limitsOffNote:'Tắt khi đang test: ai cũng chạy bao nhiêu folder tùy ý. Hub vẫn ghi nhận và cắm cờ.', flagsTitle:'Cờ (để anh xem xét, không có gì bị chặn tự động)', flagFolders:'Máy {machine} chạy {count} folder, được phép {allowed}', flagAddress:'{count} máy miễn phí dùng chung địa chỉ công cộng {code}', flagAside:'Bỏ qua', noFlags:'Không có cờ.', reportsTitle:'Server gửi gì và khi nào', reportsHint:'Server tự gửi các báo lỗi mà host đã chuyển tiếp, và một báo cáo hằng tuần. Mỗi câu trả lời của hub báo cho server các con số này.', bugHours:'Số giờ giữa hai lần gửi báo lỗi (mỗi folder server)', bugsPerDay:'Số báo lỗi mỗi ngày (mỗi máy)', weeklyMinDays:'Số ngày giữa hai báo cáo tuần (mỗi folder server)', reportsBad:'Dùng số nguyên: giờ 1–168, báo lỗi 1–200, ngày 1–30.',
@@ -91,7 +93,8 @@ const T = {
     open:'đang chờ', issued:'đã cấp', declined:'đã từ chối', withdrawn:'đã thu hồi', copy:'Copy file', copied:'Đã copy', pending:'báo lỗi chờ được chuyển thành issue mỗi ngày', openIssues:'Mở danh sách issue',
     makeKey:'Tạo khóa giấy phép', keyMade:'Đã có khóa giấy phép', keyHint:'Đưa public key này cho Claude để đặt vào HNMO (licence-pub.pem), một lần:', relKeyTitle:'Khóa ký bản phát hành', relKeyHint:'Ký mọi bản HNMO (danh sách toàn vẹn và manifest cập nhật). Khóa được tạo ở đây và không bao giờ rời hub: workflow đóng gói nhờ hub ký. Đưa public key và mã khóa này cho Claude để đặt vào HNMO, một lần:', makeRelKey:'Tạo khóa ký bản phát hành', relKeyMade:'Đã có khóa ký bản phát hành', relKeyId:'Mã khóa', replaceRelKey:'Thay khóa ký bản phát hành', replaceRelKeyAsk:'Thay khóa ký bản phát hành? Các bản HNMO chỉ biết khóa cũ sẽ không tin các bản được ký bằng khóa mới.', relSigns:'Các lần ký gần nhất', noRelSigns:'Chưa ký lần nào.', devices:'Trình duyệt tin cậy', forget:'Xóa', thisOne:'trình duyệt này', saved:'Xong.', grace:'vượt giới hạn từ', uptime:'Chạy', os:'Hệ điều hành', integrity:{ok:'nguyên vẹn', modified:'BỊ SỬA', unsigned:'bản chưa ký', unknown:'chưa rõ'},
     host:'Chủ server', system:'Hệ thống', game:'Game', place:'IP và quốc gia', autoWithdrawn:'tự thu hồi', computers:'Các máy đã thấy', cloneFlagged:'nghi nhân bản (chỉ gắn cờ)', manyOk:'cho phép nhiều máy', sentTimes:'lần gửi', oldId:'mã cũ',
-    noMuName:'(server chưa có tên)', noHost:'chưa điền chủ server', markTest:'Đây là máy test', markReal:'Đây là máy thật', allTest:'Đánh dấu tất cả máy ở đây là máy test', allTestAsk:'Đánh dấu tất cả những máy này là máy test của anh?', details:'Chi tiết', firstSetup:'Cài đặt lần đầu', noReport:'chưa có báo cáo tuần', latestTitle:'Bản HNMO mới nhất', latestHint:'Phiên bản được đưa cho các server HNMO (admin panel của họ hiện kèm nút Cập nhật). Build trước: workflow đóng gói tự đưa mỗi phiên bản lên kho cập nhật. Để trống phiên bản: không đưa bản nào. Link tải có thể để trống (dùng HNMO.zip của phiên bản đó trên kho cập nhật).', latestTag:'Phiên bản (1.0.0)', latestHeld:'Đang giữ theo ý anh: workflow đóng gói không thể đưa bản mới lên cho tới khi anh bật lại. Phiên bản cao nhất từng được đưa là ', latestResume:'Bật lại tự đăng bản mới', latestResumed:'Đã bật lại.', latestHeldSaved:'Đã lưu. Tự đăng bản mới đang bị giữ cho tới khi anh bật lại.', latestUrl:'Link tải trọn bộ (không bắt buộc)', latestNotes:'Ghi chú', save:'Lưu', machineId:'Mã máy', plugins:'plug-in', reportsSent:'báo lỗi', none2:'Không có máy test.' },
+    noMuName:'(server chưa có tên)', noHost:'chưa điền chủ server', markTest:'Đây là máy test', markReal:'Đây là máy thật', allTest:'Đánh dấu tất cả máy ở đây là máy test', allTestAsk:'Đánh dấu tất cả những máy này là máy test của anh?', details:'Chi tiết', firstSetup:'Cài đặt lần đầu', noReport:'chưa có báo cáo tuần', latestTitle:'Bản HNMO mới nhất', latestHint:'Phiên bản được đưa cho các server HNMO (admin panel của họ hiện kèm nút Cập nhật). Build trước: workflow đóng gói tự đưa mỗi phiên bản lên kho cập nhật. Để trống phiên bản: không đưa bản nào. Link tải có thể để trống (dùng HNMO.zip của phiên bản đó trên kho cập nhật).', latestTag:'Phiên bản (1.0.0)', latestHeld:'Đang giữ theo ý anh: workflow đóng gói không thể đưa bản mới lên cho tới khi anh bật lại. Phiên bản cao nhất từng được đưa là ', latestResume:'Bật lại tự đăng bản mới', latestResumed:'Đã bật lại.', latestHeldSaved:'Đã lưu. Tự đăng bản mới đang bị giữ cho tới khi anh bật lại.', latestUrl:'Link tải trọn bộ (không bắt buộc)', latestNotes:'Ghi chú', save:'Lưu', machineId:'Mã máy', plugins:'plug-in', reportsSent:'báo lỗi', none2:'Không có máy test.',
+    stats:'Thống kê', notifications:'Thông báo', turnOnPush:'Bật thông báo', sendTestPush:'Gửi thông báo thử', pushOff:'Chưa đặt khoá push (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) trên site.', pushReady:'Thông báo đẩy sẵn sàng.', pushNeedHttps:'Thông báo đẩy cần HTTPS và trình duyệt hỗ trợ.', pushIosHint:'iPhone / iPad: cần iOS 16.4+ và thêm trang quản lý này vào Màn hình chính từ Safari.', pushDevices:'Thiết bị nhận thông báo', pushNone:'Chưa có thiết bị nào.', crashThreshold:'Ngưỡng cảnh báo sập tuần (số lần sập)', statsActive:'Máy đang chạy', statsSilent:'Im lặng (14+ ngày)', statsPeak:'Người chơi cao nhất', statsUptime:'Tổng giờ chạy', statsCountries:'Theo quốc gia', statsOs:'Theo hệ điều hành', statsVersions:'Theo phiên bản', statsSources:'Nguồn biết đến', statsNewWeek:'Máy mới theo tuần', statsDownloads:'Lượt tải theo nguồn', statsHosts:'Thời gian chạy từng máy', statsRunDays:'ngày' },
 };
 let lang = (() => { try { return localStorage.getItem('hnmo-console-lang') === 'en' ? 'en' : 'vi'; } catch { return 'vi'; } })();
 const t = (k) => T[lang][k] ?? T.en[k] ?? k;
@@ -148,7 +151,7 @@ menu.addEventListener('click', () => {
   menu.setAttribute('aria-expanded', String(menu.getAttribute('aria-expanded') !== 'true'));
 });
 const tabButtons = new Map();
-for (const id of ['real', 'test', 'requests', 'licences', 'commerce', 'bugs', 'security']) {
+for (const id of ['real', 'test', 'stats', 'requests', 'licences', 'commerce', 'bugs', 'security']) {
   const button = el('button', { type:'button', on:{ click:() => goTo(id) } });
   tabButtons.set(id, button);
   tabs.append(button);
@@ -616,7 +619,71 @@ const VIEWS = {
       el('label', {}, el('span', { class:'muted', text: t('latestNotes') }), notesInput),
       el('div', { class:'row', style:'margin-top:8px' }, el('button', { class:'primary', type:'submit', text: t('save') }), latestResult));
     latestCard.addEventListener('submit', async (e) => { e.preventDefault(); try { const saved = await api('latest', { tag: tagInput.value, url: urlInput.value, notes: notesInput.value }); latestResult.textContent = saved.held ? t('latestHeldSaved') : t('saved'); await load(); } catch (err) { latestResult.textContent = String(err.message || err); } });
-    wrap.append(keyCard, relCard, latestCard, devices);
+    const pushCard = el('div', { class:'card' }, el('h2', { text: t('notifications') }), el('p', { class:'muted', text: t('pushIosHint') }));
+    const pushBody = el('div', {}, el('p', { class:'muted', text: '…' }));
+    pushCard.append(pushBody);
+    const b64ToU8 = (b64) => { const p = '='.repeat((4 - b64.length % 4) % 4); const raw = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, (c) => c.charCodeAt(0)); };
+    const loadPush = async () => {
+      try {
+        const ps = await api('push-status');
+        const msg = el('span', { class:'muted', role:'status' });
+        const threshold = el('input', { type:'number', min:'1', max:'10000', value: String(ps.settings?.crashThreshold ?? 5) });
+        const saveThresh = el('button', { type:'button', text: t('save'), on:{ click: async () => { try { await api('notify-settings', { crashThreshold: Number(threshold.value) }); msg.textContent = t('saved'); } catch (e) { msg.textContent = String(e.message || e); } } } });
+        const enableBtn = el('button', { type:'button', class:'primary', text: t('turnOnPush'), on:{ click: async () => {
+          if (!ps.configured) { msg.textContent = t('pushOff'); return; }
+          if (!('serviceWorker' in navigator) || !('PushManager' in window)) { msg.textContent = t('pushNeedHttps'); return; }
+          try {
+            const perm = await Notification.requestPermission();
+            if (perm !== 'granted') { msg.textContent = perm; return; }
+            const reg = await navigator.serviceWorker.register(BASE + '/sw.js', { scope: BASE + '/' });
+            await navigator.serviceWorker.ready;
+            const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(ps.publicKey) });
+            await api('push-subscribe', { subscription: sub.toJSON(), label: navigator.userAgent.slice(0, 80) });
+            msg.textContent = t('saved');
+            await loadPush();
+          } catch (e) { msg.textContent = String(e.message || e); }
+        } } });
+        const testBtn = el('button', { type:'button', text: t('sendTestPush'), on:{ click: async () => {
+          try { const r = await api('push-test', {}); msg.textContent = r.configured ? ('sent: ' + r.sent + ', removed: ' + r.removed) : t('pushOff'); await loadPush(); } catch (e) { msg.textContent = String(e.message || e); }
+        } } });
+        const subList = el('div');
+        if (!ps.subscriptions?.length) subList.append(el('p', { class:'muted', text: t('pushNone') }));
+        else for (const s of ps.subscriptions) subList.append(el('div', { class:'row' }, el('span', { text: s.label + ' · ' + when(s.addedAt) }), el('button', { type:'button', text: t('forget'), on:{ click: async () => { await api('push-unsubscribe', { id: s.id }); await loadPush(); } } })));
+        pushBody.replaceChildren(
+          el('p', { class: ps.configured ? 'ok' : 'warn', text: ps.configured ? t('pushReady') : t('pushOff') }),
+          el('div', { class:'row', style:'margin-bottom:8px' }, enableBtn, testBtn, msg),
+          el('label', {}, el('span', { class:'muted', text: t('crashThreshold') }), threshold),
+          el('div', { class:'row', style:'margin:6px 0 12px' }, saveThresh),
+          el('h3', { text: t('pushDevices') }), subList
+        );
+      } catch (e) { pushBody.replaceChildren(el('p', { class:'bad', text: String(e.message || e) })); }
+    };
+    loadPush();
+    wrap.append(keyCard, relCard, latestCard, pushCard, devices);
+    return wrap;
+  },
+  stats() {
+    const wrap = el('div', {}, el('p', { class:'muted', text: '…' }));
+    const mapCard = (titleKey, obj) => {
+      const entries = Object.entries(obj || {}).sort((a, b) => b[1] - a[1]);
+      return el('div', { class:'card' }, el('h3', { text: t(titleKey) }),
+        ...(entries.length ? entries.map(([k, v]) => el('div', { class:'row' }, el('span', { text: k }), el('strong', { text: String(v) }))) : [el('p', { class:'muted', text: t('none') })]));
+    };
+    api('stats').then((s) => {
+      const summary = el('div', { class:'card stats' },
+        stat('statsActive', String(s.activeHosts)),
+        stat('statsSilent', String(s.silentHosts), s.silentHosts ? 'warn' : ''),
+        stat('statsPeak', String(s.highestPeak)),
+        stat('statsUptime', String(s.totalUptimeHours)));
+      const dlCard = el('div', { class:'card' }, el('h3', { text: t('statsDownloads') }),
+        el('p', { text: Object.entries(s.downloads?.total || {}).map(([k, v]) => k + ': ' + v).join(' · ') || t('none') }),
+        ...(s.downloads?.byDay || []).slice(0, 14).map((d) => el('div', { class:'muted', text: d.day + ': ' + Object.entries(d.counts).filter(([, v]) => v > 0).map(([k, v]) => k + '=' + v).join(', ') })));
+      const weekCard = el('div', { class:'card' }, el('h3', { text: t('statsNewWeek') }),
+        ...(s.newPerWeek?.length ? s.newPerWeek.map((w) => el('div', { class:'row' }, el('span', { text: w.week }), el('strong', { text: String(w.count) }))) : [el('p', { class:'muted', text: t('none') })]));
+      const hostsCard = el('div', { class:'card' }, el('h3', { text: t('statsHosts') }),
+        ...(s.hosts?.length ? s.hosts.map((h) => el('div', { class:'muted', text: h.gameName + ' · ' + h.country + ' · ' + h.os + ' · v' + h.version + ' · ' + h.runDays + ' ' + t('statsRunDays') + ' (' + h.uptimeHours + 'h, peak ' + h.peakPlayers + ')' + (h.silent ? ' [silent]' : '') })) : [el('p', { class:'muted', text: t('none') })]));
+      wrap.replaceChildren(summary, mapCard('statsCountries', s.byCountry), mapCard('statsOs', s.byOs), mapCard('statsVersions', s.byVersion), mapCard('statsSources', s.bySource), weekCard, dlCard, hostsCard);
+    }).catch((e) => wrap.replaceChildren(el('p', { class:'bad', text: String(e.message || e) })));
     return wrap;
   },
 };
@@ -674,7 +741,7 @@ function machineCard(m) {
   const hostName = (latest && latest.host && latest.host.name) || (s && s.host.name) || '';
   const contact = (latest && latest.host && latest.host.contact) || (s && s.host.contact) || '';
   const licence = h && h.licensee ? h.licensee + (h.licenceExpires ? ' → ' + h.licenceExpires : '') : (s && s.licensee) || t('free');
-  const card = el('div', { class:'card host' });
+  const card = el('div', { class:'card host', 'data-machine': m.machine });
   card.append(el('div', { class:'host-head' },
     el('div', {}, el('h3', { class:'host-name', text: muName || t('noMuName') }),
       el('div', { class: hostName ? '' : 'warn', text: hostName ? '👤 ' + hostName + (contact ? ' · ' + contact : '') : t('noHost') })),
@@ -777,9 +844,24 @@ document.getElementById('setup-done').addEventListener('submit', async (e) => {
   } catch { error.textContent = t('wrong'); }
 });
 labels();
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register(BASE + '/sw.js', { scope: BASE + '/' }).catch(() => {});
+}
+function applyHash() {
+  const h = location.hash || '';
+  if (h === '#stats') { if (state) goTo('stats'); else tab = 'stats'; return; }
+  if (h.startsWith('#host=') && state) {
+    const target = decodeURIComponent(h.slice(6));
+    const isTest = machines(true).some((m) => m.machine === target);
+    goTo(isTest ? 'test' : 'real');
+    const card = view.querySelector('[data-machine="' + CSS.escape(target) + '"]');
+    if (card) { const d = card.querySelector('details'); if (d) d.open = true; card.scrollIntoView({ block:'center' }); }
+  }
+}
+window.addEventListener('hashchange', applyHash);
 fetch(BASE + '/api/status', { credentials: 'same-origin' }).then((r) => r.json()).then((s) => {
   if (!s.configured) { showSetup(); return; }
-  load().catch(() => showLogin());
+  load().then(applyHash).catch(() => showLogin());
   // New requests, reports and servers show up when the tab is opened again after a while (a refresh asks the hub for
   // everything, so there is no timer), or when the Refresh button is pressed; never while a form has unsaved typing.
   document.getElementById('view').addEventListener('input', () => { editing = true; });
