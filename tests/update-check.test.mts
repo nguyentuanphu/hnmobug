@@ -578,3 +578,65 @@ test('update-check keeps /api/update-file as the download base only when no stor
     else process.env.UPDATES_URL = prev;
   }
 });
+
+test('target: update-check serves manifest-<target>.json with target-scoped token and falls back to manifest.json when absent', async (t) => {
+  const store = memoryStore();
+  useStoreForTests(store);
+  const prevUpdates = process.env.UPDATES_URL;
+  process.env.UPDATES_URL = 'https://cdn.example/hnmo';
+  const prevFetch = globalThis.fetch;
+  t.after(() => {
+    useStoreForTests(null);
+    globalThis.fetch = prevFetch;
+    if (prevUpdates === undefined) delete process.env.UPDATES_URL;
+    else process.env.UPDATES_URL = prevUpdates;
+  });
+
+  const { privateKey } = generateKeyPairSync('ed25519');
+  const winManifest = JSON.stringify({
+    version: '1.0.7',
+    files: [{ path: 'server/win-only.dll', sha256: 'b'.repeat(64), size: 100 }],
+  });
+  const winBytes = Buffer.from(winManifest, 'utf8');
+  const winSig = Buffer.from(JSON.stringify({
+    schemaVersion: 1,
+    algorithm: 'Ed25519',
+    keyId: 'k1',
+    signature: edSign(null, Buffer.concat([Buffer.from('HNMO-MANIFEST-V1\n'), winBytes]), privateKey).toString('base64'),
+  }));
+  const macManifest = JSON.stringify({
+    version: '1.0.7',
+    files: [{ path: 'server/mac-only.dylib', sha256: 'c'.repeat(64), size: 100 }],
+  });
+
+  globalThis.fetch = (async (url: string) => {
+    if (url.endsWith('/releases/1.0.7/manifest-win-x64.json')) return new Response(winBytes, { status: 200 });
+    if (url.endsWith('/releases/1.0.7/manifest-win-x64.json.sig')) return new Response(winSig, { status: 200 });
+    if (url.endsWith('/releases/1.0.7/manifest-macos.json')) return new Response(macManifest, { status: 200 });
+    if (url.endsWith('/releases/1.0.7/manifest.json')) return new Response(JSON.stringify({ version: '1.0.7', files: [{ path: 'server/common.dll', sha256: 'd'.repeat(64), size: 10 }] }), { status: 200 });
+    return new Response(null, { status: 404 });
+  }) as typeof fetch;
+
+  await store.setJSON('config/latest', { tag: '1.0.7', url: '', notes: 'Per-OS', published: '2026-12-14T00:00:00Z' });
+
+  const winRes = await updateCheckFn(post({ machineId: MACHINE, buildStamp: 'HNMO-test', target: 'win-x64' }), ctx);
+  assert.equal(winRes.status, 200);
+  const winBody = await winRes.json() as { files: { path: string }[]; token: string; signedManifest?: string; manifestSignature?: string };
+  assert.deepEqual(winBody.files.map((f) => f.path), ['server/win-only.dll']);
+  assert.ok(winBody.signedManifest && winBody.manifestSignature);
+
+  const claims = verifyUpdateToken<{ target?: string; exp: number }>(winBody.token);
+  assert.equal(claims?.target, 'win-x64');
+
+  // Target-scoped token permits win-only.dll and rejects mac-only.dylib.
+  const okFile = await handleUpdateFile(new Request(`https://hub.example/api/update-file?path=server/win-only.dll&token=${encodeURIComponent(winBody.token)}`, { method: 'GET' }), ctx);
+  assert.equal(okFile.status, 302);
+  const macFile = await handleUpdateFile(new Request(`https://hub.example/api/update-file?path=server/mac-only.dylib&token=${encodeURIComponent(winBody.token)}`, { method: 'GET' }), ctx);
+  assert.equal(macFile.status, 403);
+
+  // When manifest-linux-x64.json is 404, falls back to manifest.json.
+  const linuxRes = await updateCheckFn(post({ machineId: MACHINE, buildStamp: 'HNMO-test', target: 'linux-x64' }), ctx);
+  assert.equal(linuxRes.status, 200);
+  const linuxBody = await linuxRes.json() as { files: { path: string }[] };
+  assert.deepEqual(linuxBody.files.map((f) => f.path), ['server/common.dll']);
+});

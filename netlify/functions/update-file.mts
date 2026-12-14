@@ -12,6 +12,7 @@ interface UpdateTokenClaims {
   machineId: string;
   legacyMachineId?: string | null;
   buildStamp: string;
+  target?: string;
   version: string;
   exp: number;
 }
@@ -46,7 +47,7 @@ export async function handleUpdateFile(req: Request, _context: { ip?: string } =
     return json({ error: 'forbidden', reason: 'missing_path' }, 403);
   }
 
-  const manifestFiles = await resolveManifestFiles(store, claims.version);
+  const manifestFiles = await resolveManifestFiles(store, claims.version, null, typeof claims.target === 'string' ? claims.target : undefined);
   const entry = manifestFiles?.find((f) => f.path === requestedPath);
   if (!entry) {
     return json({ error: 'forbidden', reason: 'off_manifest' }, 403);
