@@ -74,6 +74,7 @@ const T = {
     lastSeen:'Last report', licence:'Licence', version:'Version', players:'Players (most at once / limit)', accounts:'Accounts / characters', health:'Crashes / errors this week', files:'Files', features:'Features',
     none:'None yet.', free:'free (10 players)', issue:'Issue a licence', decline:'Decline', revoke:'Withdraw', undo:'Give back', name:'Name', contact:'Contact', asked:'Players asked', note:'Note', machine:'Computer id', expires:'Last day (empty: none)', maxPlayers:'Players at once', bind:'Only this computer',
     open:'waiting', issued:'issued', declined:'declined', withdrawn:'withdrawn', copy:'Copy file', copied:'Copied', pending:'reports wait for the daily filing as issues', openIssues:'Open the issues',
+    showPublicKey:'Show public key', signsNewest:'newest', lastSeenAt:'last used', fullAgent:'Full browser details', thisDevice:'this browser',
     makeKey:'Make the licence key', keyMade:'Licence key made', keyHint:'Give this public key to Claude to put into HNMO (licence-pub.pem), once:', relKeyTitle:'Release signing key', relKeyHint:'Signs every HNMO release (the integrity list and the update manifest). It is made here and never leaves the hub: the package workflow asks the hub to sign. Give the public key and its id to Claude to put into HNMO, once:', makeRelKey:'Make the release key', relKeyMade:'Release key made', relKeyId:'Key id', replaceRelKey:'Replace the release key', replaceRelKeyAsk:'Replace the release key? HNMO builds that know only the old key will not trust releases signed with the new one.', relSigns:'Last signatures', noRelSigns:'Nothing signed yet.', devices:'Trusted browsers', forget:'Remove', thisOne:'this browser', saved:'Done.', grace:'over the limit since', uptime:'Up', os:'System', integrity:{ok:'unchanged', modified:'MODIFIED', unsigned:'unsigned build', unknown:'unknown'},
     host:'Host', system:'System', game:'Game', place:'IP and country', autoWithdrawn:'withdrawn by itself', computers:'Computers seen', cloneFlagged:'clone flagged (passive)', manyOk:'more computers allowed', sentTimes:'times sent', oldId:'old id',
     noMuName:'(unnamed server)', noHost:'host not filled in', markTest:'It is a test machine', markReal:'It is a real host', allTest:'Mark every real host here as a test machine', allTestAsk:'Mark all these as your test machines?', details:'Details', firstSetup:'First setup', noReport:'no weekly report yet', latestTitle:'Newest HNMO release', latestHint:'The version HNMO servers are offered (their admin panel shows it with an Update button). Build it first: the package workflow uploads each version to the update storage. Empty version: none offered. The download link may stay empty (the version’s HNMO.zip on the update storage).', latestTag:'Version (1.0.0)', latestHeld:'Held by you: the package workflow cannot publish a release until you resume it. The highest version offered so far is ', latestResume:'Resume automatic publishing', latestResumed:'Resumed.', latestHeldSaved:'Saved. Automatic publishing is held until you resume it.', latestUrl:'Download link of the whole folder (optional)', latestNotes:'Notes', save:'Save', machineId:'Machine id', plugins:'plug-ins', reportsSent:'bug reports', none2:'No test machines.',
@@ -91,6 +92,7 @@ const T = {
     lastSeen:'Báo cáo gần nhất', licence:'Giấy phép', version:'Phiên bản', players:'Người chơi (cao nhất / giới hạn)', accounts:'Tài khoản / nhân vật', health:'Sập / lỗi tuần này', files:'File', features:'Tính năng',
     none:'Chưa có.', free:'miễn phí (10 người)', issue:'Cấp giấy phép', decline:'Từ chối', revoke:'Thu hồi', undo:'Trả lại', name:'Tên', contact:'Liên lạc', asked:'Số người xin', note:'Ghi chú', machine:'Mã máy', expires:'Ngày cuối (trống: không hạn)', maxPlayers:'Số người cùng lúc', bind:'Chỉ máy này',
     open:'đang chờ', issued:'đã cấp', declined:'đã từ chối', withdrawn:'đã thu hồi', copy:'Copy file', copied:'Đã copy', pending:'báo lỗi chờ được chuyển thành issue mỗi ngày', openIssues:'Mở danh sách issue',
+    showPublicKey:'Xem khóa công khai', signsNewest:'mới nhất', lastSeenAt:'dùng lần cuối', fullAgent:'Chi tiết trình duyệt', thisDevice:'trình duyệt này',
     makeKey:'Tạo khóa giấy phép', keyMade:'Đã có khóa giấy phép', keyHint:'Đưa public key này cho Claude để đặt vào HNMO (licence-pub.pem), một lần:', relKeyTitle:'Khóa ký bản phát hành', relKeyHint:'Ký mọi bản HNMO (danh sách toàn vẹn và manifest cập nhật). Khóa được tạo ở đây và không bao giờ rời hub: workflow đóng gói nhờ hub ký. Đưa public key và mã khóa này cho Claude để đặt vào HNMO, một lần:', makeRelKey:'Tạo khóa ký bản phát hành', relKeyMade:'Đã có khóa ký bản phát hành', relKeyId:'Mã khóa', replaceRelKey:'Thay khóa ký bản phát hành', replaceRelKeyAsk:'Thay khóa ký bản phát hành? Các bản HNMO chỉ biết khóa cũ sẽ không tin các bản được ký bằng khóa mới.', relSigns:'Các lần ký gần nhất', noRelSigns:'Chưa ký lần nào.', devices:'Trình duyệt tin cậy', forget:'Xóa', thisOne:'trình duyệt này', saved:'Xong.', grace:'vượt giới hạn từ', uptime:'Chạy', os:'Hệ điều hành', integrity:{ok:'nguyên vẹn', modified:'BỊ SỬA', unsigned:'bản chưa ký', unknown:'chưa rõ'},
     host:'Chủ server', system:'Hệ thống', game:'Game', place:'IP và quốc gia', autoWithdrawn:'tự thu hồi', computers:'Các máy đã thấy', cloneFlagged:'nghi nhân bản (chỉ gắn cờ)', manyOk:'cho phép nhiều máy', sentTimes:'lần gửi', oldId:'mã cũ',
     noMuName:'(server chưa có tên)', noHost:'chưa điền chủ server', markTest:'Đây là máy test', markReal:'Đây là máy thật', allTest:'Đánh dấu tất cả máy ở đây là máy test', allTestAsk:'Đánh dấu tất cả những máy này là máy test của anh?', details:'Chi tiết', firstSetup:'Cài đặt lần đầu', noReport:'chưa có báo cáo tuần', latestTitle:'Bản HNMO mới nhất', latestHint:'Phiên bản được đưa cho các server HNMO (admin panel của họ hiện kèm nút Cập nhật). Build trước: workflow đóng gói tự đưa mỗi phiên bản lên kho cập nhật. Để trống phiên bản: không đưa bản nào. Link tải có thể để trống (dùng HNMO.zip của phiên bản đó trên kho cập nhật).', latestTag:'Phiên bản (1.0.0)', latestHeld:'Đang giữ theo ý anh: workflow đóng gói không thể đưa bản mới lên cho tới khi anh bật lại. Phiên bản cao nhất từng được đưa là ', latestResume:'Bật lại tự đăng bản mới', latestResumed:'Đã bật lại.', latestHeldSaved:'Đã lưu. Tự đăng bản mới đang bị giữ cho tới khi anh bật lại.', latestUrl:'Link tải trọn bộ (không bắt buộc)', latestNotes:'Ghi chú', save:'Lưu', machineId:'Mã máy', plugins:'plug-in', reportsSent:'báo lỗi', none2:'Không có máy test.',
@@ -101,6 +103,8 @@ const t = (k) => T[lang][k] ?? T.en[k] ?? k;
 let state = null, tab = 'real';
 const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'on') for (const [ev, fn] of Object.entries(v)) e.addEventListener(ev, fn); else if (k === 'text') e.textContent = v; else e.setAttribute(k, v); } for (const kid of kids) if (kid != null) e.append(kid); return e; };
 const when = (iso) => iso ? new Intl.DateTimeFormat(lang === 'vi' ? 'vi-VN' : 'en-AU', { timeZone:'Australia/Sydney', dateStyle:'medium', timeStyle:'short' }).format(new Date(iso)) : '';
+const shortAt = (iso) => { if (!iso) return ''; const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone:'Australia/Sydney', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false }).formatToParts(new Date(iso)).map((x) => [x.type, x.value])); return p.hour + ':' + p.minute + ' ' + p.day + '/' + p.month; };
+const uaName = (ua) => { ua = String(ua || ''); const has = (x) => ua.includes(x); const dev = has('iPhone') ? 'iPhone' : has('iPad') ? 'iPad' : has('Android') ? 'Android' : has('Windows') ? 'Windows' : (has('Mac OS X') || has('Macintosh')) ? 'Mac' : has('Linux') ? 'Linux' : '?'; const br = has('Edg/') ? 'Edge' : has('Firefox/') ? 'Firefox' : (has('CriOS') || has('Chrome/')) ? 'Chrome' : has('Safari/') ? 'Safari' : ''; return br ? dev + ' · ' + br : dev; };
 async function api(action, body) {
   const r = await fetch(BASE + '/api/' + action, body === undefined ? { credentials:'same-origin' } : { method:'POST', credentials:'same-origin', headers:{ 'Content-Type':'application/json', 'X-Console':'1' }, body:JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
@@ -598,15 +602,37 @@ const VIEWS = {
     const makeRel = async (replace) => { try { await api('make-release-key', replace ? { replace: true } : {}); await load(); } catch (err) { relResult.textContent = String(err.message || err); } };
     const relCard = el('div', { class:'card' }, el('h2', { text: t('relKeyTitle') }));
     if (relKey) relCard.append(el('p', { class:'ok', text: t('relKeyMade') + ' · ' + when(relKey.made) }), el('p', { class:'muted', text: t('relKeyHint') }),
-      el('p', { text: t('relKeyId') + ': ' + relKey.keyId }), el('pre', { text: relKey.publicPem }),
+      el('p', { text: t('relKeyId') + ': ' + relKey.keyId }), el('details', {}, el('summary', { text: t('showPublicKey') }), el('pre', { text: relKey.publicPem })),
       el('div', { class:'row' }, el('button', { type:'button', class:'danger', text: t('replaceRelKey'), on:{ click: () => { if (confirm(t('replaceRelKeyAsk'))) makeRel(true); } } }), relResult));
     else relCard.append(el('div', { class:'row' }, el('button', { type:'button', class:'primary', text: t('makeRelKey'), on:{ click: () => makeRel(false) } }), relResult));
-    relCard.append(el('h2', { text: t('relSigns') }));
+    // Signs grouped by minute, version and address (owner, 14 Dec 2026: short and expandable).
     const signs = state.releaseSigns || [];
-    if (!signs.length) relCard.append(el('p', { class:'muted', text: t('noRelSigns') }));
-    for (const n of signs) relCard.append(el('div', { class:'muted', text: when(n.at) + ' · ' + n.tag + ' · ' + n.kind + ' · ' + n.sha256.slice(0, 16) + '… · ' + n.ip }));
-    const devices = el('div', { class:'card' }, el('h2', { text: t('devices') }), el('p', { class:'muted', text:t('trustHint') }));
-    for (const d of state.devices) devices.append(el('div', { class:'row device' }, el('span', { text: when(d.added) + ' → ' + when(d.lastSeen) + (d.current ? ' (' + t('thisOne') + ')' : '') + ' · ' }), el('span', { class:'muted', text: d.name + ' ' }), el('button', { type:'button', class:'danger', text: t('forget'), on:{ click: async () => { await api('forget-device', { device: d.id }); await load(); } } })));
+    if (!signs.length) relCard.append(el('h2', { text: t('relSigns') }), el('p', { class:'muted', text: t('noRelSigns') }));
+    else {
+      const groups = [];
+      for (const n of signs) {
+        const key = shortAt(n.at) + '|' + n.tag + '|' + n.ip;
+        let g = groups[groups.length - 1];
+        if (!g || g.key !== key) { g = { key, at:n.at, tag:n.tag, ip:n.ip, kinds:{}, items:[] }; groups.push(g); }
+        g.kinds[n.kind] = (g.kinds[n.kind] || 0) + 1; g.items.push(n);
+      }
+      const kindText = (k) => Object.entries(k).map(([kind, c]) => kind + (c > 1 ? ' ×' + c : '')).join(', ');
+      const box = el('details', { class:'grp' }, el('summary', { class:'grp-head' }, el('strong', { text: t('relSigns') + ' (' + signs.length + ')' }), el('span', { class:'muted', text: t('signsNewest') + ': ' + shortAt(signs[0].at) + ' · ' + signs[0].tag })));
+      const list = el('div', { style:'padding:0 1rem .6rem' });
+      for (const g of groups) list.append(el('details', {}, el('summary', { text: shortAt(g.at) + ' · ' + g.tag + ' · ' + kindText(g.kinds) }),
+        el('div', { class:'muted', text: g.ip }), ...g.items.map((n) => el('div', { class:'muted', text: n.kind + ' · ' + n.sha256.slice(0, 16) + '…' }))));
+      box.append(list);
+      relCard.append(el('div', { style:'margin-top:12px' }, box));
+    }
+    // Trusted browsers: one short line each, details on tap (owner, 14 Dec 2026).
+    const devList = el('div', { style:'padding:0 1rem .6rem' }, el('p', { class:'muted', text:t('trustHint') }));
+    const devSum = el('strong', { text: t('devices') + ' (' + state.devices.length + ')' });
+    const devs = [...state.devices].sort((a, b) => (b.current ? 1 : 0) - (a.current ? 1 : 0) || String(b.lastSeen).localeCompare(String(a.lastSeen)));
+    for (const d of devs) devList.append(el('div', { class:'row device' },
+      el('details', { style:'flex:1;min-width:0' }, el('summary', { text: uaName(d.name) + ' · ' + t('lastSeenAt') + ' ' + shortAt(d.lastSeen) + (d.current ? ' (' + t('thisDevice') + ')' : '') }),
+        el('div', { class:'muted', text: when(d.added) + ' → ' + when(d.lastSeen) }), el('div', { class:'muted', style:'word-break:break-word', text: d.name })),
+      el('button', { type:'button', class:'danger', text: t('forget'), on:{ click: async (e) => { await api('forget-device', { device: d.id }); state.devices = state.devices.filter((x) => x.id !== d.id); e.target.closest('.device').remove(); devSum.textContent = t('devices') + ' (' + state.devices.length + ')'; } } })));
+    const devices = el('div', { class:'card' }, el('details', { class:'grp' }, el('summary', { class:'grp-head' }, devSum), devList));
     const latest = state.latest || {};
     const tagInput = el('input', { value: latest.tag || '' });
     const urlInput = el('input', { value: latest.url || '', placeholder: 'https://' });
@@ -637,7 +663,12 @@ const VIEWS = {
             if (perm !== 'granted') { msg.textContent = perm; return; }
             const reg = await navigator.serviceWorker.register(BASE + '/sw.js', { scope: BASE + '/' });
             await navigator.serviceWorker.ready;
-            const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(ps.publicKey) });
+            // Drop an old subscription only when it was made with a different key; the same key reuses its endpoint.
+            const key = b64ToU8(ps.publicKey);
+            const old = await reg.pushManager.getSubscription();
+            const oldKey = old && old.options && old.options.applicationServerKey ? new Uint8Array(old.options.applicationServerKey) : null;
+            if (old && !(oldKey && oldKey.length === key.length && oldKey.every((b, i) => b === key[i]))) await old.unsubscribe();
+            const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
             await api('push-subscribe', { subscription: sub.toJSON(), label: navigator.userAgent.slice(0, 80) });
             msg.textContent = t('saved');
             await loadPush();
