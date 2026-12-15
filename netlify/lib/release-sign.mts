@@ -45,8 +45,7 @@ const LATEST_KEYS = new Set(['schemaVersion', 'artifactType', 'channel', 'versio
  */
 export const PAK_SIGN_DOMAIN = 'HNMO-PAK-MANIFEST-V1\n';
 const PAK_FORMAT = 'HNMOPAK1';
-const PAK_KEYS = new Set(['schemaVersion', 'format', 'entryCount', 'indexOffset', 'indexSha256', 'pakSize', 'entries']);
-const PAK_ENTRY_KEYS = new Set(['layer', 'path', 'offset', 'compressedSize', 'uncompressedSize', 'compressed', 'sha256']);
+const PAK_KEYS = new Set(['schemaVersion', 'format', 'entryCount', 'indexOffset', 'indexSha256', 'pakSize']);
 export type SignKind = (typeof KINDS)[number];
 
 export interface PublicReleaseKey { publicPem: string; keyId: string; made: string }
@@ -144,23 +143,9 @@ function payloadProblem(bytes: Buffer, tag: string, kind: SignKind): string | nu
     if (Object.keys(doc).some((k) => !PAK_KEYS.has(k))) return 'unexpected-field';
     if (doc.schemaVersion !== 1 || doc.format !== PAK_FORMAT) return 'not-pak-manifest';
     if (!Number.isSafeInteger(doc.entryCount) || (doc.entryCount as number) <= 0) return 'no-entries';
-    if (!Number.isSafeInteger(doc.indexOffset) || (doc.indexOffset as number) < 0) return 'bad-index';
+    if (!Number.isSafeInteger(doc.indexOffset) || (doc.indexOffset as number) < 24) return 'bad-index';
     if (typeof doc.indexSha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(doc.indexSha256)) return 'bad-index';
-    if (!Number.isSafeInteger(doc.pakSize) || (doc.pakSize as number) <= 0) return 'bad-size';
-    if (!Array.isArray(doc.entries) || doc.entries.length === 0 || doc.entries.length !== doc.entryCount) return 'no-entries';
-    for (const entry of doc.entries as unknown[]) {
-      const e = entry as Record<string, unknown> | null;
-      if (!e || typeof e !== 'object' || Array.isArray(e)) return 'no-entries';
-      if (Object.keys(e).some((k) => !PAK_ENTRY_KEYS.has(k))) return 'unexpected-field';
-      if (e.layer !== 0 && e.layer !== 1) return 'bad-entry';
-      if (typeof e.path !== 'string' || !e.path || e.path.length > 400 || /[\\:\u0000-\u001f\u007f]/.test(e.path)
-        || e.path.startsWith('/') || e.path.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')) return 'bad-path';
-      if (!Number.isSafeInteger(e.offset) || (e.offset as number) < 0
-        || !Number.isSafeInteger(e.compressedSize) || (e.compressedSize as number) < 0
-        || !Number.isSafeInteger(e.uncompressedSize) || (e.uncompressedSize as number) < 0
-        || typeof e.compressed !== 'boolean') return 'bad-entry';
-      if (typeof e.sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(e.sha256)) return 'bad-entry';
-    }
+    if (!Number.isSafeInteger(doc.pakSize) || (doc.pakSize as number) <= (doc.indexOffset as number)) return 'bad-size';
     return null;
   }
   if (doc.artifactType === LATEST_ARTIFACT || doc.format === PAK_FORMAT) return 'not-' + kind;
