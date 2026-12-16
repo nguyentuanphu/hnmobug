@@ -18,7 +18,7 @@ export default async (req: Request) => {
   const path = new URL(req.url).pathname;
   const store = hub();
   if (path === '/api/licence-packages') {
-    if (req.method !== 'GET') return json({ error: 'Buy from the License page of your HNMO admin panel.' }, 410);
+    if (req.method !== 'GET') return json({ error: 'Open the Server plan page (/server-plan) in your HNMO admin panel.' }, 410);
     return json({ packages: forSale(await readCatalogue(store)), providers: await providers(store) }, 200, CDN_HEADERS('licence-packages'));
   }
 

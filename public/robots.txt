@@ -1,2 +1,5 @@
 User-agent: *
 Disallow: /c/
+Disallow: /account
+Disallow: /auth/
+Disallow: /j/

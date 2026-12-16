@@ -1,58 +1,49 @@
-// The licence packages, as every HNMO server's License page shows them. Buying happens on that page (it knows the
-// computer); this page only lists them and greets a host back from a payment page.
+// Server plans shown from GET /api/licence-packages. Buying and 14-day trial activation happen from your HNMO
+// admin panel's Server plan page (/server-plan) linked to your verified HNMO host account.
 const copy = {
   en: {
-    title: 'Licence packages',
-    signIn: 'Sign in',
-    mode: 'Buy from the License page of your HNMO admin panel: it knows your computer, and the licence arrives there by itself.',
-    empty: 'No packages are on sale yet.',
-    paid: 'You are back from the payment page. The payment is being confirmed; the result (licence arrived, or a note that it needs review) appears on the License page of your admin panel.',
+    title: 'Server plans',
+    mode: 'Open the Server plan page (/server-plan) in your HNMO admin panel to try it free for 14 days or buy a plan: it knows your server and activates automatically.',
+    empty: 'No paid packages are on sale yet.',
+    paid: 'You are back from the payment page. The payment is being confirmed; your updated Server plan arrives automatically on the Server plan page (/server-plan) of your admin panel.',
     cancelled: 'The payment was cancelled. Nothing was charged.',
-    free: 'Free',
+    free: 'Try it free for 14 days',
     players: 'players',
-    error: 'The packages could not be loaded. Please try again.',
+    error: 'The Server plans could not be loaded. Please try again.',
   },
   vi: {
-    title: 'Gói giấy phép',
-    signIn: 'Đăng nhập',
-    mode: 'Mua ở trang License trong admin panel HNMO của bạn: trang đó biết máy của bạn, và giấy phép tự về đó.',
-    empty: 'Chưa có gói nào đang bán.',
-    paid: 'Bạn đã quay lại từ trang thanh toán. Thanh toán đang được xác nhận; kết quả (giấy phép đã về, hoặc thông báo cần xem lại) hiện ở trang License của admin panel.',
+    title: 'Gói máy chủ',
+    mode: 'Mở trang Gói máy chủ (/server-plan) trong bảng quản trị HNMO của bạn để trải nghiệm miễn phí 14 ngày hoặc nâng cấp: trang đó nhận biết đúng máy của bạn và gói sẽ tự về máy chủ.',
+    empty: 'Chưa có gói trả phí nào đang mở bán.',
+    paid: 'Bạn đã quay lại từ trang thanh toán. Giao dịch đang được xác nhận; gói mới sẽ tự động cập nhật ở trang Gói máy chủ (/server-plan) trong bảng quản trị.',
     cancelled: 'Đã huỷ thanh toán. Không có khoản nào bị trừ.',
-    free: 'Miễn phí',
+    free: 'Trải nghiệm miễn phí 14 ngày',
     players: 'người chơi',
-    error: 'Không tải được các gói. Vui lòng thử lại.',
+    error: 'Không tải được danh sách gói máy chủ. Vui lòng thử lại.',
   },
 };
 
-const language = document.querySelector('#language');
+const languageBtn = document.querySelector('[data-language]');
 const status = document.querySelector('#status');
 const packageList = document.querySelector('#packages');
 const result = new URLSearchParams(location.search).get('checkout');
-let lang = navigator.language.toLowerCase().startsWith('vi') ? 'vi' : 'en';
-try {
-  const saved = localStorage.getItem('hnmo-site-language');
-  if (saved === 'en' || saved === 'vi') lang = saved;
-} catch {}
 let catalogue = null;
 let failure = false;
 
-const money = (amount, currency) => new Intl.NumberFormat(lang === 'vi' ? 'vi-VN' : 'en-AU', { style: 'currency', currency })
+const currentLang = () => (document.documentElement.lang === 'vi' ? 'vi' : 'en');
+const money = (amount, currency, lang) => new Intl.NumberFormat(lang === 'vi' ? 'vi-VN' : 'en-AU', { style: 'currency', currency })
   .format(currency === 'vnd' ? amount : amount / 100);
 
-function render() {
+function renderPackages() {
+  const lang = currentLang();
   const strings = copy[lang];
-  document.documentElement.lang = lang;
-  document.title = strings.title + ' · HNMO';
-  document.querySelector('#sign-in').textContent = strings.signIn;
-  document.querySelector('#title').textContent = strings.title;
-  document.querySelector('#mode').textContent = strings.mode;
-  language.lang = lang === 'en' ? 'vi' : 'en';
-  language.textContent = lang === 'en' ? 'Tiếng Việt' : 'English';
+  document.title = strings.title + ' — HNMO';
+  const modeEl = document.querySelector('#mode');
+  if (modeEl) modeEl.textContent = strings.mode;
   status.textContent = failure ? strings.error
     : result === 'paid' ? strings.paid
     : result === 'cancelled' ? strings.cancelled
-    : catalogue?.packages.length === 0 ? strings.empty : '';
+    : catalogue?.packages?.length === 0 ? strings.empty : '';
   packageList.replaceChildren();
   for (const item of catalogue?.packages ?? []) {
     const card = document.createElement('article');
@@ -60,25 +51,20 @@ function render() {
     const name = document.createElement('h2');
     const description = document.createElement('p');
     const price = document.createElement('p');
-    name.textContent = item.name?.[lang] ?? item.name?.en ?? item.id;
+    name.textContent = item.kind === 'trial' ? strings.free : (item.name?.[lang] ?? item.name?.en ?? item.id);
     description.textContent = item.description?.[lang] ?? item.description?.en ?? '';
-    const prices = Object.entries(item.prices ?? {}).map(([currency, amount]) => money(amount, currency));
+    const prices = Object.entries(item.prices ?? {}).map(([currency, amount]) => money(amount, currency, lang));
     price.textContent = item.kind === 'trial' ? strings.free : prices.join(' · ');
     card.append(name, description, price);
     packageList.append(card);
   }
 }
 
-language.hidden = false;
-language.addEventListener('click', () => {
-  lang = lang === 'vi' ? 'en' : 'vi';
-  try { localStorage.setItem('hnmo-site-language', lang); } catch {}
-  render();
-});
-render();
+languageBtn?.addEventListener('click', () => setTimeout(renderPackages, 0));
+renderPackages();
 fetch('/api/licence-packages').then(async response => {
   if (!response.ok) throw new Error('catalogue');
   catalogue = await response.json();
 }).catch(() => {
   failure = true;
-}).finally(render);
+}).finally(renderPackages);

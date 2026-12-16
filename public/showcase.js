@@ -66,3 +66,24 @@ if (rawFrom && rawFrom.trim()) {
     link.setAttribute('href', target.pathname + target.search);
   }
 }
+
+const releaseNotes = [...document.querySelectorAll('[data-latest-release]')];
+if (releaseNotes.length) {
+  fetch('/api/latest').then(async response => {
+    if (!response.ok) return;
+    const latest = await response.json();
+    if (!latest?.tag_name) return;
+    const date = latest.published_at ? new Date(latest.published_at).toISOString().slice(0, 10) : '';
+    const renderLatest = () => {
+      const text = language === 'vi'
+        ? `Phiên bản mới nhất: ${latest.tag_name}${date ? ` · ${date}` : ''}`
+        : `Current release: ${latest.tag_name}${date ? ` · ${date}` : ''}`;
+      for (const el of releaseNotes) {
+        el.textContent = text;
+        el.hidden = false;
+      }
+    };
+    renderLatest();
+    languageButton?.addEventListener('click', renderLatest);
+  }).catch(() => {});
+}
