@@ -13,6 +13,7 @@ import {
   validatePublicServerUrl,
   type DirectoryEntry,
 } from '../lib/directory.mts';
+import { isKillSwitchActive, readFeaturePolicy } from '../lib/features.mts';
 import { authenticRequest, clientIp, hub, json } from '../lib/hub.mts';
 import { notFoundPage } from '../lib/console-page.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
@@ -66,10 +67,12 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   const origin = hubSiteOrigin(req);
   const ip = clientIp(req, context);
   const ipH = accountIpHash(ip);
+  const directoryKilled = isKillSwitchActive(await readFeaturePolicy(store), 'directory');
 
   // 1. Short join link redirect: GET /j/:code
   if (path === '/j' || path === '/j/') return html(notFoundPage(), 404);
   if (path.startsWith('/j/')) {
+    if (directoryKilled) return html(notFoundPage(), 404);
     if (req.method !== 'GET' && req.method !== 'HEAD') return json({ error: 'GET only' }, 405);
     const code = cleanShortCode(path.slice(3).replace(/\/+$/, ''));
     if (!code) return html(notFoundPage(), 404);
@@ -93,11 +96,13 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
   // 2. Public directory listing & single-entry metadata (CDN-cached)
   if (path === '/api/directory' && req.method === 'GET') {
+    if (directoryKilled) return json({ servers: [], disabled: true }, 200, CDN_HEADERS('directory'));
     const servers = await listPublicDirectory(store, now);
     return json({ servers }, 200, CDN_HEADERS('directory'));
   }
 
   if (path.startsWith('/api/directory/') && req.method === 'GET') {
+    if (directoryKilled) return json({ error: 'feature-disabled', feature: 'directory' }, 403);
     const code = cleanShortCode(path.slice('/api/directory/'.length));
     if (!code) return json({ error: 'not-found' }, 404);
     const entry = (await store.get(`directory-codes/${code}`, { type: 'json' })) as DirectoryEntry | null;
@@ -118,6 +123,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
   // 3. Server register / heartbeat / delist
   if (path === '/api/directory' && (req.method === 'POST' || req.method === 'DELETE')) {
+    if (directoryKilled) return json({ error: 'feature-disabled', feature: 'directory' }, 403);
     const raw = await req.text();
     if (raw.length > 8192) return json({ error: 'too-big' }, 413);
     let body: Record<string, unknown>;

@@ -5,7 +5,7 @@
 // forget-device, mark (a test machine or a real host), latest (the newest release HNMO servers are told about). Every change needs the session cookie and the X-Console header (no cross-site requests).
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { base32Encode, checkPassword, checkTotp, cookie, cookies, hashPassword, sign, unsign, SESSION_DAYS, TRUST_DAYS } from '../lib/auth.mts';
-import { makeLicenceKey, privatePem, signLicence, type LicenceBody } from '../lib/keys.mts';
+import { makeLicenceKey, normalizeFeatureIds, privatePem, signLicence, type LicenceBody } from '../lib/keys.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { clientIp, consoleCredentials, countOnce, hub, ipHash, json, licenceKey, listJson, type CloneRecord, type ConsoleCredentials, type Device, type HostRecord, type LicenceRecord, type MachineMark, type RequestRecord, type SeenRecord, type SetupRecord, type Store, isTestMachine } from '../lib/hub.mts';
 import { consolePage, notFoundPage } from '../lib/console-page.mts';
@@ -16,6 +16,9 @@ import { verifyRelease } from '../lib/release-check.mts';
 import { purgeHvrLatest, readHvrLatest, updateHvrLatest, verifyHvrRelease, type HvrManifestDoc } from '../lib/hvr-latest.mts';
 import { releaseStorage } from '../lib/updates.mts';
 import { listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
+import { cleanShortCode, type DirectoryEntry } from '../lib/directory.mts';
+import { FEATURE_CATALOG, readFeaturePolicy, saveFeaturePolicy } from '../lib/features.mts';
+import { cleanMachine } from '../lib/report.mts';
 import { readReportSettings, saveReportSettings } from '../lib/report-settings.mts';
 import { readNotifySettings, saveNotifySettings } from '../lib/notify.mts';
 import { deletePushSubscription, listPushSubscriptions, savePushSubscription, resolveVapid, sendPushToAll } from '../lib/push.mts';
@@ -166,8 +169,13 @@ self.addEventListener('notificationclick', (event) => {
     return new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json', 'Set-Cookie': cookie('hnmo_session', '', base, 0) } });
   }
 
-  // The folder limits: the switch and what looks like more than allowed.
+  // The folder limits, remote feature switch / emergency kill-switch, and public server directory.
   if (req.method === 'GET' && action === 'limits') return json({ ...(await readLimits(store)), flags: await listLimitFlags(store) });
+  if (req.method === 'GET' && action === 'features') return json({ ...(await readFeaturePolicy(store)), catalog: FEATURE_CATALOG });
+  if (req.method === 'GET' && action === 'directory') {
+    const entries = (await listJson<DirectoryEntry>(store, 'directory-codes/')).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return json({ entries });
+  }
   if (req.method === 'GET' && action === 'reports') return json(await readReportSettings(store));
   if (req.method === 'GET' && action === 'stats') return json(await computeHubStats(store));
   if (req.method === 'GET' && action === 'push-status') {
@@ -215,7 +223,7 @@ self.addEventListener('notificationclick', (event) => {
       : {};
     const key = await licenceKey(store);
     const [relKey, releaseSigns] = await Promise.all([releaseKey(store), signNotes(store, 20)]);
-    const [hosts, requests, licences, devices, setups, seen, marks, clones] = await Promise.all([
+    const [hosts, requests, licences, devices, setups, seen, marks, clones, featurePolicy] = await Promise.all([
       listJson<HostRecord>(store, 'hosts/'),
       listJson<RequestRecord>(store, 'requests/'),
       listJson<LicenceRecord>(store, 'licences/'),
@@ -224,6 +232,7 @@ self.addEventListener('notificationclick', (event) => {
       listJson<SeenRecord>(store, 'seen/'),
       listJson<MachineMark>(store, 'marks/'),
       listJson<CloneRecord>(store, 'clones/'),
+      readFeaturePolicy(store),
     ]);
     const markOf = (machine: string) => marks.find((m) => m.machine === machine);
     const { blobs } = await store.list({ prefix: 'pending/' });
@@ -243,6 +252,8 @@ self.addEventListener('notificationclick', (event) => {
       latest: (await store.get('config/latest', { type: 'json' })) ?? null,
       hvrLatest: await readHvrLatest(store),
       hvrStorageUrl: releaseStorage(),
+      featurePolicy,
+      featureCatalog: FEATURE_CATALOG,
     }, 200, renewal);
   }
 
@@ -258,6 +269,52 @@ self.addEventListener('notificationclick', (event) => {
   if (action === 'limits-enforce') {
     if (typeof body?.enforce !== 'boolean') return json({ error: 'enforce' }, 400);
     return json({ ok: true, ...(await saveLimits(store, body.enforce)) });
+  }
+  if (action === 'features-policy') {
+    if (body?.enforceFeatureGates !== undefined && typeof body.enforceFeatureGates !== 'boolean') {
+      return json({ error: 'enforceFeatureGates' }, 400);
+    }
+    if (body?.globalDisable !== undefined && !Array.isArray(body.globalDisable)) {
+      return json({ error: 'globalDisable' }, 400);
+    }
+    const saved = await saveFeaturePolicy(store, {
+      ...(typeof body?.enforceFeatureGates === 'boolean' ? { enforceFeatureGates: body.enforceFeatureGates } : {}),
+      ...(Array.isArray(body?.globalDisable) ? { globalDisable: normalizeFeatureIds(body.globalDisable) } : {}),
+    });
+    await Promise.all([purge('licence-packages'), purge('directory')]);
+    return json({ ok: true, ...saved, catalog: FEATURE_CATALOG });
+  }
+  if (action === 'host-features') {
+    const machine = cleanMachine(body?.machine);
+    if (!machine) return json({ error: 'machine' }, 400);
+    if (body?.enable !== undefined && !Array.isArray(body.enable)) return json({ error: 'enable' }, 400);
+    if (body?.disable !== undefined && !Array.isArray(body.disable)) return json({ error: 'disable' }, 400);
+    const saved = await saveFeaturePolicy(store, {
+      hostOverride: {
+        machine,
+        enable: normalizeFeatureIds(body?.enable ?? []),
+        disable: normalizeFeatureIds(body?.disable ?? []),
+        note: typeof body?.note === 'string' ? body.note : undefined,
+      },
+    });
+    return json({ ok: true, policy: saved });
+  }
+  if (action === 'directory-manage') {
+    const code = cleanShortCode(body?.code);
+    if (!code) return json({ error: 'code' }, 400);
+    const entry = (await store.get(`directory-codes/${code}`, { type: 'json' })) as DirectoryEntry | null;
+    if (!entry) return json({ error: 'not-found' }, 404);
+    if (body?.remove === true) {
+      await store.delete(`directory-codes/${code}`);
+      const mapped = await store.get(`directory-machine/${entry.machine}`, { type: 'text' });
+      if (mapped === code) await store.delete(`directory-machine/${entry.machine}`);
+      await purge('directory');
+      return json({ ok: true, removed: true });
+    }
+    const next: DirectoryEntry = { ...entry, blocked: body?.blocked === true };
+    await store.setJSON(`directory-codes/${code}`, next);
+    await purge('directory');
+    return json({ ok: true, entry: next });
   }
   if (action === 'reports') {
     const saved = await saveReportSettings(store, body);
@@ -323,7 +380,8 @@ self.addEventListener('notificationclick', (event) => {
     if (expires && !/^\d{4}-\d{2}-\d{2}$/.test(expires)) return json({ error: 'The end date is YYYY-MM-DD.' }, 400);
     if (machine && !/^[0-9a-f]{8,32}$/.test(machine)) return json({ error: 'The computer id is 16 letters and digits.' }, 400);
     const id = `L-${sydneyDay()}-${randomUUID().slice(0, 6)}`;
-    const licence: LicenceBody = { licensee, maxPlayers, expires, machine, issued: new Date().toISOString(), id };
+    const features = normalizeFeatureIds(body.features);
+    const licence: LicenceBody = { licensee, maxPlayers, expires, machine, issued: new Date().toISOString(), id, ...(features.length ? { features } : {}) };
     const file = signLicence(licence, privatePem(key));
     const record: LicenceRecord = { ...licence, requestId, revoked: null, file };
     await store.setJSON(`licences/${id}`, record);

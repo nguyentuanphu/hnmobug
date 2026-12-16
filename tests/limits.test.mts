@@ -422,13 +422,17 @@ test('/api/update-check 404 answers carry the same limits as a success', async t
 
   const none = await ask();
   assert.equal(none.status, 404);
-  assert.deepEqual(await none.json(), { error: 'none', limits: { enforce: false } });
+  const noneBody = await none.json() as { error: string; limits: unknown; featurePolicy?: { enforceFeatureGates: boolean } };
+  assert.deepEqual({ error: noneBody.error, limits: noneBody.limits }, { error: 'none', limits: { enforce: false } });
+  assert.equal(noneBody.featurePolicy?.enforceFeatureGates, false);
 
   await saveLimits(store, true);
   await store.setJSON('config/latest', { tag: '9.9.9', url: '', notes: '', published: '2026-11-28T00:00:00Z' });
   const noManifest = await ask();
   assert.equal(noManifest.status, 404);
-  assert.deepEqual(await noManifest.json(), { error: 'manifest_unavailable', limits: { enforce: true } });
+  const noManBody = await noManifest.json() as { error: string; limits: unknown; featurePolicy?: { enforceFeatureGates: boolean } };
+  assert.deepEqual({ error: noManBody.error, limits: noManBody.limits }, { error: 'manifest_unavailable', limits: { enforce: true } });
+  assert.equal(noManBody.featurePolicy?.enforceFeatureGates, false);
 
   await store.setJSON('releases/9.9.9/manifest', { version: '9.9.9', files: [{ path: 'a', sha256: 'a'.repeat(64) }] });
   const ok = await (await ask()).json() as { limits: unknown };

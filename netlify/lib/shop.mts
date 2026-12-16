@@ -18,16 +18,17 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { linkLicenceToAccount } from './accounts.mts';
 import { sydneyDay } from './day.mts';
+import { isFeatureDisabledInSet, readFeaturePolicy, type FeaturePolicyConfig } from './features.mts';
 import { cleanFolder } from './limits.mts';
 import { licenceKey, listJson, type LicenceRecord, type RequestRecord, type Store } from './hub.mts';
 import { mutate, readVersioned } from './ledger.mts';
-import { clampFolders, makeLicenceKey, openText, privatePem, sealText, signLicence, type LicenceBody, type SealedText } from './keys.mts';
+import { clampFolders, makeLicenceKey, mergeFeatureIds, normalizeFeatureIds, openText, privatePem, sealText, signLicence, type LicenceBody, type SealedText } from './keys.mts';
 
 export type Season = 's6' | 's9' | 'arena';
 export type Currency = 'vnd' | 'aud' | 'usd';
 export type Provider = 'stripe' | 'payos' | 'bank';
 export type Billing = 'month' | 'year' | 'lifetime' | 'once';
-export type Addon = 'players' | 'folders' | 'move' | 'second-machine' | 'upgrade';
+export type Addon = 'players' | 'folders' | 'move' | 'second-machine' | 'upgrade' | 'feature';
 
 export interface Text { en: string; vi: string }
 
@@ -43,6 +44,8 @@ export interface Package {
   addon?: Addon;
   /** For an 'upgrade' add-on: the plan whose players and seasons the licence takes. */
   upgradeTo?: string;
+  /** For a 'feature' add-on: commercial/exclusive feature IDs unlocked by this add-on. */
+  features?: string[];
   seasons: Season[];
   billing: Billing;
   durationDays: number | null;
@@ -111,6 +114,10 @@ export interface ShopLicenceRecord extends LicenceRecord {
   bonusFolders?: number;
   /** Folders allowed at once (signed into the file; 1 to 50). */
   folders?: number;
+  /** Commercial feature IDs bought as add-ons; kept across renewals and upgrades. */
+  bonusFeatures?: string[];
+  /** Signed commercial features present in the file. */
+  features?: string[];
   /** The licence revision (counts the shop's changes; signed into the file). */
   revision?: number;
   /** The ledger revision this record was copied from. */
@@ -251,7 +258,7 @@ export function readPackage(value: unknown, strict = false): Package | null {
     if ((billing === 'month' || billing === 'year') && durationDays === null) return null;
     result.maxPlayers = players;
   } else {
-    const addon = (['players', 'folders', 'move', 'second-machine', 'upgrade'] as const).find(a => a === item.addon);
+    const addon = (['players', 'folders', 'move', 'second-machine', 'upgrade', 'feature'] as const).find(a => a === item.addon);
     if (!addon || billing === 'month' || billing === 'year') return null;
     result.addon = addon;
     if (addon === 'players') {
@@ -273,6 +280,11 @@ export function readPackage(value: unknown, strict = false): Package | null {
       const target = typeof item.upgradeTo === 'string' && /^[a-z0-9-]{1,40}$/.test(item.upgradeTo) ? item.upgradeTo : null;
       if (!target) return null;
       result.upgradeTo = target;
+    }
+    if (addon === 'feature') {
+      const feats = normalizeFeatureIds(item.features);
+      if (feats.length === 0) return null;
+      result.features = feats;
     }
   }
   return result;
@@ -307,9 +319,25 @@ export async function saveCatalogue(store: Store, value: unknown): Promise<boole
 
 export const isPriced = (p: Package): boolean => Object.values(p.prices).some(amount => typeof amount === 'number' && amount > 0);
 
-/** What a server shows: active priced packages and the trial (free), in the owner's order. */
-export function forSale(packages: Package[]): Package[] {
-  return packages.filter(p => p.active && (p.kind === 'trial' || isPriced(p))).sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+export function isPackageAllowedByPolicy(
+  p: Package,
+  policy?: Pick<FeaturePolicyConfig, 'enforceFeatureGates' | 'globalDisable'>,
+): boolean {
+  if (p.addon !== 'feature') return true;
+  const feats = normalizeFeatureIds(p.features);
+  if (feats.length === 0 || !policy?.enforceFeatureGates) return false;
+  const killed = new Set(normalizeFeatureIds(policy.globalDisable));
+  return !feats.some((f) => isFeatureDisabledInSet(f, killed));
+}
+
+/** What a server shows: active priced packages (respecting feature gates/kill-switches) and the trial (free), in the owner's order. */
+export function forSale(
+  packages: Package[],
+  policy?: Pick<FeaturePolicyConfig, 'enforceFeatureGates' | 'globalDisable'>,
+): Package[] {
+  return packages
+    .filter(p => p.active && (p.kind === 'trial' || isPriced(p)) && isPackageAllowedByPolicy(p, policy))
+    .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
 }
 
 // ---------- providers ----------
@@ -524,7 +552,7 @@ export interface Hold {
 interface Effect {
   rev: number; at: string;
   /** What a move needs of the licence it withdrew. */
-  snapshot?: { licensee: string; maxPlayers: number; seasons: Season[]; expires: string | null; package: string; bonusPlayers: number; bonusFolders: number };
+  snapshot?: { licensee: string; maxPlayers: number; seasons: Season[]; expires: string | null; package: string; bonusPlayers: number; bonusFolders: number; bonusFeatures?: string[] };
 }
 /**
  * The one authoritative record of a licence's shop changes: its entitlement (until it is copied to licences/<id>), the
@@ -589,17 +617,37 @@ async function releaseHold(store: Store, licenceId: string | undefined, orderId:
   });
 }
 
-type Fields = Omit<LicenceBody, 'issued' | 'folders' | 'revision'> & { seasons: Season[]; package: string; bonusPlayers?: number; bonusFolders?: number };
+type Fields = Omit<LicenceBody, 'issued' | 'folders' | 'revision' | 'features'> & {
+  seasons: Season[];
+  package: string;
+  bonusPlayers?: number;
+  bonusFolders?: number;
+  bonusFeatures?: string[];
+};
 
 function buildRecord(fields: Fields, requestId: string | null, previous: ShopLicenceRecord | null, now: Date, rev: number, pem: string): ShopLicenceRecord {
-  const { seasons, package: packageId, bonusPlayers, bonusFolders, ...body } = fields;
+  const { seasons, package: packageId, bonusPlayers, bonusFolders, bonusFeatures, ...body } = fields;
   const folders = bonusFolders ? clampFolders(1 + bonusFolders) : undefined;
-  const licence: LicenceBody & { seasons: Season[] } = { ...body, issued: now.toISOString(), revision: rev, seasons, ...(folders ? { folders } : {}) };
+  const features = mergeFeatureIds(bonusFeatures);
+  const licence: LicenceBody & { seasons: Season[] } = {
+    ...body,
+    issued: now.toISOString(),
+    revision: rev,
+    seasons,
+    ...(folders ? { folders } : {}),
+    ...(features.length > 0 ? { features } : {}),
+  };
   const file = signLicence(licence as LicenceBody, pem);
   return {
-    ...licence, requestId: requestId ?? previous?.requestId ?? null, revoked: null, file, seasons, package: packageId,
+    ...licence,
+    requestId: requestId ?? previous?.requestId ?? null,
+    revoked: null,
+    file,
+    seasons,
+    package: packageId,
     ...(bonusPlayers ? { bonusPlayers } : {}),
     ...(folders ? { bonusFolders: folders - 1 } : {}),
+    ...(features.length > 0 ? { bonusFeatures: features } : {}),
     ...(previous?.manyComputers ? { manyComputers: true } : {}),
   };
 }
@@ -710,7 +758,8 @@ export async function payosAddonsEnabled(store: Store, env: NodeJS.ProcessEnv = 
 }
 
 export async function startCheckout(store: Store, input: CheckoutInput, send: typeof fetch = fetch, env: NodeJS.ProcessEnv = process.env, now = new Date()): Promise<CheckoutAnswer> {
-  const item = forSale(await readCatalogue(store)).find(p => p.id === input.packageId);
+  const featurePolicy = await readFeaturePolicy(store);
+  const item = forSale(await readCatalogue(store), featurePolicy).find(p => p.id === input.packageId);
   if (!item || item.kind === 'trial') throw new ShopError('package', 404);
   const currency = CURRENCIES.find(c => c === input.currency);
   const amount = currency ? item.prices[currency] : undefined;
@@ -720,7 +769,7 @@ export async function startCheckout(store: Store, input: CheckoutInput, send: ty
   if ((provider === 'payos' || provider === 'bank') && currency !== 'vnd') throw new ShopError('currency', 400);
 
   const current = await activeLicence(store, input.machine);
-  if (item.kind === 'addon' && !current) throw new ShopError('no licence', 409);
+  if (item.kind === 'addon' && item.addon !== 'feature' && !current) throw new ShopError('no licence', 409);
   if ((item.addon === 'move' || item.addon === 'second-machine') && (!input.toMachine || input.toMachine === input.machine)) throw new ShopError('to machine', 400);
   // The folder limit is checked before anything exists: no order, no reference, no provider call, no QR code.
   let folders = 0;
@@ -974,15 +1023,20 @@ async function orderOutcome(ctx: EffectContext, base: ShopLicenceRecord | null, 
   const { order, now, pem, renewal } = ctx;
   const item = order.package;
   const today = sydneyDay(now);
-  const fresh = !renewal && order.newLicence === order.targetLicence && item.kind === 'plan';
+  const fresh = !renewal && order.newLicence === order.targetLicence && (item.kind === 'plan' || item.addon === 'feature');
   const deliver = { request: ctx.request ? order.request : null, pending: null };
   const licensee = base?.licensee ?? (ctx.request?.name || 'HNMO host');
   if (fresh) {
     if (base) return { review: 'licence-changed' };
     const lifetime = item.durationDays === null;
+    const bonusFeatures = item.addon === 'feature' ? normalizeFeatureIds(item.features) : undefined;
     return { deliver, record: buildRecord({
-      licensee, id: order.targetLicence, machine: order.machine, maxPlayers: item.maxPlayers ?? 1, seasons: item.seasons, package: item.id,
+      licensee, id: order.targetLicence, machine: order.machine,
+      maxPlayers: item.maxPlayers ?? (item.addon === 'feature' ? 10 : 1),
+      seasons: item.seasons.length > 0 ? item.seasons : ALL_SEASONS,
+      package: item.id,
       expires: lifetime ? null : addDays(today, item.durationDays!),
+      ...(bonusFeatures?.length ? { bonusFeatures } : {}),
     }, order.request, null, now, rev, pem) };
   }
   const why = unfit(base, order, today);
@@ -990,9 +1044,10 @@ async function orderOutcome(ctx: EffectContext, base: ShopLicenceRecord | null, 
 
   const bonus = base.bonusPlayers ?? 0;
   const bonusFolders = foldersOf(base) - 1;
+  const bonusFeatures = mergeFeatureIds(base.bonusFeatures, base.features);
   const basePlayers = base.maxPlayers - bonus;
   const seasons = base.seasons ?? ['s6'];
-  const same = { licensee, id: base.id, machine: order.machine, expires: base.expires, package: base.package ?? item.id };
+  const same = { licensee, id: base.id, machine: order.machine, expires: base.expires, package: base.package ?? item.id, ...(bonusFeatures.length ? { bonusFeatures } : {}) };
   const make = (fields: Fields) => buildRecord(fields, order.request, base, now, rev, pem);
   if (item.kind === 'plan' || item.kind === 'trial') {
     // A plan bought again (or its renewal invoice) extends from the current end; a renewal keeps what an upgrade gave.
@@ -1019,6 +1074,11 @@ async function orderOutcome(ctx: EffectContext, base: ShopLicenceRecord | null, 
     const target = (await readCatalogue(ctx.store)).find(p => p.id === item.upgradeTo);
     return { deliver, record: make({ ...same, maxPlayers: Math.max(basePlayers, target?.maxPlayers ?? basePlayers) + bonus, seasons: target?.seasons ?? seasons, package: target?.id ?? same.package, bonusPlayers: bonus, bonusFolders }) };
   }
+  if (item.addon === 'feature') {
+    const added = normalizeFeatureIds(item.features);
+    if (added.length === 0) return { review: 'bad-package' };
+    return { deliver, record: make({ ...same, maxPlayers: base.maxPlayers, seasons, bonusPlayers: bonus, bonusFolders, bonusFeatures: mergeFeatureIds(bonusFeatures, added) }) };
+  }
   return { review: 'bad-package' };
 }
 
@@ -1036,7 +1096,7 @@ async function runEffect(store: Store, order: ShopOrder, key: string, renewal: b
     const fromOld = async (snapshot: NonNullable<Effect['snapshot']>): Promise<Applied> => commitEffect(store, order.newLicence!, key, now, async (base, _ledger, rev) => {
       if (base) return { review: 'licence-changed' };
       const fields: Fields = item.addon === 'move'
-        ? { licensee: snapshot.licensee, id: order.newLicence!, machine: toMachine, maxPlayers: snapshot.maxPlayers, expires: snapshot.expires, seasons: snapshot.seasons, package: snapshot.package, bonusPlayers: snapshot.bonusPlayers, bonusFolders: snapshot.bonusFolders }
+        ? { licensee: snapshot.licensee, id: order.newLicence!, machine: toMachine, maxPlayers: snapshot.maxPlayers, expires: snapshot.expires, seasons: snapshot.seasons, package: snapshot.package, bonusPlayers: snapshot.bonusPlayers, bonusFolders: snapshot.bonusFolders, ...(snapshot.bonusFeatures?.length ? { bonusFeatures: snapshot.bonusFeatures } : {}) }
         : { licensee: snapshot.licensee, id: order.newLicence!, machine: toMachine, maxPlayers: item.maxPlayers ?? 20, expires: snapshot.expires, seasons: snapshot.seasons, package: item.id };
       const deliver = await deliveryFor(ctx, toMachine);
       return { deliver, record: buildRecord(fields, deliver?.request ?? null, null, now, rev, pem(ctx)) };
@@ -1047,9 +1107,10 @@ async function runEffect(store: Store, order: ShopOrder, key: string, renewal: b
       const left = await commitEffect(store, target, `${key}:source`, now, async base => {
         const why = unfit(base, order, sydneyDay(now));
         if (why || !base) return { review: why ?? 'licence-missing' };
+        const movedFeatures = mergeFeatureIds(base.bonusFeatures, base.features);
         return {
           dropMachine: order.machine,
-          snapshot: { licensee: base.licensee, maxPlayers: base.maxPlayers, seasons: base.seasons ?? ['s6'], expires: base.expires, package: base.package ?? item.id, bonusPlayers: base.bonusPlayers ?? 0, bonusFolders: foldersOf(base) - 1 },
+          snapshot: { licensee: base.licensee, maxPlayers: base.maxPlayers, seasons: base.seasons ?? ['s6'], expires: base.expires, package: base.package ?? item.id, bonusPlayers: base.bonusPlayers ?? 0, bonusFolders: foldersOf(base) - 1, ...(movedFeatures.length ? { bonusFeatures: movedFeatures } : {}) },
           record: { ...base, revoked: now.toISOString(), revokedReason: `moved to ${toMachine}` },
         };
       });

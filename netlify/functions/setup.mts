@@ -3,6 +3,7 @@
 // servers and seasons on, public address, language) and the host's optional name and contact. The hub keeps it with the
 // IP it came from and that IP's country; the server's setup page tells the host so. Never player accounts. The first
 // answer brings the computer's automatic error key (autoErrorKey).
+import { activeMachineLicenceFeatures, buildSignedFeaturePolicy } from '../lib/features.mts';
 import { checkLicence } from '../lib/license.mts';
 import { cleanMachine, cleanSetup, SETUPS_PER_DAY } from '../lib/report.mts';
 import { sydneyDay } from '../lib/day.mts';
@@ -81,7 +82,9 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
   await noteFolder(store, { machine, folder, legacyFolder: folder ? cleanFolder(body.legacyFolder) : '', ip, ...entitlement }, receivedAt);
   // The computer's automatic error key, the first time only (the server keeps it; it asks /api/licence for a new one).
   const autoErrorKey = await firstAutoErrorKey(store, machine);
-  return json({ ok: true, limits: await readLimits(store), reports: await readReportSettings(store), ...(autoErrorKey ? { autoErrorKey } : {}) });
+  const activeFeatures = await activeMachineLicenceFeatures(store, machine, today, licence, issued);
+  const featurePolicy = await buildSignedFeaturePolicy(store, machine, activeFeatures, receivedAt);
+  return json({ ok: true, limits: await readLimits(store), featurePolicy, reports: await readReportSettings(store), ...(autoErrorKey ? { autoErrorKey } : {}) });
 };
 
 export const config = { path: '/api/setup' };

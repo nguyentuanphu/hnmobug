@@ -2,6 +2,7 @@
 // A server without a licence file gets the update as a free host (owner, 2026-11-27: the free 10-player build updates
 // itself too; the player limit is the server's own business). A licence that is sent must be valid, bound to this
 // machine and not withdrawn. Stores only { licenceId, machineId, buildStamp, lastSeen } — zero player data.
+import { activeMachineLicenceFeatures, buildSignedFeaturePolicy } from '../lib/features.mts';
 import { checkLicence } from '../lib/license.mts';
 import { readLimits } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
@@ -23,7 +24,7 @@ async function checkSentLicence(
   machineId: string,
   legacyMachineId: string,
   today: string,
-): Promise<string | Response> {
+): Promise<{ licenceId: string; features: string[] } | Response> {
   let decodedLicence: string;
   try {
     decodedLicence = Buffer.from(licenceB64, 'base64').toString('utf8');
@@ -51,7 +52,8 @@ async function checkSentLicence(
   if (await isLicenceWithdrawn(store, id)) {
     return json({ error: 'forbidden', reason: 'withdrawn' }, 403);
   }
-  return id;
+  const features = await activeMachineLicenceFeatures(store, machineId, today, { ...parsed, id });
+  return { licenceId: id, features };
 }
 
 // Where the launcher downloads the files from. HNMO 1.0.4/1.0.5 launchers refuse any redirect, and /api/update-file
@@ -93,10 +95,11 @@ export default async (req: Request, context: { ip?: string }) => {
     return json({ error: 'forbidden', reason: 'invalid_request' }, 403);
   }
 
-  const licenceId = licenceB64
+  const checked = licenceB64
     ? await checkSentLicence(store, licenceB64, requestedLicenceId, machineId, legacyMachineId ?? '', today)
-    : FREE_HOST;
-  if (licenceId instanceof Response) return licenceId;
+    : { licenceId: FREE_HOST, features: [] as string[] };
+  if (checked instanceof Response) return checked;
+  const licenceId = checked.licenceId;
 
   const record: UpdateCheckRecord = {
     licenceId,
@@ -106,14 +109,15 @@ export default async (req: Request, context: { ip?: string }) => {
   };
   await store.setJSON(`update-checks/${licenceId}/${machineId}`, record);
 
+  const featurePolicy = await buildSignedFeaturePolicy(store, machineId, checked.features, now);
   const latest = (await store.get('config/latest', { type: 'json' })) as LatestRelease | null;
   if (!latest?.tag) {
-    return json({ error: 'none', limits: await readLimits(store) }, 404);
+    return json({ error: 'none', limits: await readLimits(store), featurePolicy }, 404);
   }
 
   const manifest = await resolveManifest(store, latest.tag, latest.manifestSha256, target);
   if (!manifest) {
-    return json({ error: 'manifest_unavailable', limits: await readLimits(store) }, 404);
+    return json({ error: 'manifest_unavailable', limits: await readLimits(store), featurePolicy }, 404);
   }
 
   const origin = URL.canParse(req.url) ? new URL(req.url).origin : '';
@@ -139,6 +143,7 @@ export default async (req: Request, context: { ip?: string }) => {
     downloadBase: updateDownloadBase(origin),
     token,
     limits: await readLimits(store),
+    featurePolicy,
     // Which commit built the offered package, for the launcher to show; omitted when the manifest has none.
     ...(manifest.buildMetadata ? { buildMetadata: manifest.buildMetadata } : {}),
     // A signed release: base64 of the exact stored bytes of manifest.json and manifest.json.sig, for the launcher to

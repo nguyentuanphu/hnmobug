@@ -4,6 +4,7 @@
 // lately is withdrawn by itself (owner, 2026-11-21); a server that moved to the real machine id sends its old id too
 // (legacyMachine), and its record moves to the new id.
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { activeMachineLicenceFeatures, buildSignedFeaturePolicy } from '../lib/features.mts';
 import { checkLicence } from '../lib/license.mts';
 import { cleanAutoError, cleanMachine, cleanWeekly, type Stored } from '../lib/report.mts';
 import { lastSentKey, readReportSettings } from '../lib/report-settings.mts';
@@ -150,7 +151,9 @@ export default async (req: Request, context: { ip?: string }) => {
     const stored: Stored = { kind: 'bug', receivedAt: now.toISOString(), machine, version: latest.version, licensee: record.licensee, licenceProblem: record.licenceProblem, bug };
     await store.setJSON(`pending/${now.toISOString()}-${randomUUID().slice(0, 8)}`, stored);
   }
-  return json({ ok: true, bugs: bugs.length, autoAccepted: [...autoAccepted], revoked, limits: await readLimits(store), reports, next: new Date(now.getTime() + reports.weeklyMinDays * DAY).toISOString() });
+  const activeFeatures = await activeMachineLicenceFeatures(store, machine, today, licence, issued);
+  const featurePolicy = await buildSignedFeaturePolicy(store, machine, activeFeatures, now);
+  return json({ ok: true, bugs: bugs.length, autoAccepted: [...autoAccepted], revoked, limits: await readLimits(store), featurePolicy, reports, next: new Date(now.getTime() + reports.weeklyMinDays * DAY).toISOString() });
 };
 
 export const config = { path: '/api/weekly' };

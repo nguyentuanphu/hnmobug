@@ -5,6 +5,7 @@
 import { accountIpHash, consumeAccountClaim, readAuthenticatedAccount } from '../lib/accounts.mts';
 import { CDN_HEADERS } from '../lib/cdn.mts';
 import { sydneyDay } from '../lib/day.mts';
+import { readFeaturePolicy } from '../lib/features.mts';
 import { authenticRequest, clientIp, countOnce, hub, json } from '../lib/hub.mts';
 import { TransientError } from '../lib/ledger.mts';
 import { cleanFolder } from '../lib/limits.mts';
@@ -17,7 +18,16 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   const store = hub();
   if (path === '/api/licence-packages') {
     if (req.method !== 'GET') return json({ error: 'Open the Server plan page (/server-plan) in your HNMO admin panel.' }, 410);
-    return json({ packages: forSale(await readCatalogue(store)), providers: await providers(store) }, 200, CDN_HEADERS('licence-packages'));
+    const [catalogue, featurePolicy] = await Promise.all([readCatalogue(store), readFeaturePolicy(store)]);
+    return json(
+      {
+        packages: forSale(catalogue, featurePolicy),
+        providers: await providers(store),
+        enforceFeatureGates: featurePolicy.enforceFeatureGates,
+      },
+      200,
+      CDN_HEADERS('licence-packages'),
+    );
   }
 
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);

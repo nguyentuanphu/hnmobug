@@ -31,7 +31,44 @@ export function privatePem(key: StoredKey): string {
   return Buffer.concat([decipher.update(Buffer.from(key.data, 'base64')), decipher.final()]).toString();
 }
 
-export interface LicenceBody { licensee: string; maxPlayers: number; expires: string | null; machine: string | null; issued: string; id: string; /** Folders allowed at once on the computer (left out for one). */ folders?: number; /** Counts the shop's changes to this licence (same id, newer revision = newer entitlement). */ revision?: number }
+export interface LicenceBody {
+  licensee: string;
+  maxPlayers: number;
+  expires: string | null;
+  machine: string | null;
+  issued: string;
+  id: string;
+  /** Folders allowed at once on the computer (left out for one). */
+  folders?: number;
+  /** Counts the shop's changes to this licence (same id, newer revision = newer entitlement). */
+  revision?: number;
+  /** Paid or granted commercial feature packs unlocked on this licence (omitted when none). */
+  features?: string[];
+}
+
+const FEATURE_ID_RE = /^[a-z0-9][a-z0-9:_-]{1,47}$/;
+
+/** Normalizes, deduplicates, sorts, and caps feature/sub-feature identifiers (`[a-z0-9][a-z0-9:_-]{1,47}`). */
+export function normalizeFeatureIds(value: unknown, max = 64): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim().toLowerCase();
+    if (!FEATURE_ID_RE.test(clean)) continue;
+    seen.add(clean);
+    if (seen.size >= max) break;
+  }
+  return [...seen].sort();
+}
+
+export function mergeFeatureIds(...lists: Array<readonly string[] | undefined>): string[] {
+  const combined: string[] = [];
+  for (const list of lists) {
+    if (list) combined.push(...list);
+  }
+  return normalizeFeatureIds(combined);
+}
 
 /** A licence file as HNMO reads it (server/src/Integrity/PlayerLicense.cs). */
 /** Folders a licence may allow at once: a whole number 1 to 50; more than 50 counts as 50, anything else as 1. */
@@ -40,8 +77,19 @@ export function clampFolders(value: unknown): number {
   return Math.min(value, 50);
 }
 
+export function signPayload(domain: string, payloadBytes: Buffer, privateKeyPem: string): string {
+  const message = Buffer.concat([Buffer.from(domain, 'utf8'), payloadBytes]);
+  return edSign(null, message, privateKeyPem).toString('base64');
+}
+
 export function signLicence(body: LicenceBody, privateKeyPem: string): string {
-  const checked = body.folders === undefined ? body : { ...body, folders: clampFolders(body.folders) };
+  const features = body.features !== undefined ? normalizeFeatureIds(body.features) : [];
+  const { features: _drop, ...base } = body;
+  const checked: LicenceBody = {
+    ...base,
+    ...(body.folders === undefined ? {} : { folders: clampFolders(body.folders) }),
+    ...(features.length > 0 ? { features } : {}),
+  };
   const payload = Buffer.from(JSON.stringify(checked));
   const signature = edSign(null, payload, privateKeyPem);
   return JSON.stringify({ payload: payload.toString('base64'), signature: signature.toString('base64') }, null, 2) + '\n';
