@@ -773,6 +773,18 @@ test('7. legacyMachine requires proof of ownership for grants while unverified c
   assert.deepEqual(attPoll.featurePolicy.enabledFeatures, []);
   assert.equal(attPoll.featurePolicy.disabledFeatures.includes('scale-bots'), true);
 
+  // Even creating an unauthenticated 'open' request with machine: LEGACY_A + attacker token and polling with
+  // { machine: MACHINE_B, legacyMachine: LEGACY_A } MUST NOT grant LEGACY_A features or enable overrides!
+  const spoofOpenReq = await ask(LEGACY_A, 'tok_spoof_'.padEnd(32, 's'), { ip: '203.0.113.44' });
+  const attSpoofPoll = (await (await requestFn(post('/api/licence', { machine: MACHINE_B, legacyMachine: LEGACY_A, ...spoofOpenReq }), CTX)).json()) as {
+    status: string;
+    featurePolicy: SignedFeaturePolicy;
+  };
+  assert.equal(attSpoofPoll.status, 'open');
+  assert.equal(verifySignedFeaturePolicy(attSpoofPoll.featurePolicy, pems), true);
+  assert.deepEqual(attSpoofPoll.featurePolicy.enabledFeatures, []);
+  assert.equal(attSpoofPoll.featurePolicy.disabledFeatures.includes('scale-bots'), true);
+
   const attSetup = (await (await setupFn(post('/api/setup', {
     machine: MACHINE_B,
     legacyMachine: LEGACY_A,

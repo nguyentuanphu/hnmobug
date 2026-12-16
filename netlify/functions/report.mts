@@ -42,9 +42,7 @@ export default async (req: Request, context: { ip?: string }) => {
       : null;
     const distinctLegacy = legacy && legacy !== machine ? legacy : null;
     const reqBound = cleanMachine(record.machine);
-    const verifiedReqLegacy = distinctLegacy && reqBound === distinctLegacy ? distinctLegacy : null;
-    const verifiedLicLegacy = distinctLegacy ? verifiedLegacyMachine(machine, distinctLegacy, parsedIssued, issuedRec, today) : null;
-    const authenticatedLegacy = verifiedReqLegacy ?? verifiedLicLegacy;
+    const authenticatedLegacy = distinctLegacy ? verifiedLegacyMachine(machine, distinctLegacy, parsedIssued, issuedRec, today) : null;
     const activeFeatures = await activeMachineLicenceFeatures(store, machine, today, parsedIssued, issuedRec, authenticatedLegacy);
     const featurePolicy = await buildSignedFeaturePolicy(
       store,
