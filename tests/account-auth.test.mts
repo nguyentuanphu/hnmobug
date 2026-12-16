@@ -11,7 +11,7 @@ import {
   openAccountText,
   type AccountRecord,
 } from '../netlify/lib/accounts.mts';
-import { accountPortalPage, clientAuthPage } from '../netlify/lib/account-pages.mts';
+import { accountPortalPage, claimServerPage, clientAuthPage, mobileReturnPage } from '../netlify/lib/account-pages.mts';
 import { sign as signConsoleCookie } from '../netlify/lib/auth.mts';
 import { useStoreForTests } from '../netlify/lib/hub.mts';
 import { useTurnstileVerifierForTests } from '../netlify/lib/turnstile.mts';
@@ -418,11 +418,13 @@ test('7. Ephemeral cleanup & NC-7 privacy/wording integrity checks across accoun
   // NC-7: Wording negative controls across SSR pages and static Privacy/Terms
   const portalHtml = accountPortalPage({ turnstileSiteKey: '1x', googleEnabled: true });
   const clientHtml = clientAuthPage({ turnstileSiteKey: '1x', googleEnabled: true, pollId: 'p', clientState: 's', challenge: 'c' });
+  const claimHtml = claimServerPage({ machine: '1234', folder: 'abcd', requestId: 'r1', signedIn: true, maskedEmail: 'h***@gmail.com' });
+  const mobileHtml = mobileReturnPage('hnmo://auth?authCode=a&state=b');
   const root = join(import.meta.dirname, '..', 'public');
   const privacyHtml = readFileSync(join(root, 'privacy', 'index.html'), 'utf8');
   const termsHtml = readFileSync(join(root, 'terms', 'index.html'), 'utf8');
 
-  for (const [label, html] of [['account', portalHtml], ['client', clientHtml], ['privacy', privacyHtml], ['terms', termsHtml]]) {
+  for (const [label, html] of [['account', portalHtml], ['client', clientHtml], ['claim', claimHtml], ['mobile', mobileHtml], ['privacy', privacyHtml], ['terms', termsHtml]]) {
     const visibleCheck = html
       .replaceAll('license.hnmo', '')
       .replaceAll('/api/account/licence/', '/api/account/plan/')

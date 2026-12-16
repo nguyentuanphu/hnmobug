@@ -16,6 +16,7 @@
       copied: 'Copied',
       players: 'players online',
       searchPlaceholder: 'Search server name or region…',
+      allSeasons: 'All seasons',
     },
     vi: {
       loading: 'Đang tải danh sách server công khai…',
@@ -26,6 +27,7 @@
       copied: 'Đã chép',
       players: 'người đang chơi',
       searchPlaceholder: 'Tìm tên server hoặc khu vực…',
+      allSeasons: 'Tất cả Season',
     },
   };
 
@@ -39,6 +41,8 @@
     const l = lang();
     const strings = copy[l];
     if (searchEl) searchEl.placeholder = strings.searchPlaceholder;
+    const allOpt = seasonEl?.querySelector('option[value=""]');
+    if (allOpt) allOpt.textContent = strings.allSeasons;
     if (!loaded) {
       statusEl.textContent = strings.loading;
       return;

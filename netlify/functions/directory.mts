@@ -1,7 +1,7 @@
 // Opt-in Public Server Directory & hnmo.au/j/:code short join redirects (A5 Phone Reach).
 // Routes: GET /api/directory, GET /api/directory/:code, POST|DELETE /api/directory, GET /j/:code.
 import { accountIpHash, hubSiteOrigin } from '../lib/accounts.mts';
-import { escapeHtml } from '../lib/account-pages.mts';
+import { escapeAttr, escapeHtml } from '../lib/account-pages.mts';
 import { purge } from '../lib/cdn.mts';
 import { sydneyDay } from '../lib/day.mts';
 import {
@@ -32,27 +32,39 @@ const html = (body: string, status = 200) =>
 
 function joinPreviewPage(entry: DirectoryEntry, safeUrl: string): string {
   const safeName = escapeHtml(entry.name);
+  const safeAttrName = escapeAttr(entry.name);
   const safeDesc = escapeHtml(entry.description || '');
-  const safeHref = safeUrl.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-  const appHref = `hnmo://join?${new URLSearchParams({ url: safeUrl, name: entry.name }).toString()}`.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  const safeHref = escapeAttr(safeUrl);
+  const appHref = escapeAttr(`hnmo://join?${new URLSearchParams({ url: safeUrl, name: entry.name }).toString()}`);
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Join ${safeAttrName} in your browser or the HNMO app." data-vi-content="Vào chơi ${safeAttrName} trên trình duyệt hoặc ứng dụng HNMO.">
   <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#111411">
   <title>${safeName} — HNMO</title>
   <link rel="stylesheet" href="/showcase.css">
+  <script src="/showcase.js" defer></script>
 </head>
 <body>
-  <main class="shell section">
-    <p class="eyebrow">HNMO Server Join Link</p>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="wordmark" href="/" aria-label="HNMO home" data-vi-label="Trang chủ HNMO"><span aria-hidden="true">H</span> HNMO</a>
+      <div class="header-actions">
+        <button type="button" data-language lang="vi" hidden>Tiếng Việt</button>
+      </div>
+    </div>
+  </header>
+  <main id="main" class="shell section">
+    <p class="eyebrow" data-vi="Liên kết vào server HNMO">HNMO Server Join Link</p>
     <h1>${safeName}</h1>
     ${safeDesc ? `<p class="section-lead">${safeDesc}</p>` : ''}
-    <p class="tour-note">${escapeHtml(entry.seasons.join(' · ').toUpperCase())} · ${entry.onlinePlayers} / ${entry.maxPlayers} players · ${escapeHtml(entry.region)}</p>
+    <p class="tour-note">${escapeHtml(entry.seasons.join(' · ').toUpperCase())} · ${entry.onlinePlayers} / ${entry.maxPlayers} <span data-vi="người đang chơi">players</span> · ${escapeHtml(entry.region)}</p>
     <div class="actions" style="margin-top:1.5rem">
-      <a class="button primary" href="${safeHref}">Play in browser</a>
-      <a class="button secondary" href="${appHref}">Open in HNMO app</a>
+      <a class="button primary" href="${safeHref}" data-vi="Chơi trên trình duyệt">Play in browser</a>
+      <a class="button secondary" href="${appHref}" data-vi="Mở trong ứng dụng HNMO">Open in HNMO app</a>
     </div>
   </main>
 </body>

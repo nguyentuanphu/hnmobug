@@ -98,4 +98,13 @@ test('D1 & website hygiene: downloads use HNMO.exe, no stale notes/sizes, packag
   assert.match(netlifyToml, /Referrer-Policy\s*=/);
   assert.match(netlifyToml, /Strict-Transport-Security\s*=/);
   assert.match(netlifyToml, /Content-Security-Policy\s*=/);
+
+  for (const pathPattern of ['/downloads/*', '/game/*', '/panel/*', '/support/*', '/directory/*', '/privacy/*', '/terms/*']) {
+    const escaped = pathPattern.replace(/[/*]/g, m => `\\${m}`);
+    assert.match(
+      netlifyToml,
+      new RegExp(`for\\s*=\\s*"${escaped}"\\s*\\r?\\n\\s*\\[headers\\.values\\]\\s*\\r?\\n\\s*Cache-Control\\s*=\\s*"no-store"`),
+      `netlify.toml must set Cache-Control = "no-store" for ${pathPattern}`,
+    );
+  }
 });

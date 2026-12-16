@@ -300,7 +300,7 @@ const authClientScript = (opts: { mode: 'portal' | 'client'; pollId?: string; cl
 })();
 </script>`;
 
-function escapeAttr(text: string): string {
+export function escapeAttr(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
@@ -314,6 +314,7 @@ export function accountPortalPage(opts: { turnstileSiteKey: string; googleEnable
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Sign in to your HNMO host account to claim the 14-day free trial or manage your paid Server plans." data-vi-content="Đăng nhập tài khoản chủ server HNMO để nhận gói trải nghiệm miễn phí 14 ngày hoặc quản lý Gói máy chủ trả phí.">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#111411">
   <title data-vi="Tài khoản chủ server — HNMO">My account — HNMO</title>
@@ -366,6 +367,7 @@ export function clientAuthPage(opts: { turnstileSiteKey: string; googleEnabled: 
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Sign in with your HNMO account in your browser to authorize the HNMO app." data-vi-content="Đăng nhập tài khoản HNMO trên trình duyệt để xác nhận cho ứng dụng HNMO.">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#111411">
   <title data-vi="Đăng nhập HNMO — Ứng dụng">Sign in to HNMO — App handoff</title>
@@ -395,16 +397,27 @@ export function mobileReturnPage(deepLinkUrl: string): string {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Sign-in complete. Return to the HNMO app to continue." data-vi-content="Đăng nhập hoàn tất. Quay lại ứng dụng HNMO để tiếp tục.">
   <meta name="robots" content="noindex">
-  <title>Sign-in complete — HNMO</title>
+  <meta name="theme-color" content="#111411">
+  <title data-vi="Hoàn tất đăng nhập — HNMO">Sign-in complete — HNMO</title>
   <link rel="stylesheet" href="/showcase.css">
+  <script src="/showcase.js" defer></script>
 </head>
 <body>
-  <main class="shell section">
-    <h1>Sign-in complete</h1>
-    <p class="section-lead">You may now return to HNMO.</p>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="wordmark" href="/" aria-label="HNMO home" data-vi-label="Trang chủ HNMO"><span aria-hidden="true">H</span> HNMO</a>
+      <div class="header-actions">
+        <button type="button" data-language lang="vi" hidden>Tiếng Việt</button>
+      </div>
+    </div>
+  </header>
+  <main id="main" class="shell section">
+    <h1 data-vi="Hoàn tất đăng nhập">Sign-in complete</h1>
+    <p class="section-lead" data-vi="Bạn có thể quay lại ứng dụng HNMO ngay bây giờ.">You may now return to HNMO.</p>
     <div class="actions">
-      <a class="button primary" href="${safeHref}">Return to HNMO</a>
+      <a class="button primary" href="${safeHref}" data-vi="Quay lại HNMO">Return to HNMO</a>
     </div>
   </main>
 </body>
@@ -420,6 +433,7 @@ export function claimServerPage(opts: { machine: string; folder: string; request
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Link your HNMO host folder to your account to activate your Server plan or 14-day free trial." data-vi-content="Liên kết máy chủ HNMO với tài khoản của bạn để áp dụng Gói máy chủ hoặc gói trải nghiệm 14 ngày.">
   <meta name="robots" content="noindex">
   <title data-vi="Liên kết máy chủ — HNMO">Link server — HNMO</title>
   <link rel="stylesheet" href="/showcase.css">

@@ -69,6 +69,26 @@
     Cache-Control = "no-store"
 
 [[headers]]
+  for = "/downloads/*"
+  [headers.values]
+    Cache-Control = "no-store"
+
+[[headers]]
+  for = "/game/*"
+  [headers.values]
+    Cache-Control = "no-store"
+
+[[headers]]
+  for = "/panel/*"
+  [headers.values]
+    Cache-Control = "no-store"
+
+[[headers]]
+  for = "/support/*"
+  [headers.values]
+    Cache-Control = "no-store"
+
+[[headers]]
   for = "/privacy/*"
   [headers.values]
     Cache-Control = "no-store"

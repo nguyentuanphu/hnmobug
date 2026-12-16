@@ -126,9 +126,14 @@ test('A5 directory lifecycle: opt-in register, /j/:code 302 & preview, ownership
   // Preview page for phone/share card
   const preview = await directoryFn(new Request('https://hnmo.au/j/dragon-mu?preview=1'), CTX);
   assert.equal(preview.status, 200);
+  assert.equal(preview.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(preview.headers.get('x-robots-tag'), 'noindex');
+  assert.equal(preview.headers.get('cache-control'), 'no-store');
   const previewHtml = await preview.text();
   assert.match(previewHtml, /Dragon MU/);
   assert.match(previewHtml, /hnmo:\/\/join/);
+  assert.match(previewHtml, /<meta name="description"/);
+  assert.match(previewHtml, /data-vi="Chơi trên trình duyệt"/);
 
   // Public directory lists server without host secrets/IP/machine
   const listRes = await directoryFn(new Request('https://hnmo.au/api/directory'), CTX);
