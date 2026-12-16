@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import type { Store } from './hub.mts';
 
-export type TurnstileAction = 'auth_email' | 'auth_google' | 'client_start' | 'trial_claim';
+export type TurnstileAction = 'auth_email' | 'auth_google' | 'trial_claim';
 
 export interface TurnstileVerification {
   ok: boolean;

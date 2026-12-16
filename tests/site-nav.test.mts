@@ -42,6 +42,7 @@ for (const [file, current] of Object.entries(pages)) {
     assert.doesNotMatch(html, /<header class="site-header">[\s\S]*?href="\/login"[\s\S]*?<\/header>/);
     assert.match(html, /href="\/privacy\/"/);
     assert.match(html, /href="\/terms\/"/);
+    assert.match(html, /<nav class="footer-nav"[\s\S]*?href="\/directory\/"[\s\S]*?<\/nav>/);
   });
 
   test(`${file}: internal page links exist`, () => {
@@ -87,6 +88,7 @@ test('D1 & website hygiene: downloads use HNMO.exe, no stale notes/sizes, packag
   const packagesHtml = readFileSync(join(root, 'packages.html'), 'utf8');
   assert.match(packagesHtml, /Server plan/i);
   assert.doesNotMatch(packagesHtml, /License page|Gói giấy phép|trang License/i);
+  assert.doesNotMatch(packagesHtml, /<p[^>]*data-vi="[^"]*">[^<]*<a href="\/terms\/"/);
 
   const packagesJs = readFileSync(join(root, 'licence-packages.js'), 'utf8');
   assert.doesNotMatch(packagesJs, /License page|Gói giấy phép|trang License/i);

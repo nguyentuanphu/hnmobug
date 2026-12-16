@@ -36,6 +36,7 @@ const ENV_DEFAULTS = {
   TURNSTILE_SECRET_KEY: 'turnstile-secret-fixture',
   EMAIL_API_KEY: 'email-key-fixture',
   EMAIL_API_URL: 'https://email.example.test/send',
+  REQUIRE_TRIAL_ACCOUNT: '1',
 };
 Object.assign(process.env, ENV_DEFAULTS);
 
@@ -152,6 +153,13 @@ test('1. Open free downloads work unauthenticated; unauthenticated /api/licence-
   assert.equal(trialRes.status, 401);
   assert.equal(((await trialRes.json()) as { error: string }).error, 'account-required');
   assert.equal((await portalFn(new Request('https://hnmo.au/api/account/link-server', { method: 'POST', headers: { Origin: 'https://hnmo.au' }, body: '{}' }), CTX)).status, 401);
+
+  // 1.0.7 rollout compatibility: when REQUIRE_TRIAL_ACCOUNT is unset, legacy clients without accountClaim still enforce machine/folder locks.
+  delete process.env.REQUIRE_TRIAL_ACCOUNT;
+  const legacyReq = await (await requestFn(postJson('/api/request', { machine: MACHINE_B, name: 'Legacy107', players: 30, token: 'u'.repeat(32) }), CTX)).json() as { request: string };
+  const legacyTrial = await shopFn(postJson('/api/licence-trial', { machine: MACHINE_B, request: legacyReq.request, token: 'u'.repeat(32), folder: FOLDER_B }), CTX);
+  assert.equal(legacyTrial.status, 200);
+  assert.equal((await shopFn(postJson('/api/licence-trial', { machine: MACHINE_B, request: legacyReq.request, token: 'u'.repeat(32), folder: FOLDER_B }), CTX)).status, 409);
   void store;
 });
 
@@ -333,6 +341,7 @@ test('6. Desktop & Mobile external PKCE auth flow, exchange replay & wrong verif
   const challenge = createHash('sha256').update(verifier, 'utf8').digest('base64url');
   const clientState = 'client_state_1234567890';
 
+  // Native desktop/mobile start is headless before opening system browser: must succeed WITHOUT Turnstile token even when TURNSTILE_SECRET_KEY is configured.
   const started = await authFn(postJson('/api/auth/client/start', {
     codeChallenge: challenge,
     codeChallengeMethod: 'S256',
@@ -340,11 +349,28 @@ test('6. Desktop & Mobile external PKCE auth flow, exchange replay & wrong verif
     redirectKind: 'loopback',
     loopbackPort: 54321,
     platform: 'desktop',
-    turnstileToken: 'ok:client_start:1',
   }), CTX);
   assert.equal(started.status, 200);
   const { pollId, pollSecret, startUrl } = (await started.json()) as { pollId: string; pollSecret: string; startUrl: string };
   assert.ok(startUrl.includes(`/auth/client?`));
+
+  // Email OTP client flow checks pending pollId + state consistency identically to Google flow
+  const badEmailFlow = await authFn(postJson('/api/auth/email/request', { email: 'otpclient@example.com', pollId, state: 'wrong_state_123456', turnstileToken: 'ok:auth_email:c0' }), CTX);
+  assert.equal(badEmailFlow.status, 400);
+  const startedEmail = await (await authFn(postJson('/api/auth/client/start', {
+    codeChallenge: challenge,
+    codeChallengeMethod: 'S256',
+    clientState: 'email_flow_state_123456',
+    redirectKind: 'loopback',
+    loopbackPort: 54322,
+    platform: 'desktop',
+  }), CTX)).json() as { pollId: string };
+  const okEmailReq = await authFn(postJson('/api/auth/email/request', { email: 'otpclient@example.com', pollId: startedEmail.pollId, state: 'email_flow_state_123456', turnstileToken: 'ok:auth_email:ce1' }), CTX);
+  assert.equal(okEmailReq.status, 200);
+  const { challengeId: emailFlowCid } = (await okEmailReq.json()) as { challengeId: string };
+  const emailVerifyFlow = await authFn(postJson('/api/auth/email/verify', { challengeId: emailFlowCid, email: 'otpclient@example.com', code: emailsSent[0].code, pollId: startedEmail.pollId, state: 'email_flow_state_123456' }), CTX);
+  assert.equal(emailVerifyFlow.status, 200);
+  assert.match(((await emailVerifyFlow.json()) as { redirectUrl: string }).redirectUrl, /^http:\/\/127\.0\.0\.1:54322\/auth\/callback\?/);
 
   // External browser /auth/client loads
   assert.equal((await authFn(new Request(startUrl), CTX)).status, 200);
@@ -406,6 +432,8 @@ test('7. Ephemeral cleanup & NC-7 privacy/wording integrity checks across accoun
     assert.doesNotMatch(visibleCheck, /\b(Licences?|Giấy phép)\b/i, `${label} must use Server plan / Gói máy chủ instead of Licence/Giấy phép`);
     assert.doesNotMatch(visibleCheck, /\bLicense\b/i, `${label} must use Server plan instead of License`);
   }
+  // Ensure nested privacy/terms links are outside any data-vi parent attribute so VI switch preserves clickable links.
+  assert.doesNotMatch(portalHtml, /<p[^>]*data-vi="[^"]*">[^<]*<a href="\/privacy\/"/);
   assert.ok(existsSync(join(root, 'privacy', 'index.html')));
   assert.ok(existsSync(join(root, 'terms', 'index.html')));
 });

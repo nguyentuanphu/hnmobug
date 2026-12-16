@@ -77,6 +77,26 @@ function buildClientCallbackUrl(origin: string, client: Pick<ClientAuthRecord, '
   return `${origin}/auth/mobile-return?${params.toString()}`;
 }
 
+async function validatePendingClientFlow(
+  store: ReturnType<typeof hub>,
+  pollId: unknown,
+  state: unknown,
+  now: Date,
+): Promise<OAuthStateRecord['clientFlow'] | null> {
+  if (typeof pollId !== 'string' || !pollId.trim() || typeof state !== 'string' || !state) return null;
+  const client = (await store.get(`client-auth/${pollId.trim()}`, { type: 'json' })) as ClientAuthRecord | null;
+  if (!client || client.status !== 'pending' || Date.parse(client.expiresAt) <= now.getTime() || client.clientState !== state) {
+    return null;
+  }
+  return {
+    pollId: client.pollId,
+    codeChallenge: client.codeChallenge,
+    redirectKind: client.redirectKind,
+    ...(client.loopbackPort ? { loopbackPort: client.loopbackPort } : {}),
+    clientState: client.clientState,
+  };
+}
+
 async function sendOtpEmail(
   toEmail: string,
   code: string,
@@ -142,17 +162,12 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     return html(mobileReturnPage(deep));
   }
 
-  // 2. Native Client / Mobile PKCE Start
+  // 2. Native Client / Mobile PKCE Start (headless native HTTP call before opening system browser; protected by IP rate limit)
   if (path === '/api/auth/client/start' && req.method === 'POST') {
     const body = await parseJson(req);
     if (!body) return json({ error: 'invalid-json' }, 400);
     const rate = await consumeRateLimit(store, `auth-client-start/ip-${ipH}`, 20, 15 * 60_000, now);
     if (!rate.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(rate.retryAfterSeconds) });
-
-    if (process.env.TURNSTILE_SECRET_KEY) {
-      const turnstile = await verifyTurnstile(store, body.turnstileToken, 'client_start', hostname, ip, now);
-      if (!turnstile.ok) return json({ error: 'bot-check-failed' }, 403);
-    }
 
     const codeChallenge = body.codeChallenge;
     const method = body.codeChallengeMethod ?? 'S256';
@@ -203,18 +218,10 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     if (!turnstile.ok) return json({ error: 'bot-check-failed' }, 403);
 
     let clientFlow: OAuthStateRecord['clientFlow'];
-    if (typeof body.pollId === 'string' && body.pollId) {
-      const client = (await store.get(`client-auth/${body.pollId}`, { type: 'json' })) as ClientAuthRecord | null;
-      if (!client || client.status !== 'pending' || Date.parse(client.expiresAt) <= now.getTime() || client.clientState !== body.state) {
-        return json({ error: 'invalid-client-session' }, 400);
-      }
-      clientFlow = {
-        pollId: client.pollId,
-        codeChallenge: client.codeChallenge,
-        redirectKind: client.redirectKind,
-        ...(client.loopbackPort ? { loopbackPort: client.loopbackPort } : {}),
-        clientState: client.clientState,
-      };
+    if (body.pollId !== undefined && body.pollId !== '') {
+      const validFlow = await validatePendingClientFlow(store, body.pollId, body.state, now);
+      if (!validFlow) return json({ error: 'invalid-client-session' }, 400);
+      clientFlow = validFlow;
     }
 
     const stateId = randomBytes(24).toString('base64url');
@@ -342,6 +349,15 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const email = normalizeEmail(body.email);
     if (!email) return json({ error: 'invalid-email' }, 400);
 
+    let clientPollId: string | undefined;
+    let clientState: string | undefined;
+    if (body.pollId !== undefined && body.pollId !== '') {
+      const validFlow = await validatePendingClientFlow(store, body.pollId, body.state, now);
+      if (!validFlow) return json({ error: 'invalid-client-session' }, 400);
+      clientPollId = validFlow.pollId;
+      clientState = validFlow.clientState;
+    }
+
     const eHash = accountHash('email', email);
     const day = sydneyDay(now);
 
@@ -367,7 +383,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       codeHash: otpCodeHash(challengeId, code),
       attempts: 0,
       maxAttempts: 5,
-      ...(typeof body.pollId === 'string' && body.pollId ? { clientAuthPollId: body.pollId } : {}),
+      ...(clientPollId ? { clientAuthPollId: clientPollId, clientAuthState: clientState } : {}),
       createdAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + OTP_TTL_MS).toISOString(),
     };
@@ -437,11 +453,15 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const verifiedEmail = openAccountText(outcome.record.emailSealed);
     const account = await upsertVerifiedAccount(store, { email: verifiedEmail, method: 'email' }, now);
 
-    const pollId = outcome.record.clientAuthPollId || (typeof body.pollId === 'string' ? body.pollId : '');
+    const pollId = outcome.record.clientAuthPollId || (typeof body.pollId === 'string' ? body.pollId.trim() : '');
+    const expectedState = outcome.record.clientAuthState ?? (typeof body.state === 'string' ? body.state : '');
     if (pollId) {
+      if (!expectedState) return json({ error: 'invalid-client-session' }, 400);
       const authCode = randomBytes(24).toString('base64url');
       const client = await mutate<ClientAuthRecord, ClientAuthRecord | null>(store, `client-auth/${pollId}`, async cur => {
-        if (!cur || cur.status !== 'pending' || Date.parse(cur.expiresAt) <= now.getTime()) return { keep: null };
+        if (!cur || cur.status !== 'pending' || Date.parse(cur.expiresAt) <= now.getTime() || cur.clientState !== expectedState) {
+          return { keep: null };
+        }
         const next: ClientAuthRecord = {
           ...cur,
           status: 'ready',

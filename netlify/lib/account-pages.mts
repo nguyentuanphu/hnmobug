@@ -45,7 +45,7 @@ const privacyNoticeHtml = () => `
     <strong data-vi="HNMO lưu những gì khi bạn đăng nhập">What HNMO collects when you sign in</strong>
     <p style="margin:.5rem 0" data-vi="Bạn có thể tải HNMO và mở server miễn phí cho tối đa 10 người chơi mà không cần tạo tài khoản. Tài khoản HNMO chỉ cần thiết khi bạn nhận gói trải nghiệm miễn phí 14 ngày hoặc mua và quản lý Gói máy chủ trả phí.">You can download HNMO and host a free server for up to 10 players without creating an account. An HNMO account is only required when you claim the 14-day free trial or buy and manage a paid Server plan.</p>
     <p style="margin:.5rem 0" data-vi="Khi đăng nhập bằng Google hoặc mã xác nhận email 6 chữ số, HNMO chỉ lưu email (được mã hóa), mã định danh một chiều để mỗi máy/thư mục/tài khoản nhận tối đa một lần trải nghiệm miễn phí 14 ngày, cookie phiên và mã đối soát thanh toán. HNMO không lưu mật khẩu Google và không thu thập tài khoản người chơi.">When you sign in with Google or a 6-digit email code, HNMO stores only your encrypted email, one-way hashes to enforce one 14-day trial per computer/folder/account, short-lived session cookies, and payment references. HNMO never stores Google passwords or player accounts.</p>
-    <p style="margin:.5rem 0 0" data-vi="Bạn có thể xóa tài khoản bất cứ lúc nào tại mục Tài khoản của tôi -> Xóa tài khoản. Chi tiết xem ở Quyền riêng tư.">You can delete your account anytime under <a href="/privacy/">Privacy Policy</a> &amp; <a href="/terms/">Terms</a>.</p>
+    <p style="margin:.5rem 0 0"><span data-vi="Bạn có thể xóa tài khoản bất cứ lúc nào tại mục Tài khoản của tôi -> Xóa tài khoản. Xem chi tiết tại ">You can delete your account anytime under </span><a href="/privacy/" data-vi="Quyền riêng tư">Privacy Policy</a><span data-vi=" và "> &amp; </span><a href="/terms/" data-vi="Điều khoản">Terms</a>.</p>
   </section>`;
 
 const authCardHtml = (opts: { turnstileSiteKey: string; clientPollId?: string; clientState?: string; googleEnabled: boolean }) => `
@@ -181,7 +181,7 @@ const authClientScript = (opts: { mode: 'portal' | 'client'; pollId?: string; cl
         email,
         lang: lang(),
         turnstileToken: t,
-        ...(MODE === 'client' ? { pollId: CLIENT_META.pollId } : {}),
+        ...(MODE === 'client' ? { pollId: CLIENT_META.pollId, state: CLIENT_META.state } : {}),
       }),
     });
     const data = await res.json();
@@ -219,7 +219,7 @@ const authClientScript = (opts: { mode: 'portal' | 'client'; pollId?: string; cl
     const res = await fetch('/api/auth/email/verify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ challengeId, email: lastEmail, code, ...(MODE === 'client' ? { pollId: CLIENT_META.pollId } : {}) }),
+      body: JSON.stringify({ challengeId, email: lastEmail, code, ...(MODE === 'client' ? { pollId: CLIENT_META.pollId, state: CLIENT_META.state } : {}) }),
     });
     const data = await res.json();
     if (!res.ok) {

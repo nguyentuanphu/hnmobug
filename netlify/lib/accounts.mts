@@ -62,6 +62,7 @@ export interface EmailChallengeRecord {
   attempts: number;
   maxAttempts: number;
   clientAuthPollId?: string;
+  clientAuthState?: string;
   createdAt: string;
   expiresAt: string;
 }

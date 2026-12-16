@@ -28,6 +28,7 @@ process.env.CONSOLE_SLUG ??= 'a1b2c3d4e5f6a7b8';
 process.env.ACCOUNT_SESSION_SECRET ??= 'a'.repeat(40);
 process.env.ACCOUNT_PII_SECRET ??= 'p'.repeat(40);
 process.env.ACCOUNT_HASH_SALT ??= 'h'.repeat(32);
+process.env.REQUIRE_TRIAL_ACCOUNT ??= '1';
 
 const MACHINE = '8e5abdd396d53501';
 const OTHER = '1f2e3d4c5b6a7980';

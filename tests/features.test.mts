@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac, generateKeyPairSync } from 'node:crypto';
+import { issueAccountClaimToken, upsertVerifiedAccount } from '../netlify/lib/accounts.mts';
 import { sign as signSession } from '../netlify/lib/auth.mts';
 import { usePurgerForTests } from '../netlify/lib/cdn.mts';
 import { consolePage } from '../netlify/lib/console-page.mts';
@@ -49,6 +50,7 @@ const post = (path: string, body: unknown, headers: Record<string, string> = {})
   });
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(new Date());
+const plus = (days: number) => new Date(Date.parse(today() + 'T00:00:00Z') + days * 86_400_000).toISOString().slice(0, 10);
 
 function stripeHook(event: object) {
   const body = JSON.stringify(event);
@@ -435,4 +437,79 @@ test('3. Emergency Kill-Switch (globalDisable) always active, overrides licences
   const html = consolePage(`/c/${slug}`);
   assert.match(html, /Server plan page \(\/server-plan\)/);
   assert.doesNotMatch(html, /The License page of every server|Trang License của mọi server/i);
+});
+
+test('4. Standalone feature add-on does not escalate timed plans to lifetime, preserves trial eligibility, and auto-initializes signing key', async (t) => {
+  const { store } = setupEnv(t);
+  await saveCatalogue(store, catalogueWithFeaturePacks());
+  await saveFeaturePolicy(store, { enforceFeatureGates: true });
+  process.env.REQUIRE_TRIAL_ACCOUNT = '1';
+
+  // Even without pre-seeding keys/licence, /api/setup auto-initializes keys/licence and returns signed policy
+  const initSetup = await setupFn(post('/api/setup', {
+    machine: MACHINE_A,
+    system: { os: 'Linux', arch: 'x64', cpu: 'EPYC', cores: 4, ramGb: 8, freeDiskGb: 40, dotnet: '9.0' },
+    game: { name: 'AutoKeyMU', seasons: ['s6'], servers: ['GS1'], publicAddress: 'https://autokey.example', language: 'en' },
+  }), CTX);
+  assert.equal(initSetup.status, 200);
+  const initBody = (await initSetup.json()) as { featurePolicy: SignedFeaturePolicy };
+  assert.ok(initBody.featurePolicy.payload && initBody.featurePolicy.signature);
+  assert.equal(verifySignedFeaturePolicy(initBody.featurePolicy, await licenceKeys(store)), true);
+
+  // Machine A buys standalone addon: 'feature' (10 players, expires: null), then buys timed starter-month (durationDays: 31)
+  const reqA = await ask(MACHINE_A);
+  const buyFeature = async (m: string, r: { request: string; token: string }) => {
+    const ck = (await (await shopFn(post('/api/licence-checkout', {
+      machine: m, ...r, packageId: 'pack-payments-vip', currency: 'usd', provider: 'stripe',
+    }), CTX)).json()) as { order: string };
+    await stripeHook({
+      id: 'evt_ft' + ck.order.replaceAll('-', '').slice(0, 12),
+      type: 'checkout.session.completed',
+      livemode: false,
+      data: { object: { id: 'cs_test_' + ck.order.replaceAll('-', ''), payment_status: 'paid', currency: 'usd', amount_total: 4900, metadata: { hnmo_order: ck.order } } },
+    });
+  };
+  await buyFeature(MACHINE_A, reqA);
+
+  const monthOrder = (await (await shopFn(post('/api/licence-checkout', {
+    machine: MACHINE_A, ...reqA, packageId: 'starter-month', currency: 'usd', provider: 'stripe',
+  }), CTX)).json()) as { order: string };
+  await stripeHook({
+    id: 'evt_mo' + monthOrder.order.replaceAll('-', '').slice(0, 12),
+    type: 'checkout.session.completed',
+    livemode: false,
+    data: { object: { id: 'cs_test_' + monthOrder.order.replaceAll('-', ''), payment_status: 'paid', currency: 'usd', amount_total: 2500, metadata: { hnmo_order: monthOrder.order } } },
+  });
+  const upgradedPoll = (await (await requestFn(post('/api/licence', { machine: MACHINE_A, ...reqA }), CTX)).json()) as { licence: string };
+  const upgradedParsed = checkLicence(upgradedPoll.licence, today(), await licenceKeys(store));
+  assert.equal(upgradedParsed.valid, true);
+  if (upgradedParsed.valid) {
+    assert.equal(upgradedParsed.maxPlayers, 50);
+    assert.equal(upgradedParsed.expires, plus(31), 'timed plan after standalone feature add-on MUST expire in 31 days (not escalate to lifetime!)');
+    assert.deepEqual(upgradedParsed.features, ['payments-vip']);
+  }
+
+  // Machine B buys standalone addon: 'feature' first, and is STILL eligible for 14-day free trial (upgraded cleanly once!)
+  const reqB = await ask(MACHINE_B);
+  await buyFeature(MACHINE_B, reqB);
+  const acctB = await upsertVerifiedAccount(store, { email: 'featurehost@example.org', method: 'email' });
+  const claimB = await issueAccountClaimToken(store, acctB, MACHINE_B, FOLDER_A, reqB.request);
+  const trialRes = await shopFn(post('/api/licence-trial', {
+    machine: MACHINE_B,
+    ...reqB,
+    folder: FOLDER_A,
+    accountClaim: claimB,
+  }), CTX);
+  assert.equal(trialRes.status, 200);
+  const trialBody = (await trialRes.json()) as { status: string; licence: string };
+  const trialParsed = checkLicence(trialBody.licence, today(), await licenceKeys(store));
+  assert.equal(trialParsed.valid, true);
+  if (trialParsed.valid) {
+    assert.equal(trialParsed.maxPlayers, 100);
+    assert.equal(trialParsed.expires, plus(14));
+    assert.deepEqual(trialParsed.features, ['payments-vip']);
+  }
+  // Cannot claim a second trial afterward
+  const claimB2 = await issueAccountClaimToken(store, acctB, MACHINE_B, FOLDER_A, reqB.request);
+  assert.equal((await shopFn(post('/api/licence-trial', { machine: MACHINE_B, ...reqB, folder: FOLDER_A, accountClaim: claimB2 }), CTX)).status, 409);
 });

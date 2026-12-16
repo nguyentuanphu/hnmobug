@@ -57,6 +57,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
       const folder = cleanFolder(body.folder ?? request.folder);
       if (!folder) return json({ error: 'folder' }, 400);
+      const requireAccount = process.env.REQUIRE_TRIAL_ACCOUNT === '1';
 
       let claimCtx: Parameters<typeof startTrial>[2] | null = null;
       if (typeof body.accountClaim === 'string' && body.accountClaim.trim()) {
@@ -69,6 +70,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
           folder,
           legacyFolder: cleanFolder(body.legacyFolder),
           legacyMachine: legacy,
+          requireAccount,
         };
       } else {
         const auth = await readAuthenticatedAccount(req, store);
@@ -80,6 +82,14 @@ export default async (req: Request, context: { ip?: string } = {}) => {
             folder,
             legacyFolder: cleanFolder(body.legacyFolder),
             legacyMachine: legacy,
+            requireAccount,
+          };
+        } else if (!requireAccount) {
+          claimCtx = {
+            folder,
+            legacyFolder: cleanFolder(body.legacyFolder),
+            legacyMachine: legacy,
+            requireAccount: false,
           };
         }
       }

@@ -56,14 +56,16 @@ export function cleanShortCode(raw: unknown): string | null {
 const isPrivateOrReservedIPv4 = (ip: string): boolean => {
   const parts = ip.split('.').map(Number);
   if (parts.length !== 4 || parts.some(p => !Number.isInteger(p) || p < 0 || p > 255)) return true;
-  const [a, b] = parts;
+  const [a, b, c] = parts;
   if (a === 0 || a === 10 || a === 127) return true;
   if (a === 169 && b === 254) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;
   if (a === 100 && b >= 64 && b <= 127) return true;
-  if (a === 192 && b === 0) return true;
-  if (a === 198 && (b === 18 || b === 19 || b === 51)) return true; // benchmark / TEST-NET-2 unless explicit test override? Wait: treat 198.51.100.* carefully? Reserve 198.18/19; keep 198.51.100 only as test doc, safe to block private/CGNAT!
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a === 198 && b === 51 && c === 100) return true;
+  if (a === 203 && b === 0 && c === 113) return true;
   if (a >= 224) return true;
   return false;
 };
@@ -94,9 +96,9 @@ export function validatePublicServerUrl(raw: unknown): string | null {
   ) {
     return null;
   }
-  // Reject bare integer/hex/octal IP representations (e.g. 2130706433, 0x7f000001, 0177.0.0.1).
-  if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host) || /^\d+\./.test(host)) {
-    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return null;
+  // Reject bare integer, hex, or octal IP representations while allowing domains whose first label starts with digits.
+  if (/^(\d+|0x[0-9a-f]+)(\.(\d+|0x[0-9a-f]+))*$/i.test(host)) {
+    if (!/^(0|[1-9]\d{0,2})(\.(0|[1-9]\d{0,2})){3}$/.test(host)) return null;
     if (isPrivateOrReservedIPv4(host)) return null;
   } else if (!host.includes('.') || host.startsWith('.') || host.endsWith('.')) {
     return null;

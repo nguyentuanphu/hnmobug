@@ -4,7 +4,7 @@
 //     (`addon: 'feature'`) tied to them are hidden/rejected so nobody pays for free features.
 //   - Independent Emergency Kill-Switch (`globalDisable`) & per-host overrides (`hostOverrides[machine]`) ALWAYS apply
 //     even while `enforceFeatureGates` is OFF; killing a feature globally also hides any shop add-on tied to it.
-import { licenceKey, type Store } from './hub.mts';
+import { ensureLicenceKey, type Store } from './hub.mts';
 import { mergeFeatureIds, normalizeFeatureIds, privatePem, signPayload } from './keys.mts';
 import { mutate } from './ledger.mts';
 import { verifyWithPems } from './license.mts';
@@ -253,10 +253,11 @@ export async function buildSignedFeaturePolicy(
     expiresAt,
   };
 
-  const key = await licenceKey(store);
-  if (!key || !(process.env.LICENCE_KEY_SECRET && process.env.LICENCE_KEY_SECRET.length >= 32)) {
+  const hasWrapSecret = typeof process.env.LICENCE_KEY_SECRET === 'string' && process.env.LICENCE_KEY_SECRET.length >= 32;
+  if (!hasWrapSecret) {
     return claims;
   }
+  const key = await ensureLicenceKey(store);
   const payloadBytes = Buffer.from(JSON.stringify(claims), 'utf8');
   const signature = signPayload(FEATURE_POLICY_DOMAIN, payloadBytes, privatePem(key));
   return {

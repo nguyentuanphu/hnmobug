@@ -30,8 +30,10 @@ async function makeAuth(machine: string, token: string) {
 test('A5 SSRF & short code guards reject unsafe URLs and reserved slugs', () => {
   for (const good of [
     'https://play.example.com',
+    'https://123.example.com/',
     'https://mu-vn.example.net:8443/realm',
     'https://my.host.com/?season=s9',
+    'https://192.0.1.5:8443',
   ]) {
     assert.ok(validatePublicServerUrl(good), `accepts ${good}`);
   }
@@ -49,10 +51,16 @@ test('A5 SSRF & short code guards reject unsafe URLs and reserved slugs', () => 
     'https://192.168.1.10',
     'https://169.254.169.254/latest/meta-data',
     'https://100.64.0.1',
+    'https://192.0.0.1',
+    'https://192.0.2.1',
+    'https://198.18.0.1',
+    'https://198.51.100.5',
+    'https://203.0.113.7',
     'https://[::1]',
     'https://[::ffff:127.0.0.1]',
     'https://2130706433',
     'https://0x7f000001',
+    'https://0x7f.0.0.1',
     'https://0177.0.0.1',
     'https://metadata.internal',
     'https://server.local',
