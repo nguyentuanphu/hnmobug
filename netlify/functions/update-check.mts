@@ -52,7 +52,7 @@ async function checkSentLicence(
   if (await isLicenceWithdrawn(store, id)) {
     return json({ error: 'forbidden', reason: 'withdrawn' }, 403);
   }
-  const features = await activeMachineLicenceFeatures(store, machineId, today, { ...parsed, id });
+  const features = await activeMachineLicenceFeatures(store, machineId, today, { ...parsed, id }, undefined, legacyMachineId);
   return { licenceId: id, features };
 }
 
@@ -97,7 +97,7 @@ export default async (req: Request, context: { ip?: string }) => {
 
   const checked = licenceB64
     ? await checkSentLicence(store, licenceB64, requestedLicenceId, machineId, legacyMachineId ?? '', today)
-    : { licenceId: FREE_HOST, features: [] as string[] };
+    : { licenceId: FREE_HOST, features: await activeMachineLicenceFeatures(store, machineId, today, null, null, legacyMachineId) };
   if (checked instanceof Response) return checked;
   const licenceId = checked.licenceId;
 
@@ -109,7 +109,7 @@ export default async (req: Request, context: { ip?: string }) => {
   };
   await store.setJSON(`update-checks/${licenceId}/${machineId}`, record);
 
-  const featurePolicy = await buildSignedFeaturePolicy(store, machineId, checked.features, now);
+  const featurePolicy = await buildSignedFeaturePolicy(store, machineId, checked.features, now, undefined, legacyMachineId);
   const latest = (await store.get('config/latest', { type: 'json' })) as LatestRelease | null;
   if (!latest?.tag) {
     return json({ error: 'none', limits: await readLimits(store), featurePolicy }, 404);

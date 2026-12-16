@@ -82,8 +82,8 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
   await noteFolder(store, { machine, folder, legacyFolder: folder ? cleanFolder(body.legacyFolder) : '', ip, ...entitlement }, receivedAt);
   // The computer's automatic error key, the first time only (the server keeps it; it asks /api/licence for a new one).
   const autoErrorKey = await firstAutoErrorKey(store, machine);
-  const activeFeatures = await activeMachineLicenceFeatures(store, machine, today, licence, issued);
-  const featurePolicy = await buildSignedFeaturePolicy(store, machine, activeFeatures, receivedAt);
+  const activeFeatures = await activeMachineLicenceFeatures(store, machine, today, licence, issued, legacy);
+  const featurePolicy = await buildSignedFeaturePolicy(store, machine, activeFeatures, receivedAt, undefined, legacy);
   return json({ ok: true, limits: await readLimits(store), featurePolicy, reports: await readReportSettings(store), ...(autoErrorKey ? { autoErrorKey } : {}) });
 };
 

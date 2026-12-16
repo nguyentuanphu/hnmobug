@@ -66,6 +66,7 @@ const T = {
     pkgIdAuto:'(made from the name if empty)', aFolders:'More server folders', addFolders:'Extra folders', playersShort:'players', daysShort:'days', stFree:'Free', stOff:'Off', stOn:'On sale', stNoPrice:'No price yet', stHidden:'Hidden (feature gate/kill)', newPackage:'New package', pricesTitle:'Prices', pricesHint:'Fill in any currency; empty means not sold in it. Stripe takes cards from about 0.50 AUD or USD. VND is for bank transfers (PayOS, VietQR).', advanced:'Advanced (ID, order)', copyPackage:'Duplicate', statsLine:'{on} on sale · {none} without a price · {off} off', previewTitle:'What buyers see', previewHint:'The Server plan page (/server-plan) of every server lists exactly this, after you press Save.', previewPlans:'Plans', previewExtras:'Add-ons', previewNone:'Nothing is on sale yet: give a package a price.', unsaved:'Unsaved changes', 'tpl-month':'Monthly plan', 'tpl-year':'Yearly plan', 'tpl-lifetime':'Lifetime plan', 'tpl-players':'More players', 'tpl-folders':'More server folders', 'tpl-second':'Second computer', 'tpl-upgrade':'Plan upgrade', 'tpl-move':'Move to another computer', 'tpl-feature':'Feature pack add-on', createFromTemplate:'Create', newPackageTitle:'New package from a template:', ready:'ready', notReady:'not set up', paymentTitle:'Ways to pay',
     featuresTitle:'Commercial feature gates', featuresHint:'When OFF (default), all features run freely AND feature pack add-ons stay hidden in the shop. Emergency kill-switches below ALWAYS apply.', featuresTurnOn:'Turn feature gates on', featuresTurnOff:'Turn feature gates off', featuresOn:'gates ON', featuresOff:'gates OFF', featuresOnNote:'ON: commercial packs require a signed add-on claim or per-host enable override.', featuresOffNote:'OFF (default): every feature runs freely and linked feature add-ons are hidden from buyers.', killSwitchTitle:'Emergency global kill-switch (always active)', killSwitchHint:'Tick packs or enter sub-feature IDs to disable across ALL servers immediately and hide any linked shop add-on.', killCustomLabel:'Extra sub-feature IDs to kill (comma-separated, e.g. ultimate-autoplay:boss-alerts)', killSave:'Save kill-switch',
     hostOverridesTitle:'Per-host feature overrides', hostEnable:'Force ON (comma-separated IDs)', hostDisable:'Force OFF (comma-separated IDs)', hostNote:'Note', hostSave:'Save overrides', hostReset:'Clear overrides',
+    hostLicensedFeatures:'Licensed features', hostEffectiveFeatures:'Effective enabled', hostDisabledFeatures:'Blocked features', issueFeatures:'Commercial features (comma-separated IDs)',
     directoryTitle:'Public server directory (/j links)', directoryEmpty:'No servers listed yet.', directoryBlock:'Block', directoryUnblock:'Unblock', directoryRemove:'Remove', directoryBlocked:'Blocked',
     limitsTitle:'One folder per computer', limitsHint:'A licence runs one server folder on one computer; the Extra folders add-on allows more. Free computers sharing one public address are flagged too.', limitsTurnOn:'Turn on', limitsTurnOff:'Turn off', limitsOn:'on', limitsOff:'off', limitsOnNote:'On: a server holds a place per folder on its computer; a second folder gets no players until a place is free.', limitsOffNote:'Off while you test: everyone may run as many folders as they like. The hub still notes and flags them.', flagsTitle:'Flags (for you to judge, nothing is blocked by itself)', flagFolders:'Computer {machine} runs {count} folders, allowed {allowed}', flagAddress:'{count} free computers share the public address {code}', flagAside:'Set aside', noFlags:'No flags.', reportsTitle:'What servers send and when', reportsHint:'Servers send the bug reports their host forwarded on their own, and a weekly report. Every answer tells them these numbers.', bugHours:'Hours between two bug sends (per server folder)', bugsPerDay:'Bug reports a day (per computer)', weeklyMinDays:'Days between two weekly reports (per server folder)', reportsBad:'Use whole numbers: hours 1–168, bugs 1–200, days 1–30.',
     'grp-trial':'Free trial', 'grp-month':'Monthly plans', 'grp-year':'Yearly plans', 'grp-lifetime':'Lifetime plans', 'grp-addon':'Add-ons', pkgCount:'packages', delete:'Delete', swipeHint:'Swipe left (or drag with the mouse) to delete an entry.', askMachine:'Remove this computer from the hub? It shows up again if it reports again.', askRequest:'Delete this licence request? A licence already issued stays.', askOrder:'Delete this unpaid order?', reload:'Refresh',
@@ -89,6 +90,7 @@ const T = {
     pkgIdAuto:'(tự đặt theo tên nếu để trống)', aFolders:'Thêm folder server', addFolders:'Số folder thêm', playersShort:'người chơi', daysShort:'ngày', stFree:'Miễn phí', stOff:'Tắt', stOn:'Đang bán', stNoPrice:'Chưa có giá', stHidden:'Đang ẩn (cổng tính năng/ngắt khẩn)', newPackage:'Gói mới', pricesTitle:'Giá', pricesHint:'Điền giá ở tiền tệ nào cũng được; để trống là không bán bằng tiền tệ đó. Stripe nhận thẻ từ khoảng 0,50 AUD hoặc USD. VND dành cho chuyển khoản (PayOS, VietQR).', advanced:'Nâng cao (mã, thứ tự)', copyPackage:'Nhân bản', statsLine:'{on} đang bán · {none} chưa có giá · {off} đang tắt', previewTitle:'Người mua thấy gì', previewHint:'Trang Gói máy chủ (/server-plan) của mọi server hiện đúng danh sách này sau khi anh bấm Lưu.', previewPlans:'Gói', previewExtras:'Mua thêm', previewNone:'Chưa gói nào được bán: hãy đặt giá cho một gói.', unsaved:'Có thay đổi chưa lưu', 'tpl-month':'Gói theo tháng', 'tpl-year':'Gói theo năm', 'tpl-lifetime':'Gói vĩnh viễn', 'tpl-players':'Thêm người chơi', 'tpl-folders':'Thêm folder server', 'tpl-second':'Máy thứ hai', 'tpl-upgrade':'Nâng cấp gói', 'tpl-move':'Chuyển sang máy khác', 'tpl-feature':'Mua thêm gói tính năng', createFromTemplate:'Tạo', newPackageTitle:'Tạo gói mới từ mẫu:', ready:'sẵn sàng', notReady:'chưa cài', paymentTitle:'Cách thanh toán',
     featuresTitle:'Cổng tính năng thương mại', featuresHint:'Khi TẮT (mặc định), mọi tính năng đều mở miễn phí VÀ các gói mua thêm tính năng bị ẩn khỏi cửa hàng. Ngắt khẩn cấp bên dưới LUÔN có hiệu lực.', featuresTurnOn:'Bật cổng tính năng', featuresTurnOff:'Tắt cổng tính năng', featuresOn:'đang BẬT', featuresOff:'đang TẮT', featuresOnNote:'Đang BẬT: gói thương mại cần có gói tính năng đã ký hoặc bật riêng cho từng máy.', featuresOffNote:'Đang TẮT (mặc định): mọi tính năng dùng tự do và gói mua thêm tính năng tự động ẩn với người mua.', killSwitchTitle:'Ngắt khẩn cấp toàn hệ thống (luôn hoạt động)', killSwitchHint:'Tích chọn hoặc nhập mã tính năng phụ để tắt ngay trên TẤT CẢ server và tự ẩn gói mua thêm tương ứng.', killCustomLabel:'Mã tính năng phụ cần tắt thêm (phân cách dấu phẩy, vd ultimate-autoplay:boss-alerts)', killSave:'Lưu ngắt khẩn cấp',
     hostOverridesTitle:'Bật/tắt tính năng riêng cho máy này', hostEnable:'Ép BẬT (mã cách nhau bởi dấu phẩy)', hostDisable:'Ép TẮT (mã cách nhau bởi dấu phẩy)', hostNote:'Ghi chú', hostSave:'Lưu thiết lập máy', hostReset:'Xoá thiết lập riêng',
+    hostLicensedFeatures:'Tính năng đã cấp', hostEffectiveFeatures:'Đang bật thực tế', hostDisabledFeatures:'Đang chặn', issueFeatures:'Tính năng thương mại (mã cách nhau bởi dấu phẩy)',
     directoryTitle:'Danh sách server công khai (link /j)', directoryEmpty:'Chưa có server nào đăng ký.', directoryBlock:'Chặn', directoryUnblock:'Bỏ chặn', directoryRemove:'Xoá', directoryBlocked:'Đã chặn',
     limitsTitle:'Một folder mỗi máy', limitsHint:'Một licence chạy một folder server trên một máy; gói Thêm folder cho phép nhiều hơn. Các máy miễn phí cùng một địa chỉ công cộng cũng bị cắm cờ.', limitsTurnOn:'Bật', limitsTurnOff:'Tắt', limitsOn:'đang bật', limitsOff:'đang tắt', limitsOnNote:'Bật: server giữ một chỗ cho mỗi folder trên máy của nó; folder thứ hai không có người chơi cho tới khi có chỗ trống.', limitsOffNote:'Tắt khi đang test: ai cũng chạy bao nhiêu folder tùy ý. Hub vẫn ghi nhận và cắm cờ.', flagsTitle:'Cờ (để anh xem xét, không có gì bị chặn tự động)', flagFolders:'Máy {machine} chạy {count} folder, được phép {allowed}', flagAddress:'{count} máy miễn phí dùng chung địa chỉ công cộng {code}', flagAside:'Bỏ qua', noFlags:'Không có cờ.', reportsTitle:'Server gửi gì và khi nào', reportsHint:'Server tự gửi các báo lỗi mà host đã chuyển tiếp, và một báo cáo hằng tuần. Mỗi câu trả lời của hub báo cho server các con số này.', bugHours:'Số giờ giữa hai lần gửi báo lỗi (mỗi folder server)', bugsPerDay:'Số báo lỗi mỗi ngày (mỗi máy)', weeklyMinDays:'Số ngày giữa hai báo cáo tuần (mỗi folder server)', reportsBad:'Dùng số nguyên: giờ 1–168, báo lỗi 1–200, ngày 1–30.',
     'grp-trial':'Dùng thử', 'grp-month':'Gói theo tháng', 'grp-year':'Gói theo năm', 'grp-lifetime':'Gói vĩnh viễn', 'grp-addon':'Mua thêm', pkgCount:'gói', delete:'Xoá', swipeHint:'Vuốt sang trái (hoặc kéo chuột) để xoá một mục.', askMachine:'Xoá máy này khỏi hub? Máy sẽ hiện lại nếu nó báo cáo lần nữa.', askRequest:'Xoá yêu cầu này? Tệp đã cấp vẫn còn.', askOrder:'Xoá đơn chưa trả tiền này?', reload:'Làm mới',
@@ -110,6 +112,7 @@ const T = {
 };
 let lang = (() => { try { return localStorage.getItem('hnmo-console-lang') === 'en' ? 'en' : 'vi'; } catch { return 'vi'; } })();
 const t = (k) => T[lang][k] ?? T.en[k] ?? k;
+const parseCsv = (val) => String(val || '').split(/[\\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
 let state = null, tab = 'real';
 const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'on') for (const [ev, fn] of Object.entries(v)) e.addEventListener(ev, fn); else if (k === 'text') e.textContent = v; else e.setAttribute(k, v); } for (const kid of kids) if (kid != null) e.append(kid); return e; };
 const when = (iso) => iso ? new Intl.DateTimeFormat(lang === 'vi' ? 'vi-VN' : 'en-AU', { timeZone:'Australia/Sydney', dateStyle:'medium', timeStyle:'short' }).format(new Date(iso)) : '';
@@ -413,7 +416,7 @@ const VIEWS = {
           if (out.addon === 'folders') out.addFolders = Math.round(Number(f.addFolders.value) || 0);
           if (out.addon === 'second-machine') out.maxPlayers = Math.round(Number(f.players.value) || 0);
           if (out.addon === 'upgrade') out.upgradeTo = f.upgradeTo.value;
-          if (out.addon === 'feature') out.features = f.featuresInput.value.split(/[\s,]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
+          if (out.addon === 'feature') out.features = parseCsv(f.featuresInput.value);
         } else out.maxPlayers = Math.round(Number(f.players.value) || 0);
         return out;
       };
@@ -605,7 +608,7 @@ const VIEWS = {
         const killStatus = el('span', { class:'muted', role:'status' });
         const killSaveBtn = el('button', { type:'button', class:'danger', text:t('killSave'), on:{ click:async () => {
           const picked = catalog.filter((_, idx) => killChecks[idx].i.checked).map(item => item.id);
-          const extra = customKillInput.value.split(/[\s,]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
+          const extra = parseCsv(customKillInput.value);
           try {
             drawFeatures(await api('features-policy', { globalDisable: [...picked, ...extra] }));
             killStatus.textContent = t('saved');
@@ -657,11 +660,13 @@ const VIEWS = {
       const copy = el('button', { type:'button', text: t('copy'), on:{ click: async () => { await navigator.clipboard.writeText(l.file); copy.textContent = t('copied'); } } });
       const expired = l.expires && l.expires < state.today;
       const status = l.revoked ? (l.revokedReason ? 'autoWithdrawn' : 'withdrawn') : expired ? 'expired' : 'active';
+      const licFeatures = [...new Set([...(l.features || []), ...(l.bonusFeatures || [])])].sort();
       return el('article', { class:'card manage-card' },
         el('div', { class:'host-head' }, el('h3', { text:l.licensee }),
           el('span', { class:'badge ' + (l.revoked ? 'bad' : expired ? 'warn' : 'ok'), text:t(status) })),
         el('div', { class:'stats' }, stat('licence', l.id), stat('maxPlayers', l.maxPlayers),
           stat('expires', l.expires || t('noExpiry')), stat('machine', l.machine || t('unbound'))),
+        licFeatures.length ? el('div', { class:'muted', text:t('features') + ': ' + licFeatures.join(', ') }) : null,
         l.revoked ? el('div', { class:'muted', text:when(l.revoked) }) : null,
         l.revokedReason ? el('div', { class:'bad', text:l.revokedReason }) : null,
         l.clone && l.clone.flagged ? el('div', { class:'warn', text:t('cloneFlagged') + (l.clone.reason ? ': ' + l.clone.reason : '') }) : null,
@@ -966,6 +971,32 @@ function swipeable(card, ask, run) {
   return wrap;
 }
 async function forget(kind, id) { await api('forget', { kind, id }); await load(); }
+function hostFeatureInfo(m) {
+  if (state.hostFeatures && state.hostFeatures[m.machine]) return state.hostFeatures[m.machine];
+  const h = m.host, s = m.setup;
+  const legacy = s && s.legacyMachine ? s.legacyMachine : null;
+  const fp = state.featurePolicy || { enforceFeatureGates: false, globalDisable: [], hostOverrides: {} };
+  const ov = (fp.hostOverrides && fp.hostOverrides[m.machine]) || {};
+  const legOv = (legacy && fp.hostOverrides && fp.hostOverrides[legacy]) || {};
+  const disabledSet = new Set([...(fp.globalDisable || []), ...(ov.disable || []), ...(legOv.disable || [])]);
+  const isDis = (id) => disabledSet.has(id) || (id.indexOf(':') > 0 && disabledSet.has(id.slice(0, id.indexOf(':'))));
+  const licSet = new Set();
+  for (const l of (state.licences || [])) {
+    if (l.revoked || (l.expires && l.expires < state.today)) continue;
+    const matches = (h && h.licenceId && l.id === h.licenceId) || l.machine === m.machine || (legacy && l.machine === legacy);
+    if (!matches) continue;
+    for (const fid of [...(l.features || []), ...(l.bonusFeatures || [])]) licSet.add(fid);
+  }
+  const catalogIds = (state.featureCatalog || []).map((c) => c.id);
+  const candidates = fp.enforceFeatureGates
+    ? [...new Set([...licSet, ...(ov.enable || []), ...(legOv.enable || [])])]
+    : [...new Set([...catalogIds, ...licSet, ...(ov.enable || []), ...(legOv.enable || [])])];
+  return {
+    licensedFeatures: [...licSet].sort(),
+    enabledFeatures: candidates.filter((id) => !isDis(id)).sort(),
+    disabledFeatures: [...disabledSet].sort(),
+  };
+}
 function machineCard(m) {
   const h = m.host, s = m.setup, latest = h ? h.latest : null;
   const muName = (latest && latest.game && latest.game.name) || (s && s.game.name) || '';
@@ -1004,12 +1035,17 @@ function machineCard(m) {
   }
   info.push(t('machineId') + ': ' + m.machine + (s && s.legacyMachine ? ' · ' + t('oldId') + ' ' + s.legacyMachine : ''));
   card.append(el('details', {}, el('summary', { text: t('details') }), ...info.map((line) => el('div', { class:'muted', text: line }))));
+  const hf = hostFeatureInfo(m);
+  card.append(el('div', { class:'muted host-features' },
+    t('hostLicensedFeatures') + ': ' + (hf.licensedFeatures.length ? hf.licensedFeatures.join(', ') : t('none'))
+    + ' · ' + t('hostEffectiveFeatures') + ': ' + (hf.enabledFeatures.length ? hf.enabledFeatures.join(', ') : t('none'))
+    + (hf.disabledFeatures.length ? ' · ' + t('hostDisabledFeatures') + ': ' + hf.disabledFeatures.join(', ') : '')));
   const curOv = (state.featurePolicy && state.featurePolicy.hostOverrides && state.featurePolicy.hostOverrides[m.machine]) || {};
+  const legOv = (s && s.legacyMachine && state.featurePolicy && state.featurePolicy.hostOverrides && state.featurePolicy.hostOverrides[s.legacyMachine]) || null;
   const ovEnInput = el('input', { value: (curOv.enable || []).join(', '), placeholder: 'payments-vip, scale-bots' });
   const ovDisInput = el('input', { value: (curOv.disable || []).join(', '), placeholder: 'ultimate-autoplay:boss-alerts' });
   const ovNoteInput = el('input', { value: curOv.note || '', maxlength: '160' });
   const ovStatus = el('span', { class:'muted', role:'status' });
-  const parseCsv = (val) => val.split(/[\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
   const saveOv = async (en, dis, note) => {
     try {
       const r = await api('host-features', { machine: m.machine, enable: en, disable: dis, note });
@@ -1021,6 +1057,10 @@ function machineCard(m) {
   const ovCount = (curOv.enable ? curOv.enable.length : 0) + (curOv.disable ? curOv.disable.length : 0);
   card.append(el('details', {},
     el('summary', { text: t('hostOverridesTitle') + (ovCount ? ' (' + ovCount + ')' : '') }),
+    el('div', { class:'muted', style:'margin-bottom:6px' },
+      t('hostLicensedFeatures') + ': ' + (hf.licensedFeatures.length ? hf.licensedFeatures.join(', ') : t('none'))
+      + ' · ' + t('hostEffectiveFeatures') + ': ' + (hf.enabledFeatures.length ? hf.enabledFeatures.join(', ') : t('none'))
+      + (legOv ? ' · ' + t('oldId') + ' ' + s.legacyMachine + ': +' + ((legOv.enable || []).join(',') || '-') + ' / -' + ((legOv.disable || []).join(',') || '-') : '')),
     el('div', { class:'grid' },
       el('label', {}, el('span', { class:'muted', text: t('hostEnable') }), ovEnInput),
       el('label', {}, el('span', { class:'muted', text: t('hostDisable') }), ovDisInput),
@@ -1048,9 +1088,25 @@ function issueForm(start) {
   const players = el('input', { type:'number', min:'1', value: String(start.maxPlayers || 30) });
   const expires = el('input', { type:'date' });
   const machine = el('input', { value: start.machine || '', placeholder:'8e5abdd396d53501' });
+  const features = el('input', { value: Array.isArray(start.features) ? start.features.join(', ') : '', placeholder:'payments-vip, ultimate-autoplay', maxlength:'300' });
   const result = el('span', { class:'muted', role:'status' });
-  f.append(field('name', licensee), field('maxPlayers', players), field('expires', expires), field('machine', machine), el('div', { class:'row' }, el('button', { class:'primary', type:'submit', text: t('issue') }), result));
-  f.addEventListener('submit', async (e) => { e.preventDefault(); try { await api('issue', { request: start.request, licensee: licensee.value, maxPlayers: Number(players.value), expires: expires.value || null, machine: machine.value || null }); result.textContent = t('saved'); await load(); } catch (err) { result.textContent = String(err.message || err); } });
+  f.append(field('name', licensee), field('maxPlayers', players), field('expires', expires), field('machine', machine), field('issueFeatures', features), el('div', { class:'row' }, el('button', { class:'primary', type:'submit', text: t('issue') }), result));
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const feats = parseCsv(features.value);
+      await api('issue', {
+        request: start.request,
+        licensee: licensee.value,
+        maxPlayers: Number(players.value),
+        expires: expires.value || null,
+        machine: machine.value || null,
+        ...(feats.length ? { features: feats } : {}),
+      });
+      result.textContent = t('saved');
+      await load();
+    } catch (err) { result.textContent = String(err.message || err); }
+  });
   return f;
 }
 document.getElementById('lang').addEventListener('click', () => { lang = lang === 'vi' ? 'en' : 'vi'; try { localStorage.setItem('hnmo-console-lang', lang); } catch {} if (state) render(); else labels(); });

@@ -2,6 +2,7 @@
 // Zero player accounts stored; enforces HTTPS-only public targets with strict SSRF IP/domain checks and rate controls.
 import type { Store } from './hub.mts';
 import { CDN_HEADERS, purge } from './cdn.mts';
+import { evaluateHostFeatures, isFeatureDisabledInSet, type FeaturePolicyConfig } from './features.mts';
 import { cleanFolder } from './limits.mts';
 import type { Season } from './shop.mts';
 
@@ -185,13 +186,18 @@ export async function upsertDirectoryEntry(
   return { ok: true, entry };
 }
 
-export async function listPublicDirectory(store: Store, now = new Date()): Promise<PublicDirectoryEntry[]> {
+export async function listPublicDirectory(
+  store: Store,
+  now = new Date(),
+  policy?: FeaturePolicyConfig,
+): Promise<PublicDirectoryEntry[]> {
   const { blobs } = await store.list({ prefix: DIRECTORY_PREFIX });
   const nowMs = now.getTime();
   const out: PublicDirectoryEntry[] = [];
   for (const blob of blobs.slice(0, 500)) {
     const item = (await store.get(blob.key, { type: 'json' })) as DirectoryEntry | null;
     if (!item || !item.listed || item.blocked) continue;
+    if (policy && isFeatureDisabledInSet('directory', new Set(evaluateHostFeatures(policy, item.machine).disabledFeatures))) continue;
     if (nowMs - Date.parse(item.updatedAt) > DIRECTORY_LIST_TTL_MS) continue;
     const safeUrl = validatePublicServerUrl(item.connectUrl);
     if (!safeUrl) continue;

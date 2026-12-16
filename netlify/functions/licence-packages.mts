@@ -14,19 +14,23 @@ import { cleanMachine } from '../lib/report.mts';
 import { CHECKOUTS_PER_DAY, forSale, providers, readCatalogue, ShopError, startCheckout, startTrial } from '../lib/shop.mts';
 
 export default async (req: Request, context: { ip?: string } = {}) => {
-  const path = new URL(req.url).pathname;
+  const url = new URL(req.url);
+  const path = url.pathname;
   const store = hub();
   if (path === '/api/licence-packages') {
     if (req.method !== 'GET') return json({ error: 'Open the Server plan page (/server-plan) in your HNMO admin panel.' }, 410);
+    const hasMachineFilter = url.searchParams.has('machine') || url.searchParams.has('legacyMachine');
+    const machine = cleanMachine(url.searchParams.get('machine'));
+    const legacyMachine = cleanMachine(url.searchParams.get('legacyMachine'));
     const [catalogue, featurePolicy] = await Promise.all([readCatalogue(store), readFeaturePolicy(store)]);
     return json(
       {
-        packages: forSale(catalogue, featurePolicy),
+        packages: forSale(catalogue, featurePolicy, machine || legacyMachine ? { machine, legacyMachine } : undefined),
         providers: await providers(store),
         enforceFeatureGates: featurePolicy.enforceFeatureGates,
       },
       200,
-      CDN_HEADERS('licence-packages'),
+      hasMachineFilter ? { 'Cache-Control': 'no-store' } : CDN_HEADERS('licence-packages'),
     );
   }
 

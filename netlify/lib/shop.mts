@@ -18,7 +18,7 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { linkLicenceToAccount } from './accounts.mts';
 import { sydneyDay } from './day.mts';
-import { isFeatureDisabledInSet, readFeaturePolicy, type FeaturePolicyConfig } from './features.mts';
+import { hostDisabledFeatures, isFeatureDisabledInSet, readFeaturePolicy, type FeaturePolicyConfig } from './features.mts';
 import { cleanFolder } from './limits.mts';
 import { ensureLicenceKey, listJson, type LicenceRecord, type RequestRecord, type Store } from './hub.mts';
 import { mutate, readVersioned } from './ledger.mts';
@@ -323,24 +323,31 @@ export async function saveCatalogue(store: Store, value: unknown): Promise<boole
 
 export const isPriced = (p: Package): boolean => Object.values(p.prices).some(amount => typeof amount === 'number' && amount > 0);
 
+export interface PolicyTarget {
+  machine?: string | null;
+  legacyMachine?: string | null;
+}
+
 export function isPackageAllowedByPolicy(
   p: Package,
-  policy?: Pick<FeaturePolicyConfig, 'enforceFeatureGates' | 'globalDisable'>,
+  policy?: Pick<FeaturePolicyConfig, 'enforceFeatureGates' | 'globalDisable'> & { hostOverrides?: FeaturePolicyConfig['hostOverrides'] },
+  target?: PolicyTarget,
 ): boolean {
   if (p.addon !== 'feature') return true;
   const feats = normalizeFeatureIds(p.features);
   if (feats.length === 0 || !policy?.enforceFeatureGates) return false;
-  const killed = new Set(normalizeFeatureIds(policy.globalDisable));
+  const killed = new Set(hostDisabledFeatures(policy, target?.machine, target?.legacyMachine));
   return !feats.some((f) => isFeatureDisabledInSet(f, killed));
 }
 
-/** What a server shows: active priced packages (respecting feature gates/kill-switches) and the trial (free), in the owner's order. */
+/** What a server shows: active priced packages (respecting feature gates/kill-switches and optional host overrides) and the trial (free), in the owner's order. */
 export function forSale(
   packages: Package[],
-  policy?: Pick<FeaturePolicyConfig, 'enforceFeatureGates' | 'globalDisable'>,
+  policy?: Pick<FeaturePolicyConfig, 'enforceFeatureGates' | 'globalDisable'> & { hostOverrides?: FeaturePolicyConfig['hostOverrides'] },
+  target?: PolicyTarget,
 ): Package[] {
   return packages
-    .filter(p => p.active && (p.kind === 'trial' || isPriced(p)) && isPackageAllowedByPolicy(p, policy))
+    .filter(p => p.active && (p.kind === 'trial' || isPriced(p)) && isPackageAllowedByPolicy(p, policy, target))
     .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
 }
 
@@ -769,6 +776,9 @@ export async function startCheckout(store: Store, input: CheckoutInput, send: ty
   const featurePolicy = await readFeaturePolicy(store);
   const item = forSale(await readCatalogue(store), featurePolicy).find(p => p.id === input.packageId);
   if (!item || item.kind === 'trial') throw new ShopError('package', 404);
+  if (!isPackageAllowedByPolicy(item, featurePolicy, { machine: input.machine, legacyMachine: input.legacyMachine })) {
+    throw new ShopError('feature-disabled', 403);
+  }
   const currency = CURRENCIES.find(c => c === input.currency);
   const amount = currency ? item.prices[currency] : undefined;
   if (!currency || !amount) throw new ShopError('currency', 400);

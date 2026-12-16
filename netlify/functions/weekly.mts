@@ -151,8 +151,8 @@ export default async (req: Request, context: { ip?: string }) => {
     const stored: Stored = { kind: 'bug', receivedAt: now.toISOString(), machine, version: latest.version, licensee: record.licensee, licenceProblem: record.licenceProblem, bug };
     await store.setJSON(`pending/${now.toISOString()}-${randomUUID().slice(0, 8)}`, stored);
   }
-  const activeFeatures = await activeMachineLicenceFeatures(store, machine, today, licence, issued);
-  const featurePolicy = await buildSignedFeaturePolicy(store, machine, activeFeatures, now);
+  const activeFeatures = await activeMachineLicenceFeatures(store, machine, today, licence, issued, legacy);
+  const featurePolicy = await buildSignedFeaturePolicy(store, machine, activeFeatures, now, undefined, legacy);
   return json({ ok: true, bugs: bugs.length, autoAccepted: [...autoAccepted], revoked, limits: await readLimits(store), featurePolicy, reports, next: new Date(now.getTime() + reports.weeklyMinDays * DAY).toISOString() });
 };
 

@@ -5,7 +5,7 @@
 // forget-device, mark (a test machine or a real host), latest (the newest release HNMO servers are told about). Every change needs the session cookie and the X-Console header (no cross-site requests).
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { base32Encode, checkPassword, checkTotp, cookie, cookies, hashPassword, sign, unsign, SESSION_DAYS, TRUST_DAYS } from '../lib/auth.mts';
-import { makeLicenceKey, normalizeFeatureIds, privatePem, signLicence, type LicenceBody } from '../lib/keys.mts';
+import { makeLicenceKey, mergeFeatureIds, normalizeFeatureIds, privatePem, signLicence, type LicenceBody } from '../lib/keys.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { clientIp, consoleCredentials, countOnce, hub, ipHash, json, licenceKey, listJson, type CloneRecord, type ConsoleCredentials, type Device, type HostRecord, type LicenceRecord, type MachineMark, type RequestRecord, type SeenRecord, type SetupRecord, type Store, isTestMachine } from '../lib/hub.mts';
 import { consolePage, notFoundPage } from '../lib/console-page.mts';
@@ -17,7 +17,7 @@ import { purgeHvrLatest, readHvrLatest, updateHvrLatest, verifyHvrRelease, type 
 import { releaseStorage } from '../lib/updates.mts';
 import { listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
 import { cleanShortCode, type DirectoryEntry } from '../lib/directory.mts';
-import { FEATURE_CATALOG, readFeaturePolicy, saveFeaturePolicy } from '../lib/features.mts';
+import { evaluateHostFeatures, FEATURE_CATALOG, readFeaturePolicy, saveFeaturePolicy } from '../lib/features.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { readReportSettings, saveReportSettings } from '../lib/report-settings.mts';
 import { readNotifySettings, saveNotifySettings } from '../lib/notify.mts';
@@ -234,10 +234,45 @@ self.addEventListener('notificationclick', (event) => {
       listJson<CloneRecord>(store, 'clones/'),
       readFeaturePolicy(store),
     ]);
+    const today = sydneyDay();
     const markOf = (machine: string) => marks.find((m) => m.machine === machine);
     const { blobs } = await store.list({ prefix: 'pending/' });
+
+    type StateLicence = LicenceRecord & { features?: string[]; bonusFeatures?: string[] };
+    const legacyByMachine = new Map<string, string>();
+    for (const s of setups) {
+      if (s.legacyMachine) legacyByMachine.set(s.machine, s.legacyMachine);
+    }
+    const hostByMachine = new Map(hosts.map((h) => [h.machine, h]));
+    const licenceById = new Map(licences.map((l) => [l.id, l as StateLicence]));
+    const allMachines = new Set<string>([...hosts.map((h) => h.machine), ...setups.map((s) => s.machine)]);
+    const hostFeatures: Record<string, { licensedFeatures: string[]; enabledFeatures: string[]; disabledFeatures: string[] }> = {};
+    const isActiveLicence = (l: StateLicence | undefined): l is StateLicence =>
+      Boolean(l && !l.revoked && (!l.expires || l.expires >= today));
+
+    for (const m of allMachines) {
+      const h = hostByMachine.get(m);
+      const legacy = legacyByMachine.get(m) ?? null;
+      const matched: StateLicence[] = [];
+      if (h?.licenceId) {
+        const rep = licenceById.get(h.licenceId);
+        if (isActiveLicence(rep)) matched.push(rep);
+      }
+      for (const l of licences as StateLicence[]) {
+        if (!isActiveLicence(l)) continue;
+        if (l.machine === m || (legacy && l.machine === legacy)) matched.push(l);
+      }
+      const licensedFeatures = mergeFeatureIds(...matched.flatMap((l) => [l.features, l.bonusFeatures]));
+      const evaluated = evaluateHostFeatures(featurePolicy, m, licensedFeatures, legacy);
+      hostFeatures[m] = {
+        licensedFeatures,
+        enabledFeatures: evaluated.enabledFeatures,
+        disabledFeatures: evaluated.disabledFeatures,
+      };
+    }
+
     return json({
-      today: sydneyDay(),
+      today,
       licenceKey: key ? { publicPem: key.publicPem, made: key.made } : null,
       releaseKey: relKey ? publicReleaseKey(relKey) : null,
       releaseSigns,
@@ -254,6 +289,7 @@ self.addEventListener('notificationclick', (event) => {
       hvrStorageUrl: releaseStorage(),
       featurePolicy,
       featureCatalog: FEATURE_CATALOG,
+      hostFeatures,
     }, 200, renewal);
   }
 
@@ -297,6 +333,7 @@ self.addEventListener('notificationclick', (event) => {
         note: typeof body?.note === 'string' ? body.note : undefined,
       },
     });
+    await Promise.all([purge('licence-packages'), purge('directory')]);
     return json({ ok: true, policy: saved });
   }
   if (action === 'directory-manage') {

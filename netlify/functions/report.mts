@@ -27,7 +27,8 @@ export default async (req: Request, context: { ip?: string }) => {
   const path = new URL(req.url).pathname;
 
   if (path.endsWith('/licence')) {
-    const record = await authenticRequest(store, body, machine, cleanMachine(body.legacyMachine));
+    const legacy = cleanMachine(body.legacyMachine);
+    const record = await authenticRequest(store, body, machine, legacy);
     if (!record) return json({ error: 'unknown request' }, 404);
     const today = sydneyDay();
     // The server keeps its automatic error key; it asks for a new one when it has none (the old one stops working).
@@ -36,8 +37,9 @@ export default async (req: Request, context: { ip?: string }) => {
     // of the request (neutral status, licence id and revision once issued) lets a server tell its own purchase's licence from an old one.
     const info = await pollInfo(store, record);
     const parsedIssued = record.status === 'issued' && record.licence ? checkLicence(record.licence, today, await licenceKeys(store)) : null;
-    const activeFeatures = await activeMachineLicenceFeatures(store, record.machine, today, parsedIssued);
-    const featurePolicy = await buildSignedFeaturePolicy(store, record.machine, activeFeatures);
+    const effectiveLegacy = legacy && legacy !== machine ? legacy : (record.machine !== machine ? record.machine : null);
+    const activeFeatures = await activeMachineLicenceFeatures(store, machine, today, parsedIssued, null, effectiveLegacy);
+    const featurePolicy = await buildSignedFeaturePolicy(store, machine, activeFeatures, new Date(), undefined, effectiveLegacy);
     return json({ status: record.status, licence: record.status === 'issued' ? record.licence : null, licenceRevision: record.status === 'issued' ? record.licenceRevision ?? null : null, featurePolicy, ...info, ...(autoErrorKey ? { autoErrorKey } : {}) });
   }
 

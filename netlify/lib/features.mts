@@ -202,20 +202,42 @@ export function isKillSwitchActive(config: Pick<FeaturePolicyConfig, 'globalDisa
   return isFeatureDisabledInSet(featureId, new Set(config.globalDisable));
 }
 
-/** Evaluates effective enabled and disabled feature sets for a machine and its valid signed licence features. */
+function distinctLegacyMachine(machine: string | null | undefined, legacyMachine?: string | null): string | null {
+  const cleanM = cleanMachine(machine);
+  const cleanL = cleanMachine(legacyMachine);
+  return cleanL && cleanL !== cleanM ? cleanL : null;
+}
+
+/** Returns normalized disabled feature IDs for a host (global kill-switch + per-host disable on machine or legacyMachine). */
+export function hostDisabledFeatures(
+  config: Pick<FeaturePolicyConfig, 'globalDisable'> & { hostOverrides?: FeaturePolicyConfig['hostOverrides'] },
+  machine?: string | null,
+  legacyMachine?: string | null,
+): string[] {
+  const cleanM = cleanMachine(machine);
+  const cleanL = distinctLegacyMachine(cleanM, legacyMachine);
+  const primaryOverride = cleanM ? config.hostOverrides?.[cleanM] : undefined;
+  const legacyOverride = cleanL ? config.hostOverrides?.[cleanL] : undefined;
+  return mergeFeatureIds(config.globalDisable, primaryOverride?.disable, legacyOverride?.disable);
+}
+
+/** Evaluates effective enabled and disabled feature sets for a machine (plus optional legacyMachine) and its valid signed licence features. */
 export function evaluateHostFeatures(
-  config: FeaturePolicyConfig,
+  config: Pick<FeaturePolicyConfig, 'enforceFeatureGates' | 'globalDisable'> & { hostOverrides?: FeaturePolicyConfig['hostOverrides'] },
   machine: string,
   licenceFeatures: readonly string[] = [],
+  legacyMachine?: string | null,
 ): FeatureEvaluation {
   const cleanM = cleanMachine(machine);
-  const override = cleanM ? config.hostOverrides[cleanM] : undefined;
+  const cleanL = distinctLegacyMachine(cleanM, legacyMachine);
+  const primaryOverride = cleanM ? config.hostOverrides?.[cleanM] : undefined;
+  const legacyOverride = cleanL ? config.hostOverrides?.[cleanL] : undefined;
   const globalDisable = normalizeFeatureIds(config.globalDisable);
-  const disabledFeatures = mergeFeatureIds(globalDisable, override?.disable);
+  const disabledFeatures = hostDisabledFeatures(config, cleanM, cleanL);
   const disabledSet = new Set(disabledFeatures);
 
   const licensed = normalizeFeatureIds(licenceFeatures);
-  const hostEnable = normalizeFeatureIds(override?.enable);
+  const hostEnable = mergeFeatureIds(primaryOverride?.enable, legacyOverride?.enable);
   const candidates = config.enforceFeatureGates
     ? mergeFeatureIds(licensed, hostEnable)
     : mergeFeatureIds(ALL_CATALOG_FEATURE_IDS, licensed, hostEnable);
@@ -235,10 +257,11 @@ export async function buildSignedFeaturePolicy(
   licenceFeatures: readonly string[] = [],
   now = new Date(),
   preloadedConfig?: FeaturePolicyConfig,
+  legacyMachine?: string | null,
 ): Promise<SignedFeaturePolicy> {
   const config = preloadedConfig ?? await readFeaturePolicy(store);
   const cleanM = cleanMachine(machine) ?? '0'.repeat(16);
-  const evaluated = evaluateHostFeatures(config, cleanM, licenceFeatures);
+  const evaluated = evaluateHostFeatures(config, cleanM, licenceFeatures, legacyMachine);
   const issuedAt = now.toISOString();
   const expiresAt = new Date(now.getTime() + FEATURE_POLICY_TTL_DAYS * DAY_MS).toISOString();
   const claims = {
@@ -300,33 +323,52 @@ export function verifySignedFeaturePolicy(
 
 interface StoredLicenceLike {
   id?: string;
+  machine?: string | null;
   revoked?: string | null;
   expires?: string | null;
   features?: string[];
   bonusFeatures?: string[];
 }
 
-/** Resolves effective active signed/bonus licence features for a machine from decoded licence + store ledger record. */
+/** Resolves effective active signed/bonus licence features for a machine (plus optional legacyMachine) from decoded licence + store ledger record. */
 export async function activeMachineLicenceFeatures(
   store: Store,
   machine: string,
   today: string,
-  parsed: { valid: boolean; id?: string | null; features?: string[]; expires?: string | null } | null,
+  parsed: { valid: boolean; reason?: string; id?: string | null; machine?: string | null; features?: string[]; expires?: string | null } | null,
   stored?: StoredLicenceLike | null,
+  legacyMachine?: string | null,
 ): Promise<string[]> {
+  const cleanM = cleanMachine(machine);
+  const cleanL = distinctLegacyMachine(cleanM, legacyMachine);
+  const candidates = [cleanM, cleanL].filter((x): x is string => Boolean(x));
+
+  if (parsed?.valid && parsed.machine && candidates.length > 0) {
+    const bound = cleanMachine(parsed.machine);
+    if (!bound || !candidates.includes(bound)) return [];
+  }
+
   let rec = stored ?? null;
   const licenceId = parsed?.valid ? (parsed.id ?? null) : null;
   if (!rec && licenceId) {
     rec = (await store.get(`licences/${licenceId}`, { type: 'json' })) as StoredLicenceLike | null;
   }
-  if (!rec && !parsed) {
-    const mappedId = await store.get(`machine-licences/${machine}`, { type: 'text' });
-    if (typeof mappedId === 'string' && mappedId) {
-      rec = (await store.get(`licences/${mappedId}`, { type: 'json' })) as StoredLicenceLike | null;
+  const noPresentedLicence = !parsed || (!parsed.valid && parsed.reason === 'none');
+  if (!rec && noPresentedLicence) {
+    for (const candidate of candidates) {
+      const mappedId = await store.get(`machine-licences/${candidate}`, { type: 'text' });
+      if (typeof mappedId === 'string' && mappedId) {
+        rec = (await store.get(`licences/${mappedId}`, { type: 'json' })) as StoredLicenceLike | null;
+        if (rec) break;
+      }
     }
   }
   if (rec?.revoked) return [];
   if (rec?.expires && rec.expires < today) return [];
-  if (parsed && !parsed.valid) return [];
+  if (rec?.machine && candidates.length > 0) {
+    const recBound = cleanMachine(rec.machine);
+    if (!recBound || !candidates.includes(recBound)) return [];
+  }
+  if (parsed && !parsed.valid && parsed.reason !== 'none') return [];
   return mergeFeatureIds(parsed?.valid ? parsed.features : undefined, rec?.features, rec?.bonusFeatures);
 }

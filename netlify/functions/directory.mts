@@ -13,7 +13,7 @@ import {
   validatePublicServerUrl,
   type DirectoryEntry,
 } from '../lib/directory.mts';
-import { isKillSwitchActive, readFeaturePolicy } from '../lib/features.mts';
+import { evaluateHostFeatures, isFeatureDisabledInSet, isKillSwitchActive, readFeaturePolicy } from '../lib/features.mts';
 import { authenticRequest, clientIp, hub, json } from '../lib/hub.mts';
 import { notFoundPage } from '../lib/console-page.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
@@ -79,7 +79,8 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   const origin = hubSiteOrigin(req);
   const ip = clientIp(req, context);
   const ipH = accountIpHash(ip);
-  const directoryKilled = isKillSwitchActive(await readFeaturePolicy(store), 'directory');
+  const featurePolicy = await readFeaturePolicy(store);
+  const directoryKilled = isKillSwitchActive(featurePolicy, 'directory');
 
   // 1. Short join link redirect: GET /j/:code
   if (path === '/j' || path === '/j/') return html(notFoundPage(), 404);
@@ -89,7 +90,8 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const code = cleanShortCode(path.slice(3).replace(/\/+$/, ''));
     if (!code) return html(notFoundPage(), 404);
     const entry = (await store.get(`directory-codes/${code}`, { type: 'json' })) as DirectoryEntry | null;
-    const safeUrl = entry && !entry.blocked ? validatePublicServerUrl(entry.connectUrl) : null;
+    const hostDisabled = entry ? isFeatureDisabledInSet('directory', new Set(evaluateHostFeatures(featurePolicy, entry.machine).disabledFeatures)) : false;
+    const safeUrl = entry && !entry.blocked && !hostDisabled ? validatePublicServerUrl(entry.connectUrl) : null;
     if (!entry || !safeUrl) return html(notFoundPage(), 404);
 
     if (url.searchParams.get('preview') === '1' && req.method === 'GET') {
@@ -109,7 +111,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   // 2. Public directory listing & single-entry metadata (CDN-cached)
   if (path === '/api/directory' && req.method === 'GET') {
     if (directoryKilled) return json({ servers: [], disabled: true }, 200, CDN_HEADERS('directory'));
-    const servers = await listPublicDirectory(store, now);
+    const servers = await listPublicDirectory(store, now, featurePolicy);
     return json({ servers }, 200, CDN_HEADERS('directory'));
   }
 
@@ -118,6 +120,9 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const code = cleanShortCode(path.slice('/api/directory/'.length));
     if (!code) return json({ error: 'not-found' }, 404);
     const entry = (await store.get(`directory-codes/${code}`, { type: 'json' })) as DirectoryEntry | null;
+    if (entry && isFeatureDisabledInSet('directory', new Set(evaluateHostFeatures(featurePolicy, entry.machine).disabledFeatures))) {
+      return json({ error: 'feature-disabled', feature: 'directory' }, 403);
+    }
     const safeUrl = entry && !entry.blocked ? validatePublicServerUrl(entry.connectUrl) : null;
     if (!entry || !safeUrl) return json({ error: 'not-found' }, 404);
     return json({
@@ -147,7 +152,8 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
     const machine = cleanMachine(body.machine);
     if (!machine) return json({ error: 'machine' }, 400);
-    const authReq = await authenticRequest(store, body, machine, cleanMachine(body.legacyMachine));
+    const legacy = cleanMachine(body.legacyMachine);
+    const authReq = await authenticRequest(store, body, machine, legacy);
     if (!authReq) return json({ error: 'unknown-request' }, 404);
 
     if (req.method === 'DELETE' || body.listed === false && !body.connectUrl) {
@@ -158,6 +164,12 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         await purge('directory');
       }
       return json({ ok: true, listed: false });
+    }
+
+    const effectiveLegacy = legacy && legacy !== machine ? legacy : (authReq.machine !== machine ? authReq.machine : null);
+    const evaluated = evaluateHostFeatures(featurePolicy, machine, [], effectiveLegacy);
+    if (isFeatureDisabledInSet('directory', new Set(evaluated.disabledFeatures))) {
+      return json({ error: 'feature-disabled', feature: 'directory' }, 403);
     }
 
     const hourIp = await consumeRateLimit(store, `dir-1h/ip-${ipH}`, 12, 3600_000, now);
