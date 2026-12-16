@@ -15,6 +15,7 @@ const pages: Record<string, string | null> = {
   'setup.html': '/setup.html',
   'support/index.html': '/support/',
   'packages.html': null,
+  'directory/index.html': null,
   'privacy/index.html': null,
   'terms/index.html': null,
 };

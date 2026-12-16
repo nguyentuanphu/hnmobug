@@ -16,7 +16,9 @@
 //   autoerror-keys/<machine>  the sha256 of a computer's automatic error key
 //   config/bank               the owner's bank account for VietQR transfers (not a secret; set in the console)
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { linkLicenceToAccount } from './accounts.mts';
 import { sydneyDay } from './day.mts';
+import { cleanFolder } from './limits.mts';
 import { licenceKey, listJson, type LicenceRecord, type RequestRecord, type Store } from './hub.mts';
 import { mutate, readVersioned } from './ledger.mts';
 import { clampFolders, makeLicenceKey, openText, privatePem, sealText, signLicence, type LicenceBody, type SealedText } from './keys.mts';
@@ -651,7 +653,9 @@ async function project(store: Store, ledger: Ledger): Promise<void> {
     if (request && (request.licenceId !== record.id || (request.licenceRevision ?? 0) < ledger.rev)) {
       await store.setJSON(`requests/${request.id}`, { ...request, status: 'issued', licenceId: record.id, licenceRevision: ledger.rev, licence: record.file, decidedAt: record.issued });
     }
+    if (request?.accountId) await linkLicenceToAccount(store, request.accountId, record.id);
   }
+  if (record.accountId && !record.revoked) await linkLicenceToAccount(store, record.accountId, record.id);
   if (ledger.deliver?.pending && !record.requestId) await store.set(`pending-licences/${ledger.deliver.pending}`, record.id);
   await mutate<Ledger, void>(store, ledgerKey(record.id), async stored2 => {
     if (!stored2 || stored2.projected >= ledger.rev) return { keep: undefined };
@@ -1333,30 +1337,83 @@ export async function deliverPending(store: Store, request: RequestRecord, now =
   return true;
 }
 
-/** The free trial: once per computer, never after a paid licence. */
-export async function startTrial(store: Store, request: RequestRecord, now = new Date()): Promise<ShopLicenceRecord> {
+export interface TrialClaimContext {
+  accountId: string;
+  canonicalEmailHash: string;
+  googleSubHash: string | null;
+  folder: string;
+  legacyFolder?: string;
+  legacyMachine?: string | null;
+}
+
+/** The free trial: once per computer, folder, and verified Hub account (design-i122 §1.2), never after a paid licence. */
+export async function startTrial(store: Store, request: RequestRecord, claim?: TrialClaimContext, now = new Date()): Promise<ShopLicenceRecord> {
   const trial = (await readCatalogue(store)).find(p => p.kind === 'trial' && p.active);
   if (!trial) throw new ShopError('no trial', 404);
+  if (!claim?.accountId) throw new ShopError('account-required', 401);
+
+  const folder = cleanFolder(claim.folder);
+  if (!folder) throw new ShopError('folder', 400);
+  const legacyFolder = claim.legacyFolder ? cleanFolder(claim.legacyFolder) : '';
   const machine = request.machine;
-  const rawAccount = (request.contact || '').trim().toLowerCase();
-  const accountKey = rawAccount ? createHash('sha256').update(rawAccount).digest('hex') : '';
-  if (await store.get(`trials/${machine}`) || await store.get(`machine-licences/${machine}`)) throw new ShopError('trial used', 409);
-  if (accountKey && await store.get(`trials-accounts/${accountKey}`)) throw new ShopError('trial used', 409);
-  if ((await store.setJSON(`trials/${machine}`, { at: now.toISOString(), request: request.id }, { onlyIfNew: true })).modified === false) throw new ShopError('trial used', 409);
-  if (accountKey && (await store.setJSON(`trials-accounts/${accountKey}`, { at: now.toISOString(), machine, request: request.id }, { onlyIfNew: true })).modified === false) {
-    await store.delete(`trials/${machine}`);
-    throw new ShopError('trial used', 409);
+  const legacyMachine = claim.legacyMachine && claim.legacyMachine !== machine ? claim.legacyMachine : null;
+
+  // Read-only duplicate checks (including pre-i122 trials/<machine> keys).
+  if (
+    await store.get(`trials/${machine}`)
+    || await store.get(`trials/m-${machine}`)
+    || await store.get(`machine-licences/${machine}`)
+    || (legacyMachine && (await store.get(`trials/${legacyMachine}`) || await store.get(`trials/m-${legacyMachine}`) || await store.get(`machine-licences/${legacyMachine}`)))
+    || await store.get(`trials/f-${folder}`)
+    || (legacyFolder && legacyFolder !== folder && await store.get(`trials/f-${legacyFolder}`))
+    || await store.get(`trials-accounts/${claim.accountId}`)
+    || (claim.canonicalEmailHash && await store.get(`trials-emails/${claim.canonicalEmailHash}`))
+    || (claim.googleSubHash && await store.get(`trials-google/${claim.googleSubHash}`))
+  ) {
+    throw new ShopError('trial-used', 409);
   }
+
+  const lockKeys = [
+    `trials/m-${machine}`,
+    `trials/f-${folder}`,
+    `trials-accounts/${claim.accountId}`,
+    ...(claim.canonicalEmailHash ? [`trials-emails/${claim.canonicalEmailHash}`] : []),
+    ...(claim.googleSubHash ? [`trials-google/${claim.googleSubHash}`] : []),
+  ];
+  const lockPayload = {
+    at: now.toISOString(),
+    machine,
+    folder,
+    accountId: claim.accountId,
+    requestId: request.id,
+  };
+  const reserved: string[] = [];
+  for (const k of lockKeys) {
+    const res = await store.setJSON(k, lockPayload, { onlyIfNew: true });
+    if (res.modified === false) {
+      for (const prev of reserved) await store.delete(prev);
+      throw new ShopError('trial-used', 409);
+    }
+    reserved.push(k);
+  }
+
   const id = newLicenceId(now);
   const pem = await signingKey(store);
   const done = await commitEffect(store, id, 'trial', now, async (_base, _ledger, rev) => ({
     deliver: { request: request.id, pending: null },
-    record: buildRecord({
-      licensee: request.name || 'HNMO host', id, machine, maxPlayers: trial.maxPlayers ?? 100,
-      expires: addDays(sydneyDay(now), trial.durationDays ?? 14), seasons: trial.seasons, package: trial.id,
-    }, request.id, null, now, rev, pem),
+    record: {
+      ...buildRecord({
+        licensee: request.name || 'HNMO host', id, machine, maxPlayers: trial.maxPlayers ?? 100,
+        expires: addDays(sydneyDay(now), trial.durationDays ?? 14), seasons: trial.seasons, package: trial.id,
+      }, request.id, null, now, rev, pem),
+      accountId: claim.accountId,
+    },
   }));
-  if (done.state === 'review' || done.state === 'noop' || !done.record) throw new ShopError('trial used', 409);
+  if (done.state === 'review' || done.state === 'noop' || !done.record) {
+    for (const prev of reserved) await store.delete(prev);
+    throw new ShopError('trial-used', 409);
+  }
+  await linkLicenceToAccount(store, claim.accountId, done.record.id, now);
   return done.record;
 }
 

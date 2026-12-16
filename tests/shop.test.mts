@@ -8,6 +8,7 @@ import { checkLicence } from '../netlify/lib/license.mts';
 import { licenceKeys, useStoreForTests } from '../netlify/lib/hub.mts';
 import { usePurgerForTests } from '../netlify/lib/cdn.mts';
 import { sign as signSession } from '../netlify/lib/auth.mts';
+import { issueAccountClaimToken, upsertVerifiedAccount } from '../netlify/lib/accounts.mts';
 import {
   DEFAULT_CATALOGUE, authenticPayos, forSale, listOrders, markTransferPaid, parseCatalogue, payosSignature, readCatalogue,
   payosFor, paymentStatus, providers, savePayos, saveCatalogue, TRANSFER_DAYS, type Package, type ShopOrder,
@@ -24,6 +25,9 @@ import consoleFn from '../netlify/functions/console.mts';
 process.env.SESSION_SECRET ??= 's'.repeat(40);
 process.env.LICENCE_KEY_SECRET ??= 'k'.repeat(40);
 process.env.CONSOLE_SLUG ??= 'a1b2c3d4e5f6a7b8';
+process.env.ACCOUNT_SESSION_SECRET ??= 'a'.repeat(40);
+process.env.ACCOUNT_PII_SECRET ??= 'p'.repeat(40);
+process.env.ACCOUNT_HASH_SALT ??= 'h'.repeat(32);
 
 const MACHINE = '8e5abdd396d53501';
 const OTHER = '1f2e3d4c5b6a7980';
@@ -274,21 +278,34 @@ test('a bank transfer: the server gets the account, amount and note; the owner m
   assert.equal(late.issuedAt, undefined);
 });
 
-test('the trial comes at once, once per computer, and never after a paid licence', async t => {
+test('the trial comes at once, once per computer, folder, and account, and never after a paid licence', async t => {
   const { store } = setup(t);
   const auth = await ask();
+  const folderA = 'aaaaaaaaaaaaaaaa';
+  const folderB = 'bbbbbbbbbbbbbbbb';
+  const acct1 = await upsertVerifiedAccount(store, { email: 'host1@example.com', method: 'email' });
+  const acct2 = await upsertVerifiedAccount(store, { email: 'host2@example.com', method: 'email' });
+  const claim1 = await issueAccountClaimToken(store, acct1, MACHINE, folderA, auth.request);
+  const claim2 = await issueAccountClaimToken(store, acct2, OTHER, folderB);
+
   const trial = (machine: string, a: object) => shopFn(post('/api/licence-trial', { machine, ...a }));
-  assert.equal((await trial(MACHINE, { ...auth, token: 'x'.repeat(32) })).status, 404);
-  const first = await trial(MACHINE, auth);
+  assert.equal((await trial(MACHINE, { ...auth, folder: folderA })).status, 401, 'account claim required');
+  assert.equal((await trial(MACHINE, { ...auth, token: 'x'.repeat(32), folder: folderA, accountClaim: claim1 })).status, 404);
+  const first = await trial(MACHINE, { ...auth, folder: folderA, accountClaim: claim1 });
   assert.equal(first.status, 200);
   const licence = checkLicence(((await first.json()) as { licence: string }).licence, today(), await licenceKeys(store));
   assert.ok(licence.valid && licence.maxPlayers === 100 && licence.expires === plus(14) && licence.machine === MACHINE);
-  assert.equal((await trial(MACHINE, auth)).status, 409);
+
+  // Even a new account cannot claim a second trial on the same machine.
+  const claimReuseMachine = await issueAccountClaimToken(store, acct2, MACHINE, 'cccccccccccccccc');
+  assert.equal((await trial(MACHINE, { ...auth, folder: 'cccccccccccccccc', accountClaim: claimReuseMachine })).status, 409);
   const again = await ask(MACHINE, 'two'.padEnd(32, 'y'));
-  assert.equal((await trial(MACHINE, again)).status, 409, 'a new request of the same computer gets no second trial');
+  const claimSameAcct = await issueAccountClaimToken(store, acct1, MACHINE, 'dddddddddddddddd', again.request);
+  assert.equal((await trial(MACHINE, { ...again, folder: 'dddddddddddddddd', accountClaim: claimSameAcct })).status, 409, 'a new request of the same computer gets no second trial');
+
   const other = await ask(OTHER, 'oth'.padEnd(32, 'z'));
   await store.set(`machine-licences/${OTHER}`, 'L-paid');
-  assert.equal((await trial(OTHER, other)).status, 409, 'a computer with a paid licence gets no trial');
+  assert.equal((await trial(OTHER, { ...other, folder: folderB, accountClaim: claim2 })).status, 409, 'a computer with a paid licence gets no trial');
 });
 
 test('add-ons: more players on the same licence; a move to another computer comes with that computer\'s request', async t => {
@@ -391,14 +408,17 @@ test('i086 policy: trial once per hub account, renewal near expiry stacks, PayOS
   await savePayos(store, { clientId: 'client-12345678', apiKey: 'apikey-12345678', checksumKey: 'checksum-1234567890abcdef' });
   await store.setJSON('config/bank', { bin: '970436', account: '0123456789', accountName: 'NGUYEN VAN FIXTURE', notePrefix: 'HNMO' });
 
-  // 1. Trial is refused on a second computer with the same hub account contact.
+  // 1. Trial is refused on a second computer or second folder with the same verified Hub account.
+  const acct = await upsertVerifiedAccount(store, { email: 'Owner+1@gmail.com', method: 'google', googleSub: 'sub-i086' });
   const firstReq = await ask(MACHINE, 'a'.repeat(32));
-  await store.setJSON(`requests/${firstReq.request}`, { ...(await store.get(`requests/${firstReq.request}`, { type: 'json' }) as object), contact: 'Owner@Example.COM' });
-  assert.equal((await shopFn(post('/api/licence-trial', { machine: MACHINE, ...firstReq }))).status, 200);
+  const claimFirst = await issueAccountClaimToken(store, acct, MACHINE, '1111111111111111', firstReq.request);
+  assert.equal((await shopFn(post('/api/licence-trial', { machine: MACHINE, ...firstReq, folder: '1111111111111111', accountClaim: claimFirst }))).status, 200);
 
+  // Even a new Gmail dot-alias account cannot get a second trial if canonical email matches.
+  const acctAlias = await upsertVerifiedAccount(store, { email: 'o.wner@gmail.com', method: 'email' });
   const secondReq = await ask(OTHER, 'b'.repeat(32));
-  await store.setJSON(`requests/${secondReq.request}`, { ...(await store.get(`requests/${secondReq.request}`, { type: 'json' }) as object), contact: 'owner@example.com' });
-  assert.equal((await shopFn(post('/api/licence-trial', { machine: OTHER, ...secondReq }))).status, 409, 'same hub account cannot take a second trial');
+  const claimSecond = await issueAccountClaimToken(store, acctAlias, OTHER, '2222222222222222', secondReq.request);
+  assert.equal((await shopFn(post('/api/licence-trial', { machine: OTHER, ...secondReq, folder: '2222222222222222', accountClaim: claimSecond }))).status, 409, 'same hub account cannot take a second trial');
 
   // 2. Renewal near expiry stacks onto current end date.
   const thirdMachine = 'c'.repeat(64);

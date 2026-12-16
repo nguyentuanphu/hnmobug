@@ -54,6 +54,8 @@ export interface RequestRecord {
   message: string;
   tokenHash: string;
   status: 'open' | 'issued' | 'declined';
+  accountId?: string;
+  folder?: string;
   licenceId?: string;
   licenceRevision?: number;
   licence?: string;
@@ -68,6 +70,7 @@ export interface LicenceRecord {
   machine: string | null;
   issued: string;
   requestId: string | null;
+  accountId?: string | null;
   revoked: string | null;
   file: string;
   /** Why it was withdrawn by itself (seen on 2 or more computers); null when the developer did it or it isn't withdrawn. */

@@ -93,9 +93,9 @@ developer), and the authenticator key is shown there. `tools/make-secrets.mts` i
 4. Open `https://<site>/c/<CONSOLE_SLUG>/`: paste the hub key, choose the password, add the shown key to an
    authenticator app, type its 6-digit code. Then Security → make the licence key and give its public key to Claude.
 
-## Licence shop (automatic)
+## Server plan & shop (automatic)
 
-An HNMO server's admin panel (License page) lists the packages, opens the payment, and gets the licence by itself: the
+An HNMO server's admin panel (Server plan / `/server-plan`) lists the packages, opens the payment, and gets the licence by itself: the
 hub signs it with the licence key as soon as the payment is confirmed, and the server's next `POST /api/licence` brings it
 back. Every package gets every update (owner, 2026-11-28).
 
@@ -112,9 +112,33 @@ back. Every package gets every update (owner, 2026-11-28).
   account name. The server shows the QR code with the amount and the order's note; "Mark as paid" in Orders signs the
   licence. Unpaid transfers end after 7 days.
 - `HUB_ORIGIN` (optional): the address of the hub's own pages after a payment (default `https://hnmo.au`).
-- **Fewer function calls:** `GET /api/licence-packages`, `/api/latest` and `/download` stay on Netlify's CDN for a day
-  (purged when the console changes them); `/api/licence` tells servers when to ask again (`retryAfterSeconds`).
+- **Fewer function calls:** `GET /api/licence-packages`, `/api/latest`, `/api/directory` and `/download` stay on Netlify's CDN for a day
+  (purged when the console or directory changes them); `/api/licence` tells servers when to ask again (`retryAfterSeconds`).
 - **Automatic release (`RELEASE_PUBLISH_KEY`):** make a random value once (`openssl rand -hex 32`) and save the same value
   in Netlify's environment (this site) and in the HNMO repository's Actions secrets as `RELEASE_PUBLISH_KEY`; the
   workflow's `HUB_URL` (this site's address) is a repository variable or secret there. It is never kept in this repo. Until
   both exist, set the latest release by hand in the console (Security).
+
+## Host accounts, Google OAuth, email codes & server directory (`i122` + `A5`)
+
+Hosts can sign in at `/account` (or `/auth/client` from Desktop/Mobile external-browser PKCE flows) with **Google** or a
+**6-digit email verification code**. Verified trial claims prevent duplicate free 14-day trials across email aliases and machines,
+and let hosts link servers and re-download their signed `license.hnmo` bundle.
+
+Configure these Netlify environment variables (replace placeholders with generated secrets; never commit real keys):
+
+- `ACCOUNT_SESSION_SECRET` — random secret (`>= 32` chars, e.g. `openssl rand -hex 32`) signing `hnmo_account` session tokens.
+- `ACCOUNT_PII_SECRET` — random secret (`>= 32` chars) used for AES-256-GCM encryption of sealed host emails at rest.
+- `ACCOUNT_HASH_SALT` — random secret (`>= 16` chars) used for salted HMAC-SHA256 email / Google-sub deduplication hashes.
+- `GOOGLE_CLIENT_ID` — OAuth 2.0 Web Client ID from Google Cloud Console (e.g. `<your-client-id>.apps.googleusercontent.com`),
+  with authorized redirect URI `https://hnmo.au/api/auth/google/callback` (and `http://localhost:8888/api/auth/google/callback` for local dev).
+- `GOOGLE_CLIENT_SECRET` — OAuth 2.0 Web Client secret (`<your-google-client-secret>`).
+- `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` — Cloudflare Turnstile keys protecting auth and trial endpoints (`<your-turnstile-site-key>` / `<your-turnstile-secret-key>`).
+- `EMAIL_API_KEY`, `EMAIL_FROM` (e.g. `HNMO <noreply@hnmo.au>`), optional `EMAIL_API_URL` (defaults to `https://api.resend.com/emails`) for 6-digit email codes.
+
+### Public Server Directory & Short Links (`A5`)
+
+- Opt-in servers can publish a directory entry via `POST /api/directory` and receive a short reach URL `https://hnmo.au/j/<code>`
+  which redirects (`302`) to their validated HTTPS play URL (SSRF-filtered against private/loopback/reserved ranges), and appear
+  in `/directory/` (`GET /api/directory`).
+
