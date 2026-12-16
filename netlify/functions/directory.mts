@@ -13,7 +13,7 @@ import {
   validatePublicServerUrl,
   type DirectoryEntry,
 } from '../lib/directory.mts';
-import { evaluateHostFeatures, isFeatureDisabledInSet, isKillSwitchActive, readFeaturePolicy } from '../lib/features.mts';
+import { evaluateHostFeatures, isFeatureDisabledInSet, isKillSwitchActive, readFeaturePolicy, type FeaturePolicyConfig } from '../lib/features.mts';
 import { authenticRequest, clientIp, hub, json } from '../lib/hub.mts';
 import { notFoundPage } from '../lib/console-page.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
@@ -71,6 +71,12 @@ function joinPreviewPage(entry: DirectoryEntry, safeUrl: string): string {
 </html>`;
 }
 
+const isDirectoryDisabledForHost = (
+  policy: FeaturePolicyConfig,
+  machine: string,
+  legacyMachine?: string | null,
+): boolean => isFeatureDisabledInSet('directory', new Set(evaluateHostFeatures(policy, machine, [], { restrict: legacyMachine }).disabledFeatures));
+
 export default async (req: Request, context: { ip?: string } = {}) => {
   const url = new URL(req.url);
   const path = url.pathname;
@@ -90,7 +96,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const code = cleanShortCode(path.slice(3).replace(/\/+$/, ''));
     if (!code) return html(notFoundPage(), 404);
     const entry = (await store.get(`directory-codes/${code}`, { type: 'json' })) as DirectoryEntry | null;
-    const hostDisabled = entry ? isFeatureDisabledInSet('directory', new Set(evaluateHostFeatures(featurePolicy, entry.machine).disabledFeatures)) : false;
+    const hostDisabled = entry ? isDirectoryDisabledForHost(featurePolicy, entry.machine, entry.legacyMachine) : false;
     const safeUrl = entry && !entry.blocked && !hostDisabled ? validatePublicServerUrl(entry.connectUrl) : null;
     if (!entry || !safeUrl) return html(notFoundPage(), 404);
 
@@ -120,7 +126,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const code = cleanShortCode(path.slice('/api/directory/'.length));
     if (!code) return json({ error: 'not-found' }, 404);
     const entry = (await store.get(`directory-codes/${code}`, { type: 'json' })) as DirectoryEntry | null;
-    if (entry && isFeatureDisabledInSet('directory', new Set(evaluateHostFeatures(featurePolicy, entry.machine).disabledFeatures))) {
+    if (entry && isDirectoryDisabledForHost(featurePolicy, entry.machine, entry.legacyMachine)) {
       return json({ error: 'feature-disabled', feature: 'directory' }, 403);
     }
     const safeUrl = entry && !entry.blocked ? validatePublicServerUrl(entry.connectUrl) : null;
@@ -166,9 +172,13 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       return json({ ok: true, listed: false });
     }
 
-    const effectiveLegacy = legacy && legacy !== machine ? legacy : (authReq.machine !== machine ? authReq.machine : null);
-    const evaluated = evaluateHostFeatures(featurePolicy, machine, [], effectiveLegacy);
-    if (isFeatureDisabledInSet('directory', new Set(evaluated.disabledFeatures))) {
+    let effectiveLegacy = legacy && legacy !== machine ? legacy : (authReq.machine !== machine ? authReq.machine : null);
+    if (!effectiveLegacy) {
+      const existingCode = (await store.get(`directory-machine/${machine}`, { type: 'text' })) as string | null;
+      const existingEntry = existingCode ? (await store.get(`directory-codes/${existingCode}`, { type: 'json' })) as DirectoryEntry | null : null;
+      if (existingEntry?.machine === machine && existingEntry.legacyMachine) effectiveLegacy = existingEntry.legacyMachine;
+    }
+    if (isDirectoryDisabledForHost(featurePolicy, machine, effectiveLegacy)) {
       return json({ error: 'feature-disabled', feature: 'directory' }, 403);
     }
 
@@ -183,7 +193,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const dayNew = await consumeRateLimit(store, `dir-day-${sydneyDay(now)}/m-${machine}`, 200, 24 * 3600_000, now);
     if (!dayNew.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(dayNew.retryAfterSeconds) });
 
-    const saved = await upsertDirectoryEntry(store, machine, input, now);
+    const saved = await upsertDirectoryEntry(store, machine, input, now, effectiveLegacy);
     if (!saved.ok) return json({ error: saved.error }, saved.status);
 
     return json({

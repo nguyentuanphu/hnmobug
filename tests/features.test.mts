@@ -12,6 +12,7 @@ import {
   evaluateHostFeatures,
   readFeaturePolicy,
   saveFeaturePolicy,
+  verifiedLegacyMachine,
   verifySignedFeaturePolicy,
   type SignedFeaturePolicy,
 } from '../netlify/lib/features.mts';
@@ -139,8 +140,8 @@ function catalogueWithFeaturePacks(): Package[] {
   ];
 }
 
-async function ask(machine: string, token = 'tok_' + machine.padEnd(30, 'x')): Promise<{ request: string; token: string }> {
-  const res = await requestFn(post('/api/request', { machine, name: 'Host ' + machine.slice(0, 4), contact: '', players: 50, message: '', token }), CTX);
+async function ask(machine: string, token = 'tok_' + machine.padEnd(30, 'x'), ctx = CTX): Promise<{ request: string; token: string }> {
+  const res = await requestFn(post('/api/request', { machine, name: 'Host ' + machine.slice(0, 4), contact: '', players: 50, message: '', token }), ctx);
   assert.equal(res.status, 200);
   return { request: ((await res.json()) as { request: string }).request, token };
 }
@@ -732,7 +733,7 @@ test('6. Mid-checkout kill-switch reconciles already-paid Stripe & PayOS webhook
   assert.deepEqual(restoredB.featurePolicy.enabledFeatures, ['ultimate-autoplay']);
 });
 
-test('7. legacyMachine normalization/merge fallback works in features.mts and across /api/licence, /api/setup, /api/weekly, /api/update-check', async (t) => {
+test('7. legacyMachine requires proof of ownership for grants while unverified claims only restrict (never steal)', async (t) => {
   const { store, makeKey } = setupEnv(t);
   await store.setJSON('keys/licence', makeKey);
   await saveCatalogue(store, catalogueWithFeaturePacks());
@@ -749,6 +750,9 @@ test('7. legacyMachine normalization/merge fallback works in features.mts and ac
     livemode: false,
     data: { object: { id: 'cs_test_' + ck.order.replaceAll('-', ''), payment_status: 'paid', currency: 'usd', amount_total: 4900, metadata: { hnmo_order: ck.order } } },
   });
+  const oldPoll = (await (await requestFn(post('/api/licence', { machine: LEGACY_A, ...reqLegacy }), CTX)).json()) as { licence: string };
+  assert.ok(oldPoll.licence);
+  const oldB64 = Buffer.from(oldPoll.licence, 'utf8').toString('base64');
 
   // Host override placed on LEGACY_A (force enable studio-content, force disable scale-bots)
   await saveFeaturePolicy(store, {
@@ -756,47 +760,119 @@ test('7. legacyMachine normalization/merge fallback works in features.mts and ac
     hostOverride: { machine: LEGACY_A, enable: ['studio-content'], disable: ['scale-bots'] },
   });
 
-  // Direct unit tests for activeMachineLicenceFeatures + evaluateHostFeatures + buildSignedFeaturePolicy with uppercase legacyMachine
+  // Latent bug guard: invalid/empty machine never passes machine-binding checks in activeMachineLicenceFeatures
+  assert.deepEqual(await activeMachineLicenceFeatures(store, '', today(), null, { features: ['payments-vip'] }), []);
+
+  // NEGATIVE SECURITY CONTROLS: Attacker (MACHINE_B) claiming legacyMachine: LEGACY_A without cryptographic proof
+  // gets ZERO paid features and ZERO hostOverrides.enable from LEGACY_A!
+  const reqAttacker = await ask(MACHINE_B, 'tok_att_'.padEnd(32, 'a'));
+  const pems = await licenceKeys(store);
+
+  const attPoll = (await (await requestFn(post('/api/licence', { machine: MACHINE_B, legacyMachine: LEGACY_A, ...reqAttacker }), CTX)).json()) as { featurePolicy: SignedFeaturePolicy };
+  assert.equal(verifySignedFeaturePolicy(attPoll.featurePolicy, pems), true);
+  assert.deepEqual(attPoll.featurePolicy.enabledFeatures, []);
+  assert.equal(attPoll.featurePolicy.disabledFeatures.includes('scale-bots'), true);
+
+  const attSetup = (await (await setupFn(post('/api/setup', {
+    machine: MACHINE_B,
+    legacyMachine: LEGACY_A,
+    system: { os: 'Linux', arch: 'x64', cpu: 'EPYC', cores: 4, ramGb: 8, freeDiskGb: 40, dotnet: '9.0' },
+    game: { name: 'SpoofMU', seasons: ['s6'], servers: ['GS1'], publicAddress: 'https://spoof.example', language: 'en' },
+  }), CTX)).json()) as { featurePolicy: SignedFeaturePolicy };
+  assert.deepEqual(attSetup.featurePolicy.enabledFeatures, []);
+  assert.equal(JSON.parse(store.data.get(`setups/${MACHINE_B}`)!).legacyMachineVerified, false);
+
+  const attWeekly = (await (await weeklyFn(post('/api/weekly', {
+    machine: MACHINE_B,
+    legacyMachine: LEGACY_A,
+    folder: FOLDER_A,
+    version: '1.0.8',
+    os: 'Linux',
+    uptimeHours: 1,
+    game: { name: 'SpoofMU' },
+    host: { name: 'Spoof' },
+    players: { online: 1, peak: 1, limit: 10, accounts: 1, characters: 1 },
+    health: { crashes: 0, errors: 0, integrity: 'ok' },
+    features: { season9: false, arena: false, expRate: 10, dropRate: 30, plugins: [] },
+  }), CTX)).json()) as { featurePolicy: SignedFeaturePolicy };
+  assert.deepEqual(attWeekly.featurePolicy.enabledFeatures, []);
+
+  const attUpdateNoLic = (await (await updateCheckFn(post('/api/update-check', {
+    machineId: MACHINE_B,
+    legacyMachineId: LEGACY_A,
+    buildStamp: '2026.12.16',
+  }), CTX)).json()) as { featurePolicy: SignedFeaturePolicy };
+  assert.deepEqual(attUpdateNoLic.featurePolicy.enabledFeatures, []);
+
+  // Even presenting Attacker's OWN valid .lic for MACHINE_B with legacyMachine: LEGACY_A MUST NOT steal LEGACY_A's enable!
+  const attCk = (await (await shopFn(post('/api/licence-checkout', {
+    machine: MACHINE_B, ...reqAttacker, packageId: 'pack-autoplay', currency: 'usd', provider: 'stripe',
+  }), CTX)).json()) as { order: string };
+  await stripeHook({
+    id: 'evt_att1',
+    type: 'checkout.session.completed',
+    livemode: false,
+    data: { object: { id: 'cs_test_' + attCk.order.replaceAll('-', ''), payment_status: 'paid', currency: 'usd', amount_total: 2900, metadata: { hnmo_order: attCk.order } } },
+  });
+  const attOwnLic = ((await (await requestFn(post('/api/licence', { machine: MACHINE_B, ...reqAttacker }), CTX)).json()) as { licence: string }).licence;
+  const attOwnB64 = Buffer.from(attOwnLic, 'utf8').toString('base64');
+  const attUpdateOwnLic = (await (await updateCheckFn(post('/api/update-check', {
+    machineId: MACHINE_B,
+    legacyMachineId: LEGACY_A,
+    licence: attOwnB64,
+    buildStamp: '2026.12.16',
+  }), CTX)).json()) as { featurePolicy: SignedFeaturePolicy };
+  assert.deepEqual(attUpdateOwnLic.featurePolicy.enabledFeatures, ['ultimate-autoplay']);
+
+  // Direct unit tests for verifiedLegacyMachine + activeMachineLicenceFeatures + evaluateHostFeatures + buildSignedFeaturePolicy
   const activeViaLegacy = await activeMachineLicenceFeatures(store, MACHINE_A, today(), null, null, LEGACY_A.toUpperCase());
   assert.deepEqual(activeViaLegacy, ['payments-vip']);
+  const parsedOld = checkLicence(oldPoll.licence, today(), pems);
+  assert.equal(verifiedLegacyMachine(MACHINE_A, LEGACY_A, parsedOld, null, today()), LEGACY_A);
+  assert.equal(verifiedLegacyMachine(MACHINE_B, LEGACY_A, checkLicence(attOwnLic, today(), pems), null, today()), null);
 
   await saveFeaturePolicy(store, {
     enforceFeatureGates: true,
     hostOverride: { machine: MACHINE_A, enable: ['scale-bots'], disable: [] },
   });
   const cfg = await readFeaturePolicy(store);
-  const evalMerged = evaluateHostFeatures(cfg, MACHINE_A, activeViaLegacy, LEGACY_A.toUpperCase());
+  const evalRestrictOnly = evaluateHostFeatures(cfg, MACHINE_A, [], { restrict: LEGACY_A });
+  assert.equal(evalRestrictOnly.enabledFeatures.includes('studio-content'), false);
+  assert.equal(evalRestrictOnly.disabledFeatures.includes('scale-bots'), true);
+
+  const evalMerged = evaluateHostFeatures(cfg, MACHINE_A, activeViaLegacy, { grant: LEGACY_A.toUpperCase(), restrict: LEGACY_A });
   // Disable from legacyMachine MUST still override enable on new machine!
   assert.equal(evalMerged.enabledFeatures.includes('scale-bots'), false);
   assert.equal(evalMerged.disabledFeatures.includes('scale-bots'), true);
   assert.equal(evalMerged.enabledFeatures.includes('payments-vip'), true);
   assert.equal(evalMerged.enabledFeatures.includes('studio-content'), true);
 
-  const pems = await licenceKeys(store);
-  const signedPolicy = await buildSignedFeaturePolicy(store, MACHINE_A, activeViaLegacy, new Date(), cfg, LEGACY_A.toUpperCase());
+  const signedPolicy = await buildSignedFeaturePolicy(store, MACHINE_A, activeViaLegacy, new Date(), cfg, { grant: LEGACY_A.toUpperCase(), restrict: LEGACY_A });
   assert.equal(signedPolicy.machine, MACHINE_A);
   assert.equal(verifySignedFeaturePolicy(signedPolicy, pems), true);
   assert.deepEqual(signedPolicy.enabledFeatures, ['payments-vip', 'studio-content']);
 
-  // Endpoints polling with new machine + legacyMachine inherit legacyMachine machine-licences & hostOverrides
-  const reqNew = await ask(MACHINE_A, 'tok_new_'.padEnd(32, 'y'));
-  const pollNew = (await (await requestFn(post('/api/licence', { machine: MACHINE_A, legacyMachine: LEGACY_A, ...reqNew }), CTX)).json()) as { featurePolicy: SignedFeaturePolicy };
-  assert.equal(pollNew.featurePolicy.machine, MACHINE_A);
-  assert.equal(verifySignedFeaturePolicy(pollNew.featurePolicy, pems), true);
-  assert.deepEqual(pollNew.featurePolicy.enabledFeatures, ['payments-vip', 'studio-content']);
+  // POSITIVE CONTROLS: Authenticated legacy request (/api/licence) and signed legacy .lic (/api/setup, /api/weekly, /api/update-check) inherit cleanly!
+  const pollLegacyAuth = (await (await requestFn(post('/api/licence', { machine: MACHINE_A, legacyMachine: LEGACY_A, ...reqLegacy }), CTX)).json()) as { featurePolicy: SignedFeaturePolicy };
+  assert.equal(pollLegacyAuth.featurePolicy.machine, MACHINE_A);
+  assert.equal(verifySignedFeaturePolicy(pollLegacyAuth.featurePolicy, pems), true);
+  assert.deepEqual(pollLegacyAuth.featurePolicy.enabledFeatures, ['payments-vip', 'studio-content']);
 
   const setupNew = (await (await setupFn(post('/api/setup', {
     machine: MACHINE_A,
     legacyMachine: LEGACY_A,
+    licence: oldPoll.licence,
     system: { os: 'Linux', arch: 'x64', cpu: 'EPYC', cores: 4, ramGb: 8, freeDiskGb: 40, dotnet: '9.0' },
     game: { name: 'LegacyMoveMU', seasons: ['s6'], servers: ['GS1'], publicAddress: 'https://leg.example', language: 'en' },
   }), CTX)).json()) as { featurePolicy: SignedFeaturePolicy };
   assert.equal(verifySignedFeaturePolicy(setupNew.featurePolicy, pems), true);
   assert.deepEqual(setupNew.featurePolicy.enabledFeatures, ['payments-vip', 'studio-content']);
+  assert.equal(JSON.parse(store.data.get(`setups/${MACHINE_A}`)!).legacyMachineVerified, true);
 
   const weeklyNew = (await (await weeklyFn(post('/api/weekly', {
     machine: MACHINE_A,
     legacyMachine: LEGACY_A,
+    licence: oldPoll.licence,
     folder: FOLDER_A,
     version: '1.0.8',
     os: 'Linux',
@@ -813,6 +889,7 @@ test('7. legacyMachine normalization/merge fallback works in features.mts and ac
   const updateNew = (await (await updateCheckFn(post('/api/update-check', {
     machineId: MACHINE_A,
     legacyMachineId: LEGACY_A,
+    licence: oldB64,
     buildStamp: '2026.12.16',
   }), CTX)).json()) as { featurePolicy: SignedFeaturePolicy };
   assert.equal(verifySignedFeaturePolicy(updateNew.featurePolicy, pems), true);
@@ -840,6 +917,8 @@ test('8. Directory POST/GET enforces per-host hostOverrides (machine & legacyMac
   }), CTX);
   assert.equal(regA.status, 200);
   assert.equal((await directoryFn(new Request('https://hnmo.au/j/host-a'), CTX)).status, 302);
+  // Without legacyMachine supplied, DirectoryEntry omits legacyMachine
+  assert.equal(JSON.parse(store.data.get('directory-codes/host-a')!).legacyMachine, undefined);
 
   // Per-host disable on MACHINE_A blocks POST /api/directory (403 feature-disabled) and hides/blocks GET routes
   await saveFeaturePolicy(store, {
@@ -873,19 +952,52 @@ test('8. Directory POST/GET enforces per-host hostOverrides (machine & legacyMac
   const publicList = (await (await directoryFn(new Request('https://hnmo.au/api/directory'), CTX)).json()) as { servers: Array<{ code: string }> };
   assert.deepEqual(publicList.servers.map((s) => s.code), ['host-c']);
 
-  // Per-host disable on legacyMachine blocks POST /api/directory from new machine ID
+  // Register MACHINE_B with legacyMachine: LEGACY_B -> persisted on DirectoryEntry (not exposed publicly), then disable LEGACY_B
+  const reqBNew = await ask(MACHINE_B, 'tok_bnew_'.padEnd(32, 'b'));
+  const regB = await directoryFn(post('/api/directory', {
+    machine: MACHINE_B,
+    legacyMachine: LEGACY_B,
+    ...reqBNew,
+    code: 'host-b',
+    name: 'Host B Realm',
+    connectUrl: 'https://hostb.example',
+    listed: true,
+  }), CTX);
+  assert.equal(regB.status, 200);
+  assert.equal(JSON.parse(store.data.get('directory-codes/host-b')!).legacyMachine, LEGACY_B);
+  const metaB = await (await directoryFn(new Request('https://hnmo.au/api/directory/host-b'), CTX)).json();
+  assert.doesNotMatch(JSON.stringify(metaB), new RegExp(LEGACY_B));
+  assert.equal((await directoryFn(new Request('https://hnmo.au/j/host-b'), CTX)).status, 302);
+
+  // Disabling directory on LEGACY_B immediately blocks/hides existing host-b on GET /j/:code, GET /api/directory/:code, GET /api/directory,
+  // AND blocks subsequent POST heartbeats even if legacyMachine is omitted!
   await saveFeaturePolicy(store, {
     enforceFeatureGates: true,
     hostOverride: { machine: LEGACY_B, disable: ['directory'] },
   });
-  const reqB = await ask(LEGACY_B);
+  assert.equal((await directoryFn(new Request('https://hnmo.au/j/host-b'), CTX)).status, 404);
+  assert.equal((await directoryFn(new Request('https://hnmo.au/api/directory/host-b'), CTX)).status, 403);
+  const afterKillB = (await (await directoryFn(new Request('https://hnmo.au/api/directory'), CTX)).json()) as { servers: Array<{ code: string }> };
+  assert.deepEqual(afterKillB.servers.map((s) => s.code), ['host-c']);
+
+  const blockedHeartbeatB = await directoryFn(post('/api/directory', {
+    machine: MACHINE_B,
+    ...reqBNew,
+    code: 'host-b',
+    name: 'Host B Realm',
+    connectUrl: 'https://hostb.example',
+    listed: true,
+  }), CTX);
+  assert.equal(blockedHeartbeatB.status, 403);
+
+  const reqB = await ask(LEGACY_B, 'tok_bleg_'.padEnd(32, 'l'), { ip: '203.0.113.43' });
   const blockedLegacyB = await directoryFn(post('/api/directory', {
     machine: MACHINE_B,
     legacyMachine: LEGACY_B,
     ...reqB,
-    code: 'host-b',
-    name: 'Host B Realm',
-    connectUrl: 'https://hostb.example',
+    code: 'host-b2',
+    name: 'Host B2 Realm',
+    connectUrl: 'https://hostb2.example',
     listed: true,
   }), CTX);
   assert.equal(blockedLegacyB.status, 403);
@@ -900,36 +1012,46 @@ test('8. Directory POST/GET enforces per-host hostOverrides (machine & legacyMac
   assert.equal(delistA.status, 200);
 });
 
-test('9. Console state exposes per-host licensed/effective features, manual issue accepts features, and consolePage renders controls', async (t) => {
+test('9. Console state exposes per-host licensed/effective features (gated by verified legacyMachine), manual issue accepts features, and consolePage renders controls', async (t) => {
   const { store, purged, makeKey } = setupEnv(t);
   await store.setJSON('keys/licence', makeKey);
   const cookie = await createConsoleCookie(store);
   const slug = process.env.CONSOLE_SLUG!;
   const LEGACY_A = '0011223344556677';
 
-  await setupFn(post('/api/setup', {
-    machine: MACHINE_A,
-    legacyMachine: LEGACY_A,
-    system: { os: 'Linux', arch: 'x64', cpu: 'EPYC', cores: 4, ramGb: 8, freeDiskGb: 40, dotnet: '9.0' },
-    game: { name: 'ConsoleHostMU', seasons: ['s6'], servers: ['GS1'], publicAddress: 'https://ch.example', language: 'en' },
-  }), CTX);
-
-  // Manual issue from console accepts features and binds to MACHINE_A
-  const issueRes = await consoleFn(post(`/c/${slug}/api/issue`, {
-    licensee: 'Console VIP Host',
+  // Manual issue from console accepts features and binds to LEGACY_A
+  const issueLegacyRes = await consoleFn(post(`/c/${slug}/api/issue`, {
+    licensee: 'Legacy VIP Host',
     maxPlayers: 100,
     expires: null,
-    machine: MACHINE_A,
+    machine: LEGACY_A,
     features: ['payments-vip', 'studio-content'],
   }, { Cookie: cookie, 'X-Console': '1' }), CTX);
-  assert.equal(issueRes.status, 200);
-  const issuedBody = (await issueRes.json()) as { ok: boolean; licence: { features?: string[]; file: string } };
+  assert.equal(issueLegacyRes.status, 200);
+  const issuedBody = (await issueLegacyRes.json()) as { ok: boolean; licence: { features?: string[]; file: string } };
   assert.deepEqual(issuedBody.licence.features, ['payments-vip', 'studio-content']);
   const parsedManual = checkLicence(issuedBody.licence.file, today(), await licenceKeys(store));
   assert.equal(parsedManual.valid, true);
   if (parsedManual.valid) assert.deepEqual(parsedManual.features, ['payments-vip', 'studio-content']);
 
-  // Enable gates + set host override on legacyMachine disabling studio-content, enabling scale-bots
+  // Setup #1: MACHINE_A verifies ownership of LEGACY_A by presenting LEGACY_A's signed .lic
+  await setupFn(post('/api/setup', {
+    machine: MACHINE_A,
+    legacyMachine: LEGACY_A,
+    licence: issuedBody.licence.file,
+    system: { os: 'Linux', arch: 'x64', cpu: 'EPYC', cores: 4, ramGb: 8, freeDiskGb: 40, dotnet: '9.0' },
+    game: { name: 'ConsoleHostMU', seasons: ['s6'], servers: ['GS1'], publicAddress: 'https://ch.example', language: 'en' },
+  }), CTX);
+
+  // Setup #2: MACHINE_B claims legacyMachine: LEGACY_A WITHOUT a .lic -> unverified, MUST NOT inherit grants!
+  await setupFn(post('/api/setup', {
+    machine: MACHINE_B,
+    legacyMachine: LEGACY_A,
+    system: { os: 'Linux', arch: 'x64', cpu: 'EPYC', cores: 4, ramGb: 8, freeDiskGb: 40, dotnet: '9.0' },
+    game: { name: 'SpoofHostMU', seasons: ['s6'], servers: ['GS1'], publicAddress: 'https://spoofch.example', language: 'en' },
+  }), CTX);
+
+  // Enable gates + set host override on LEGACY_A disabling studio-content, enabling scale-bots
   await consoleFn(post(`/c/${slug}/api/features-policy`, { enforceFeatureGates: true }, { Cookie: cookie, 'X-Console': '1' }), CTX);
   purged.length = 0;
   await consoleFn(post(`/c/${slug}/api/host-features`, {
@@ -948,6 +1070,11 @@ test('9. Console state exposes per-host licensed/effective features, manual issu
   assert.deepEqual(stateJson.hostFeatures[MACHINE_A], {
     licensedFeatures: ['payments-vip', 'studio-content'],
     enabledFeatures: ['payments-vip', 'scale-bots'],
+    disabledFeatures: ['studio-content'],
+  });
+  assert.deepEqual(stateJson.hostFeatures[MACHINE_B], {
+    licensedFeatures: [],
+    enabledFeatures: [],
     disabledFeatures: ['studio-content'],
   });
 

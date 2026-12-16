@@ -4,7 +4,7 @@
 // lately is withdrawn by itself (owner, 2026-11-21); a server that moved to the real machine id sends its old id too
 // (legacyMachine), and its record moves to the new id.
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
-import { activeMachineLicenceFeatures, buildSignedFeaturePolicy } from '../lib/features.mts';
+import { activeMachineLicenceFeatures, buildSignedFeaturePolicy, verifiedLegacyMachine } from '../lib/features.mts';
 import { checkLicence } from '../lib/license.mts';
 import { cleanAutoError, cleanMachine, cleanWeekly, type Stored } from '../lib/report.mts';
 import { lastSentKey, readReportSettings } from '../lib/report-settings.mts';
@@ -151,8 +151,17 @@ export default async (req: Request, context: { ip?: string }) => {
     const stored: Stored = { kind: 'bug', receivedAt: now.toISOString(), machine, version: latest.version, licensee: record.licensee, licenceProblem: record.licenceProblem, bug };
     await store.setJSON(`pending/${now.toISOString()}-${randomUUID().slice(0, 8)}`, stored);
   }
-  const activeFeatures = await activeMachineLicenceFeatures(store, machine, today, licence, issued, legacy);
-  const featurePolicy = await buildSignedFeaturePolicy(store, machine, activeFeatures, now, undefined, legacy);
+  const effectiveIssued = revoked && issued ? { ...issued, revoked: now.toISOString() } : issued;
+  const authenticatedLegacy = verifiedLegacyMachine(machine, legacy, licence, effectiveIssued, today);
+  const activeFeatures = await activeMachineLicenceFeatures(store, machine, today, licence, effectiveIssued, authenticatedLegacy);
+  const featurePolicy = await buildSignedFeaturePolicy(
+    store,
+    machine,
+    activeFeatures,
+    now,
+    undefined,
+    { grant: authenticatedLegacy, restrict: legacy },
+  );
   return json({ ok: true, bugs: bugs.length, autoAccepted: [...autoAccepted], revoked, limits: await readLimits(store), featurePolicy, reports, next: new Date(now.getTime() + reports.weeklyMinDays * DAY).toISOString() });
 };
 

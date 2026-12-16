@@ -2,13 +2,13 @@
 // A server without a licence file gets the update as a free host (owner, 2026-11-27: the free 10-player build updates
 // itself too; the player limit is the server's own business). A licence that is sent must be valid, bound to this
 // machine and not withdrawn. Stores only { licenceId, machineId, buildStamp, lastSeen } — zero player data.
-import { activeMachineLicenceFeatures, buildSignedFeaturePolicy } from '../lib/features.mts';
+import { activeMachineLicenceFeatures, buildSignedFeaturePolicy, verifiedLegacyMachine } from '../lib/features.mts';
 import { checkLicence } from '../lib/license.mts';
 import { readLimits } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { sydneyDay } from '../lib/day.mts';
-import { clientIp, countOnce, hub, ipHash, json, licenceKeys, signUpdateToken, type UpdateCheckRecord } from '../lib/hub.mts';
-import { cleanOsTarget, isLicenceWithdrawn, releaseStorage, resolveManifest } from '../lib/updates.mts';
+import { clientIp, countOnce, hub, ipHash, json, licenceKeys, signUpdateToken, type LicenceRecord, type UpdateCheckRecord } from '../lib/hub.mts';
+import { cleanOsTarget, releaseStorage, resolveManifest } from '../lib/updates.mts';
 import type { LatestRelease } from './latest.mts';
 
 /** The licence id of a server without a licence file (the free build). */
@@ -24,7 +24,7 @@ async function checkSentLicence(
   machineId: string,
   legacyMachineId: string,
   today: string,
-): Promise<{ licenceId: string; features: string[] } | Response> {
+): Promise<{ licenceId: string; features: string[]; authenticatedLegacy: string | null } | Response> {
   let decodedLicence: string;
   try {
     decodedLicence = Buffer.from(licenceB64, 'base64').toString('utf8');
@@ -49,11 +49,13 @@ async function checkSentLicence(
     }
   }
 
-  if (await isLicenceWithdrawn(store, id)) {
+  const issued = (await store.get(`licences/${id}`, { type: 'json' })) as LicenceRecord | null;
+  if (issued?.revoked || await store.get(`withdrawn/${id}`)) {
     return json({ error: 'forbidden', reason: 'withdrawn' }, 403);
   }
-  const features = await activeMachineLicenceFeatures(store, machineId, today, { ...parsed, id }, undefined, legacyMachineId);
-  return { licenceId: id, features };
+  const authenticatedLegacy = verifiedLegacyMachine(machineId, legacyMachineId, { ...parsed, id }, issued, today);
+  const features = await activeMachineLicenceFeatures(store, machineId, today, { ...parsed, id }, issued, authenticatedLegacy);
+  return { licenceId: id, features, authenticatedLegacy };
 }
 
 // Where the launcher downloads the files from. HNMO 1.0.4/1.0.5 launchers refuse any redirect, and /api/update-file
@@ -97,7 +99,11 @@ export default async (req: Request, context: { ip?: string }) => {
 
   const checked = licenceB64
     ? await checkSentLicence(store, licenceB64, requestedLicenceId, machineId, legacyMachineId ?? '', today)
-    : { licenceId: FREE_HOST, features: await activeMachineLicenceFeatures(store, machineId, today, null, null, legacyMachineId) };
+    : {
+        licenceId: FREE_HOST,
+        features: await activeMachineLicenceFeatures(store, machineId, today, null),
+        authenticatedLegacy: null as string | null,
+      };
   if (checked instanceof Response) return checked;
   const licenceId = checked.licenceId;
 
@@ -109,7 +115,14 @@ export default async (req: Request, context: { ip?: string }) => {
   };
   await store.setJSON(`update-checks/${licenceId}/${machineId}`, record);
 
-  const featurePolicy = await buildSignedFeaturePolicy(store, machineId, checked.features, now, undefined, legacyMachineId);
+  const featurePolicy = await buildSignedFeaturePolicy(
+    store,
+    machineId,
+    checked.features,
+    now,
+    undefined,
+    { grant: checked.authenticatedLegacy, restrict: legacyMachineId },
+  );
   const latest = (await store.get('config/latest', { type: 'json' })) as LatestRelease | null;
   if (!latest?.tag) {
     return json({ error: 'none', limits: await readLimits(store), featurePolicy }, 404);

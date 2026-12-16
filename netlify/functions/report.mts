@@ -4,11 +4,11 @@
 // POST /api/licence {machine, request, token, needAutoErrorKey?}: the answer to a request: waiting, issued (with the licence
 // file) or declined, and a new automatic error key when the server asks for one.
 import { randomUUID } from 'node:crypto';
-import { activeMachineLicenceFeatures, buildSignedFeaturePolicy } from '../lib/features.mts';
+import { activeMachineLicenceFeatures, buildSignedFeaturePolicy, verifiedLegacyMachine } from '../lib/features.mts';
 import { checkLicence } from '../lib/license.mts';
 import { cleanMachine, cleanRequest, REQUESTS_PER_DAY } from '../lib/report.mts';
 import { sydneyDay } from '../lib/day.mts';
-import { authenticRequest, clientIp, countOnce, hub, ipHash, json, licenceKeys, tokenHash, type RequestRecord } from '../lib/hub.mts';
+import { authenticRequest, clientIp, countOnce, hub, ipHash, json, licenceKeys, tokenHash, type LicenceRecord, type RequestRecord } from '../lib/hub.mts';
 import { deliverPending, newAutoErrorKey, pollInfo } from '../lib/shop.mts';
 
 export default async (req: Request, context: { ip?: string }) => {
@@ -37,9 +37,23 @@ export default async (req: Request, context: { ip?: string }) => {
     // of the request (neutral status, licence id and revision once issued) lets a server tell its own purchase's licence from an old one.
     const info = await pollInfo(store, record);
     const parsedIssued = record.status === 'issued' && record.licence ? checkLicence(record.licence, today, await licenceKeys(store)) : null;
-    const effectiveLegacy = legacy && legacy !== machine ? legacy : (record.machine !== machine ? record.machine : null);
-    const activeFeatures = await activeMachineLicenceFeatures(store, machine, today, parsedIssued, null, effectiveLegacy);
-    const featurePolicy = await buildSignedFeaturePolicy(store, machine, activeFeatures, new Date(), undefined, effectiveLegacy);
+    const issuedRec = parsedIssued?.valid && parsedIssued.id
+      ? (await store.get(`licences/${parsedIssued.id}`, { type: 'json' })) as LicenceRecord | null
+      : null;
+    const distinctLegacy = legacy && legacy !== machine ? legacy : null;
+    const reqBound = cleanMachine(record.machine);
+    const verifiedReqLegacy = distinctLegacy && reqBound === distinctLegacy ? distinctLegacy : null;
+    const verifiedLicLegacy = distinctLegacy ? verifiedLegacyMachine(machine, distinctLegacy, parsedIssued, issuedRec, today) : null;
+    const authenticatedLegacy = verifiedReqLegacy ?? verifiedLicLegacy;
+    const activeFeatures = await activeMachineLicenceFeatures(store, machine, today, parsedIssued, issuedRec, authenticatedLegacy);
+    const featurePolicy = await buildSignedFeaturePolicy(
+      store,
+      machine,
+      activeFeatures,
+      new Date(),
+      undefined,
+      { grant: authenticatedLegacy, restrict: distinctLegacy ?? reqBound },
+    );
     return json({ status: record.status, licence: record.status === 'issued' ? record.licence : null, licenceRevision: record.status === 'issued' ? record.licenceRevision ?? null : null, featurePolicy, ...info, ...(autoErrorKey ? { autoErrorKey } : {}) });
   }
 

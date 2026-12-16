@@ -974,23 +974,25 @@ async function forget(kind, id) { await api('forget', { kind, id }); await load(
 function hostFeatureInfo(m) {
   if (state.hostFeatures && state.hostFeatures[m.machine]) return state.hostFeatures[m.machine];
   const h = m.host, s = m.setup;
-  const legacy = s && s.legacyMachine ? s.legacyMachine : null;
+  const grantLegacy = s && s.legacyMachine && s.legacyMachineVerified === true ? s.legacyMachine : null;
+  const restrictLegacy = s && s.legacyMachine ? s.legacyMachine : null;
   const fp = state.featurePolicy || { enforceFeatureGates: false, globalDisable: [], hostOverrides: {} };
   const ov = (fp.hostOverrides && fp.hostOverrides[m.machine]) || {};
-  const legOv = (legacy && fp.hostOverrides && fp.hostOverrides[legacy]) || {};
-  const disabledSet = new Set([...(fp.globalDisable || []), ...(ov.disable || []), ...(legOv.disable || [])]);
+  const grantLegOv = (grantLegacy && fp.hostOverrides && fp.hostOverrides[grantLegacy]) || {};
+  const restrictLegOv = (restrictLegacy && fp.hostOverrides && fp.hostOverrides[restrictLegacy]) || {};
+  const disabledSet = new Set([...(fp.globalDisable || []), ...(ov.disable || []), ...(grantLegOv.disable || []), ...(restrictLegOv.disable || [])]);
   const isDis = (id) => disabledSet.has(id) || (id.indexOf(':') > 0 && disabledSet.has(id.slice(0, id.indexOf(':'))));
   const licSet = new Set();
   for (const l of (state.licences || [])) {
     if (l.revoked || (l.expires && l.expires < state.today)) continue;
-    const matches = (h && h.licenceId && l.id === h.licenceId) || l.machine === m.machine || (legacy && l.machine === legacy);
+    const matches = (h && h.licenceId && l.id === h.licenceId) || l.machine === m.machine || (grantLegacy && l.machine === grantLegacy);
     if (!matches) continue;
     for (const fid of [...(l.features || []), ...(l.bonusFeatures || [])]) licSet.add(fid);
   }
   const catalogIds = (state.featureCatalog || []).map((c) => c.id);
   const candidates = fp.enforceFeatureGates
-    ? [...new Set([...licSet, ...(ov.enable || []), ...(legOv.enable || [])])]
-    : [...new Set([...catalogIds, ...licSet, ...(ov.enable || []), ...(legOv.enable || [])])];
+    ? [...new Set([...licSet, ...(ov.enable || []), ...(grantLegOv.enable || [])])]
+    : [...new Set([...catalogIds, ...licSet, ...(ov.enable || []), ...(grantLegOv.enable || [])])];
   return {
     licensedFeatures: [...licSet].sort(),
     enabledFeatures: candidates.filter((id) => !isDis(id)).sort(),
@@ -1041,7 +1043,7 @@ function machineCard(m) {
     + ' · ' + t('hostEffectiveFeatures') + ': ' + (hf.enabledFeatures.length ? hf.enabledFeatures.join(', ') : t('none'))
     + (hf.disabledFeatures.length ? ' · ' + t('hostDisabledFeatures') + ': ' + hf.disabledFeatures.join(', ') : '')));
   const curOv = (state.featurePolicy && state.featurePolicy.hostOverrides && state.featurePolicy.hostOverrides[m.machine]) || {};
-  const legOv = (s && s.legacyMachine && state.featurePolicy && state.featurePolicy.hostOverrides && state.featurePolicy.hostOverrides[s.legacyMachine]) || null;
+  const legOv = (s && s.legacyMachine && s.legacyMachineVerified === true && state.featurePolicy && state.featurePolicy.hostOverrides && state.featurePolicy.hostOverrides[s.legacyMachine]) || null;
   const ovEnInput = el('input', { value: (curOv.enable || []).join(', '), placeholder: 'payments-vip, scale-bots' });
   const ovDisInput = el('input', { value: (curOv.disable || []).join(', '), placeholder: 'ultimate-autoplay:boss-alerts' });
   const ovNoteInput = el('input', { value: curOv.note || '', maxlength: '160' });

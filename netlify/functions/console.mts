@@ -239,9 +239,12 @@ self.addEventListener('notificationclick', (event) => {
     const { blobs } = await store.list({ prefix: 'pending/' });
 
     type StateLicence = LicenceRecord & { features?: string[]; bonusFeatures?: string[] };
-    const legacyByMachine = new Map<string, string>();
+    const verifiedLegacyByMachine = new Map<string, string>();
+    const restrictLegacyByMachine = new Map<string, string>();
     for (const s of setups) {
-      if (s.legacyMachine) legacyByMachine.set(s.machine, s.legacyMachine);
+      if (!s.legacyMachine) continue;
+      restrictLegacyByMachine.set(s.machine, s.legacyMachine);
+      if (s.legacyMachineVerified === true) verifiedLegacyByMachine.set(s.machine, s.legacyMachine);
     }
     const hostByMachine = new Map(hosts.map((h) => [h.machine, h]));
     const licenceById = new Map(licences.map((l) => [l.id, l as StateLicence]));
@@ -252,7 +255,8 @@ self.addEventListener('notificationclick', (event) => {
 
     for (const m of allMachines) {
       const h = hostByMachine.get(m);
-      const legacy = legacyByMachine.get(m) ?? null;
+      const grantLegacy = verifiedLegacyByMachine.get(m) ?? null;
+      const restrictLegacy = restrictLegacyByMachine.get(m) ?? null;
       const matched: StateLicence[] = [];
       if (h?.licenceId) {
         const rep = licenceById.get(h.licenceId);
@@ -260,10 +264,15 @@ self.addEventListener('notificationclick', (event) => {
       }
       for (const l of licences as StateLicence[]) {
         if (!isActiveLicence(l)) continue;
-        if (l.machine === m || (legacy && l.machine === legacy)) matched.push(l);
+        if (l.machine === m || (grantLegacy && l.machine === grantLegacy)) matched.push(l);
       }
       const licensedFeatures = mergeFeatureIds(...matched.flatMap((l) => [l.features, l.bonusFeatures]));
-      const evaluated = evaluateHostFeatures(featurePolicy, m, licensedFeatures, legacy);
+      const evaluated = evaluateHostFeatures(
+        featurePolicy,
+        m,
+        licensedFeatures,
+        { grant: grantLegacy, restrict: restrictLegacy },
+      );
       hostFeatures[m] = {
         licensedFeatures,
         enabledFeatures: evaluated.enabledFeatures,

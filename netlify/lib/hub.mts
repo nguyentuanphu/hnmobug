@@ -82,6 +82,7 @@ export interface LicenceRecord {
 export interface SetupRecord {
   machine: string;
   legacyMachine: string | null;
+  legacyMachineVerified?: boolean;
   at: string;
   firstAt: string;
   times: number;

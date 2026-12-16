@@ -20,6 +20,7 @@ const RESERVED_CODES = new Set([
 export interface DirectoryEntry {
   code: string;
   machine: string;
+  legacyMachine?: string;
   folder?: string;
   name: string;
   description: string;
@@ -145,6 +146,7 @@ export async function upsertDirectoryEntry(
   machine: string,
   input: NonNullable<ReturnType<typeof cleanDirectoryInput>>,
   now = new Date(),
+  legacyMachine?: string | null,
 ): Promise<{ ok: true; entry: DirectoryEntry } | { ok: false; error: string; status: number }> {
   const codeKey = `${DIRECTORY_PREFIX}${input.code}`;
   const existing = (await store.get(codeKey, { type: 'json' })) as DirectoryEntry | null;
@@ -157,17 +159,26 @@ export async function upsertDirectoryEntry(
   }
 
   const prevCode = (await store.get(`${MACHINE_CODE_PREFIX}${machine}`, { type: 'text' })) as string | null;
+  let prev: DirectoryEntry | null = null;
   if (prevCode && prevCode !== input.code) {
-    const prev = (await store.get(`${DIRECTORY_PREFIX}${prevCode}`, { type: 'json' })) as DirectoryEntry | null;
+    prev = (await store.get(`${DIRECTORY_PREFIX}${prevCode}`, { type: 'json' })) as DirectoryEntry | null;
     if (prev && prev.machine === machine) {
       await store.delete(`${DIRECTORY_PREFIX}${prevCode}`);
     }
   }
 
+  const cleanLegacy = legacyMachine && legacyMachine !== machine ? legacyMachine : undefined;
+  const existingLegacy = existing?.machine === machine && existing.legacyMachine && existing.legacyMachine !== machine
+    ? existing.legacyMachine : undefined;
+  const prevLegacy = prev?.machine === machine && prev.legacyMachine && prev.legacyMachine !== machine
+    ? prev.legacyMachine : undefined;
+  const persistedLegacy = cleanLegacy ?? existingLegacy ?? prevLegacy;
+
   const at = now.toISOString();
   const entry: DirectoryEntry = {
     code: input.code,
     machine,
+    ...(persistedLegacy ? { legacyMachine: persistedLegacy } : {}),
     ...(input.folder ? { folder: input.folder } : {}),
     name: input.name,
     description: input.description,
@@ -197,7 +208,7 @@ export async function listPublicDirectory(
   for (const blob of blobs.slice(0, 500)) {
     const item = (await store.get(blob.key, { type: 'json' })) as DirectoryEntry | null;
     if (!item || !item.listed || item.blocked) continue;
-    if (policy && isFeatureDisabledInSet('directory', new Set(evaluateHostFeatures(policy, item.machine).disabledFeatures))) continue;
+    if (policy && isFeatureDisabledInSet('directory', new Set(evaluateHostFeatures(policy, item.machine, [], { restrict: item.legacyMachine }).disabledFeatures))) continue;
     if (nowMs - Date.parse(item.updatedAt) > DIRECTORY_LIST_TTL_MS) continue;
     const safeUrl = validatePublicServerUrl(item.connectUrl);
     if (!safeUrl) continue;
