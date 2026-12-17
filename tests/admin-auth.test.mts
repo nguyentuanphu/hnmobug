@@ -8,13 +8,28 @@ import { join } from 'node:path';
 import { clearJwksCacheForTests } from '../netlify/lib/accounts.mts';
 import { cleanupAdminAuthEphemera, validateAdminCallbackUrl } from '../netlify/lib/admin-auth.mts';
 import { licenceKeys, useStoreForTests } from '../netlify/lib/hub.mts';
+import { buildKey } from '../netlify/lib/license.mts';
+import { keyIdOf, RELEASE_KEY } from '../netlify/lib/release-sign.mts';
 import adminAuthFn from '../netlify/functions/admin-auth.mts';
 import { memoryStore } from './memory-store.mts';
+
+const makeEdPemPair = () => {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  return {
+    publicPem: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+    privatePem: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+  };
+};
+
+const TEST_ADMIN_KEY = makeEdPemPair();
+const TEST_PACKAGE_KEY = makeEdPemPair();
 
 const BASE_ENV: Record<string, string> = {
   LICENCE_KEY_SECRET: 'k'.repeat(40),
   GOOGLE_CLIENT_ID: 'hub-google-client-id.apps.googleusercontent.com',
   GOOGLE_CLIENT_SECRET: 'hub-google-client-secret',
+  HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM: TEST_ADMIN_KEY.privatePem,
+  HUB_PACKAGE_SIGNING_PRIVATE_KEY_PEM: TEST_PACKAGE_KEY.privatePem,
 };
 
 const CTX = { ip: '203.0.113.88' };
@@ -182,7 +197,25 @@ test('1. validateAdminCallbackUrl enforces HTTPS, loopback-only HTTP, callback p
 
 test('2. Full Model A Hub Relay happy path: start -> relay -> callback -> exchange -> raw Ed25519 verify & zero Hub accounts', async (t) => {
   const { store, tokenCalls, setClaims } = setupEnv(t);
+  await store.setJSON('keys/licence', {
+    publicPem: makeEdPemPair().publicPem,
+    iv: 'aXY=',
+    tag: 'dGFn',
+    data: 'ZGF0YQ==',
+    made: new Date().toISOString(),
+  });
   const { verifier, payload: startBody } = validStartBody();
+
+  // Public key endpoint exposes dedicated admin-auth public PEM + keyId + purpose (never private key)
+  const pubRes = await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/public-key'), CTX);
+  assert.equal(pubRes.status, 200);
+  assert.equal(pubRes.headers.get('cache-control'), 'no-store');
+  const pubJson = (await pubRes.json()) as { publicPem: string; keyId: string; purpose: string; algorithm: string };
+  assert.equal(pubJson.publicPem, TEST_ADMIN_KEY.publicPem);
+  assert.equal(pubJson.keyId, keyIdOf(TEST_ADMIN_KEY.publicPem));
+  assert.equal(pubJson.purpose, 'hnmo-admin-oidc-relay');
+  assert.equal(pubJson.algorithm, 'Ed25519');
+  assert.equal(pubJson.publicPem.includes('PRIVATE KEY'), false);
 
   // Start
   const startRes = await adminAuthFn(postJson('/api/admin-auth/start', startBody), CTX);
@@ -248,19 +281,26 @@ test('2. Full Model A Hub Relay happy path: start -> relay -> callback -> exchan
   }), CTX);
   assert.equal(exRes.status, 200);
   assert.equal(exRes.headers.get('cache-control'), 'no-store');
-  const exJson = (await exRes.json()) as { payload: string; signature: string };
+  const exJson = (await exRes.json()) as { payload: string; signature: string; keyId: string; purpose: string };
   const payloadBytes = Buffer.from(exJson.payload, 'base64');
   const sigBytes = Buffer.from(exJson.signature, 'base64');
 
-  // Verify raw Ed25519 signature using Hub's stored keys/licence public key (identical to IntegrityVerifier.VerifySignature)
+  // One key, one purpose: verifies ONLY with dedicated admin-auth key, MUST fail against package & licence keys
+  assert.equal(exJson.keyId, keyIdOf(TEST_ADMIN_KEY.publicPem));
+  assert.equal(exJson.purpose, 'hnmo-admin-oidc-relay');
+  assert.equal(cryptoVerify(null, payloadBytes, createPublicKey(TEST_ADMIN_KEY.publicPem), sigBytes), true);
+  assert.equal(cryptoVerify(null, payloadBytes, createPublicKey(TEST_PACKAGE_KEY.publicPem), sigBytes), false);
   const pems = await licenceKeys(store);
-  const hubLicPubPem = pems[pems.length - 1];
-  assert.equal(cryptoVerify(null, payloadBytes, createPublicKey(hubLicPubPem), sigBytes), true);
+  for (const licPem of pems) {
+    assert.equal(cryptoVerify(null, payloadBytes, createPublicKey(licPem), sigBytes), false);
+  }
 
   const claims = JSON.parse(payloadBytes.toString('utf8')) as Record<string, unknown>;
   assert.equal(claims.typ, 'hnmo-admin-oidc-v1');
+  assert.equal(claims.purpose, 'hnmo-admin-oidc-relay');
   assert.equal(claims.iss, 'https://hnmo.au');
   assert.equal(claims.aud, startBody.callbackUrl);
+  assert.equal(claims.keyId, keyIdOf(TEST_ADMIN_KEY.publicPem));
   assert.equal(typeof claims.jti, 'string');
   assert.equal(typeof claims.iat, 'number');
   assert.equal(claims.exp, (claims.iat as number) + 120);
@@ -420,4 +460,90 @@ test('3. Security negative controls: bad PKCE, mismatched callbackUrl, cookie CS
   const toml = readFileSync(join(import.meta.dirname, '..', 'netlify.toml'), 'utf8');
   assert.match(toml, /from\s*=\s*"\/auth\/admin-relay"[\s\S]*to\s*=\s*"\/api\/admin-auth\/relay"/);
   assert.match(toml, /for\s*=\s*"\/api\/admin-auth\/\*"[\s\S]*Cache-Control\s*=\s*"no-store"/);
+});
+
+test('4. "One key, one purpose": refuses package/licence keys when admin-auth key missing or reused, and verifies dedicated signing isolation', async (t) => {
+  // 4a: With HUB_PACKAGE_SIGNING_PRIVATE_KEY_PEM + keys/licence + keys/release set but HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM missing -> fail closed
+  const { store, setClaims } = setupEnv(t, { HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM: undefined });
+  const storedLic = makeEdPemPair();
+  const storedRel = makeEdPemPair();
+  await store.setJSON('keys/licence', { publicPem: storedLic.publicPem, iv: 'aQ==', tag: 'dA==', data: 'ZA==', made: new Date().toISOString() });
+  await store.setJSON(RELEASE_KEY, { publicPem: storedRel.publicPem, iv: 'aQ==', tag: 'dA==', data: 'ZA==', made: new Date().toISOString() });
+
+  const { payload: startBody } = validStartBody();
+  assert.equal((await adminAuthFn(postJson('/api/admin-auth/start', startBody), CTX)).status, 503);
+  assert.equal((await adminAuthFn(new Request(`https://hnmo.au/api/admin-auth/relay?tx=${'0'.repeat(32)}`), CTX)).status, 503);
+  assert.equal((await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/callback?code=c&state=' + 's'.repeat(24)), CTX)).status, 503);
+  assert.equal((await adminAuthFn(postJson('/api/admin-auth/exchange', { code: 'x'.repeat(24), code_verifier: 'v'.repeat(48), callbackUrl: startBody.callbackUrl }), CTX)).status, 503);
+  assert.equal((await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/public-key'), CTX)).status, 404);
+
+  // 4a-ii: Reject malformed PEM, non-Ed25519 (RSA) key, public-only PEM, and key reuse of package/licence/release keys
+  const rsaPair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const rsaPrivPem = rsaPair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+  const reusedLicPair = makeEdPemPair();
+  await store.setJSON('keys/licence', { publicPem: reusedLicPair.publicPem, iv: 'aQ==', tag: 'dA==', data: 'ZA==', made: new Date().toISOString() });
+  const reusedRelPair = makeEdPemPair();
+  await store.setJSON(RELEASE_KEY, { publicPem: reusedRelPair.publicPem, iv: 'aQ==', tag: 'dA==', data: 'ZA==', made: new Date().toISOString() });
+
+  for (const badAdminKey of [
+    'not-a-pem',
+    rsaPrivPem,
+    TEST_ADMIN_KEY.publicPem,
+    TEST_PACKAGE_KEY.privatePem,
+    reusedLicPair.privatePem,
+    reusedRelPair.privatePem,
+  ]) {
+    process.env.HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM = badAdminKey;
+    assert.equal((await adminAuthFn(postJson('/api/admin-auth/start', startBody), CTX)).status, 503);
+    assert.equal((await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/public-key'), CTX)).status, 404);
+  }
+
+  // 4b: Dedicated key configured with escaped newlines signs ONLY with admin-auth key; package/licence/build public keys fail
+  const dedicatedKey = makeEdPemPair();
+  process.env.HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM = dedicatedKey.privatePem.replace(/\n/g, '\\n');
+  const flow = validStartBody({ callbackUrl: 'https://panel.example.test/classic/auth/google/callback' });
+  const sRes = await adminAuthFn(postJson('/api/admin-auth/start', flow.payload), CTX);
+  assert.equal(sRes.status, 200);
+  const { relayStartUrl } = (await sRes.json()) as { relayStartUrl: string };
+  const rRes = await adminAuthFn(new Request(relayStartUrl), CTX);
+  const cookie = rRes.headers.get('set-cookie')!.split(';')[0];
+  const gUrl = new URL(rRes.headers.get('location')!);
+  setClaims({ alg: 'RS256', nonce: gUrl.searchParams.get('nonce')!, email_verified: true });
+  const cbRes = await adminAuthFn(new Request(`https://hnmo.au/api/admin-auth/callback?code=gded&state=${encodeURIComponent(gUrl.searchParams.get('state')!)}`, {
+    headers: { Cookie: cookie },
+  }), CTX);
+  assert.equal(cbRes.status, 302);
+  const relayCode = new URL(cbRes.headers.get('location')!).searchParams.get('code')!;
+
+  const exRes = await adminAuthFn(postJson('/api/admin-auth/exchange', {
+    code: relayCode,
+    code_verifier: flow.verifier,
+    callbackUrl: flow.payload.callbackUrl,
+  }), CTX);
+  assert.equal(exRes.status, 200);
+  const exJson = (await exRes.json()) as { payload: string; signature: string; keyId: string; purpose: string };
+  const payloadBytes = Buffer.from(exJson.payload, 'base64');
+  const sigBytes = Buffer.from(exJson.signature, 'base64');
+  const claims = JSON.parse(payloadBytes.toString('utf8')) as Record<string, unknown>;
+
+  const expectedKeyId = keyIdOf(dedicatedKey.publicPem);
+  assert.notEqual(expectedKeyId, keyIdOf(TEST_PACKAGE_KEY.publicPem));
+  assert.equal(exJson.keyId, expectedKeyId);
+  assert.equal(exJson.purpose, 'hnmo-admin-oidc-relay');
+  assert.equal(claims.keyId, expectedKeyId);
+  assert.equal(claims.purpose, 'hnmo-admin-oidc-relay');
+  assert.equal(claims.aud, flow.payload.callbackUrl);
+  assert.equal(claims.iss, 'https://hnmo.au');
+
+  assert.equal(cryptoVerify(null, payloadBytes, createPublicKey(dedicatedKey.publicPem), sigBytes), true);
+  assert.equal(cryptoVerify(null, payloadBytes, createPublicKey(TEST_PACKAGE_KEY.publicPem), sigBytes), false);
+  assert.equal(cryptoVerify(null, payloadBytes, createPublicKey(reusedLicPair.publicPem), sigBytes), false);
+  assert.equal(cryptoVerify(null, payloadBytes, createPublicKey(reusedRelPair.publicPem), sigBytes), false);
+  assert.equal(cryptoVerify(null, payloadBytes, createPublicKey(buildKey()), sigBytes), false);
+
+  const pubRes = await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/public-key'), CTX);
+  assert.equal(pubRes.status, 200);
+  const pubJson = (await pubRes.json()) as { publicPem: string; keyId: string; purpose: string };
+  assert.equal(pubJson.keyId, expectedKeyId);
+  assert.equal(cryptoVerify(null, payloadBytes, createPublicKey(pubJson.publicPem), sigBytes), true);
 });

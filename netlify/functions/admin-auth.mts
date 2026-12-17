@@ -8,12 +8,15 @@ import { createHash, randomBytes, randomUUID, sign as edSign } from 'node:crypto
 import { hubSiteOrigin, verifyGoogleIdTokenWithMatcher } from '../lib/accounts.mts';
 import {
   ADMIN_ASSERTION_TTL_SEC,
+  ADMIN_AUTH_ASSERTION_TYP,
+  ADMIN_AUTH_PURPOSE,
   ADMIN_CODE_TTL_MS,
   ADMIN_RELAY_COOKIE,
   ADMIN_TX_TTL_MS,
   adminAuthSettings,
   adminDigest,
   adminRelayCookieHeader,
+  resolveAdminAuthSigningKey,
   safeEqualUtf8,
   signAdminCookieValue,
   unsignAdminCookieValue,
@@ -23,8 +26,8 @@ import {
   type AdminRelayCodeRecord,
 } from '../lib/admin-auth.mts';
 import { cookies } from '../lib/auth.mts';
-import { clientIp, ensureLicenceKey, hub, ipHash, json } from '../lib/hub.mts';
-import { openText, privatePem, sealText } from '../lib/keys.mts';
+import { clientIp, hub, ipHash, json } from '../lib/hub.mts';
+import { openText, sealText } from '../lib/keys.mts';
 import { mutate } from '../lib/ledger.mts';
 import { cleanFolder } from '../lib/limits.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
@@ -73,8 +76,22 @@ export async function handleAdminAuth(
   const ip = clientIp(req, context);
   const ipH = ipHash(ip);
 
+  // Public metadata for the dedicated admin-auth verification key (never exposes any private key).
+  if (path === '/api/admin-auth/public-key') {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return json({ error: 'GET only' }, 405, NO_STORE_HEADERS);
+    const signingKey = await resolveAdminAuthSigningKey(store);
+    if (!signingKey) return json({ error: 'none' }, 404, NO_STORE_HEADERS);
+    return json({
+      publicPem: signingKey.publicPem,
+      keyId: signingKey.keyId,
+      purpose: ADMIN_AUTH_PURPOSE,
+      algorithm: 'Ed25519',
+    }, 200, NO_STORE_HEADERS);
+  }
+
   const settings = adminAuthSettings();
-  if (!settings) {
+  const signingKey = settings ? await resolveAdminAuthSigningKey(store) : null;
+  if (!settings || !signingKey) {
     return json({ error: 'admin-auth-unavailable' }, 503, NO_STORE_HEADERS);
   }
 
@@ -357,9 +374,11 @@ export async function handleAdminAuth(
     const rec = outcome.record;
     const iat = Math.floor(now.getTime() / 1000);
     const payloadObj = {
-      typ: 'hnmo-admin-oidc-v1',
+      typ: ADMIN_AUTH_ASSERTION_TYP,
+      purpose: ADMIN_AUTH_PURPOSE,
       iss: origin,
       aud: rec.callbackUrl,
+      keyId: signingKey.keyId,
       jti: randomUUID(),
       iat,
       exp: iat + ADMIN_ASSERTION_TTL_SEC,
@@ -374,14 +393,15 @@ export async function handleAdminAuth(
       emailVerified: true,
     };
 
-    const key = await ensureLicenceKey(store);
     const payloadBytes = Buffer.from(JSON.stringify(payloadObj), 'utf8');
-    // Raw Ed25519 signature over UTF-8 payloadBytes (NO domain prefix; matches IntegrityVerifier.VerifySignature)
-    const signature = edSign(null, payloadBytes, privatePem(key));
+    // Raw Ed25519 signature over UTF-8 payloadBytes with the dedicated admin-auth key only (no domain prefix).
+    const signature = edSign(null, payloadBytes, signingKey.privateKey);
 
     return json({
       payload: payloadBytes.toString('base64'),
       signature: signature.toString('base64'),
+      keyId: signingKey.keyId,
+      purpose: ADMIN_AUTH_PURPOSE,
     }, 200, NO_STORE_HEADERS);
   }
 

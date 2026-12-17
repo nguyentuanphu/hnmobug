@@ -9,9 +9,9 @@
 // signed without a prefix would pass the server's integrity check as an empty list); the client manifest and the latest
 // file are signed with their own prefix (CLIENT_SIGN_DOMAIN, LATEST_SIGN_DOMAIN), so no signature crosses kinds.
 // Trade-off the owner chose: whoever takes over the hub (its settings and store) could sign releases too.
-import { createHash, createHmac, createPublicKey, randomBytes, sign as edSign, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, sign as edSign, timingSafeEqual } from 'node:crypto';
 import { clientIp, ipHash, json, type Store } from './hub.mts';
-import { makeLicenceKey, privatePem, type StoredKey } from './keys.mts';
+import { keyIdOf, makeLicenceKey, privatePem, type StoredKey } from './keys.mts';
 import { readLatest, TAG } from './latest-state.mts';
 import { HVR_SIGN_DOMAIN, hvrManifestProblem, readHvrLatest } from './hvr-latest.mts';
 import { LOCKOUT_SECONDS, MAX_BAD, WINDOW_SECONDS } from './publish-release.mts';
@@ -52,9 +52,7 @@ export type SignKind = (typeof KINDS)[number];
 export interface PublicReleaseKey { publicPem: string; keyId: string; made: string }
 export interface SignNote { at: string; tag: string; kind: SignKind; sha256: string; ip: string }
 
-/** First 16 hex characters of the SHA-256 of the public key's SPKI DER. */
-export const keyIdOf = (publicPem: string): string =>
-  createHash('sha256').update(createPublicKey(publicPem).export({ type: 'spki', format: 'der' })).digest('hex').slice(0, 16);
+export { keyIdOf };
 
 export const releaseKey = async (store: Store): Promise<StoredKey | null> => (await store.get(RELEASE_KEY, { type: 'json' })) as StoredKey | null;
 

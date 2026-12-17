@@ -1375,3 +1375,36 @@ test('11. Classic 0.97d (classic) season parity across catalogue, trial-14, pro-
   assert.match(html, /'season-classic':'Classic 0\.97d'/);
   assert.match(html, /const SEASONS = \['s6', 's9', 'arena', 'classic'\]|const SEASONS = \['s6', 's9', 'classic', 'arena'\]/);
 });
+
+test('12. Main 7808174456 parity: high revision (> 2099) preserved and monotonically incremented with GlobalDisable + DisabledFeatures', async (t) => {
+  const { store, makeKey } = setupEnv(t);
+  await store.setJSON('keys/licence', makeKey);
+
+  // Simulate pre-existing stored config at revision 2099 (stale high-water recovery parity)
+  await store.setJSON('config/features', {
+    enforceFeatureGates: false,
+    globalDisable: [],
+    hostOverrides: {},
+    revision: 2099,
+    updatedAt: '2026-12-17T00:00:00.000Z',
+  });
+
+  const savedKill = await saveFeaturePolicy(store, {
+    globalDisable: ['payments-vip'],
+    hostOverride: { machine: MACHINE_A, disable: ['whitelabel-classic'], enable: ['payments-vip'], note: 'audit kill' },
+  });
+  assert.equal(savedKill.enforceFeatureGates, false);
+  assert.equal(savedKill.revision, 2100);
+  assert.deepEqual(savedKill.globalDisable, ['payments-vip']);
+
+  const signed = await buildSignedFeaturePolicy(store, MACHINE_A, ['payments-vip', 'whitelabel-classic']);
+  assert.equal(signed.enforceFeatureGates, false);
+  assert.equal(signed.revision, 2100);
+  assert.ok(signed.revision > 2099);
+  assert.deepEqual(signed.globalDisable, ['payments-vip']);
+  assert.ok(signed.disabledFeatures.includes('payments-vip'));
+  assert.ok(signed.disabledFeatures.includes('whitelabel-classic'));
+  assert.equal(signed.enabledFeatures.includes('payments-vip'), false);
+  assert.equal(signed.enabledFeatures.includes('whitelabel-classic'), false);
+  assert.equal(verifySignedFeaturePolicy(signed, makeKey.publicPem), true);
+});

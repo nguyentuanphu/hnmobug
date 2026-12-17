@@ -1,24 +1,35 @@
-// AdminPanel Google Sign-In Model A (Hub Relay) helpers: completely isolated from Hub customer accounts (accounts.mts)
-// and owner console auth (auth.mts). Derives all symmetric secrets from LICENCE_KEY_SECRET and signs assertions with
-// the Hub's stored Ed25519 key (keys/licence) over raw UTF-8 payloadBytes (no domain prefix).
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+// AdminPanel Google Sign-In Model A (Hub Relay) helpers: completely isolated from Hub customer accounts (accounts.mts),
+// owner console auth (auth.mts), and licence/package/release signing keys ("one key, one purpose").
+// Signs relay assertions exclusively with dedicated env HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM (Ed25519).
+import { createHash, createHmac, createPrivateKey, createPublicKey, timingSafeEqual, type KeyObject } from 'node:crypto';
 import { CLEANUP_AGE_MS } from './accounts.mts';
 import { isUnsafeNonLoopbackHost } from './directory.mts';
-import type { Store } from './hub.mts';
-import type { SealedText } from './keys.mts';
+import { licenceKey, type Store } from './hub.mts';
+import { keyIdOf, type SealedText } from './keys.mts';
+import { buildKey } from './license.mts';
 
 export const ADMIN_RELAY_COOKIE = 'hnmo_admin_relay';
 export const ADMIN_TX_TTL_MS = 5 * 60_000;
 export const ADMIN_CODE_TTL_MS = 2 * 60_000;
 export const ADMIN_ASSERTION_TTL_SEC = 120;
+export const ADMIN_AUTH_ASSERTION_TYP = 'hnmo-admin-oidc-v1';
+export const ADMIN_AUTH_PURPOSE = 'hnmo-admin-oidc-relay';
 
 const CALLBACK_PATH_RE = /^(?:\/(?:[A-Za-z0-9][A-Za-z0-9_-]{2,39}(?:\/(?:s9|arena|classic))?|(?:s9|arena|classic)))?\/auth\/google\/callback$/;
 const EXACT_LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+export interface AdminAuthSigningKey {
+  privateKey: KeyObject;
+  publicPem: string;
+  spkiDerHex: string;
+  keyId: string;
+}
 
 export interface AdminAuthSettings {
   googleClientId: string;
   googleClientSecret: string;
   licenceKeySecret: string;
+  signingKey: AdminAuthSigningKey;
 }
 
 export interface AdminAuthTxRecord {
@@ -64,15 +75,82 @@ export interface AdminRelayCodeRecord {
   consumedAt: string | null;
 }
 
-/** Returns Hub Google relay credentials + signing wrap secret, or null if any required setting is missing/too short. */
+const normalizePemEnv = (raw: unknown): string =>
+  typeof raw === 'string' ? raw.replace(/\\n/g, '\n').trim() : '';
+
+function parseEd25519PrivatePem(raw: unknown): AdminAuthSigningKey | null {
+  const pem = normalizePemEnv(raw);
+  if (!pem) return null;
+  try {
+    const privateKey = createPrivateKey({ key: pem, format: 'pem' });
+    if (privateKey.asymmetricKeyType !== 'ed25519') return null;
+    const pubKey = createPublicKey(privateKey);
+    const spkiDerHex = pubKey.export({ type: 'spki', format: 'der' }).toString('hex');
+    const publicPem = pubKey.export({ type: 'spki', format: 'pem' }).toString();
+    return { privateKey, publicPem, spkiDerHex, keyId: keyIdOf(publicPem) };
+  } catch {
+    return null;
+  }
+}
+
+function publicSpkiHex(raw: unknown, isPrivate = false): string | null {
+  const pem = normalizePemEnv(raw);
+  if (!pem) return null;
+  try {
+    const pub = isPrivate ? createPublicKey(createPrivateKey({ key: pem, format: 'pem' })) : createPublicKey(pem);
+    return pub.export({ type: 'spki', format: 'der' }).toString('hex');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Loads the dedicated Model A Ed25519 signing key (`HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM`) and refuses
+ * key reuse with `HUB_PACKAGE_SIGNING_PRIVATE_KEY_PEM` or the embedded build key ("one key, one purpose").
+ */
+export function adminAuthEnvSigningKey(env: NodeJS.ProcessEnv = process.env): AdminAuthSigningKey | null {
+  const key = parseEd25519PrivatePem(env.HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM);
+  if (!key) return null;
+
+  const pkgSpki = publicSpkiHex(env.HUB_PACKAGE_SIGNING_PRIVATE_KEY_PEM, true);
+  if (pkgSpki && pkgSpki === key.spkiDerHex) return null;
+
+  try {
+    const buildSpki = publicSpkiHex(buildKey(), false);
+    if (buildSpki && buildSpki === key.spkiDerHex) return null;
+  } catch {
+    // Ignore buildKey load error only if absent; env key remains valid when distinct.
+  }
+  return key;
+}
+
+/** Resolves the dedicated admin-auth signing key and fails closed if it matches stored licence or release keys. */
+export async function resolveAdminAuthSigningKey(
+  store: Store,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<AdminAuthSigningKey | null> {
+  const key = adminAuthEnvSigningKey(env);
+  if (!key) return null;
+
+  const [lic, rel] = await Promise.all([
+    licenceKey(store),
+    store.get('keys/release', { type: 'json' }) as Promise<{ publicPem?: string } | null>,
+  ]);
+  if (lic?.publicPem && publicSpkiHex(lic.publicPem, false) === key.spkiDerHex) return null;
+  if (rel?.publicPem && publicSpkiHex(rel.publicPem, false) === key.spkiDerHex) return null;
+  return key;
+}
+
+/** Returns Hub Google relay credentials, wrap secret, and dedicated Ed25519 key, or null if any is missing/invalid. */
 export function adminAuthSettings(env: NodeJS.ProcessEnv = process.env): AdminAuthSettings | null {
   const googleClientId = (env.GOOGLE_CLIENT_ID || '').trim();
   const googleClientSecret = (env.GOOGLE_CLIENT_SECRET || '').trim();
   const licenceKeySecret = (env.LICENCE_KEY_SECRET || '').trim();
-  if (!googleClientId || !googleClientSecret || licenceKeySecret.length < 32) {
+  const signingKey = adminAuthEnvSigningKey(env);
+  if (!googleClientId || !googleClientSecret || licenceKeySecret.length < 32 || !signingKey) {
     return null;
   }
-  return { googleClientId, googleClientSecret, licenceKeySecret };
+  return { googleClientId, googleClientSecret, licenceKeySecret, signingKey };
 }
 
 /**
