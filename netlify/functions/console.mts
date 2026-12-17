@@ -13,6 +13,7 @@ import { makeReleaseKey, publicReleaseKey, releaseKey, signNotes } from '../lib/
 import { purge } from '../lib/cdn.mts';
 import { compareTags, purgeLatest, updateLatest } from '../lib/latest-state.mts';
 import { verifyRelease } from '../lib/release-check.mts';
+import { purgeHvrLatest, readHvrLatest, updateHvrLatest, verifyHvrRelease, type HvrManifestDoc } from '../lib/hvr-latest.mts';
 import { releaseStorage } from '../lib/updates.mts';
 import { listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
 import { readReportSettings, saveReportSettings } from '../lib/report-settings.mts';
@@ -240,6 +241,8 @@ self.addEventListener('notificationclick', (event) => {
       pendingBugs: blobs.length,
       issuesUrl: process.env.ISSUES_URL || '',
       latest: (await store.get('config/latest', { type: 'json' })) ?? null,
+      hvrLatest: await readHvrLatest(store),
+      hvrStorageUrl: releaseStorage(),
     }, 200, renewal);
   }
 
@@ -413,6 +416,77 @@ self.addEventListener('notificationclick', (event) => {
       : { result: false });
     if (outcome.busy) return json({ error: 'The release record changed at the same moment. Try again.' }, 503);
     const purged = outcome.result ? await purgeLatest() : true;
+    return json({ ok: true, resumed: outcome.result, ...(purged ? {} : { warnings: ['cdn-purge-failed'] }) });
+  }
+
+  // HVR (HNMO VPS Remote) release management from the private hub console.
+  if (action === 'hvr-latest') {
+    const tag = cleanText(body.tag, 40);
+    if (tag && !/^\d+\.\d+\.\d+$/.test(tag)) return json({ error: 'The version is like 0.2.0.' }, 400);
+    let verifiedManifest: HvrManifestDoc | undefined;
+    let manifestSha256: string | undefined;
+    if (tag && releaseStorage()) {
+      const verified = await verifyHvrRelease(tag, store);
+      if (!verified.ok) {
+        if (verified.kind === 'storage') {
+          return json({ error: 'Could not reach release storage to verify HVR files.' }, 502);
+        }
+        return json({
+          error: `HVR ${tag} files are missing or invalid in Cloudflare R2 (${verified.reason}).`,
+          reason: verified.reason,
+          ...(verified.missing ? { missing: verified.missing } : {}),
+        }, 409);
+      }
+      verifiedManifest = verified.manifest;
+      manifestSha256 = verified.manifestSha256;
+    }
+    const published = new Date().toISOString();
+    const notesInput = cleanText(body.notes, 4000);
+    const notesViInput = cleanText(body.notesVi, 4000);
+    const outcome = await updateHvrLatest<{ held: boolean }>(store, (current) => {
+      if (!tag) {
+        if (!current || (!current.tag && current.frozen)) return { result: { held: Boolean(current?.frozen) } };
+        return { next: { tag: '', notes: '', published, frozen: true }, result: { held: true } };
+      }
+      const back = Boolean(current?.highWaterTag) && compareTags(tag, current!.highWaterTag!) < 0;
+      return {
+        next: {
+          tag,
+          notes: notesInput || verifiedManifest?.notes?.en || '',
+          ...(notesViInput || verifiedManifest?.notes?.vi ? { notesVi: notesViInput || verifiedManifest?.notes?.vi } : {}),
+          published,
+          ...(verifiedManifest?.commit ? { commit: verifiedManifest.commit } : current?.commit ? { commit: current.commit } : {}),
+          ...(verifiedManifest?.keyId ? { keyId: verifiedManifest.keyId } : current?.keyId ? { keyId: current.keyId } : {}),
+          ...(manifestSha256 ? { manifestSha256 } : {}),
+          ...(verifiedManifest?.assets ? { assets: verifiedManifest.assets } : current?.assets ? { assets: current.assets } : {}),
+          ...(back ? { frozen: true } : {}),
+        },
+        result: { held: back },
+      };
+    });
+    if (outcome.busy) return json({ error: 'The HVR release record changed at the same moment. Try again.' }, 503);
+    const purged = await purgeHvrLatest();
+    return json({ ok: true, hvrLatest: outcome.committed?.tag ? outcome.committed : null, held: outcome.result.held, ...(purged ? {} : { warnings: ['cdn-purge-failed'] }) });
+  }
+
+  if (action === 'hvr-latest-resume') {
+    const outcome = await updateHvrLatest(store, (current) => current?.frozen
+      ? {
+          next: {
+            tag: current.tag,
+            notes: current.notes,
+            ...(current.notesVi ? { notesVi: current.notesVi } : {}),
+            published: current.published,
+            ...(current.commit ? { commit: current.commit } : {}),
+            ...(current.keyId ? { keyId: current.keyId } : {}),
+            ...(current.manifestSha256 ? { manifestSha256: current.manifestSha256 } : {}),
+            ...(current.assets ? { assets: current.assets } : {}),
+          },
+          result: true,
+        }
+      : { result: false });
+    if (outcome.busy) return json({ error: 'The HVR release record changed at the same moment. Try again.' }, 503);
+    const purged = outcome.result ? await purgeHvrLatest() : true;
     return json({ ok: true, resumed: outcome.result, ...(purged ? {} : { warnings: ['cdn-purge-failed'] }) });
   }
 

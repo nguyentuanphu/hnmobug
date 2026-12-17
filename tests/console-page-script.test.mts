@@ -9,4 +9,5 @@ test('the console page script parses', () => {
   const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).filter((s) => s.trim());
   assert.ok(scripts.length >= 1);
   for (const s of scripts) assert.doesNotThrow(() => new vm.Script(s));
+  assert.ok(html.includes("'hvr'") && html.includes('HNMO VPS Remote (HVR)'));
 });
