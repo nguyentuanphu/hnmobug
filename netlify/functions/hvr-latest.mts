@@ -1,10 +1,9 @@
 // GET /api/hvr/latest & GET /download/hvr: serves verified HVR (HNMO VPS Remote) release metadata
-// for auto-updates and redirects package downloads to Cloudflare R2 (UPDATES_URL/hvr/releases/...).
+// for auto-updates and redirects package downloads to the dedicated HVR Cloudflare R2 bucket (`hnmo-hvr`, HVR_UPDATES_URL).
 import { CDN_HEADERS } from '../lib/cdn.mts';
 import { hub, json } from '../lib/hub.mts';
-import { HVR_ASSETS, readHvrLatest } from '../lib/hvr-latest.mts';
-import { publicReleaseKey, releaseKey } from '../lib/release-sign.mts';
-import { releaseStorage } from '../lib/updates.mts';
+import { HVR_ASSETS, readHvrLatest, resolveHvrSigningKey } from '../lib/hvr-latest.mts';
+import { hvrStorage } from '../lib/updates.mts';
 
 const DOWNLOAD_FILES: Record<string, string> = {
   exe: HVR_ASSETS.windowsExe,
@@ -46,7 +45,7 @@ export default async (req: Request) => {
 
   const store = hub();
   const latest = await readHvrLatest(store);
-  const base = releaseStorage();
+  const base = hvrStorage();
 
   if (isDownload) {
     if (!latest?.tag || !base) return unavailable(req.method === 'HEAD');
@@ -59,8 +58,7 @@ export default async (req: Request) => {
   }
 
   if (!latest?.tag) return json({ error: 'none' }, 404, CDN_HEADERS('hvr-latest'));
-  const rel = await releaseKey(store);
-  const pub = rel ? publicReleaseKey(rel) : null;
+  const hvrKey = await resolveHvrSigningKey(store);
   const releaseBase = base ? `${base}/hvr/releases/${encodeURIComponent(latest.tag)}` : '';
 
   return json(
@@ -71,8 +69,8 @@ export default async (req: Request) => {
       commit: latest.commit ?? null,
       notes: latest.notes,
       notes_vi: latest.notesVi ?? '',
-      key_id: latest.keyId ?? pub?.keyId ?? null,
-      public_pem: pub?.publicPem ?? null,
+      key_id: latest.keyId ?? hvrKey?.keyId ?? null,
+      public_pem: hvrKey?.publicPem ?? null,
       manifest_sha256: latest.manifestSha256 ?? null,
       manifest_url: releaseBase ? `${releaseBase}/hvr-manifest.json` : '',
       signature_url: releaseBase ? `${releaseBase}/hvr-manifest.json.sig` : '',

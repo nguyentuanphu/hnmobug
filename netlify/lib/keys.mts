@@ -1,7 +1,7 @@
 // The licence key: an Ed25519 key only for licences (the HNMO build key stays on the developer's computer). The hub makes
 // it once, when the console asks; its private half is kept in the store encrypted (AES-256-GCM) with LICENCE_KEY_SECRET,
 // a setting of the site, so the store alone can't sign. Its public half goes into HNMO (licence-pub.pem).
-import { createCipheriv, createDecipheriv, createHash, createPublicKey, generateKeyPairSync, randomBytes, sign as edSign } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign as edSign, type KeyObject } from 'node:crypto';
 
 const wrapKey = (): Buffer => {
   const s = process.env.LICENCE_KEY_SECRET || '';
@@ -10,10 +10,47 @@ const wrapKey = (): Buffer => {
 };
 
 export interface StoredKey { publicPem: string; iv: string; tag: string; data: string; made: string }
+export interface Ed25519SigningKey {
+  privateKey: KeyObject;
+  publicPem: string;
+  spkiDerHex: string;
+  keyId: string;
+}
 
 /** First 16 hex characters of the SHA-256 over a public key's SPKI DER encoding. */
 export const keyIdOf = (publicPem: string): string =>
   createHash('sha256').update(createPublicKey(publicPem).export({ type: 'spki', format: 'der' })).digest('hex').slice(0, 16);
+
+export const normalizePemEnv = (raw: unknown): string =>
+  typeof raw === 'string' ? raw.replace(/\\n/g, '\n').trim() : '';
+
+/** Parses a PKCS#8 Ed25519 private key PEM (supporting escaped `\\n` in env vars); returns null on any mismatch/error. */
+export function parseEd25519PrivatePem(raw: unknown): Ed25519SigningKey | null {
+  const pem = normalizePemEnv(raw);
+  if (!pem) return null;
+  try {
+    const privateKey = createPrivateKey({ key: pem, format: 'pem' });
+    if (privateKey.asymmetricKeyType !== 'ed25519') return null;
+    const pubKey = createPublicKey(privateKey);
+    const spkiDerHex = pubKey.export({ type: 'spki', format: 'der' }).toString('hex');
+    const publicPem = pubKey.export({ type: 'spki', format: 'pem' }).toString();
+    return { privateKey, publicPem, spkiDerHex, keyId: keyIdOf(publicPem) };
+  } catch {
+    return null;
+  }
+}
+
+/** Extracts lowercase hex SPKI DER from an Ed25519 public or private PEM (null if missing or malformed). */
+export function publicSpkiHex(raw: unknown, isPrivate = false): string | null {
+  const pem = normalizePemEnv(raw);
+  if (!pem) return null;
+  try {
+    const pub = isPrivate ? createPublicKey(createPrivateKey({ key: pem, format: 'pem' })) : createPublicKey(pem);
+    return pub.export({ type: 'spki', format: 'der' }).toString('hex');
+  } catch {
+    return null;
+  }
+}
 
 export function makeLicenceKey(now = new Date()): StoredKey {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');

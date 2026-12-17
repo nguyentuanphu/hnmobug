@@ -1,11 +1,11 @@
 // AdminPanel Google Sign-In Model A (Hub Relay) helpers: completely isolated from Hub customer accounts (accounts.mts),
 // owner console auth (auth.mts), and licence/package/release signing keys ("one key, one purpose").
 // Signs relay assertions exclusively with dedicated env HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM (Ed25519).
-import { createHash, createHmac, createPrivateKey, createPublicKey, timingSafeEqual, type KeyObject } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { CLEANUP_AGE_MS } from './accounts.mts';
 import { isUnsafeNonLoopbackHost } from './directory.mts';
 import { licenceKey, type Store } from './hub.mts';
-import { keyIdOf, type SealedText } from './keys.mts';
+import { parseEd25519PrivatePem, publicSpkiHex, type Ed25519SigningKey, type SealedText } from './keys.mts';
 import { buildKey } from './license.mts';
 
 export const ADMIN_RELAY_COOKIE = 'hnmo_admin_relay';
@@ -18,12 +18,7 @@ export const ADMIN_AUTH_PURPOSE = 'hnmo-admin-oidc-relay';
 const CALLBACK_PATH_RE = /^(?:\/(?:[A-Za-z0-9][A-Za-z0-9_-]{2,39}(?:\/(?:s9|arena|classic))?|(?:s9|arena|classic)))?\/auth\/google\/callback$/;
 const EXACT_LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-export interface AdminAuthSigningKey {
-  privateKey: KeyObject;
-  publicPem: string;
-  spkiDerHex: string;
-  keyId: string;
-}
+export type AdminAuthSigningKey = Ed25519SigningKey;
 
 export interface AdminAuthSettings {
   googleClientId: string;
@@ -75,38 +70,9 @@ export interface AdminRelayCodeRecord {
   consumedAt: string | null;
 }
 
-const normalizePemEnv = (raw: unknown): string =>
-  typeof raw === 'string' ? raw.replace(/\\n/g, '\n').trim() : '';
-
-function parseEd25519PrivatePem(raw: unknown): AdminAuthSigningKey | null {
-  const pem = normalizePemEnv(raw);
-  if (!pem) return null;
-  try {
-    const privateKey = createPrivateKey({ key: pem, format: 'pem' });
-    if (privateKey.asymmetricKeyType !== 'ed25519') return null;
-    const pubKey = createPublicKey(privateKey);
-    const spkiDerHex = pubKey.export({ type: 'spki', format: 'der' }).toString('hex');
-    const publicPem = pubKey.export({ type: 'spki', format: 'pem' }).toString();
-    return { privateKey, publicPem, spkiDerHex, keyId: keyIdOf(publicPem) };
-  } catch {
-    return null;
-  }
-}
-
-function publicSpkiHex(raw: unknown, isPrivate = false): string | null {
-  const pem = normalizePemEnv(raw);
-  if (!pem) return null;
-  try {
-    const pub = isPrivate ? createPublicKey(createPrivateKey({ key: pem, format: 'pem' })) : createPublicKey(pem);
-    return pub.export({ type: 'spki', format: 'der' }).toString('hex');
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Loads the dedicated Model A Ed25519 signing key (`HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM`) and refuses
- * key reuse with `HUB_PACKAGE_SIGNING_PRIVATE_KEY_PEM` or the embedded build key ("one key, one purpose").
+ * key reuse with `HUB_PACKAGE_SIGNING_PRIVATE_KEY_PEM`, `HUB_HVR_SIGNING_PRIVATE_KEY_PEM`, or the embedded build key ("one key, one purpose").
  */
 export function adminAuthEnvSigningKey(env: NodeJS.ProcessEnv = process.env): AdminAuthSigningKey | null {
   const key = parseEd25519PrivatePem(env.HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM);
@@ -114,6 +80,9 @@ export function adminAuthEnvSigningKey(env: NodeJS.ProcessEnv = process.env): Ad
 
   const pkgSpki = publicSpkiHex(env.HUB_PACKAGE_SIGNING_PRIVATE_KEY_PEM, true);
   if (pkgSpki && pkgSpki === key.spkiDerHex) return null;
+
+  const hvrSpki = publicSpkiHex(env.HUB_HVR_SIGNING_PRIVATE_KEY_PEM, true);
+  if (hvrSpki && hvrSpki === key.spkiDerHex) return null;
 
   try {
     const buildSpki = publicSpkiHex(buildKey(), false);

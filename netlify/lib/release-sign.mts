@@ -13,7 +13,6 @@ import { createHash, createHmac, randomBytes, sign as edSign, timingSafeEqual } 
 import { clientIp, ipHash, json, type Store } from './hub.mts';
 import { keyIdOf, makeLicenceKey, privatePem, type StoredKey } from './keys.mts';
 import { readLatest, TAG } from './latest-state.mts';
-import { HVR_SIGN_DOMAIN, hvrManifestProblem, readHvrLatest } from './hvr-latest.mts';
 import { LOCKOUT_SECONDS, MAX_BAD, WINDOW_SECONDS } from './publish-release.mts';
 
 export const RELEASE_KEY = 'keys/release';
@@ -24,7 +23,7 @@ const MIN_KEY_LENGTH = 32;
 export const MAX_PAYLOAD = 5 * 1024 * 1024;
 /** Signing notes kept in the store; the console shows the newest 20. */
 export const LOG_KEEP = 200;
-export const KINDS = ['integrity', 'manifest', 'client-manifest', 'latest', 'pak-manifest', 'hvr-manifest'] as const;
+export const KINDS = ['integrity', 'manifest', 'client-manifest', 'latest', 'pak-manifest'] as const;
 /**
  * The desktop client's manifest is signed with this prefix (J8; package-signing.py CLIENT_SIGN_DOMAIN), so a client
  * signature can never stand for an update manifest or an integrity list, and the other way round.
@@ -87,7 +86,7 @@ export const signRequestSignature = (key: string, tag: string, kind: string, pay
   createHmac('sha256', key).update(signMessage(tag, kind, payloadSha256, timestamp)).digest('hex');
 
 /** Standard base64 with padding, nothing else (checked by encoding the decoded bytes again). */
-const isBase64 = (text: string): boolean => text.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(text) && Buffer.from(text, 'base64').toString('base64') === text;
+export const isBase64 = (text: string): boolean => text.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(text) && Buffer.from(text, 'base64').toString('base64') === text;
 
 /** Why the bytes may not be signed as this kind for this tag, or null when they may. */
 function payloadProblem(bytes: Buffer, tag: string, kind: SignKind): string | null {
@@ -95,7 +94,6 @@ function payloadProblem(bytes: Buffer, tag: string, kind: SignKind): string | nu
     'client-manifest': ['no-client-domain', CLIENT_SIGN_DOMAIN],
     'latest': ['no-latest-domain', LATEST_SIGN_DOMAIN],
     'pak-manifest': ['no-pak-domain', PAK_SIGN_DOMAIN],
-    'hvr-manifest': ['no-hvr-domain', HVR_SIGN_DOMAIN],
   };
   const domainSpec = domainMap[kind];
   const domain = domainSpec ? Buffer.from(domainSpec[1], 'utf-8') : null;
@@ -138,9 +136,6 @@ function payloadProblem(bytes: Buffer, tag: string, kind: SignKind): string | nu
       }
     }
     return null;
-  }
-  if (kind === 'hvr-manifest') {
-    return hvrManifestProblem(doc, tag);
   }
   if (kind === 'pak-manifest') {
     if (Object.keys(doc).some((k) => !PAK_KEYS.has(k))) return 'unexpected-field';
@@ -241,20 +236,15 @@ export async function releaseSign(req: Request, context: { ip?: string }, store:
     if (!old || old.until <= nowSeconds) await store.delete(blob.key);
   }
 
-  // The owner's hold on publishing stops signing only for that product track (game vs HVR).
-  const isHeld = kind === 'hvr-manifest'
-    ? (await readHvrLatest(store))?.frozen
-    : (await readLatest(store))?.frozen;
-  if (isHeld) return json({ error: 'held' }, 409);
+  if ((await readLatest(store))?.frozen) return json({ error: 'held' }, 409);
   if (bytes.length > MAX_PAYLOAD) return json({ error: 'too-large' }, 413);
   const problem = payloadProblem(bytes, tag, kind as SignKind);
   if (problem) return json({ error: 'invalid-payload', reason: problem }, 400);
 
   const key = await releaseKey(store);
   if (!key) return json({ error: 'no_release_key' }, 503);
-  if (kind === 'client-manifest' || kind === 'hvr-manifest') {
-    const prefixLen = Buffer.byteLength(kind === 'hvr-manifest' ? HVR_SIGN_DOMAIN : CLIENT_SIGN_DOMAIN);
-    const doc = JSON.parse(bytes.subarray(prefixLen).toString('utf-8')) as { keyId: string };
+  if (kind === 'client-manifest') {
+    const doc = JSON.parse(bytes.subarray(Buffer.byteLength(CLIENT_SIGN_DOMAIN)).toString('utf-8')) as { keyId: string };
     if (doc.keyId.toLowerCase() !== keyIdOf(key.publicPem)) return json({ error: 'invalid-payload', reason: 'key-mismatch' }, 400);
   }
   const signed = edSign(null, bytes, privatePem(key));

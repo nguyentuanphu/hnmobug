@@ -1,18 +1,19 @@
 // Automatic publish webhook for HVR (HNMO VPS Remote): POST /api/hvr/publish.
-// Reuses RELEASE_PUBLISH_KEY with domain message "publish-hvr\n<tag>\n<unix seconds>".
+// Authenticated strictly with HVR_PUBLISH_KEY with domain message "publish-hvr\n<tag>\n<unix seconds>".
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { clientIp, ipHash, json, type Store } from './hub.mts';
 import { HVR_LATEST_KEY, purgeHvrLatest, readHvrLatest, updateHvrLatest, verifyHvrRelease, type HvrLatestRelease } from './hvr-latest.mts';
+import { hvrPublishSecret } from './hvr-release-sign.mts';
 import { compareTags, TAG } from './latest-state.mts';
 import { LOCKOUT_SECONDS, MAX_BAD, WINDOW_SECONDS } from './publish-release.mts';
 
-const MIN_KEY_LENGTH = 32;
+const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' } as const;
 
 export const hvrPublishMessage = (tag: string, timestamp: string): string => `publish-hvr\n${tag}\n${timestamp}`;
 export const hvrPublishSignature = (key: string, tag: string, timestamp: string): string =>
   createHmac('sha256', key).update(hvrPublishMessage(tag, timestamp)).digest('hex');
 
-const refused = (): Response => json({ error: 'refused' }, 403);
+const refused = (): Response => json({ error: 'refused' }, 403, NO_STORE_HEADERS);
 
 type Verdict = 'changed' | 'same' | 'held' | 'superseded';
 
@@ -24,7 +25,7 @@ const decide = (tag: string, current: HvrLatestRelease | null): Verdict => {
 };
 
 const answer = (verdict: Exclude<Verdict, 'changed'>, tag: string): Response =>
-  verdict === 'same' ? json({ ok: true, tag, changed: false }) : json({ error: verdict }, 409);
+  verdict === 'same' ? json({ ok: true, tag, changed: false }, 200, NO_STORE_HEADERS) : json({ error: verdict }, 409, NO_STORE_HEADERS);
 
 export async function publishHvrRelease(
   req: Request,
@@ -32,13 +33,13 @@ export async function publishHvrRelease(
   store: Store,
   now = new Date(Date.now()),
 ): Promise<Response> {
-  if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
-  const secret = (process.env.RELEASE_PUBLISH_KEY || '').trim();
+  if (req.method !== 'POST') return json({ error: 'POST only' }, 405, NO_STORE_HEADERS);
+  const secret = hvrPublishSecret();
   const nowSeconds = Math.floor(now.getTime() / 1000);
   const who = ipHash(`publish-hvr|${clientIp(req, context)}`);
   const lockKey = `limits/hvr-publish/${Math.floor(nowSeconds / LOCKOUT_SECONDS)}/${who}`;
   if (Number((await store.get(lockKey)) ?? 0) >= MAX_BAD) {
-    return json({ error: 'refused' }, 429, { 'Retry-After': String(LOCKOUT_SECONDS) });
+    return json({ error: 'refused' }, 429, { ...NO_STORE_HEADERS, 'Retry-After': String(LOCKOUT_SECONDS) });
   }
   const bad = async (): Promise<Response> => {
     await store.set(lockKey, String(Number((await store.get(lockKey)) ?? 0) + 1));
@@ -57,7 +58,7 @@ export async function publishHvrRelease(
   const tag = typeof body.tag === 'string' ? body.tag : '';
   const stamp = typeof body.timestamp === 'number' || typeof body.timestamp === 'string' ? String(body.timestamp) : '';
   const signature = typeof body.signature === 'string' ? body.signature.toLowerCase() : '';
-  if (secret.length < MIN_KEY_LENGTH || !TAG.test(tag) || tag.length > 40 || !/^\d{1,12}$/.test(stamp) || !/^[0-9a-f]{64}$/.test(signature)) {
+  if (!secret || !TAG.test(tag) || tag.length > 40 || !/^\d{1,12}$/.test(stamp) || !/^[0-9a-f]{64}$/.test(signature)) {
     return await bad();
   }
 
@@ -82,9 +83,9 @@ export async function publishHvrRelease(
 
   const checked = await verifyHvrRelease(tag, store);
   if (!checked.ok) {
-    if (checked.kind === 'storage') return json({ error: 'storage' }, 502);
+    if (checked.kind === 'storage') return json({ error: 'storage' }, 502, NO_STORE_HEADERS);
     const { ok: _ok, kind: _kind, ...why } = checked;
-    return json({ error: 'not-uploaded', ...why }, 409);
+    return json({ error: 'not-uploaded', ...why }, 409, NO_STORE_HEADERS);
   }
 
   const outcome = await updateHvrLatest(store, (current) => {
@@ -105,9 +106,9 @@ export async function publishHvrRelease(
     };
   });
 
-  if (outcome.busy) return json({ error: 'busy' }, 503, { 'Retry-After': '5' });
+  if (outcome.busy) return json({ error: 'busy' }, 503, { ...NO_STORE_HEADERS, 'Retry-After': '5' });
   if (outcome.result !== 'changed') return answer(outcome.result, tag);
 
   const purged = await purgeHvrLatest();
-  return json({ ok: true, tag, changed: true, key: HVR_LATEST_KEY, ...(purged ? {} : { warnings: ['cdn-purge-failed'] }) });
+  return json({ ok: true, tag, changed: true, key: HVR_LATEST_KEY, ...(purged ? {} : { warnings: ['cdn-purge-failed'] }) }, 200, NO_STORE_HEADERS);
 }

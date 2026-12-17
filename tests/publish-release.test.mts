@@ -442,3 +442,19 @@ test('compare-and-set: after 6 lost races the answer is 503 with Retry-After, an
   assert.equal((await latest(s))!.tag, '1.0.1');
   assert.deepEqual(s.purged, []);
 });
+
+test('HNMO /api/publish-release refuses requests signed with HVR_PUBLISH_KEY', async (t) => {
+  const s = setup(t);
+  s.release('1.0.1');
+  const prevHvr = process.env.HVR_PUBLISH_KEY;
+  const hvrSecret = 'hvr-only-publish-key-0123456789abcdef0123456789';
+  process.env.HVR_PUBLISH_KEY = hvrSecret;
+  t.after(() => {
+    if (prevHvr === undefined) delete process.env.HVR_PUBLISH_KEY;
+    else process.env.HVR_PUBLISH_KEY = prevHvr;
+  });
+  const res = await send(signed('1.0.1', NOW, hvrSecret));
+  assert.equal(res.status, 403);
+  assert.deepEqual(await res.json(), { error: 'refused' });
+  assert.equal(await latest(s), null);
+});

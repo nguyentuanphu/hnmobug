@@ -118,6 +118,13 @@ back. Every package gets every update (owner, 2026-11-28).
   in Netlify's environment (this site) and in the HNMO repository's Actions secrets as `RELEASE_PUBLISH_KEY`; the
   workflow's `HUB_URL` (this site's address) is a repository variable or secret there. It is never kept in this repo. Until
   both exist, set the latest release by hand in the console (Security).
+- **HVR (HNMO VPS Remote) release isolation:** HVR uses its own dedicated signing key, HMAC publish secret, and R2 bucket
+  (`hnmo-hvr`), never sharing `RELEASE_PUBLISH_KEY`, `keys/release`, or `UPDATES_URL` with HNMO game releases:
+  - `HVR_PUBLISH_KEY` — dedicated HMAC secret (`>= 32` chars, e.g. `openssl rand -hex 32`) shared with `dktx` for
+    `POST /api/hvr/release-sign` (`hvr-sign\n<tag>\nhvr-manifest\n<sha256>\n<unix seconds>`) and `POST /api/hvr/publish`.
+  - `HUB_HVR_SIGNING_PRIVATE_KEY_PEM` — dedicated PKCS#8 Ed25519 private key PEM held solely by the hub (`GET /api/hvr/release-key`
+    serves the public half; `POST /api/hvr/release-sign` signs `HNMO-HVR-MANIFEST-V1\n` + `hvr-manifest.json`). Must not reuse any HNMO key.
+  - `HVR_UPDATES_URL` — public HTTPS URL of the dedicated `hnmo-hvr` Cloudflare R2 bucket (distinct from `UPDATES_URL`).
 
 ## Host accounts, Google OAuth, email codes & server directory (`i122` + `A5`)
 

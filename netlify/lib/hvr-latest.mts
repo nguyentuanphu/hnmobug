@@ -1,16 +1,72 @@
-// HVR (HNMO VPS Remote) release state, Ed25519 manifest parser, and Cloudflare R2 verification.
-// Kept isolated under config/hvr-latest and <UPDATES_URL>/hvr/releases/<tag>/ so HNMO game releases stay untouched.
+// HVR (HNMO VPS Remote) release state, dedicated HVR Ed25519 key resolution, and Cloudflare R2 verification.
+// Kept isolated under config/hvr-latest, HUB_HVR_SIGNING_PRIVATE_KEY_PEM, and <HVR_UPDATES_URL>/hvr/releases/<tag>/
+// (bucket `hnmo-hvr`) so HNMO game keys and updates stay completely untouched.
 import { createHash, verify as edVerify } from 'node:crypto';
 import { purge } from './cdn.mts';
-import type { Store } from './hub.mts';
+import { licenceKey, type Store } from './hub.mts';
+import { parseEd25519PrivatePem, publicSpkiHex, type Ed25519SigningKey } from './keys.mts';
 import { compareTags, MAX_ATTEMPTS, TAG } from './latest-state.mts';
+import { buildKey } from './license.mts';
 import { SHA256, MAX_MANIFEST_BYTES, readBounded } from './release-files.mts';
-import { releaseKey, publicReleaseKey } from './release-sign.mts';
-import { releaseStorage } from './updates.mts';
+import { hvrStorage } from './updates.mts';
 
 export const HVR_LATEST_KEY = 'config/hvr-latest';
 export const HVR_SIGN_DOMAIN = 'HNMO-HVR-MANIFEST-V1\n';
 export const HVR_ARTIFACT = 'hnmo-vps-remote';
+export const HVR_KEY_PURPOSE = 'hnmo-hvr-release';
+
+export type HvrSigningKey = Ed25519SigningKey;
+
+export interface PublicHvrReleaseKey {
+  publicPem: string;
+  keyId: string;
+  purpose: typeof HVR_KEY_PURPOSE;
+  algorithm: 'Ed25519';
+}
+
+export const publicHvrReleaseKey = (key: HvrSigningKey): PublicHvrReleaseKey => ({
+  publicPem: key.publicPem,
+  keyId: key.keyId,
+  purpose: HVR_KEY_PURPOSE,
+  algorithm: 'Ed25519',
+});
+
+/**
+ * Loads the dedicated HVR Ed25519 signing key (`HUB_HVR_SIGNING_PRIVATE_KEY_PEM`, optional matching
+ * `HUB_HVR_SIGNING_PUBLIC_KEY_PEM`) and fails closed if missing/invalid or reusing any HNMO/admin key.
+ */
+export async function resolveHvrSigningKey(
+  store: Store,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<HvrSigningKey | null> {
+  const key = parseEd25519PrivatePem(env.HUB_HVR_SIGNING_PRIVATE_KEY_PEM);
+  if (!key) return null;
+
+  const optionalPubPem = (env.HUB_HVR_SIGNING_PUBLIC_KEY_PEM || '').trim();
+  if (optionalPubPem && publicSpkiHex(optionalPubPem, false) !== key.spkiDerHex) return null;
+
+  const adminSpki = publicSpkiHex(env.HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM, true);
+  if (adminSpki && adminSpki === key.spkiDerHex) return null;
+
+  const pkgSpki = publicSpkiHex(env.HUB_PACKAGE_SIGNING_PRIVATE_KEY_PEM, true);
+  if (pkgSpki && pkgSpki === key.spkiDerHex) return null;
+
+  try {
+    const buildSpki = publicSpkiHex(buildKey(), false);
+    if (buildSpki && buildSpki === key.spkiDerHex) return null;
+  } catch {
+    // Ignore buildKey load error only if absent; env key remains valid when distinct.
+  }
+
+  const [lic, rel] = await Promise.all([
+    licenceKey(store),
+    store.get('keys/release', { type: 'json' }) as Promise<{ publicPem?: string } | null>,
+  ]);
+  if (lic?.publicPem && publicSpkiHex(lic.publicPem, false) === key.spkiDerHex) return null;
+  if (rel?.publicPem && publicSpkiHex(rel.publicPem, false) === key.spkiDerHex) return null;
+
+  return key;
+}
 
 export const HVR_ASSETS = {
   windowsExe: 'HVR.exe',
@@ -34,6 +90,7 @@ export interface HvrManifestDoc {
   releaseDate: string;
   commit: string;
   keyId: string;
+  lockfileSha256?: string;
   notes?: { en?: string; vi?: string };
   assets: {
     windowsExe: HvrAssetEntry;
@@ -57,6 +114,18 @@ export interface HvrLatestRelease {
 }
 
 const SAFE_ASSET_FILE = /^[A-Za-z0-9._-]{1,80}$/;
+const HVR_MANIFEST_KEYS = new Set([
+  'schemaVersion',
+  'artifactType',
+  'channel',
+  'version',
+  'releaseDate',
+  'commit',
+  'keyId',
+  'lockfileSha256',
+  'notes',
+  'assets',
+]);
 const HIGHER = (a: string, b: string): string => (!a ? b : !b ? a : compareTags(a, b) >= 0 ? a : b);
 
 function cleanAssetEntry(raw: unknown, expectedFile: string): HvrAssetEntry | null {
@@ -70,6 +139,7 @@ function cleanAssetEntry(raw: unknown, expectedFile: string): HvrAssetEntry | nu
 
 /** Validates an unsigned HVR manifest JSON object (used both during remote signing and publish verification). */
 export function hvrManifestProblem(doc: Record<string, unknown>, expectedTag?: string): string | null {
+  if (Object.keys(doc).some((k) => !HVR_MANIFEST_KEYS.has(k))) return 'unexpected-field';
   if (doc.schemaVersion !== 1 || doc.artifactType !== HVR_ARTIFACT) return 'not-hvr-manifest';
   if (doc.channel !== 'official') return 'not-official';
   if (typeof doc.version !== 'string' || !TAG.test(doc.version)) return 'invalid-version';
@@ -84,6 +154,9 @@ export function hvrManifestProblem(doc: Record<string, unknown>, expectedTag?: s
   }
   if (typeof doc.commit !== 'string' || !doc.commit.trim() || doc.commit.length > 80) return 'bad-commit';
   if (typeof doc.keyId !== 'string' || !/^[0-9a-f]{16}$/i.test(doc.keyId)) return 'bad-key-id';
+  if (doc.lockfileSha256 !== undefined && (typeof doc.lockfileSha256 !== 'string' || !SHA256.test(doc.lockfileSha256))) {
+    return 'bad-lockfile-sha256';
+  }
   if (doc.notes !== undefined) {
     if (!doc.notes || typeof doc.notes !== 'object' || Array.isArray(doc.notes)) return 'bad-notes';
     for (const [k, v] of Object.entries(doc.notes as Record<string, unknown>)) {
@@ -187,10 +260,11 @@ export type HvrVerification =
 
 /**
  * Verifies that every HVR package artifact, signed manifest, and Ed25519 signature exists
- * cleanly on Cloudflare R2 (<UPDATES_URL>/hvr/releases/<tag>/) before advertising an update.
+ * cleanly on the HVR Cloudflare R2 bucket `hnmo-hvr` (<HVR_UPDATES_URL>/hvr/releases/<tag>/)
+ * and verifies against the dedicated HVR Ed25519 key (never HNMO's releaseKey or updates bucket).
  */
 export async function verifyHvrRelease(tag: string, store: Store): Promise<HvrVerification> {
-  const base = releaseStorage();
+  const base = hvrStorage();
   if (!base) return { ok: false, kind: 'storage' };
   const release = `${base}/hvr/releases/${encodeURIComponent(tag)}`;
 
@@ -246,10 +320,9 @@ export async function verifyHvrRelease(tag: string, store: Store): Promise<HvrVe
   if (problem) return { ok: false, kind: 'missing', reason: problem };
 
   const manifest = doc as HvrManifestDoc;
-  const relKey = await releaseKey(store);
-  if (!relKey) return { ok: false, kind: 'missing', reason: 'no_release_key' };
-  const pub = publicReleaseKey(relKey);
-  if (manifest.keyId.toLowerCase() !== pub.keyId.toLowerCase()) {
+  const hvrKey = await resolveHvrSigningKey(store);
+  if (!hvrKey) return { ok: false, kind: 'missing', reason: 'no_hvr_release_key' };
+  if (manifest.keyId.toLowerCase() !== hvrKey.keyId.toLowerCase()) {
     return { ok: false, kind: 'missing', reason: 'key-mismatch' };
   }
 
@@ -265,7 +338,7 @@ export async function verifyHvrRelease(tag: string, store: Store): Promise<HvrVe
       sigJson.schemaVersion !== 1 ||
       sigJson.algorithm !== 'ed25519' ||
       typeof sigJson.keyId !== 'string' ||
-      sigJson.keyId.toLowerCase() !== pub.keyId.toLowerCase() ||
+      sigJson.keyId.toLowerCase() !== hvrKey.keyId.toLowerCase() ||
       typeof sigJson.signature !== 'string'
     ) {
       return { ok: false, kind: 'missing', reason: 'invalid-signature' };
@@ -276,7 +349,7 @@ export async function verifyHvrRelease(tag: string, store: Store): Promise<HvrVe
   }
 
   const signedPayload = Buffer.concat([Buffer.from(HVR_SIGN_DOMAIN, 'utf8'), Buffer.from(manRes.bytes)]);
-  if (sigRaw.length !== 64 || !edVerify(null, signedPayload, pub.publicPem, sigRaw)) {
+  if (sigRaw.length !== 64 || !edVerify(null, signedPayload, hvrKey.publicPem, sigRaw)) {
     return { ok: false, kind: 'missing', reason: 'invalid-signature' };
   }
 

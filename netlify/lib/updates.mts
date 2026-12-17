@@ -5,6 +5,19 @@ import { MAX_MANIFEST_BYTES, parseManifest, readBounded, type ManifestFile } fro
 export type { ManifestFile };
 
 export const updatesUrl = (): string => (process.env.UPDATES_URL || '').trim().replace(/\/+$/, '');
+export const hvrUpdatesUrl = (): string => (process.env.HVR_UPDATES_URL || '').trim().replace(/\/+$/, '');
+
+const isSafeStorageBase = (base: string): boolean => {
+  const storage = URL.canParse(base) ? new URL(base) : null;
+  return Boolean(
+    storage?.protocol === 'https:' &&
+    !storage.username &&
+    !storage.password &&
+    !storage.search &&
+    !storage.hash &&
+    !/(^|\.)(github\.com|githubusercontent\.com|github\.io)$/i.test(storage.hostname),
+  );
+};
 
 /**
  * The release storage's public address (UPDATES_URL) when it is safe to send people and servers there: https, no
@@ -12,9 +25,19 @@ export const updatesUrl = (): string => (process.env.UPDATES_URL || '').trim().r
  */
 export const releaseStorage = (): string | null => {
   const base = updatesUrl();
-  const storage = URL.canParse(base) ? new URL(base) : null;
-  return storage?.protocol === 'https:' && !storage.username && !storage.password && !storage.search && !storage.hash &&
-    !/(^|\.)(github\.com|githubusercontent\.com|github\.io)$/i.test(storage.hostname) ? base : null;
+  return isSafeStorageBase(base) ? base : null;
+};
+
+/**
+ * Public HTTPS address of the dedicated HVR Cloudflare R2 bucket (`hnmo-hvr`, via `HVR_UPDATES_URL`).
+ * Never falls back to `UPDATES_URL` (the HNMO game bucket) and refuses if configured identically to `UPDATES_URL`.
+ */
+export const hvrStorage = (): string | null => {
+  const base = hvrUpdatesUrl();
+  if (!isSafeStorageBase(base)) return null;
+  const hnmoBase = updatesUrl();
+  if (hnmoBase && base === hnmoBase) return null;
+  return base;
 };
 
 /**

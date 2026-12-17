@@ -13,8 +13,8 @@ import { makeReleaseKey, publicReleaseKey, releaseKey, signNotes } from '../lib/
 import { purge } from '../lib/cdn.mts';
 import { compareTags, purgeLatest, updateLatest } from '../lib/latest-state.mts';
 import { verifyRelease } from '../lib/release-check.mts';
-import { purgeHvrLatest, readHvrLatest, updateHvrLatest, verifyHvrRelease, type HvrManifestDoc } from '../lib/hvr-latest.mts';
-import { releaseStorage } from '../lib/updates.mts';
+import { publicHvrReleaseKey, purgeHvrLatest, readHvrLatest, resolveHvrSigningKey, updateHvrLatest, verifyHvrRelease, type HvrManifestDoc } from '../lib/hvr-latest.mts';
+import { hvrStorage, releaseStorage } from '../lib/updates.mts';
 import { listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
 import { cleanShortCode, type DirectoryEntry } from '../lib/directory.mts';
 import { evaluateHostFeatures, FEATURE_CATALOG, readFeaturePolicy, saveFeaturePolicy } from '../lib/features.mts';
@@ -222,7 +222,7 @@ self.addEventListener('notificationclick', (event) => {
       ? { 'Set-Cookie': cookie('hnmo_session', sign({ exp: Date.now() + SESSION_DAYS * 86400_000, d: session.d }), base, SESSION_DAYS * 86400) }
       : {};
     const key = await licenceKey(store);
-    const [relKey, releaseSigns] = await Promise.all([releaseKey(store), signNotes(store, 20)]);
+    const [relKey, releaseSigns, hvrKey] = await Promise.all([releaseKey(store), signNotes(store, 20), resolveHvrSigningKey(store)]);
     const [hosts, requests, licences, devices, setups, seen, marks, clones, featurePolicy] = await Promise.all([
       listJson<HostRecord>(store, 'hosts/'),
       listJson<RequestRecord>(store, 'requests/'),
@@ -295,7 +295,8 @@ self.addEventListener('notificationclick', (event) => {
       issuesUrl: process.env.ISSUES_URL || '',
       latest: (await store.get('config/latest', { type: 'json' })) ?? null,
       hvrLatest: await readHvrLatest(store),
-      hvrStorageUrl: releaseStorage(),
+      hvrReleaseKey: hvrKey ? publicHvrReleaseKey(hvrKey) : null,
+      hvrStorageUrl: hvrStorage(),
       featurePolicy,
       featureCatalog: FEATURE_CATALOG,
       hostFeatures,
@@ -529,11 +530,11 @@ self.addEventListener('notificationclick', (event) => {
     if (tag && !/^\d+\.\d+\.\d+$/.test(tag)) return json({ error: 'The version is like 0.2.0.' }, 400);
     let verifiedManifest: HvrManifestDoc | undefined;
     let manifestSha256: string | undefined;
-    if (tag && releaseStorage()) {
+    if (tag) {
       const verified = await verifyHvrRelease(tag, store);
       if (!verified.ok) {
         if (verified.kind === 'storage') {
-          return json({ error: 'Could not reach release storage to verify HVR files.' }, 502);
+          return json({ error: 'HVR storage (HVR_UPDATES_URL) is not configured or unreachable to verify HVR files.' }, 502);
         }
         return json({
           error: `HVR ${tag} files are missing or invalid in Cloudflare R2 (${verified.reason}).`,

@@ -484,6 +484,8 @@ test('4. "One key, one purpose": refuses package/licence keys when admin-auth ke
   await store.setJSON('keys/licence', { publicPem: reusedLicPair.publicPem, iv: 'aQ==', tag: 'dA==', data: 'ZA==', made: new Date().toISOString() });
   const reusedRelPair = makeEdPemPair();
   await store.setJSON(RELEASE_KEY, { publicPem: reusedRelPair.publicPem, iv: 'aQ==', tag: 'dA==', data: 'ZA==', made: new Date().toISOString() });
+  const hvrPair = makeEdPemPair();
+  process.env.HUB_HVR_SIGNING_PRIVATE_KEY_PEM = hvrPair.privatePem;
 
   for (const badAdminKey of [
     'not-a-pem',
@@ -492,6 +494,7 @@ test('4. "One key, one purpose": refuses package/licence keys when admin-auth ke
     TEST_PACKAGE_KEY.privatePem,
     reusedLicPair.privatePem,
     reusedRelPair.privatePem,
+    hvrPair.privatePem,
   ]) {
     process.env.HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM = badAdminKey;
     assert.equal((await adminAuthFn(postJson('/api/admin-auth/start', startBody), CTX)).status, 503);
