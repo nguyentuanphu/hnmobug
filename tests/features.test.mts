@@ -19,7 +19,7 @@ import {
 import { licenceKeys, useStoreForTests } from '../netlify/lib/hub.mts';
 import { makeLicenceKey } from '../netlify/lib/keys.mts';
 import { checkLicence } from '../netlify/lib/license.mts';
-import { DEFAULT_CATALOGUE, forSale, payosSignature, readCatalogue, readOrder, saveCatalogue, savePayos, type Package } from '../netlify/lib/shop.mts';
+import { DEFAULT_CATALOGUE, forSale, issueOrder, payosSignature, readCatalogue, readOrder, saveCatalogue, savePayos, type Package, type ShopOrder } from '../netlify/lib/shop.mts';
 import consoleFn from '../netlify/functions/console.mts';
 import directoryFn from '../netlify/functions/directory.mts';
 import shopFn from '../netlify/functions/licence-packages.mts';
@@ -1095,4 +1095,123 @@ test('9. Console state exposes per-host licensed/effective features (gated by ve
   assert.match(html, /hostLicensedFeatures/);
   assert.match(html, /hostEffectiveFeatures/);
   assert.doesNotMatch(html, /split\(\/\[s,\]\+\/\)/);
+});
+
+test('10. Standalone featureAddonOnly licence blocks non-feature/non-move addons without a player plan (409 + review) while keeping feature accumulation and move', async (t) => {
+  const { store, makeKey } = setupEnv(t);
+  await store.setJSON('keys/licence', makeKey);
+  const catalogue = catalogueWithFeaturePacks();
+  await saveCatalogue(store, catalogue);
+  await saveFeaturePolicy(store, { enforceFeatureGates: true });
+
+  // Host A buys standalone addon: 'feature' (10-player cap, expires: null, featureAddonOnly: true)
+  const reqA = await ask(MACHINE_A);
+  const featRes = await shopFn(post('/api/licence-checkout', {
+    machine: MACHINE_A, ...reqA, packageId: 'pack-payments-vip', currency: 'usd', provider: 'stripe',
+  }), CTX);
+  assert.equal(featRes.status, 200);
+  const featCk = (await featRes.json()) as { order: string };
+  assert.equal((await stripeHook({
+    id: 'evt_onlyfeat1',
+    type: 'checkout.session.completed',
+    livemode: false,
+    data: { object: { id: 'cs_test_' + featCk.order.replaceAll('-', ''), payment_status: 'paid', currency: 'usd', amount_total: 4900, metadata: { hnmo_order: featCk.order } } },
+  })).status, 200);
+  const featOrder = await readOrder(store, featCk.order);
+  assert.equal(featOrder?.status, 'issued');
+  const licId = featOrder!.licenceId!;
+  const recAfterFeat = await store.get(`licences/${licId}`, { type: 'json' }) as { featureAddonOnly?: boolean; lifetimePlan?: boolean; maxPlayers: number; expires: string | null };
+  assert.equal(recAfterFeat.featureAddonOnly, true);
+  assert.equal(recAfterFeat.lifetimePlan, false);
+  assert.equal(recAfterFeat.maxPlayers, 10);
+  assert.equal(recAfterFeat.expires, null);
+
+  // Buying players, folders, upgrade, or second-machine on a featureAddonOnly base MUST fail 409 (no player plan)
+  for (const payload of [
+    { packageId: 'players-100' },
+    { packageId: 'folders-1' },
+    { packageId: 'upgrade-to-pro' },
+    { packageId: 'second-machine', toMachine: MACHINE_B },
+  ]) {
+    const blocked = await shopFn(post('/api/licence-checkout', {
+      machine: MACHINE_A, ...reqA, currency: 'usd', provider: 'stripe', ...payload,
+    }), CTX);
+    assert.equal(blocked.status, 409, `${payload.packageId} must be rejected without a player plan`);
+    assert.deepEqual(await blocked.json(), { error: 'no licence' });
+  }
+
+  // Buying a second feature pack still works cleanly on featureAddonOnly
+  const featCk2 = await shopFn(post('/api/licence-checkout', {
+    machine: MACHINE_A, ...reqA, packageId: 'pack-autoplay', currency: 'usd', provider: 'stripe',
+  }), CTX);
+  assert.equal(featCk2.status, 200);
+  const featOrder2Id = ((await featCk2.json()) as { order: string }).order;
+  assert.equal((await stripeHook({
+    id: 'evt_onlyfeat2',
+    type: 'checkout.session.completed',
+    livemode: false,
+    data: { object: { id: 'cs_test_' + featOrder2Id.replaceAll('-', ''), payment_status: 'paid', currency: 'usd', amount_total: 2900, metadata: { hnmo_order: featOrder2Id } } },
+  })).status, 200);
+  const poll2 = (await (await requestFn(post('/api/licence', { machine: MACHINE_A, ...reqA }), CTX)).json()) as { licence: string };
+  const parsed2 = checkLicence(poll2.licence, today(), await licenceKeys(store));
+  assert.equal(parsed2.valid, true);
+  if (parsed2.valid) {
+    assert.equal(parsed2.maxPlayers, 10);
+    assert.equal(parsed2.expires, null);
+    assert.deepEqual(parsed2.features, ['payments-vip', 'ultimate-autoplay']);
+  }
+
+  // Even if a pre-existing/concurrent order reaches settlement against a featureAddonOnly base, issueOrder sends it to review instead of escalating to lifetime
+  for (const pkgId of ['players-100', 'folders-1', 'upgrade-to-pro', 'second-machine'] as const) {
+    const pkg = catalogue.find(p => p.id === pkgId)!;
+    const order: ShopOrder = {
+      id: `ord-guard-${pkgId}`,
+      at: new Date().toISOString(),
+      package: pkg,
+      machine: MACHINE_A,
+      legacyMachine: null,
+      request: reqA.request,
+      toMachine: pkgId === 'second-machine' ? MACHINE_B : null,
+      currency: 'usd',
+      amount: 2500,
+      provider: 'stripe',
+      status: 'paid',
+      targetLicence: licId,
+      ...(pkgId === 'second-machine' ? { newLicence: `L-sec-${pkgId}` } : {}),
+    };
+    const issued = await issueOrder(store, order, new Date());
+    assert.equal(issued, null, `${pkgId} settlement must go to review on featureAddonOnly`);
+    assert.equal(order.status, 'paid-needs-review');
+    assert.equal(order.reviews?.[0]?.reason, 'licence-changed');
+  }
+  const recStillSafe = await store.get(`licences/${licId}`, { type: 'json' }) as { featureAddonOnly?: boolean; maxPlayers: number; folders?: number; expires: string | null };
+  assert.equal(recStillSafe.featureAddonOnly, true);
+  assert.equal(recStillSafe.maxPlayers, 10);
+  assert.equal(recStillSafe.folders ?? 1, 1);
+  assert.equal(recStillSafe.expires, null);
+
+  // Move still works and preserves featureAddonOnly: true on destination machine
+  const moveCk = await shopFn(post('/api/licence-checkout', {
+    machine: MACHINE_A, ...reqA, packageId: 'move', toMachine: MACHINE_B, currency: 'usd', provider: 'stripe',
+  }), CTX);
+  assert.equal(moveCk.status, 200);
+  const moveId = ((await moveCk.json()) as { order: string }).order;
+  assert.equal((await stripeHook({
+    id: 'evt_onlymove',
+    type: 'checkout.session.completed',
+    livemode: false,
+    data: { object: { id: 'cs_test_' + moveId.replaceAll('-', ''), payment_status: 'paid', currency: 'usd', amount_total: 2500, metadata: { hnmo_order: moveId } } },
+  })).status, 200);
+  const movedOrder = await readOrder(store, moveId);
+  assert.equal(movedOrder?.status, 'issued');
+  const movedRec = await store.get(`licences/${movedOrder!.licenceId}`, { type: 'json' }) as { featureAddonOnly?: boolean; lifetimePlan?: boolean; maxPlayers: number; expires: string | null };
+  assert.equal(movedRec.featureAddonOnly, true);
+  assert.equal(movedRec.lifetimePlan, false);
+  assert.equal(movedRec.maxPlayers, 10);
+  assert.equal(movedRec.expires, null);
+  const reqB = await ask(MACHINE_B);
+  const blockedMoved = await shopFn(post('/api/licence-checkout', {
+    machine: MACHINE_B, ...reqB, packageId: 'upgrade-to-pro', currency: 'usd', provider: 'stripe',
+  }), CTX);
+  assert.equal(blockedMoved.status, 409);
 });

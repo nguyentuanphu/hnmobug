@@ -787,7 +787,8 @@ export async function startCheckout(store: Store, input: CheckoutInput, send: ty
   if ((provider === 'payos' || provider === 'bank') && currency !== 'vnd') throw new ShopError('currency', 400);
 
   const current = await activeLicence(store, input.machine);
-  if (item.kind === 'addon' && item.addon !== 'feature' && !current) throw new ShopError('no licence', 409);
+  const hasPlayerPlan = Boolean(current && current.featureAddonOnly !== true);
+  if (item.kind === 'addon' && item.addon !== 'feature' && (!current || (item.addon !== 'move' && !hasPlayerPlan))) throw new ShopError('no licence', 409);
   if ((item.addon === 'move' || item.addon === 'second-machine') && (!input.toMachine || input.toMachine === input.machine)) throw new ShopError('to machine', 400);
   // The folder limit is checked before anything exists: no order, no reference, no provider call, no QR code.
   let folders = 0;
@@ -1091,11 +1092,12 @@ async function orderOutcome(ctx: EffectContext, base: ShopLicenceRecord | null, 
     }) };
   }
   if (item.addon === 'players') {
+    if (isFeatureOnlyBase) return { review: 'licence-changed' };
     const more = bonus + (item.addPlayers ?? 0);
-    const effectiveBase = isFeatureOnlyBase ? base.maxPlayers : basePlayers;
-    return { deliver, record: make({ ...same, maxPlayers: effectiveBase + more, seasons, bonusPlayers: more, bonusFolders, featureAddonOnly: false }) };
+    return { deliver, record: make({ ...same, maxPlayers: basePlayers + more, seasons, bonusPlayers: more, bonusFolders }) };
   }
   if (item.addon === 'folders') {
+    if (isFeatureOnlyBase) return { review: 'licence-changed' };
     const asked = item.addFolders ?? 0;
     if (!Number.isInteger(asked) || asked < 1) return { review: 'bad-package' };
     // Money that came after the place was given up is for the owner to decide (late-money policy is not set).
@@ -1104,8 +1106,9 @@ async function orderOutcome(ctx: EffectContext, base: ShopLicenceRecord | null, 
     return { deliver, dropHold: order.id, record: make({ ...same, maxPlayers: base.maxPlayers, seasons, bonusPlayers: bonus, bonusFolders: bonusFolders + asked }) };
   }
   if (item.addon === 'upgrade') {
+    if (isFeatureOnlyBase) return { review: 'licence-changed' };
     const target = (await readCatalogue(ctx.store)).find(p => p.id === item.upgradeTo);
-    return { deliver, record: make({ ...same, maxPlayers: Math.max(basePlayers, target?.maxPlayers ?? basePlayers) + bonus, seasons: target?.seasons ?? seasons, package: target?.id ?? same.package, bonusPlayers: bonus, bonusFolders, featureAddonOnly: false }) };
+    return { deliver, record: make({ ...same, maxPlayers: Math.max(basePlayers, target?.maxPlayers ?? basePlayers) + bonus, seasons: target?.seasons ?? seasons, package: target?.id ?? same.package, bonusPlayers: bonus, bonusFolders }) };
   }
   if (item.addon === 'feature') {
     const added = normalizeFeatureIds(item.features);
@@ -1179,7 +1182,9 @@ async function runEffect(store: Store, order: ShopOrder, key: string, renewal: b
       const base = await currentBase(store, target);
       const why = unfit(base, order, sydneyDay(now));
       if (why || !base) return { review: why ?? 'licence-missing' };
-      snapshot = { licensee: base.licensee, maxPlayers: base.maxPlayers, seasons: base.seasons ?? ['s6'], expires: base.expires, package: base.package ?? item.id, bonusPlayers: 0, bonusFolders: 0 };
+      if (base.featureAddonOnly === true) return { review: 'licence-changed' };
+      const hadLifetimePlan = base.lifetimePlan === true || (base.lifetimePlan === undefined && base.expires === null);
+      snapshot = { licensee: base.licensee, maxPlayers: base.maxPlayers, seasons: base.seasons ?? ['s6'], expires: base.expires, package: base.package ?? item.id, bonusPlayers: 0, bonusFolders: 0, lifetimePlan: hadLifetimePlan, featureAddonOnly: false };
     }
     if (!snapshot) return { review: 'licence-missing' };
     const done = await fromOld(snapshot);
