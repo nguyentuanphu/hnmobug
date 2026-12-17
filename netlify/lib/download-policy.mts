@@ -3,10 +3,13 @@
 // auto-updates. Client manifest/signature keys ('client-manifest', 'client-signature') are NEVER blocked.
 import { purge } from './cdn.mts';
 import type { Store } from './hub.mts';
+import { effectiveMacosTag, hasCurrentMacos, normalizeLatest } from './latest-state.mts';
 import { mutate } from './ledger.mts';
+import type { LatestRelease } from './updates.mts';
 
 export const DOWNLOAD_POLICY_KEY = 'config/download-policy';
 export const DOWNLOAD_POLICY_TAG = 'download-policy';
+export const MACOS_COMING_SOON_MESSAGE = 'macOS version coming soon';
 
 export interface DownloadPolicy {
   /** Desktop game client binary archive (HNMO-client.zip, ?os=client). Never blocks client-manifest or client-signature. */
@@ -104,6 +107,53 @@ export function isDownloadAllowed(policy: DownloadPolicy, rawOs: string): boolea
     return policy.linux;
   }
   return policy.windows;
+}
+
+/** Reads `config/latest` with fail-open handling on Blobs errors (`null` on outage). */
+export async function readLatestSafe(store: Store): Promise<{ latest: LatestRelease | null; degraded: boolean }> {
+  try {
+    const raw = await store.get('config/latest', { type: 'json' });
+    return { latest: normalizeLatest(raw), degraded: false };
+  } catch {
+    return { latest: null, degraded: true };
+  }
+}
+
+export interface DownloadStatusSummary {
+  client: boolean;
+  server: boolean;
+  windows: boolean;
+  macos: boolean;
+  macosComingSoon: boolean;
+  macosMessage: string | null;
+  macosTag: string | null;
+  latestTag: string | null;
+  linux: boolean;
+  autoUpdates: boolean;
+  updatedAt: string | null;
+}
+
+/** Computes effective public download availability combining `config/download-policy` and `config/latest` macOS readiness. */
+export function resolveDownloadStatus(
+  policy: DownloadPolicy,
+  latest: LatestRelease | null,
+): DownloadStatusSummary {
+  const latestTag = latest?.tag || null;
+  const macosTag = effectiveMacosTag(latest);
+  const macosComingSoon = Boolean(latestTag && !hasCurrentMacos(latest));
+  return {
+    client: policy.client,
+    server: policy.server,
+    windows: policy.server && policy.windows,
+    macos: policy.server && policy.macos && !macosComingSoon,
+    macosComingSoon,
+    macosMessage: macosComingSoon ? MACOS_COMING_SOON_MESSAGE : null,
+    macosTag,
+    latestTag,
+    linux: policy.server && policy.linux,
+    autoUpdates: policy.autoUpdates,
+    updatedAt: policy.updatedAt,
+  };
 }
 
 /** Purges the CDN cache tag for public download status/policy. */

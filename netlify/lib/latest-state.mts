@@ -19,6 +19,24 @@ export const compareTags = (a: string, b: string): number => {
 };
 const higher = (a: string, b: string): string => (!a ? b : !b ? a : compareTags(a, b) >= 0 ? a : b);
 
+/**
+ * Returns the newest release tag with macOS assets (`''` means explicitly none; `undefined` on legacy pre-feature
+ * records falls back to `latest.tag`).
+ */
+export function effectiveMacosTag(latest: Pick<LatestRelease, 'tag' | 'macosTag'> | null | undefined): string | null {
+  if (!latest?.tag) return null;
+  if (latest.macosTag === '') return null;
+  if (typeof latest.macosTag === 'string' && TAG.test(latest.macosTag)) return latest.macosTag;
+  return latest.tag;
+}
+
+/** True when the currently advertised `latest.tag` itself includes verified macOS assets. */
+export function hasCurrentMacos(latest: Pick<LatestRelease, 'tag' | 'macosTag'> | null | undefined): boolean {
+  if (!latest?.tag) return false;
+  const mac = effectiveMacosTag(latest);
+  return mac !== null && mac === latest.tag;
+}
+
 /** Reads a stored record in any of its formats (the first one had only tag, url, notes, published). */
 export function normalizeLatest(raw: unknown): LatestRelease | null {
   const r = raw as Partial<LatestRelease> | null;
@@ -34,6 +52,8 @@ export function normalizeLatest(raw: unknown): LatestRelease | null {
     revision: Number.isInteger(r.revision) && (r.revision as number) >= 0 ? (r.revision as number) : 0,
     ...(r.frozen === true ? { frozen: true } : {}),
     ...(typeof r.manifestSha256 === 'string' && /^[0-9a-f]{64}$/i.test(r.manifestSha256) ? { manifestSha256: r.manifestSha256 } : {}),
+    ...(typeof r.macosTag === 'string' && (r.macosTag === '' || TAG.test(r.macosTag)) ? { macosTag: r.macosTag } : {}),
+    ...(typeof r.macosPublished === 'string' && r.macosPublished ? { macosPublished: r.macosPublished } : {}),
   };
 }
 
@@ -49,6 +69,8 @@ export interface NextLatest {
   published: string;
   frozen?: boolean;
   manifestSha256?: string;
+  macosTag?: string;
+  macosPublished?: string;
 }
 
 export type LatestOutcome<R> = { busy: true } | { busy: false; result: R; committed: LatestRelease | null };
@@ -73,6 +95,8 @@ export async function updateLatest<R>(store: Store, decide: (current: LatestRele
       revision: (current?.revision ?? 0) + 1,
       ...(next.frozen ? { frozen: true } : {}),
       ...(next.manifestSha256 ? { manifestSha256: next.manifestSha256 } : {}),
+      ...(next.macosTag !== undefined ? { macosTag: next.macosTag } : {}),
+      ...(next.macosPublished ? { macosPublished: next.macosPublished } : {}),
     };
     const written = await store.setJSON(LATEST_KEY, record, read ? { onlyIfMatch: read.etag } : { onlyIfNew: true });
     if (written.modified) return { busy: false, result, committed: record };

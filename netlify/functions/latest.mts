@@ -6,7 +6,14 @@
 // per visitor.
 import { CDN_HEADERS } from '../lib/cdn.mts';
 import { sydneyDay } from '../lib/day.mts';
-import { DOWNLOAD_POLICY_TAG, isDownloadAllowed, readDownloadPolicySafe } from '../lib/download-policy.mts';
+import {
+  DOWNLOAD_POLICY_TAG,
+  MACOS_COMING_SOON_MESSAGE,
+  isDownloadAllowed,
+  readDownloadPolicySafe,
+  readLatestSafe,
+  resolveDownloadStatus,
+} from '../lib/download-policy.mts';
 import { hub, json } from '../lib/hub.mts';
 import { recordDownloadSource } from '../lib/source.mts';
 import { releaseStorage, updatesUrl, type LatestRelease } from '../lib/updates.mts';
@@ -50,7 +57,9 @@ const LEGACY: Record<string, string> = {
   'HNMO-linux-x64.deb': 'HNMO-linux.deb',
 };
 
-const unavailable = (head: boolean, client: boolean, paused = false) => new Response(head ? null : client
+const unavailable = (head: boolean, client: boolean, paused = false, macosComingSoon = false) => new Response(head ? null : macosComingSoon
+  ? `Phiên bản macOS sẽ sớm ra mắt. Vui lòng thử lại sau.\n${MACOS_COMING_SOON_MESSAGE}. Please try again later.`
+  : client
   ? (paused
     ? 'Bản game cho máy tính (Windows) tạm thời đang tạm dừng tải xuống. Vui lòng thử lại sau hoặc chơi ngay trên trình duyệt ở trang web của server.\nThe desktop game client download is temporarily unavailable. Please try again later or play in the browser on your server\'s website.'
     : 'Bản game cho máy tính (Windows) sẽ có từ phiên bản HNMO tiếp theo. Hiện bạn có thể chơi ngay trên trình duyệt ở trang web của server.\nThe desktop game client (Windows) comes with the next HNMO release. Meanwhile, play in the browser on your server\'s website.')
@@ -85,19 +94,28 @@ export default async (req: Request) => {
   const status = url.pathname === '/api/download-status';
   if (req.method !== 'GET' && !((download || status) && req.method === 'HEAD')) return json({ error: 'GET only' }, 405);
   const store = hub();
-  const { policy, degraded } = await readDownloadPolicySafe(store);
+  const [{ policy, degraded: policyDegraded }, latestSafe] = await Promise.all([
+    readDownloadPolicySafe(store),
+    status ? readLatestSafe(store) : Promise.resolve({ latest: null as LatestRelease | null, degraded: false }),
+  ]);
+  const latest = status ? latestSafe.latest : ((await store.get('config/latest', { type: 'json' })) as LatestRelease | null);
+  const degraded = policyDegraded || latestSafe.degraded;
+  const statusView = resolveDownloadStatus(policy, latest);
+
   if (status) {
     return json({
-      client: policy.client,
-      server: policy.server,
-      windows: policy.server && policy.windows,
-      macos: policy.server && policy.macos,
-      linux: policy.server && policy.linux,
-      autoUpdates: policy.autoUpdates,
-      updatedAt: policy.updatedAt,
+      client: statusView.client,
+      server: statusView.server,
+      windows: statusView.windows,
+      macos: statusView.macos,
+      macosComingSoon: statusView.macosComingSoon,
+      ...(statusView.macosMessage ? { macosMessage: statusView.macosMessage } : {}),
+      macosTag: statusView.macosTag,
+      linux: statusView.linux,
+      autoUpdates: statusView.autoUpdates,
+      updatedAt: statusView.updatedAt,
     }, 200, degraded ? { 'Cache-Control': 'no-store' } : CDN_HEADERS(DOWNLOAD_POLICY_TAG));
   }
-  const latest = (await store.get('config/latest', { type: 'json' })) as LatestRelease | null;
   const base = updatesUrl();
   if (download) {
     const rawFrom = req.method === 'GET' ? url.searchParams.get('from') : null;
@@ -110,8 +128,12 @@ export default async (req: Request) => {
     }
     const os = (url.searchParams.get('os') || '').toLowerCase();
     const client = Object.hasOwn(CLIENT_FILES, os);
+    const isMacRequest = os === 'macos' || os === 'mac';
     if (!isDownloadAllowed(policy, os)) {
-      return unavailable(req.method === 'HEAD', os === 'client', true);
+      return unavailable(req.method === 'HEAD', os === 'client', true, isMacRequest && statusView.macosComingSoon);
+    }
+    if (isMacRequest && statusView.macosComingSoon) {
+      return unavailable(req.method === 'HEAD', false, true, true);
     }
     if (latest?.tag && releaseStorage()) {
       let file = client ? CLIENT_FILES[os] : (Object.hasOwn(ARCHIVES, os) ? ARCHIVES[os] : 'HNMO-windows-x64.zip');
@@ -134,8 +156,42 @@ export default async (req: Request) => {
     }
     return unavailable(req.method === 'HEAD', client);
   }
-  const latestHeaders = degraded ? { 'Cache-Control': 'no-store' } : CDN_HEADERS('latest');
+  const qTarget = (url.searchParams.get('target') || url.searchParams.get('os') || '').trim().toLowerCase();
+  const isMacQuery = qTarget === 'macos' || qTarget === 'mac';
+  const latestHeaders = (degraded || isMacQuery) ? { 'Cache-Control': 'no-store' } : CDN_HEADERS('latest');
   if (!latest || !latest.tag) return json({ error: 'none' }, 404, latestHeaders);
+
+  if (isMacQuery) {
+    const macTag = statusView.macosTag;
+    if (!macTag) {
+      return json({
+        error: 'none',
+        macos_available: false,
+        macos_coming_soon: statusView.macosComingSoon,
+        macos_message: statusView.macosMessage ?? '',
+      }, 404, latestHeaders);
+    }
+    const macRelease = base ? `${base}/releases/${encodeURIComponent(macTag)}` : '';
+    const sameTag = macTag === latest.tag;
+    return json({
+      tag_name: macTag,
+      published_at: sameTag ? latest.published : (latest.macosPublished ?? ''),
+      body: sameTag ? latest.notes : '',
+      html_url: (policy.server && policy.macos)
+        ? (sameTag && latest.url ? latest.url : (macRelease ? `${macRelease}/HNMO-macos.zip` : ''))
+        : '',
+      client_url: policy.client ? `${url.origin}/download?os=client` : '',
+      client_manifest_url: `${url.origin}/download?os=client-manifest`,
+      client_signature_url: `${url.origin}/download?os=client-signature`,
+      manifest_url: '',
+      files_url: '',
+      macos_tag_name: macTag,
+      macos_available: statusView.macos,
+      macos_coming_soon: statusView.macosComingSoon,
+      macos_message: statusView.macosMessage ?? '',
+    }, 200, latestHeaders);
+  }
+
   const release = base ? `${base}/releases/${encodeURIComponent(latest.tag)}` : '';
   // Public manifest_url and files_url are intentionally blank: file updates are gated through
   // POST /api/update-check -> GET /api/update-file with a valid licence + machine + token.
@@ -151,6 +207,10 @@ export default async (req: Request) => {
     client_signature_url: `${url.origin}/download?os=client-signature`,
     manifest_url: '',
     files_url: '',
+    macos_tag_name: statusView.macosTag ?? '',
+    macos_available: statusView.macos,
+    macos_coming_soon: statusView.macosComingSoon,
+    macos_message: statusView.macosMessage ?? '',
   }, 200, latestHeaders);
 };
 

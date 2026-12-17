@@ -56,6 +56,10 @@ export interface LatestRelease {
   revision?: number;
   frozen?: boolean;
   manifestSha256?: string;
+  /** Newest published release tag verified to include macOS assets (empty string when none exists yet). */
+  macosTag?: string;
+  /** Publish timestamp of `macosTag` when it differs from `tag`. */
+  macosPublished?: string;
 }
 
 // The offered package's build metadata (manifest.json "buildMetadata", written by HNMO's build-metadata.py): which
@@ -206,6 +210,8 @@ export async function resolveManifest(store: ReturnType<typeof hub>, tag: string
         return fromCache(freshOs, freshOs.files ?? []);
       }
     }
+    // Never fall back to portable/Windows/Linux manifest.json when a macOS manifest is missing.
+    if (cleanTarget === 'macos') return null;
   }
 
   const cached = (await store.get(`releases/${tag}/manifest`, { type: 'json' })) as StoredManifest | null;

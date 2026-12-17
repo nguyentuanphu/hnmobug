@@ -159,5 +159,13 @@ test('the console page script parses and keeps valid regex escapes and feature U
     const toggleCall = apiCalls.find((c) => c.action === 'download-policy' && c.body !== undefined);
     assert.ok(toggleCall);
     assert.deepEqual(toggleCall.body, { client: false });
+
+    // Exercise macOS-coming-soon rendering in Downloads view.
+    vm.runInContext(
+      `state.downloadPolicy = { client: true, server: true, windows: true, macos: true, linux: true, autoUpdates: true, macosComingSoon: true, macosMessage: 'macOS version coming soon', latestTag: '1.0.8', macosTag: '1.0.7', updatedAt: null };`,
+      ctx,
+    );
+    const macPendingView = vm.runInContext(`VIEWS.downloads()`, ctx) as FakeEl;
+    assert.match(macPendingView.textTree(), /macOS version coming soon/);
   });
 });

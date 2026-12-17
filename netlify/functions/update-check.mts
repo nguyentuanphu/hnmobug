@@ -5,6 +5,7 @@
 import { activeMachineLicenceFeatures, buildSignedFeaturePolicy, verifiedLegacyMachine } from '../lib/features.mts';
 import { readDownloadPolicySafe } from '../lib/download-policy.mts';
 import { checkLicence } from '../lib/license.mts';
+import { effectiveMacosTag } from '../lib/latest-state.mts';
 import { readLimits } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { sydneyDay } from '../lib/day.mts';
@@ -81,7 +82,7 @@ export default async (req: Request, context: { ip?: string }) => {
   }
 
   const store = hub();
-  const now = new Date();
+  const now = new Date(Date.now());
   const today = sydneyDay(now);
   if (!(await countOnce(store, `limits/${today}/update-check/ip-${ipHash(clientIp(req, context))}`, 120))) {
     return json({ error: 'limit' }, 429);
@@ -136,7 +137,22 @@ export default async (req: Request, context: { ip?: string }) => {
     return json({ error: 'none', limits, featurePolicy }, 404);
   }
 
-  const manifest = await resolveManifest(store, latest.tag, latest.manifestSha256, target);
+  let offerTag = latest.tag;
+  let offerNotes = latest.notes;
+  let pinnedManifestSha: string | null | undefined = latest.manifestSha256;
+  if (target === 'macos') {
+    const macTag = effectiveMacosTag(latest);
+    if (!macTag) {
+      return json({ error: 'none', limits, featurePolicy }, 404);
+    }
+    offerTag = macTag;
+    if (macTag !== latest.tag) {
+      offerNotes = '';
+      pinnedManifestSha = null;
+    }
+  }
+
+  const manifest = await resolveManifest(store, offerTag, pinnedManifestSha, target);
   if (!manifest) {
     return json({ error: 'manifest_unavailable', limits, featurePolicy }, 404);
   }
@@ -148,13 +164,13 @@ export default async (req: Request, context: { ip?: string }) => {
     legacyMachineId: legacyMachineId ?? null,
     buildStamp,
     ...(target ? { target } : {}),
-    version: latest.tag,
+    version: offerTag,
     exp: now.getTime() + 15 * 60_000,
   });
 
   return json({
-    manifestVersion: latest.tag,
-    notes: latest.notes,
+    manifestVersion: offerTag,
+    notes: offerNotes,
     files: manifest.files.map((f) => ({
       path: f.path,
       sha256: f.sha256,

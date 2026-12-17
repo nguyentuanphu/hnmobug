@@ -5,8 +5,10 @@ import { sign as signConsoleSession } from '../netlify/lib/auth.mts';
 import { CDN_HEADERS, usePurgerForTests } from '../netlify/lib/cdn.mts';
 import { DOWNLOAD_POLICY_KEY, readDownloadPolicySafe } from '../netlify/lib/download-policy.mts';
 import { verifySignedFeaturePolicy, type SignedFeaturePolicy } from '../netlify/lib/features.mts';
-import { licenceKeys, useStoreForTests } from '../netlify/lib/hub.mts';
+import { licenceKeys, useStoreForTests, verifyUpdateToken } from '../netlify/lib/hub.mts';
 import { makeLicenceKey, privatePem, signLicence } from '../netlify/lib/keys.mts';
+import { MACOS_COMING_SOON_MESSAGE } from '../netlify/lib/download-policy.mts';
+import { resolveManifest } from '../netlify/lib/updates.mts';
 import { saveLimits } from '../netlify/lib/limits.mts';
 import consoleFn from '../netlify/functions/console.mts';
 import latestFn from '../netlify/functions/latest.mts';
@@ -15,6 +17,7 @@ import releaseKeyFn from '../netlify/functions/release-key.mts';
 import updateCheckFn from '../netlify/functions/update-check.mts';
 import { handleUpdateFile } from '../netlify/functions/update-file.mts';
 import { memoryStore } from './memory-store.mts';
+import { BASE as REL_BASE, manifestOf, NOW as REL_NOW, send as sendPublish, setup as setupReleaseFixture, signed as signedPublish } from './release-fixtures.mts';
 
 process.env.SESSION_SECRET ??= 's'.repeat(40);
 process.env.LICENCE_KEY_SECRET ??= 'k'.repeat(40);
@@ -418,4 +421,205 @@ test('Fail OPEN: Blobs read error on config/download-policy still allows /downlo
     CTX,
   );
   assert.equal(fileRes.status, 302);
+});
+
+test('macOS release decoupling: 1.0.8 without macOS serves 1.0.7 to macOS, blocks /download?os=macos with "macOS version coming soon", and re-enables once 1.0.8 macOS publishes', async (t) => {
+  const s = setupReleaseFixture(t);
+  const licKey = makeLicenceKey();
+  await s.store.setJSON('keys/licence', licKey);
+  await s.store.setJSON('keys/release', {
+    publicPem: licKey.publicPem,
+    iv: 'aQ==',
+    tag: 'dA==',
+    data: 'ZA==',
+    made: '2026-12-17T00:00:00Z',
+  });
+  const owner = await ownerCookie(s.store);
+
+  // Publish 1.0.7 with complete Windows/Linux/macOS assets and per-OS manifests.
+  const man7 = manifestOf('1.0.7');
+  const man7Body = JSON.stringify(man7);
+  s.release('1.0.7');
+  for (const target of ['win-x64', 'linux-x64', 'linux-arm64', 'macos']) {
+    s.objects.set(`${REL_BASE}/releases/1.0.7/manifest-${target}.json`, {
+      length: man7Body.length,
+      body: man7Body,
+    });
+  }
+  assert.equal((await sendPublish(signedPublish('1.0.7', REL_NOW))).status, 200);
+
+  // Prepare 1.0.8 WITHOUT HNMO-macos.zip or manifest-macos.json.
+  const man8 = manifestOf('1.0.8');
+  const man8Body = JSON.stringify(man8);
+  s.release('1.0.8', { omit: ['HNMO-macos.zip'] });
+  for (const target of ['win-x64', 'linux-x64', 'linux-arm64']) {
+    s.objects.set(`${REL_BASE}/releases/1.0.8/manifest-${target}.json`, {
+      length: man8Body.length,
+      body: man8Body,
+    });
+  }
+  assert.equal((await sendPublish(signedPublish('1.0.8', REL_NOW + 1))).status, 200);
+
+  // 1. resolveManifest(1.0.8, 'macos') must NEVER fall back to 1.0.8 portable manifest.json.
+  await s.store.setJSON('releases/1.0.8/manifest', man8);
+  await s.store.setJSON('releases/1.0.8/manifest-win-x64', man8);
+  assert.equal(await resolveManifest(s.store, '1.0.8', null, 'macos'), null);
+  assert.equal((await resolveManifest(s.store, '1.0.8', null, 'win-x64'))?.files.length, 3);
+
+  // 2. POST /api/update-check offers '1.0.8' to win-x64 and '1.0.7' (with matching token) to macos.
+  const winUp = await updateCheckFn(
+    new Request('https://hub.example/api/update-check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ machineId: MACHINE, buildStamp: 'HNMO-win', target: 'win-x64' }),
+    }),
+    CTX,
+  );
+  assert.equal(winUp.status, 200);
+  const winBody = (await winUp.json()) as { manifestVersion: string; token: string };
+  assert.equal(winBody.manifestVersion, '1.0.8');
+  assert.equal((verifyUpdateToken(winBody.token) as { version: string } | null)?.version, '1.0.8');
+
+  const macUp = await updateCheckFn(
+    new Request('https://hub.example/api/update-check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ machineId: MACHINE, buildStamp: 'HNMO-mac', target: 'macos' }),
+    }),
+    CTX,
+  );
+  assert.equal(macUp.status, 200);
+  const macBody = (await macUp.json()) as { manifestVersion: string; token: string };
+  assert.equal(macBody.manifestVersion, '1.0.7');
+  assert.equal((verifyUpdateToken(macBody.token) as { version: string } | null)?.version, '1.0.7');
+
+  // 3. /api/download-status, console API, and /download?os=macos|mac report OFF + "macOS version coming soon".
+  const stRes = await latestFn(new Request('https://hub.example/api/download-status'));
+  assert.equal(stRes.status, 200);
+  const stJson = (await stRes.json()) as Record<string, unknown>;
+  assert.equal(stJson.windows, true);
+  assert.equal(stJson.linux, true);
+  assert.equal(stJson.macos, false);
+  assert.equal(stJson.macosComingSoon, true);
+  assert.equal(stJson.macosMessage, MACOS_COMING_SOON_MESSAGE);
+  assert.equal(stJson.macosTag, '1.0.7');
+
+  const dpConsole = (await (await getConsole('download-policy', { Cookie: owner })).json()) as Record<string, unknown>;
+  assert.equal(dpConsole.macosComingSoon, true);
+  assert.equal(dpConsole.macosMessage, MACOS_COMING_SOON_MESSAGE);
+  assert.equal(dpConsole.macosTag, '1.0.7');
+  assert.equal(dpConsole.latestTag, '1.0.8');
+
+  for (const macOs of ['macos', 'mac']) {
+    const dlMac = await latestFn(new Request(`https://hub.example/download?os=${macOs}`));
+    assert.equal(dlMac.status, 503);
+    assert.equal(dlMac.headers.get('cache-control'), 'no-store');
+    assert.match(await dlMac.text(), /macOS version coming soon/);
+  }
+  assert.equal((await latestFn(new Request('https://hub.example/download?os=windows'))).status, 302);
+
+  // 4. GET /api/latest?target=macos and ?os=macos return 1.0.7 (no-store), while default /api/latest returns 1.0.8.
+  const defLatest = await latestFn(new Request('https://hub.example/api/latest'));
+  assert.equal(defLatest.status, 200);
+  const defLatestJson = (await defLatest.json()) as Record<string, unknown>;
+  assert.equal(defLatestJson.tag_name, '1.0.8');
+  assert.equal(defLatestJson.macos_tag_name, '1.0.7');
+  assert.equal(defLatestJson.macos_available, false);
+  assert.equal(defLatestJson.macos_coming_soon, true);
+  assert.equal(defLatestJson.macos_message, MACOS_COMING_SOON_MESSAGE);
+
+  for (const qp of ['target=macos', 'os=macos']) {
+    const macLatest = await latestFn(new Request(`https://hub.example/api/latest?${qp}`));
+    assert.equal(macLatest.status, 200);
+    assert.equal(macLatest.headers.get('cache-control'), 'no-store');
+    const macLatestJson = (await macLatest.json()) as Record<string, unknown>;
+    assert.equal(macLatestJson.tag_name, '1.0.7');
+    assert.equal(macLatestJson.macos_tag_name, '1.0.7');
+    assert.equal(macLatestJson.macos_available, false);
+    assert.equal(macLatestJson.macos_coming_soon, true);
+    assert.equal(macLatestJson.macos_message, MACOS_COMING_SOON_MESSAGE);
+    assert.equal(macLatestJson.html_url, `${REL_BASE}/releases/1.0.7/HNMO-macos.zip`);
+  }
+
+  // 5. Upload 1.0.8 macOS assets later and re-publish 1.0.8 -> flips macosTag=1.0.8 & re-enables macOS everywhere!
+  s.objects.set(`${REL_BASE}/releases/1.0.8/HNMO-macos.zip`, { length: 4096 });
+  s.objects.set(`${REL_BASE}/releases/1.0.8/manifest-macos.json`, { length: man8Body.length, body: man8Body });
+  assert.equal((await sendPublish(signedPublish('1.0.8', REL_NOW + 2))).status, 200);
+
+  const stReady = (await (await latestFn(new Request('https://hub.example/api/download-status'))).json()) as Record<string, unknown>;
+  assert.equal(stReady.macos, true);
+  assert.equal(stReady.macosComingSoon, false);
+  assert.equal(stReady.macosMessage, undefined);
+  assert.equal(stReady.macosTag, '1.0.8');
+
+  const dlReady = await latestFn(new Request('https://hub.example/download?os=macos'));
+  assert.equal(dlReady.status, 302);
+  assert.equal(dlReady.headers.get('location'), `${REL_BASE}/releases/1.0.8/HNMO-macos.zip`);
+
+  const macLatestReady = (await (await latestFn(new Request('https://hub.example/api/latest?target=macos'))).json()) as Record<string, unknown>;
+  assert.equal(macLatestReady.tag_name, '1.0.8');
+  assert.equal(macLatestReady.macos_available, true);
+  assert.equal(macLatestReady.macos_coming_soon, false);
+
+  const macUpReady = (await (await updateCheckFn(
+    new Request('https://hub.example/api/update-check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ machineId: MACHINE, buildStamp: 'HNMO-mac', target: 'macos' }),
+    }),
+    CTX,
+  )).json()) as { manifestVersion: string; token: string };
+  assert.equal(macUpReady.manifestVersion, '1.0.8');
+  assert.equal((verifyUpdateToken(macUpReady.token) as { version: string } | null)?.version, '1.0.8');
+
+  // 5b. Console manual `latest` update without macOS preserves macosTag='1.0.8' and later accepts 1.0.9 macOS.
+  const man9Body = JSON.stringify(manifestOf('1.0.9'));
+  s.release('1.0.9', { omit: ['HNMO-macos.zip'] });
+  for (const target of ['win-x64', 'linux-x64', 'linux-arm64']) {
+    s.objects.set(`${REL_BASE}/releases/1.0.9/manifest-${target}.json`, { length: man9Body.length, body: man9Body });
+  }
+  s.purged.length = 0;
+  const conPending = await postConsole('latest', { tag: '1.0.9', url: '', notes: 'win/linux first' }, { Cookie: owner, 'X-Console': '1' });
+  assert.equal(conPending.status, 200);
+  const conPendingJson = (await conPending.json()) as { latest: { tag: string; macosTag: string } };
+  assert.equal(conPendingJson.latest.tag, '1.0.9');
+  assert.equal(conPendingJson.latest.macosTag, '1.0.8');
+  assert.deepEqual(s.purged, [['latest'], ['download-policy']]);
+
+  s.objects.set(`${REL_BASE}/releases/1.0.9/HNMO-macos.zip`, { length: 4096 });
+  s.objects.set(`${REL_BASE}/releases/1.0.9/manifest-macos.json`, { length: man9Body.length, body: man9Body });
+  s.purged.length = 0;
+  const conReady = await postConsole('latest', { tag: '1.0.9', url: '', notes: 'with macos' }, { Cookie: owner, 'X-Console': '1' });
+  assert.equal(conReady.status, 200);
+  const conReadyJson = (await conReady.json()) as { latest: { tag: string; macosTag: string } };
+  assert.equal(conReadyJson.latest.macosTag, '1.0.9');
+  assert.deepEqual(s.purged, [['latest'], ['download-policy']]);
+
+  // 6. When NO release has ever shipped macOS assets (macosTag === ''), macOS callers get clean 404 (never 1.0.8 portable).
+  await s.store.setJSON('config/latest', {
+    tag: '1.0.8',
+    macosTag: '',
+    url: '',
+    notes: '',
+    published: '2026-12-17T00:00:00Z',
+    highWaterTag: '1.0.8',
+    revision: 9,
+  });
+  const macNoTagUp = await updateCheckFn(
+    new Request('https://hub.example/api/update-check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ machineId: MACHINE, buildStamp: 'HNMO-mac', target: 'macos' }),
+    }),
+    CTX,
+  );
+  assert.equal(macNoTagUp.status, 404);
+  assert.equal(((await macNoTagUp.json()) as { error: string }).error, 'none');
+
+  const macNoTagLatest = await latestFn(new Request('https://hub.example/api/latest?os=macos'));
+  assert.equal(macNoTagLatest.status, 404);
+  const macNoTagJson = (await macNoTagLatest.json()) as Record<string, unknown>;
+  assert.equal(macNoTagJson.macos_available, false);
+  assert.equal(macNoTagJson.macos_coming_soon, true);
+  assert.equal(macNoTagJson.macos_message, MACOS_COMING_SOON_MESSAGE);
 });

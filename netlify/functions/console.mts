@@ -11,11 +11,11 @@ import { clientIp, consoleCredentials, countOnce, hub, ipHash, json, licenceKey,
 import { consolePage, notFoundPage } from '../lib/console-page.mts';
 import { makeReleaseKey, publicReleaseKey, releaseKey, signNotes } from '../lib/release-sign.mts';
 import { purge } from '../lib/cdn.mts';
-import { DOWNLOAD_POLICY_FIELDS, purgeDownloadPolicy, readDownloadPolicySafe, saveDownloadPolicy, type DownloadPolicyPatch } from '../lib/download-policy.mts';
-import { compareTags, purgeLatest, updateLatest } from '../lib/latest-state.mts';
-import { verifyRelease } from '../lib/release-check.mts';
+import { DOWNLOAD_POLICY_FIELDS, purgeDownloadPolicy, readDownloadPolicySafe, readLatestSafe, resolveDownloadStatus, saveDownloadPolicy, type DownloadPolicy, type DownloadPolicyPatch } from '../lib/download-policy.mts';
+import { compareTags, hasCurrentMacos, normalizeLatest, purgeLatest, updateLatest } from '../lib/latest-state.mts';
+import { hasMacosReleaseAssets, verifyRelease } from '../lib/release-check.mts';
 import { publicHvrReleaseKey, purgeHvrLatest, readHvrLatest, resolveHvrSigningKey, updateHvrLatest, verifyHvrRelease, type HvrManifestDoc } from '../lib/hvr-latest.mts';
-import { hvrStorage, releaseStorage } from '../lib/updates.mts';
+import { hvrStorage, releaseStorage, type LatestRelease } from '../lib/updates.mts';
 import { listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
 import { cleanShortCode, type DirectoryEntry } from '../lib/directory.mts';
 import { evaluateHostFeatures, FEATURE_CATALOG, readFeaturePolicy, saveFeaturePolicy } from '../lib/features.mts';
@@ -45,6 +45,24 @@ async function trustedDevice(req: Request, store: Store): Promise<string | null>
 }
 
 const cleanText = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+
+async function consoleDownloadPolicy(
+  store: Store,
+  preloadedPolicy?: DownloadPolicy,
+  preloadedLatest?: LatestRelease | null,
+) {
+  const policy = preloadedPolicy ?? (await readDownloadPolicySafe(store)).policy;
+  const latest = preloadedLatest !== undefined ? preloadedLatest : (await readLatestSafe(store)).latest;
+  const status = resolveDownloadStatus(policy, latest);
+  return {
+    ...policy,
+    macosComingSoon: status.macosComingSoon,
+    macosMessage: status.macosMessage,
+    macosTag: status.macosTag,
+    latestTag: status.latestTag,
+    macosEffective: status.macos,
+  };
+}
 
 export default async (req: Request, context: { ip?: string }) => {
   const url = new URL(req.url);
@@ -173,7 +191,7 @@ self.addEventListener('notificationclick', (event) => {
   // The folder limits, remote feature switch / emergency kill-switch, download policy, and public server directory.
   if (req.method === 'GET' && action === 'limits') return json({ ...(await readLimits(store)), flags: await listLimitFlags(store) });
   if (req.method === 'GET' && action === 'features') return json({ ...(await readFeaturePolicy(store)), catalog: FEATURE_CATALOG });
-  if (req.method === 'GET' && action === 'download-policy') return json((await readDownloadPolicySafe(store)).policy);
+  if (req.method === 'GET' && action === 'download-policy') return json(await consoleDownloadPolicy(store));
   if (req.method === 'GET' && action === 'directory') {
     const entries = (await listJson<DirectoryEntry>(store, 'directory-codes/')).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     return json({ entries });
@@ -283,6 +301,9 @@ self.addEventListener('notificationclick', (event) => {
       };
     }
 
+    const latestRaw = await store.get('config/latest', { type: 'json' });
+    const downloadPolicy = await consoleDownloadPolicy(store, downloadPolicyRes.policy, normalizeLatest(latestRaw));
+
     return json({
       today,
       licenceKey: key ? { publicPem: key.publicPem, made: key.made } : null,
@@ -296,8 +317,8 @@ self.addEventListener('notificationclick', (event) => {
       devices: devices.map((d) => ({ ...d, current: d.id === session.d })),
       pendingBugs: blobs.length,
       issuesUrl: process.env.ISSUES_URL || '',
-      latest: (await store.get('config/latest', { type: 'json' })) ?? null,
-      downloadPolicy: downloadPolicyRes.policy,
+      latest: latestRaw ?? null,
+      downloadPolicy,
       hvrLatest: await readHvrLatest(store),
       hvrReleaseKey: hvrKey ? publicHvrReleaseKey(hvrKey) : null,
       hvrStorageUrl: hvrStorage(),
@@ -331,8 +352,12 @@ self.addEventListener('notificationclick', (event) => {
     }
     if (!hasField) return json({ error: 'download-policy' }, 400);
     const saved = await saveDownloadPolicy(store, patch);
-    const [purgedLatest, purgedPolicy] = await Promise.all([purgeLatest(), purgeDownloadPolicy()]);
-    return json({ ok: true, ...saved, ...(purgedLatest && purgedPolicy ? {} : { warnings: ['cdn-purge-failed'] }) });
+    const [enriched, purgedLatest, purgedPolicy] = await Promise.all([
+      consoleDownloadPolicy(store, saved),
+      purgeLatest(),
+      purgeDownloadPolicy(),
+    ]);
+    return json({ ok: true, ...enriched, ...(purgedLatest && purgedPolicy ? {} : { warnings: ['cdn-purge-failed'] }) });
   }
   if (action === 'features-policy') {
     if (body?.enforceFeatureGates !== undefined && typeof body.enforceFeatureGates !== 'boolean') {
@@ -491,6 +516,10 @@ self.addEventListener('notificationclick', (event) => {
     if (url && !/^https:\/\/[^\s]+$/.test(url)) return json({ error: 'The link starts with https://.' }, 400);
     if (tag && !/^\d+\.\d+\.\d+$/.test(tag)) return json({ error: 'The version is like 1.0.0.' }, 400);
     let manifestSha256: string | undefined;
+    let hasMacos: boolean | undefined;
+    let beforeTag: string | undefined;
+    let prevMacosTag = '';
+    let prevMacosPublished: string | undefined;
     if (tag && releaseStorage()) {
       const verified = await verifyRelease(tag);
       if (!verified.ok) {
@@ -504,17 +533,62 @@ self.addEventListener('notificationclick', (event) => {
         }, 409);
       }
       manifestSha256 = verified.manifestSha256;
+      hasMacos = verified.hasMacos;
+      if (!hasMacos) {
+        const before = (await readLatestSafe(store)).latest;
+        if (before?.macosTag === undefined && before?.tag && before.tag !== tag) {
+          const priorCheck = await hasMacosReleaseAssets(before.tag);
+          if (priorCheck === 'error') {
+            return json({ error: 'Could not reach release storage to verify files.' }, 502);
+          }
+          if (priorCheck === 'present') {
+            beforeTag = before.tag;
+            prevMacosTag = before.tag;
+            prevMacosPublished = before.published;
+          }
+        }
+      }
     }
     const published = new Date().toISOString();
     // Same record and same compare-and-set as the package workflow's publish (lib/latest-state.mts). Going below the
     // highest version ever offered, or unpublishing, freezes the workflow's endpoint until the owner resumes it.
-    const outcome = await updateLatest<{ held: boolean }>(store, (current) => {
+    const outcome = await updateLatest<{ held: boolean; purgePolicy: boolean }>(store, (current) => {
+      const prevComingSoon = Boolean(current?.tag && !hasCurrentMacos(current));
       if (!tag) {
-        if (!current || (!current.tag && current.frozen)) return { result: { held: Boolean(current?.frozen) } };
-        return { next: { tag: '', url: '', notes: '', published, frozen: true }, result: { held: true } };
+        if (!current || (!current.tag && current.frozen)) return { result: { held: Boolean(current?.frozen), purgePolicy: false } };
+        return {
+          next: {
+            tag: '',
+            url: '',
+            notes: '',
+            published,
+            frozen: true,
+            ...(current.macosTag !== undefined ? { macosTag: current.macosTag } : {}),
+            ...(current.macosPublished ? { macosPublished: current.macosPublished } : {}),
+          },
+          result: { held: true, purgePolicy: prevComingSoon },
+        };
       }
       // The download link may stay empty: the release's own HNMO.zip on the update storage is used then.
       const back = Boolean(current?.highWaterTag) && compareTags(tag, current!.highWaterTag!) < 0;
+      let macosTagVal: string | undefined;
+      let macosPublishedVal: string | undefined;
+      if (hasMacos !== undefined) {
+        if (hasMacos) {
+          macosTagVal = tag;
+          macosPublishedVal = current?.macosTag === tag && current.macosPublished ? current.macosPublished : published;
+        } else if (current?.macosTag !== undefined) {
+          macosTagVal = current.macosTag === tag ? '' : current.macosTag;
+          macosPublishedVal = macosTagVal
+            ? (macosTagVal === current.tag ? current.published : current.macosPublished)
+            : undefined;
+        } else if (current?.tag && current.tag === beforeTag) {
+          macosTagVal = prevMacosTag;
+          macosPublishedVal = prevMacosPublished;
+        } else {
+          macosTagVal = '';
+        }
+      }
       return {
         next: {
           tag,
@@ -523,19 +597,34 @@ self.addEventListener('notificationclick', (event) => {
           published,
           ...(manifestSha256 ? { manifestSha256 } : {}),
           ...(back ? { frozen: true } : {}),
+          ...(macosTagVal !== undefined ? { macosTag: macosTagVal } : {}),
+          ...(macosPublishedVal ? { macosPublished: macosPublishedVal } : {}),
         },
-        result: { held: back },
+        result: { held: back, purgePolicy: hasMacos === false || prevComingSoon },
       };
     });
     if (outcome.busy) return json({ error: 'The release record changed at the same moment. Try again.' }, 503);
-    const purged = await purgeLatest();
+    const purgedLatest = await purgeLatest();
+    const purgedPolicy = outcome.result.purgePolicy ? await purgeDownloadPolicy() : true;
+    const purged = purgedLatest && purgedPolicy;
     return json({ ok: true, latest: outcome.committed?.tag ? outcome.committed : null, held: outcome.result.held, ...(purged ? {} : { warnings: ['cdn-purge-failed'] }) });
   }
 
   // Lets the package workflow publish again after the owner went back or unpublished by hand (the record keeps its version).
   if (action === 'latest-resume') {
     const outcome = await updateLatest(store, (current) => current?.frozen
-      ? { next: { tag: current.tag, url: current.url, notes: current.notes, published: current.published, ...(current.manifestSha256 ? { manifestSha256: current.manifestSha256 } : {}) }, result: true }
+      ? {
+          next: {
+            tag: current.tag,
+            url: current.url,
+            notes: current.notes,
+            published: current.published,
+            ...(current.manifestSha256 ? { manifestSha256: current.manifestSha256 } : {}),
+            ...(current.macosTag !== undefined ? { macosTag: current.macosTag } : {}),
+            ...(current.macosPublished ? { macosPublished: current.macosPublished } : {}),
+          },
+          result: true,
+        }
       : { result: false });
     if (outcome.busy) return json({ error: 'The release record changed at the same moment. Try again.' }, 503);
     const purged = outcome.result ? await purgeLatest() : true;
