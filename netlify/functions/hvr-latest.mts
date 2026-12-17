@@ -2,7 +2,7 @@
 // for auto-updates and redirects package downloads to the dedicated HVR Cloudflare R2 bucket (`hnmo-hvr`, HVR_UPDATES_URL).
 import { CDN_HEADERS } from '../lib/cdn.mts';
 import { hub, json } from '../lib/hub.mts';
-import { HVR_ASSETS, readHvrLatest, resolveHvrSigningKey } from '../lib/hvr-latest.mts';
+import { HVR_ASSETS, readHvrLatest, resolveHvrKeyForId } from '../lib/hvr-latest.mts';
 import { hvrStorage } from '../lib/updates.mts';
 
 const DOWNLOAD_FILES: Record<string, string> = {
@@ -58,7 +58,12 @@ export default async (req: Request) => {
   }
 
   if (!latest?.tag) return json({ error: 'none' }, 404, CDN_HEADERS('hvr-latest'));
-  const hvrKey = await resolveHvrSigningKey(store);
+  const { active, matched } = await resolveHvrKeyForId(store, latest.keyId);
+  if (latest.keyId && !matched) {
+    // Key rotation safety: never pair a stored release key_id with a different rotated public_pem.
+    return json({ error: 'key-mismatch' }, 503, { 'Cache-Control': 'no-store' });
+  }
+  const key = matched ?? (active ? { keyId: active.keyId, publicPem: active.publicPem } : null);
   const releaseBase = base ? `${base}/hvr/releases/${encodeURIComponent(latest.tag)}` : '';
 
   return json(
@@ -69,8 +74,8 @@ export default async (req: Request) => {
       commit: latest.commit ?? null,
       notes: latest.notes,
       notes_vi: latest.notesVi ?? '',
-      key_id: latest.keyId ?? hvrKey?.keyId ?? null,
-      public_pem: hvrKey?.publicPem ?? null,
+      key_id: key?.keyId ?? null,
+      public_pem: key?.publicPem ?? null,
       manifest_sha256: latest.manifestSha256 ?? null,
       manifest_url: releaseBase ? `${releaseBase}/hvr-manifest.json` : '',
       signature_url: releaseBase ? `${releaseBase}/hvr-manifest.json.sig` : '',

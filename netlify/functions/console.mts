@@ -11,6 +11,7 @@ import { clientIp, consoleCredentials, countOnce, hub, ipHash, json, licenceKey,
 import { consolePage, notFoundPage } from '../lib/console-page.mts';
 import { makeReleaseKey, publicReleaseKey, releaseKey, signNotes } from '../lib/release-sign.mts';
 import { purge } from '../lib/cdn.mts';
+import { DOWNLOAD_POLICY_FIELDS, purgeDownloadPolicy, readDownloadPolicySafe, saveDownloadPolicy, type DownloadPolicyPatch } from '../lib/download-policy.mts';
 import { compareTags, purgeLatest, updateLatest } from '../lib/latest-state.mts';
 import { verifyRelease } from '../lib/release-check.mts';
 import { publicHvrReleaseKey, purgeHvrLatest, readHvrLatest, resolveHvrSigningKey, updateHvrLatest, verifyHvrRelease, type HvrManifestDoc } from '../lib/hvr-latest.mts';
@@ -169,9 +170,10 @@ self.addEventListener('notificationclick', (event) => {
     return new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json', 'Set-Cookie': cookie('hnmo_session', '', base, 0) } });
   }
 
-  // The folder limits, remote feature switch / emergency kill-switch, and public server directory.
+  // The folder limits, remote feature switch / emergency kill-switch, download policy, and public server directory.
   if (req.method === 'GET' && action === 'limits') return json({ ...(await readLimits(store)), flags: await listLimitFlags(store) });
   if (req.method === 'GET' && action === 'features') return json({ ...(await readFeaturePolicy(store)), catalog: FEATURE_CATALOG });
+  if (req.method === 'GET' && action === 'download-policy') return json((await readDownloadPolicySafe(store)).policy);
   if (req.method === 'GET' && action === 'directory') {
     const entries = (await listJson<DirectoryEntry>(store, 'directory-codes/')).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     return json({ entries });
@@ -223,7 +225,7 @@ self.addEventListener('notificationclick', (event) => {
       : {};
     const key = await licenceKey(store);
     const [relKey, releaseSigns, hvrKey] = await Promise.all([releaseKey(store), signNotes(store, 20), resolveHvrSigningKey(store)]);
-    const [hosts, requests, licences, devices, setups, seen, marks, clones, featurePolicy] = await Promise.all([
+    const [hosts, requests, licences, devices, setups, seen, marks, clones, featurePolicy, downloadPolicyRes] = await Promise.all([
       listJson<HostRecord>(store, 'hosts/'),
       listJson<RequestRecord>(store, 'requests/'),
       listJson<LicenceRecord>(store, 'licences/'),
@@ -233,6 +235,7 @@ self.addEventListener('notificationclick', (event) => {
       listJson<MachineMark>(store, 'marks/'),
       listJson<CloneRecord>(store, 'clones/'),
       readFeaturePolicy(store),
+      readDownloadPolicySafe(store),
     ]);
     const today = sydneyDay();
     const markOf = (machine: string) => marks.find((m) => m.machine === machine);
@@ -294,6 +297,7 @@ self.addEventListener('notificationclick', (event) => {
       pendingBugs: blobs.length,
       issuesUrl: process.env.ISSUES_URL || '',
       latest: (await store.get('config/latest', { type: 'json' })) ?? null,
+      downloadPolicy: downloadPolicyRes.policy,
       hvrLatest: await readHvrLatest(store),
       hvrReleaseKey: hvrKey ? publicHvrReleaseKey(hvrKey) : null,
       hvrStorageUrl: hvrStorage(),
@@ -315,6 +319,20 @@ self.addEventListener('notificationclick', (event) => {
   if (action === 'limits-enforce') {
     if (typeof body?.enforce !== 'boolean') return json({ error: 'enforce' }, 400);
     return json({ ok: true, ...(await saveLimits(store, body.enforce)) });
+  }
+  if (action === 'download-policy') {
+    const patch: DownloadPolicyPatch = {};
+    let hasField = false;
+    for (const field of DOWNLOAD_POLICY_FIELDS) {
+      if (body?.[field] === undefined) continue;
+      if (typeof body[field] !== 'boolean') return json({ error: field }, 400);
+      patch[field] = body[field] as boolean;
+      hasField = true;
+    }
+    if (!hasField) return json({ error: 'download-policy' }, 400);
+    const saved = await saveDownloadPolicy(store, patch);
+    const [purgedLatest, purgedPolicy] = await Promise.all([purgeLatest(), purgeDownloadPolicy()]);
+    return json({ ok: true, ...saved, ...(purgedLatest && purgedPolicy ? {} : { warnings: ['cdn-purge-failed'] }) });
   }
   if (action === 'features-policy') {
     if (body?.enforceFeatureGates !== undefined && typeof body.enforceFeatureGates !== 'boolean') {

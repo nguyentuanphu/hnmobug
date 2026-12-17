@@ -4,7 +4,7 @@ import { createHash, createHmac, generateKeyPairSync, sign as edSign, verify } f
 import { sign as signSession } from '../netlify/lib/auth.mts';
 import { usePurgerForTests } from '../netlify/lib/cdn.mts';
 import { useStoreForTests } from '../netlify/lib/hub.mts';
-import { HVR_ASSETS, HVR_SIGN_DOMAIN, readHvrLatest } from '../netlify/lib/hvr-latest.mts';
+import { HVR_ASSETS, HVR_SIGN_DOMAIN, readHvrLatest, verifyHvrRelease } from '../netlify/lib/hvr-latest.mts';
 import { hvrPublishSignature } from '../netlify/lib/hvr-publish.mts';
 import { hvrSignMessage, hvrSignRequestSignature } from '../netlify/lib/hvr-release-sign.mts';
 import { keyIdOf, makeLicenceKey } from '../netlify/lib/keys.mts';
@@ -659,4 +659,107 @@ test('POST /api/hvr/release-sign enforces replay protection, lockout (429), 503 
     signature: hvrSignRequestSignature(HVR_HMAC_KEY, '0.2.8', 'hvr-manifest', sha256Hex(goodInput), String(NOW + 30)),
   }, spamIp);
   assert.equal(locked.status, 429);
+});
+
+test('HVR key rotation: stored release key_id always matches public_pem via HUB_HVR_SIGNING_KEY_MAP or fails cleanly 503', async (t) => {
+  const s = setupHvr(t);
+  const key1 = s.hvrPair;
+  const key2 = makeEdPemPair();
+
+  // Sign and publish 0.2.0 under key1.
+  await seedSignedHvrRelease(s, '0.2.0');
+  const pubRes = await hvrPublishFn(
+    new Request('https://hub.example/api/hvr/publish', {
+      method: 'POST',
+      body: JSON.stringify({
+        tag: '0.2.0',
+        timestamp: NOW + 1,
+        signature: hvrPublishSignature(HVR_HMAC_KEY, '0.2.0', String(NOW + 1)),
+      }),
+    }),
+    CTX,
+  );
+  assert.equal(pubRes.status, 200);
+
+  // Rotate active HUB_HVR_SIGNING_PRIVATE_KEY_PEM from key1 -> key2 WITHOUT adding key1 to HUB_HVR_SIGNING_KEY_MAP.
+  process.env.HUB_HVR_SIGNING_PRIVATE_KEY_PEM = key2.privatePem;
+  delete process.env.HUB_HVR_SIGNING_KEY_MAP;
+
+  // Stored release 0.2.0 must NOT be served with key_id=key1 + public_pem=key2; fails cleanly 503 no-store.
+  const mismatchFeed = await hvrLatestFn(new Request('https://hub.example/api/hvr/latest'));
+  assert.equal(mismatchFeed.status, 503);
+  assert.equal(mismatchFeed.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await mismatchFeed.json(), { error: 'key-mismatch' });
+
+  // Stored manifest verification also rejects unmapped rotated key1.
+  const verifyMissing = await verifyHvrRelease('0.2.0', s.store);
+  assert.deepEqual(verifyMissing, { ok: false, kind: 'missing', reason: 'key-mismatch' });
+
+  // Map with wrong keyId label or reused admin key MUST be ignored (isolation + keyId match check).
+  process.env.HUB_HVR_SIGNING_KEY_MAP = JSON.stringify({
+    [key1.keyId]: s.adminPair.publicPem,
+    [key2.keyId]: key1.publicPem,
+  });
+  assert.equal((await hvrLatestFn(new Request('https://hub.example/api/hvr/latest'))).status, 503);
+
+  // Configure HUB_HVR_SIGNING_KEY_MAP with key1's public key -> feed & stored verification both match key1!
+  for (const mapVal of [
+    JSON.stringify({ [key1.keyId]: key1.publicPem }),
+    JSON.stringify([key1.publicPem]),
+    key1.publicPem,
+  ]) {
+    process.env.HUB_HVR_SIGNING_KEY_MAP = mapVal;
+    const feedRes = await hvrLatestFn(new Request('https://hub.example/api/hvr/latest'));
+    assert.equal(feedRes.status, 200);
+    const feed = (await feedRes.json()) as {
+      key_id: string;
+      public_pem: string;
+      manifest_url: string;
+      signature_url: string;
+    };
+    assert.equal(feed.key_id, key1.keyId);
+    assert.equal(feed.public_pem, key1.publicPem);
+    assert.equal(keyIdOf(feed.public_pem), feed.key_id);
+
+    // Signature of stored manifest verifies cleanly using feed.public_pem.
+    const manRes = await fetch(feed.manifest_url);
+    const sigRes = await fetch(feed.signature_url);
+    const manBytes = Buffer.from(await manRes.text(), 'utf8');
+    const sigJson = JSON.parse(await sigRes.text()) as { keyId: string; signature: string };
+    assert.equal(sigJson.keyId, feed.key_id);
+    assert.equal(
+      verify(null, Buffer.concat([Buffer.from(HVR_SIGN_DOMAIN, 'utf8'), manBytes]), feed.public_pem, Buffer.from(sigJson.signature, 'base64')),
+      true,
+    );
+
+    const verified = await verifyHvrRelease('0.2.0', s.store);
+    assert.equal(verified.ok, true);
+  }
+
+  // Active signing key endpoint (/api/hvr/release-key) now returns key2 for upcoming builds.
+  const activeRes = await hvrReleaseKeyFn(new Request('https://hub.example/api/hvr/release-key'));
+  assert.equal(((await activeRes.json()) as { keyId: string }).keyId, key2.keyId);
+
+  // Publishing 0.3.0 signed by key2 switches feed cleanly to key2.
+  await seedSignedHvrRelease(s, '0.3.0', { stamp: NOW + 5 });
+  const pubNew = await hvrPublishFn(
+    new Request('https://hub.example/api/hvr/publish', {
+      method: 'POST',
+      body: JSON.stringify({
+        tag: '0.3.0',
+        timestamp: NOW + 6,
+        signature: hvrPublishSignature(HVR_HMAC_KEY, '0.3.0', String(NOW + 6)),
+      }),
+    }),
+    CTX,
+  );
+  assert.equal(pubNew.status, 200);
+  const nextFeed = (await (await hvrLatestFn(new Request('https://hub.example/api/hvr/latest'))).json()) as {
+    tag_name: string;
+    key_id: string;
+    public_pem: string;
+  };
+  assert.equal(nextFeed.tag_name, '0.3.0');
+  assert.equal(nextFeed.key_id, key2.keyId);
+  assert.equal(nextFeed.public_pem, key2.publicPem);
 });

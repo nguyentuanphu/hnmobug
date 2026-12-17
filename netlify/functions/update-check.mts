@@ -3,6 +3,7 @@
 // itself too; the player limit is the server's own business). A licence that is sent must be valid, bound to this
 // machine and not withdrawn. Stores only { licenceId, machineId, buildStamp, lastSeen } — zero player data.
 import { activeMachineLicenceFeatures, buildSignedFeaturePolicy, verifiedLegacyMachine } from '../lib/features.mts';
+import { readDownloadPolicySafe } from '../lib/download-policy.mts';
 import { checkLicence } from '../lib/license.mts';
 import { readLimits } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
@@ -123,14 +124,21 @@ export default async (req: Request, context: { ip?: string }) => {
     undefined,
     { grant: checked.authenticatedLegacy, restrict: legacyMachineId },
   );
+  const [{ policy }, limits] = await Promise.all([
+    readDownloadPolicySafe(store),
+    readLimits(store),
+  ]);
+  if (!policy.autoUpdates) {
+    return json({ available: false, limits, featurePolicy });
+  }
   const latest = (await store.get('config/latest', { type: 'json' })) as LatestRelease | null;
   if (!latest?.tag) {
-    return json({ error: 'none', limits: await readLimits(store), featurePolicy }, 404);
+    return json({ error: 'none', limits, featurePolicy }, 404);
   }
 
   const manifest = await resolveManifest(store, latest.tag, latest.manifestSha256, target);
   if (!manifest) {
-    return json({ error: 'manifest_unavailable', limits: await readLimits(store), featurePolicy }, 404);
+    return json({ error: 'manifest_unavailable', limits, featurePolicy }, 404);
   }
 
   const origin = URL.canParse(req.url) ? new URL(req.url).origin : '';
@@ -155,7 +163,7 @@ export default async (req: Request, context: { ip?: string }) => {
     })),
     downloadBase: updateDownloadBase(origin),
     token,
-    limits: await readLimits(store),
+    limits,
     featurePolicy,
     // Which commit built the offered package, for the launcher to show; omitted when the manifest has none.
     ...(manifest.buildMetadata ? { buildMetadata: manifest.buildMetadata } : {}),

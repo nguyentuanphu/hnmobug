@@ -1,10 +1,10 @@
 // HVR (HNMO VPS Remote) release state, dedicated HVR Ed25519 key resolution, and Cloudflare R2 verification.
 // Kept isolated under config/hvr-latest, HUB_HVR_SIGNING_PRIVATE_KEY_PEM, and <HVR_UPDATES_URL>/hvr/releases/<tag>/
 // (bucket `hnmo-hvr`) so HNMO game keys and updates stay completely untouched.
-import { createHash, verify as edVerify } from 'node:crypto';
+import { createHash, createPublicKey, verify as edVerify } from 'node:crypto';
 import { purge } from './cdn.mts';
 import { licenceKey, type Store } from './hub.mts';
-import { parseEd25519PrivatePem, publicSpkiHex, type Ed25519SigningKey } from './keys.mts';
+import { keyIdOf, normalizePemEnv, parseEd25519PrivatePem, publicSpkiHex, type Ed25519SigningKey } from './keys.mts';
 import { compareTags, MAX_ATTEMPTS, TAG } from './latest-state.mts';
 import { buildKey } from './license.mts';
 import { SHA256, MAX_MANIFEST_BYTES, readBounded } from './release-files.mts';
@@ -31,6 +31,37 @@ export const publicHvrReleaseKey = (key: HvrSigningKey): PublicHvrReleaseKey => 
   algorithm: 'Ed25519',
 });
 
+async function forbiddenHvrSpkiSet(store: Store, env: NodeJS.ProcessEnv): Promise<Set<string>> {
+  const forbidden = new Set<string>();
+  const add = (spki: string | null) => {
+    if (spki) forbidden.add(spki);
+  };
+  add(publicSpkiHex(env.HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM, true));
+  add(publicSpkiHex(env.HUB_PACKAGE_SIGNING_PRIVATE_KEY_PEM, true));
+  try {
+    add(publicSpkiHex(buildKey(), false));
+  } catch {
+    // Ignore buildKey load error only if absent; env key remains valid when distinct.
+  }
+  const [lic, rel] = await Promise.all([
+    licenceKey(store),
+    store.get('keys/release', { type: 'json' }) as Promise<{ publicPem?: string } | null>,
+  ]);
+  if (lic?.publicPem) add(publicSpkiHex(lic.publicPem, false));
+  if (rel?.publicPem) add(publicSpkiHex(rel.publicPem, false));
+  return forbidden;
+}
+
+function resolveActiveHvrKeySync(forbidden: Set<string>, env: NodeJS.ProcessEnv): HvrSigningKey | null {
+  const key = parseEd25519PrivatePem(env.HUB_HVR_SIGNING_PRIVATE_KEY_PEM);
+  if (!key) return null;
+
+  const optionalPubPem = normalizePemEnv(env.HUB_HVR_SIGNING_PUBLIC_KEY_PEM);
+  if (optionalPubPem && publicSpkiHex(optionalPubPem, false) !== key.spkiDerHex) return null;
+
+  return forbidden.has(key.spkiDerHex) ? null : key;
+}
+
 /**
  * Loads the dedicated HVR Ed25519 signing key (`HUB_HVR_SIGNING_PRIVATE_KEY_PEM`, optional matching
  * `HUB_HVR_SIGNING_PUBLIC_KEY_PEM`) and fails closed if missing/invalid or reusing any HNMO/admin key.
@@ -39,33 +70,102 @@ export async function resolveHvrSigningKey(
   store: Store,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<HvrSigningKey | null> {
-  const key = parseEd25519PrivatePem(env.HUB_HVR_SIGNING_PRIVATE_KEY_PEM);
-  if (!key) return null;
+  return resolveActiveHvrKeySync(await forbiddenHvrSpkiSet(store, env), env);
+}
 
-  const optionalPubPem = (env.HUB_HVR_SIGNING_PUBLIC_KEY_PEM || '').trim();
-  if (optionalPubPem && publicSpkiHex(optionalPubPem, false) !== key.spkiDerHex) return null;
+function parseHvrPublicKeyMapEntries(raw: unknown): Array<{ expectedKeyId?: string; pem: string }> {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (!text) return [];
+  if (text.startsWith('{')) {
+    try {
+      const obj = JSON.parse(text) as unknown;
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return [];
+      const entries: Array<{ expectedKeyId?: string; pem: string }> = [];
+      for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+        if (/^[0-9a-f]{16}$/i.test(k) && typeof v === 'string') {
+          entries.push({ expectedKeyId: k.toLowerCase(), pem: v });
+        }
+      }
+      return entries;
+    } catch {
+      return [];
+    }
+  }
+  if (text.startsWith('[')) {
+    try {
+      const arr = JSON.parse(text) as unknown;
+      if (!Array.isArray(arr)) return [];
+      return arr.filter((v): v is string => typeof v === 'string').map((pem) => ({ pem }));
+    } catch {
+      return [];
+    }
+  }
+  const pemText = normalizePemEnv(text);
+  const blocks = pemText.match(/-----BEGIN PUBLIC KEY-----[\s\S]*?-----END PUBLIC KEY-----/g);
+  return blocks ? blocks.map((pem) => ({ pem })) : [];
+}
 
-  const adminSpki = publicSpkiHex(env.HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM, true);
-  if (adminSpki && adminSpki === key.spkiDerHex) return null;
-
-  const pkgSpki = publicSpkiHex(env.HUB_PACKAGE_SIGNING_PRIVATE_KEY_PEM, true);
-  if (pkgSpki && pkgSpki === key.spkiDerHex) return null;
-
-  try {
-    const buildSpki = publicSpkiHex(buildKey(), false);
-    if (buildSpki && buildSpki === key.spkiDerHex) return null;
-  } catch {
-    // Ignore buildKey load error only if absent; env key remains valid when distinct.
+/**
+ * Resolves all trusted HVR Ed25519 verification keys keyed by lowercase 16-hex `keyId`:
+ * includes the active key (`HUB_HVR_SIGNING_PRIVATE_KEY_PEM`) plus any rotated/previous HVR public
+ * keys configured in `HUB_HVR_SIGNING_KEY_MAP` (JSON map `{ "<keyId>": "<SPKI PEM>" }`, JSON array
+ * of SPKI PEMs, or concatenated PEM blocks). Every key is validated as Ed25519 and isolated from all
+ * HNMO/admin/licence/package/build keys.
+ */
+export async function resolveHvrVerificationKeys(
+  store: Store,
+  env: NodeJS.ProcessEnv = process.env,
+  preloaded?: { active?: HvrSigningKey | null; forbidden?: Set<string> },
+): Promise<Map<string, PublicHvrReleaseKey>> {
+  const keys = new Map<string, PublicHvrReleaseKey>();
+  const forbidden = preloaded?.forbidden ?? await forbiddenHvrSpkiSet(store, env);
+  const active = preloaded && 'active' in preloaded ? preloaded.active : await resolveHvrSigningKey(store, env);
+  if (active && !forbidden.has(active.spkiDerHex)) {
+    keys.set(active.keyId.toLowerCase(), publicHvrReleaseKey(active));
   }
 
-  const [lic, rel] = await Promise.all([
-    licenceKey(store),
-    store.get('keys/release', { type: 'json' }) as Promise<{ publicPem?: string } | null>,
-  ]);
-  if (lic?.publicPem && publicSpkiHex(lic.publicPem, false) === key.spkiDerHex) return null;
-  if (rel?.publicPem && publicSpkiHex(rel.publicPem, false) === key.spkiDerHex) return null;
+  for (const entry of parseHvrPublicKeyMapEntries(env.HUB_HVR_SIGNING_KEY_MAP)) {
+    const cleanPem = normalizePemEnv(entry.pem);
+    if (!cleanPem) continue;
+    try {
+      const pub = createPublicKey(cleanPem);
+      if (pub.asymmetricKeyType !== 'ed25519') continue;
+      const canonicalPem = pub.export({ type: 'spki', format: 'pem' }).toString();
+      const spkiHex = pub.export({ type: 'spki', format: 'der' }).toString('hex');
+      if (forbidden.has(spkiHex)) continue;
+      const keyId = keyIdOf(canonicalPem).toLowerCase();
+      if (entry.expectedKeyId && entry.expectedKeyId !== keyId) continue;
+      if (!keys.has(keyId)) {
+        keys.set(keyId, {
+          publicPem: canonicalPem,
+          keyId,
+          purpose: HVR_KEY_PURPOSE,
+          algorithm: 'Ed25519',
+        });
+      }
+    } catch {
+      // Ignore malformed entry without exposing errors or trusting invalid keys.
+    }
+  }
+  return keys;
+}
 
-  return key;
+/**
+ * Resolves the trusted HVR public key matching a stored `keyId` (or the active signing key when `keyId` is unset).
+ */
+export async function resolveHvrKeyForId(
+  store: Store,
+  keyId?: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ active: HvrSigningKey | null; matched: PublicHvrReleaseKey | null }> {
+  const forbidden = await forbiddenHvrSpkiSet(store, env);
+  const active = resolveActiveHvrKeySync(forbidden, env);
+
+  if (!keyId) {
+    return { active, matched: active ? publicHvrReleaseKey(active) : null };
+  }
+  const keys = await resolveHvrVerificationKeys(store, env, { active, forbidden });
+  return { active, matched: keys.get(keyId.trim().toLowerCase()) ?? null };
 }
 
 export const HVR_ASSETS = {
@@ -320,9 +420,10 @@ export async function verifyHvrRelease(tag: string, store: Store): Promise<HvrVe
   if (problem) return { ok: false, kind: 'missing', reason: problem };
 
   const manifest = doc as HvrManifestDoc;
-  const hvrKey = await resolveHvrSigningKey(store);
-  if (!hvrKey) return { ok: false, kind: 'missing', reason: 'no_hvr_release_key' };
-  if (manifest.keyId.toLowerCase() !== hvrKey.keyId.toLowerCase()) {
+  const hvrKeys = await resolveHvrVerificationKeys(store);
+  if (hvrKeys.size === 0) return { ok: false, kind: 'missing', reason: 'no_hvr_release_key' };
+  const hvrKey = hvrKeys.get(manifest.keyId.toLowerCase());
+  if (!hvrKey) {
     return { ok: false, kind: 'missing', reason: 'key-mismatch' };
   }
 

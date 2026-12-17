@@ -112,8 +112,7 @@ back. Every package gets every update (owner, 2026-11-28).
   account name. The server shows the QR code with the amount and the order's note; "Mark as paid" in Orders signs the
   licence. Unpaid transfers end after 7 days.
 - `HUB_ORIGIN` (optional): the address of the hub's own pages after a payment (default `https://hnmo.au`).
-- **Fewer function calls:** `GET /api/licence-packages`, `/api/latest`, `/api/directory` and `/download` stay on Netlify's CDN for a day
-  (purged when the console or directory changes them); `/api/licence` tells servers when to ask again (`retryAfterSeconds`).
+- **Fewer function calls:** `GET /api/licence-packages`, `/api/directory`, `/api/release-key`, and `/api/hvr/latest` stay on Netlify's CDN for a day (`86400s` / `604800s` SWR, purged when the console or directory changes them). `GET /api/latest` and `GET /api/download-status` use a 60s edge TTL (`max-age=60, stale-while-revalidate=0`) across Netlify and Cloudflare, while `/download`, `/api/update-check`, and `/api/update-file` use `Cache-Control: no-store`. Owner switches for Client/Server/Platform downloads and Auto-Updates live in the Console **Downloads** tab (`config/download-policy`); `/download?os=client-manifest` and `client-signature` are never blocked, and Blobs read errors fail open.
 - **Automatic release (`RELEASE_PUBLISH_KEY`):** make a random value once (`openssl rand -hex 32`) and save the same value
   in Netlify's environment (this site) and in the HNMO repository's Actions secrets as `RELEASE_PUBLISH_KEY`; the
   workflow's `HUB_URL` (this site's address) is a repository variable or secret there. It is never kept in this repo. Until
@@ -124,6 +123,7 @@ back. Every package gets every update (owner, 2026-11-28).
     `POST /api/hvr/release-sign` (`hvr-sign\n<tag>\nhvr-manifest\n<sha256>\n<unix seconds>`) and `POST /api/hvr/publish`.
   - `HUB_HVR_SIGNING_PRIVATE_KEY_PEM` — dedicated PKCS#8 Ed25519 private key PEM held solely by the hub (`GET /api/hvr/release-key`
     serves the public half; `POST /api/hvr/release-sign` signs `HNMO-HVR-MANIFEST-V1\n` + `hvr-manifest.json`). Must not reuse any HNMO key.
+  - `HUB_HVR_SIGNING_KEY_MAP` *(optional, for key rotation)* — JSON object `{ "<keyId>": "<SPKI public PEM>" }`, JSON array of SPKI PEMs, or concatenated PEM blocks containing previous/trusted HVR Ed25519 public keys so `GET /api/hvr/latest` and manifest verification match stored `keyId` cleanly during rotation (and fail closed `503` if a stored `keyId` has no matching trusted key). Must not reuse any HNMO/admin key.
   - `HVR_UPDATES_URL` — public HTTPS URL of the dedicated `hnmo-hvr` Cloudflare R2 bucket (distinct from `UPDATES_URL`).
 
 ## Host accounts, Google OAuth, email codes & server directory (`i122` + `A5`)

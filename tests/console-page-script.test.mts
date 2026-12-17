@@ -12,6 +12,7 @@ test('the console page script parses and keeps valid regex escapes and feature U
   assert.ok(scripts.length >= 1);
   for (const s of scripts) assert.doesNotThrow(() => new vm.Script(s));
   assert.ok(html.includes("'hvr'") && html.includes('HNMO VPS Remote (HVR)'));
+  assert.ok(html.includes("'downloads'") && html.includes('Links copied before turning a switch OFF may still work until cached/expired.'));
 
   // Exercise parseCsv, hostFeatureInfo, machineCard, and issueForm in a minimal DOM sandbox
   class FakeEl {
@@ -75,6 +76,7 @@ test('the console page script parses and keeps valid regex escapes and feature U
       apiCalls.push({ action, body });
       if (action === 'status') return { ok: true, status: 200, json: async () => ({ configured: true }) };
       if (action === 'state') return { ok: true, status: 200, json: async () => ({ today: '2026-12-16', hosts: [], requests: [], licences: [], setups: [], devices: [], pendingBugs: 0 }) };
+      if (action === 'download-policy') return { ok: true, status: 200, json: async () => ({ ok: true, client: true, server: true, windows: true, macos: true, linux: true, autoUpdates: true, updatedAt: null, ...(body ?? {}) }) };
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     },
     Intl,
@@ -133,7 +135,7 @@ test('the console page script parses and keeps valid regex escapes and feature U
   assert.equal(inputs.length, 5); // licensee, maxPlayers, expires, machine, features
   inputs[4].value = 'payments-vip, scale-bots';
   const submitHandler = form.listeners.submit[0];
-  return Promise.resolve(submitHandler({ preventDefault: () => {} })).then(() => {
+  return Promise.resolve(submitHandler({ preventDefault: () => {} })).then(async () => {
     const issueCall = apiCalls.find((c) => c.action === 'issue');
     assert.ok(issueCall);
     assert.deepEqual(issueCall.body, {
@@ -144,5 +146,18 @@ test('the console page script parses and keeps valid regex escapes and feature U
       machine: 'aa11bb22cc33dd44',
       features: ['payments-vip', 'scale-bots'],
     });
+
+    // Exercise the Downloads tab rendering & toggle click handler.
+    const downloadsView = vm.runInContext(`VIEWS.downloads()`, ctx) as FakeEl;
+    const dlText = downloadsView.textTree();
+    assert.match(dlText, /Links copied before turning a switch OFF may still work until cached\/expired\./);
+    assert.match(dlText, /Client download \(HNMO-client\.zip\)/);
+    assert.match(dlText, /Auto-Updates/);
+    const buttons = downloadsView.findAll((n) => n.tagName === 'BUTTON');
+    assert.equal(buttons.length, 6);
+    await Promise.resolve((buttons[0].listeners.click ?? [])[0]?.({ preventDefault: () => {} }));
+    const toggleCall = apiCalls.find((c) => c.action === 'download-policy' && c.body !== undefined);
+    assert.ok(toggleCall);
+    assert.deepEqual(toggleCall.body, { client: false });
   });
 });

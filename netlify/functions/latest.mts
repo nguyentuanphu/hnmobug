@@ -6,6 +6,7 @@
 // per visitor.
 import { CDN_HEADERS } from '../lib/cdn.mts';
 import { sydneyDay } from '../lib/day.mts';
+import { DOWNLOAD_POLICY_TAG, isDownloadAllowed, readDownloadPolicySafe } from '../lib/download-policy.mts';
 import { hub, json } from '../lib/hub.mts';
 import { recordDownloadSource } from '../lib/source.mts';
 import { releaseStorage, updatesUrl, type LatestRelease } from '../lib/updates.mts';
@@ -49,8 +50,10 @@ const LEGACY: Record<string, string> = {
   'HNMO-linux-x64.deb': 'HNMO-linux.deb',
 };
 
-const unavailable = (head: boolean, client: boolean) => new Response(head ? null : client
-  ? 'Bản game cho máy tính (Windows) sẽ có từ phiên bản HNMO tiếp theo. Hiện bạn có thể chơi ngay trên trình duyệt ở trang web của server.\nThe desktop game client (Windows) comes with the next HNMO release. Meanwhile, play in the browser on your server\'s website.'
+const unavailable = (head: boolean, client: boolean, paused = false) => new Response(head ? null : client
+  ? (paused
+    ? 'Bản game cho máy tính (Windows) tạm thời đang tạm dừng tải xuống. Vui lòng thử lại sau hoặc chơi ngay trên trình duyệt ở trang web của server.\nThe desktop game client download is temporarily unavailable. Please try again later or play in the browser on your server\'s website.'
+    : 'Bản game cho máy tính (Windows) sẽ có từ phiên bản HNMO tiếp theo. Hiện bạn có thể chơi ngay trên trình duyệt ở trang web của server.\nThe desktop game client (Windows) comes with the next HNMO release. Meanwhile, play in the browser on your server\'s website.')
   : 'Tệp tải xuống tạm thời chưa có. Vui lòng thử lại sau.\nThe download is temporarily unavailable. Please try again later.', {
   status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
 });
@@ -79,20 +82,37 @@ async function stored(url: string, needLength: boolean): Promise<boolean> {
 export default async (req: Request) => {
   const url = new URL(req.url);
   const download = url.pathname === '/download';
-  if (req.method !== 'GET' && !(download && req.method === 'HEAD')) return json({ error: 'GET only' }, 405);
-  const latest = (await hub().get('config/latest', { type: 'json' })) as LatestRelease | null;
+  const status = url.pathname === '/api/download-status';
+  if (req.method !== 'GET' && !((download || status) && req.method === 'HEAD')) return json({ error: 'GET only' }, 405);
+  const store = hub();
+  const { policy, degraded } = await readDownloadPolicySafe(store);
+  if (status) {
+    return json({
+      client: policy.client,
+      server: policy.server,
+      windows: policy.server && policy.windows,
+      macos: policy.server && policy.macos,
+      linux: policy.server && policy.linux,
+      autoUpdates: policy.autoUpdates,
+      updatedAt: policy.updatedAt,
+    }, 200, degraded ? { 'Cache-Control': 'no-store' } : CDN_HEADERS(DOWNLOAD_POLICY_TAG));
+  }
+  const latest = (await store.get('config/latest', { type: 'json' })) as LatestRelease | null;
   const base = updatesUrl();
   if (download) {
     const rawFrom = req.method === 'GET' ? url.searchParams.get('from') : null;
     if (rawFrom !== null && rawFrom.trim()) {
       try {
-        await recordDownloadSource(hub(), sydneyDay(), rawFrom);
+        await recordDownloadSource(store, sydneyDay(), rawFrom);
       } catch {
         // Source counting never blocks a download.
       }
     }
     const os = (url.searchParams.get('os') || '').toLowerCase();
     const client = Object.hasOwn(CLIENT_FILES, os);
+    if (!isDownloadAllowed(policy, os)) {
+      return unavailable(req.method === 'HEAD', os === 'client', true);
+    }
     if (latest?.tag && releaseStorage()) {
       let file = client ? CLIENT_FILES[os] : (Object.hasOwn(ARCHIVES, os) ? ARCHIVES[os] : 'HNMO-windows-x64.zip');
       const at = (name: string) => `${base}/releases/${encodeURIComponent(latest.tag)}/${name}`;
@@ -114,7 +134,8 @@ export default async (req: Request) => {
     }
     return unavailable(req.method === 'HEAD', client);
   }
-  if (!latest || !latest.tag) return json({ error: 'none' }, 404, CDN_HEADERS('latest'));
+  const latestHeaders = degraded ? { 'Cache-Control': 'no-store' } : CDN_HEADERS('latest');
+  if (!latest || !latest.tag) return json({ error: 'none' }, 404, latestHeaders);
   const release = base ? `${base}/releases/${encodeURIComponent(latest.tag)}` : '';
   // Public manifest_url and files_url are intentionally blank: file updates are gated through
   // POST /api/update-check -> GET /api/update-file with a valid licence + machine + token.
@@ -122,15 +143,15 @@ export default async (req: Request) => {
     tag_name: latest.tag,
     published_at: latest.published,
     body: latest.notes,
-    html_url: latest.url || (release ? `${release}/HNMO.zip` : ''),
+    html_url: policy.server ? (latest.url || (release ? `${release}/HNMO.zip` : '')) : '',
     // The desktop game client's link: /download?os=client on the hub, which sends to the release's HNMO-client.zip.
-    client_url: `${url.origin}/download?os=client`,
+    client_url: policy.client ? `${url.origin}/download?os=client` : '',
     // Its signed manifest (SHA-256, version, key id) and the Ed25519 signature over "HNMO-CLIENT-MANIFEST-V1\n" + it.
     client_manifest_url: `${url.origin}/download?os=client-manifest`,
     client_signature_url: `${url.origin}/download?os=client-signature`,
     manifest_url: '',
     files_url: '',
-  }, 200, CDN_HEADERS('latest'));
+  }, 200, latestHeaders);
 };
 
-export const config = { path: ['/api/latest', '/download'] };
+export const config = { path: ['/api/latest', '/download', '/api/download-status'] };
