@@ -5,10 +5,10 @@
 import { createPublicKey, verify } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { clampFolders, normalizeFeatureIds } from './keys.mts';
+import { clampFolders, normalizeFeatureIds, normalizeSeasons, type Season } from './keys.mts';
 
 export type Licence =
-  | { valid: true; licensee: string; maxPlayers: number; expires: string | null; machine: string | null; id: string | null; folders: number; features?: string[] }
+  | { valid: true; licensee: string; maxPlayers: number; expires: string | null; machine: string | null; id: string | null; folders: number; features?: string[]; seasons?: Season[] }
   | { valid: false; reason: string };
 
 let buildKeyPem: string | null = null;
@@ -57,10 +57,11 @@ export function checkLicence(file: unknown, today: string, keys: string | string
     const payload = Buffer.from(parsed.payload, 'base64');
     const signature = Buffer.from(parsed.signature, 'base64');
     if (!pems.some((pem) => verifies(pem, payload, signature))) return { valid: false, reason: 'signature' };
-    const body = JSON.parse(payload.toString('utf8')) as { licensee?: unknown; maxPlayers?: unknown; expires?: unknown; machine?: unknown; id?: unknown; folders?: unknown; features?: unknown };
+    const body = JSON.parse(payload.toString('utf8')) as { licensee?: unknown; maxPlayers?: unknown; expires?: unknown; machine?: unknown; id?: unknown; folders?: unknown; features?: unknown; seasons?: unknown };
     const expires = typeof body.expires === 'string' ? body.expires : null;
     if (expires && today > expires) return { valid: false, reason: 'expired' };
     const features = normalizeFeatureIds(body.features);
+    const seasons = Array.isArray(body.seasons) ? normalizeSeasons(body.seasons) : undefined;
     return {
       valid: true,
       licensee: typeof body.licensee === 'string' ? body.licensee.slice(0, 100) : 'unnamed',
@@ -70,6 +71,7 @@ export function checkLicence(file: unknown, today: string, keys: string | string
       id: typeof body.id === 'string' ? body.id : null,
       folders: clampFolders(body.folders),
       ...(features.length > 0 ? { features } : {}),
+      ...(seasons !== undefined ? { seasons } : {}),
     };
   } catch {
     return { valid: false, reason: 'broken' };

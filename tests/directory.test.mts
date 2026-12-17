@@ -101,7 +101,7 @@ test('A5 directory lifecycle: opt-in register, /j/:code 302 & preview, ownership
     description: 'Balanced S6.3 & S9 realm',
     connectUrl: 'https://dragon.example.com',
     region: 'SEA',
-    seasons: ['s6', 's9'],
+    seasons: ['s6', 's9', 'classic'],
     onlinePlayers: 42,
     maxPlayers: 200,
     listed: true,
@@ -131,17 +131,19 @@ test('A5 directory lifecycle: opt-in register, /j/:code 302 & preview, ownership
   assert.equal(preview.headers.get('cache-control'), 'no-store');
   const previewHtml = await preview.text();
   assert.match(previewHtml, /Dragon MU/);
+  assert.match(previewHtml, /S6 · S9 · CLASSIC/);
   assert.match(previewHtml, /hnmo:\/\/join/);
   assert.match(previewHtml, /<meta name="description"/);
   assert.match(previewHtml, /data-vi="Chơi trên trình duyệt"/);
 
-  // Public directory lists server without host secrets/IP/machine
+  // Public directory lists server without host secrets/IP/machine and preserves 'classic'
   const listRes = await directoryFn(new Request('https://hnmo.au/api/directory'), CTX);
   assert.equal(listRes.status, 200);
   assert.equal(listRes.headers.get('netlify-cache-tag'), 'directory');
-  const listBody = (await listRes.json()) as { servers: { code: string; name: string }[] };
+  const listBody = (await listRes.json()) as { servers: { code: string; name: string; seasons: string[] }[] };
   assert.equal(listBody.servers.length, 1);
   assert.equal(listBody.servers[0].code, 'dragon-mu');
+  assert.deepEqual(listBody.servers[0].seasons, ['s6', 's9', 'classic']);
   assert.doesNotMatch(JSON.stringify(listBody), new RegExp(MACHINE_A));
 
   // Delist removes from directory & short link

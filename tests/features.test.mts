@@ -1215,3 +1215,163 @@ test('10. Standalone featureAddonOnly licence blocks non-feature/non-move addons
   }), CTX);
   assert.equal(blockedMoved.status, 409);
 });
+
+test('11. Classic 0.97d (classic) season parity across catalogue, trial-14, pro-*, upgrade, renewal, standalone feature add-on, setup, console & revision increments', async (t) => {
+  const { store, makeKey } = setupEnv(t);
+  await store.setJSON('keys/licence', makeKey);
+  await saveCatalogue(store, catalogueWithFeaturePacks());
+
+  // Main Item #5 double-check: saveFeaturePolicy increments revision +1 on globalDisable toggles even when enforceFeatureGates is false
+  const p0 = await readFeaturePolicy(store);
+  assert.equal(p0.enforceFeatureGates, false);
+  assert.equal(p0.revision, 0);
+  const p1 = await saveFeaturePolicy(store, { globalDisable: ['directory'] });
+  assert.equal(p1.enforceFeatureGates, false);
+  assert.equal(p1.revision, 1);
+  const p2 = await saveFeaturePolicy(store, { globalDisable: [] });
+  assert.equal(p2.enforceFeatureGates, false);
+  assert.equal(p2.revision, 2);
+
+  // Verify signed policy carries revision = 2 while enforceFeatureGates stays false
+  const slug = process.env.CONSOLE_SLUG!;
+  const cookie = await createConsoleCookie(store);
+  const toggleKillRes = await consoleFn(post(`/c/${slug}/api/features-policy`, { globalDisable: ['whitelabel-classic'] }, { Cookie: cookie, 'X-Console': '1' }), CTX);
+  assert.equal(toggleKillRes.status, 200);
+  const toggleKillBody = (await toggleKillRes.json()) as { revision: number; enforceFeatureGates: boolean };
+  assert.equal(toggleKillBody.enforceFeatureGates, false);
+  assert.equal(toggleKillBody.revision, 3);
+  // Restore globalDisable: [] before checkout tests
+  await saveFeaturePolicy(store, { enforceFeatureGates: true, globalDisable: [] });
+
+  // Catalogue season defaults: Starter ['s6'], Standard ['s6','s9'], Pro & Trial include 'classic' + clean 4-season wording
+  const cat = await readCatalogue(store);
+  const starter = cat.find(p => p.id === 'starter-month')!;
+  const standard = cat.find(p => p.id === 'standard-month')!;
+  const pro = cat.find(p => p.id === 'pro-month')!;
+  const trial = cat.find(p => p.id === 'trial-14')!;
+  assert.deepEqual(starter.seasons, ['s6']);
+  assert.deepEqual(standard.seasons, ['s6', 's9']);
+  assert.equal(pro.seasons.includes('classic'), true);
+  assert.equal(pro.seasons.length, 4);
+  assert.equal(trial.seasons.includes('classic'), true);
+  assert.equal(trial.seasons.length, 4);
+  assert.match(pro.description.en, /Classic 0\.97d/);
+  assert.match(pro.description.vi, /Classic 0\.97d/);
+  assert.match(trial.description.en, /Classic 0\.97d/);
+  assert.match(trial.description.vi, /Classic 0\.97d/);
+
+  // Helper to decode signed licence JSON payload directly and verify checkLicence
+  const decodeSignedSeasons = async (licFile: string): Promise<string[] | undefined> => {
+    const parsed = checkLicence(licFile, today(), await licenceKeys(store));
+    assert.equal(parsed.valid, true);
+    const envelope = JSON.parse(licFile) as { payload: string };
+    const body = JSON.parse(Buffer.from(envelope.payload, 'base64').toString('utf8')) as { seasons?: string[] };
+    if (parsed.valid) assert.deepEqual(parsed.seasons, body.seasons);
+    return body.seasons;
+  };
+
+  // 1) Standalone addon: 'feature' issues & signs 'classic' in seasons[]
+  const reqA = await ask(MACHINE_A);
+  const featCk = (await (await shopFn(post('/api/licence-checkout', {
+    machine: MACHINE_A, ...reqA, packageId: 'pack-payments-vip', currency: 'usd', provider: 'stripe',
+  }), CTX)).json()) as { order: string };
+  assert.equal((await stripeHook({
+    id: 'evt_classicfeat',
+    type: 'checkout.session.completed',
+    livemode: false,
+    data: { object: { id: 'cs_test_' + featCk.order.replaceAll('-', ''), payment_status: 'paid', currency: 'usd', amount_total: 4900, metadata: { hnmo_order: featCk.order } } },
+  })).status, 200);
+  const featPoll = (await (await requestFn(post('/api/licence', { machine: MACHINE_A, ...reqA }), CTX)).json()) as { status: string; licence: string };
+  assert.equal(featPoll.status, 'issued');
+  const featSeasons = await decodeSignedSeasons(featPoll.licence);
+  assert.ok(featSeasons?.includes('classic'), 'standalone feature add-on must include classic season');
+  assert.ok(featSeasons?.includes('s6') && featSeasons?.includes('s9') && featSeasons?.includes('arena'));
+
+  // Test 10 guard still blocks escalation on featureAddonOnly even with classic present
+  assert.equal((await shopFn(post('/api/licence-checkout', {
+    machine: MACHINE_A, ...reqA, packageId: 'players-100', currency: 'usd', provider: 'stripe',
+  }), CTX)).status, 409);
+
+  // 2) trial-14 after standalone feature add-on (and on fresh host) signs 'classic'
+  const acctA = await upsertVerifiedAccount(store, { email: 'classictrial@example.org', method: 'email' });
+  const claimA = await issueAccountClaimToken(store, acctA, MACHINE_A, FOLDER_A, reqA.request);
+  const trialRes = await shopFn(post('/api/licence-trial', { machine: MACHINE_A, ...reqA, folder: FOLDER_A, accountClaim: claimA }), CTX);
+  assert.equal(trialRes.status, 200);
+  const trialLic = ((await trialRes.json()) as { licence: string }).licence;
+  const trialSeasons = await decodeSignedSeasons(trialLic);
+  assert.ok(trialSeasons?.includes('classic'), 'trial-14 licence must include classic season');
+
+  // 3) Starter (['s6']) -> upgrade-to-pro gains 'classic' + move preserves 'classic'
+  const MACHINE_C = '1122aabb3344ccdd';
+  const reqC = await ask(MACHINE_C);
+  const startCk = (await (await shopFn(post('/api/licence-checkout', {
+    machine: MACHINE_C, ...reqC, packageId: 'starter-month', currency: 'usd', provider: 'stripe',
+  }), CTX)).json()) as { order: string };
+  await stripeHook({
+    id: 'evt_classicstart',
+    type: 'checkout.session.completed',
+    livemode: false,
+    data: { object: { id: 'cs_test_' + startCk.order.replaceAll('-', ''), payment_status: 'paid', currency: 'usd', amount_total: 2500, subscription: 'sub_classic', metadata: { hnmo_order: startCk.order } } },
+  });
+  const startPoll = (await (await requestFn(post('/api/licence', { machine: MACHINE_C, ...reqC }), CTX)).json()) as { status: string; licence: string };
+  assert.equal(startPoll.status, 'issued');
+  assert.deepEqual(await decodeSignedSeasons(startPoll.licence), ['s6']);
+
+  const upgCk = (await (await shopFn(post('/api/licence-checkout', {
+    machine: MACHINE_C, ...reqC, packageId: 'upgrade-to-pro', currency: 'usd', provider: 'stripe',
+  }), CTX)).json()) as { order: string };
+  await stripeHook({
+    id: 'evt_classicupg',
+    type: 'checkout.session.completed',
+    livemode: false,
+    data: { object: { id: 'cs_test_' + upgCk.order.replaceAll('-', ''), payment_status: 'paid', currency: 'usd', amount_total: 2500, metadata: { hnmo_order: upgCk.order } } },
+  });
+  const upgPoll = (await (await requestFn(post('/api/licence', { machine: MACHINE_C, ...reqC }), CTX)).json()) as { status: string; licence: string };
+  assert.equal(upgPoll.status, 'issued');
+  const upgSeasons = await decodeSignedSeasons(upgPoll.licence);
+  assert.ok(upgSeasons?.includes('classic'), 'upgrade-to-pro must sign classic season');
+
+  // 4) pro-month subscription + renewal invoice + move preserves 'classic'
+  const MACHINE_D = '9900aabb8877ccdd';
+  const reqD = await ask(MACHINE_D);
+  const proCk = (await (await shopFn(post('/api/licence-checkout', {
+    machine: MACHINE_D, ...reqD, packageId: 'pro-month', currency: 'usd', provider: 'stripe',
+  }), CTX)).json()) as { order: string };
+  await stripeHook({
+    id: 'evt_classicpro',
+    type: 'checkout.session.completed',
+    livemode: false,
+    data: { object: { id: 'cs_test_' + proCk.order.replaceAll('-', ''), payment_status: 'paid', currency: 'usd', amount_total: 2500, subscription: 'sub_pro_classic', metadata: { hnmo_order: proCk.order } } },
+  });
+  await stripeHook({
+    id: 'evt_classicproren',
+    type: 'invoice.paid',
+    livemode: false,
+    data: { object: { id: 'in_classic_pro_1', object: 'invoice', subscription: 'sub_pro_classic', billing_reason: 'subscription_cycle', payment_intent: 'pi_classic_pro_1', currency: 'usd', amount_paid: 2500 } },
+  });
+  const proPoll = (await (await requestFn(post('/api/licence', { machine: MACHINE_D, ...reqD }), CTX)).json()) as { status: string; licence: string };
+  assert.equal(proPoll.status, 'issued');
+  const proSeasons = await decodeSignedSeasons(proPoll.licence);
+  assert.ok(proSeasons?.includes('classic'), 'pro-month renewal must preserve classic season');
+
+  const MACHINE_E = 'fedcba9876543210';
+  const reqE = await ask(MACHINE_E, 'tok_' + MACHINE_E.padEnd(30, 'x'), { ip: '203.0.113.45' });
+  const moveCk = (await (await shopFn(post('/api/licence-checkout', {
+    machine: MACHINE_D, ...reqD, packageId: 'move', toMachine: MACHINE_E, currency: 'usd', provider: 'stripe',
+  }), CTX)).json()) as { order: string };
+  await stripeHook({
+    id: 'evt_classicmove',
+    type: 'checkout.session.completed',
+    livemode: false,
+    data: { object: { id: 'cs_test_' + moveCk.order.replaceAll('-', ''), payment_status: 'paid', currency: 'usd', amount_total: 2500, metadata: { hnmo_order: moveCk.order } } },
+  });
+  const movedPoll = (await (await requestFn(post('/api/licence', { machine: MACHINE_E, ...reqE }), CTX)).json()) as { status: string; licence: string };
+  assert.equal(movedPoll.status, 'issued');
+  const movedSeasons = await decodeSignedSeasons(movedPoll.licence);
+  assert.ok(movedSeasons?.includes('classic'), 'move must preserve classic season');
+
+  // 5) Console page includes season-classic labels in EN & VI and 'classic' in SEASONS
+  const html = consolePage(`/c/${slug}`);
+  assert.match(html, /'season-classic':'Classic 0\.97d'/);
+  assert.match(html, /const SEASONS = \['s6', 's9', 'arena', 'classic'\]|const SEASONS = \['s6', 's9', 'classic', 'arena'\]/);
+});

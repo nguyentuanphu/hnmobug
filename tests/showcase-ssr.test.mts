@@ -367,4 +367,52 @@ test('/directory/ translates "All seasons" option and directory UI cleanly betwe
   assert.equal(env.document.documentElement.lang, 'en');
   assert.equal(allOpt.textContent, 'All seasons');
   assert.equal(searchEl.placeholder, 'Search server name or region…');
+
+  const classicOpt = env.document.querySelectorAll('option').find(o => o.attrs.value === 'classic')
+    ?? parseElements(dirHtml).elements.find(el => el.tag === 'option' && el.attrs.value === 'classic');
+  assert.ok(classicOpt, '/directory/ must expose a classic season filter option');
+  assert.equal(classicOpt.textContent, 'Classic 0.97d');
+  assert.equal(classicOpt.attrs['data-vi'], 'Classic 0.97d');
+});
+
+test('/directory/ filters Classic 0.97d servers via #dir-season = classic', async () => {
+  const dirHtml = readFileSync(join(PUBLIC_ROOT, 'directory', 'index.html'), 'utf8');
+  const { elements } = parseElements(dirHtml);
+  const storage = new Map<string, string>();
+  const sampleServers = [
+    { code: 's6-only', name: 'S6 Realm', description: 'Classic-free', region: 'VN', seasons: ['s6'], onlinePlayers: 5, maxPlayers: 50 },
+    { code: 'classic-97d', name: 'Classic 97d Realm', description: '0.97d nostalgia', region: 'SEA', seasons: ['classic'], onlinePlayers: 18, maxPlayers: 100 },
+  ];
+  const documentObj = {
+    documentElement: { lang: 'en' },
+    querySelector(selector: string) { return this.querySelectorAll(selector)[0] ?? null; },
+    querySelectorAll(selector: string) {
+      const selectors = selector.split(',').map(s => s.trim());
+      return elements.filter(el => selectors.some(sel => matchesSelector(el, sel)));
+    },
+    getElementById(id: string) { return elements.find(el => el.attrs.id === id) ?? null; },
+    createElement(tag: string) { return makeElement(tag); },
+  };
+  const sandbox: Record<string, unknown> = {
+    document: documentObj,
+    navigator: { language: 'en-US', clipboard: { writeText: async () => {} } },
+    location: { origin: 'https://hnmo.au', search: '' },
+    URL,
+    URLSearchParams,
+    localStorage: { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => { storage.set(k, v); } },
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({ servers: sampleServers }) }),
+    setTimeout: (fn: () => void) => { fn(); return 1; },
+  };
+  const context = vm.createContext(sandbox);
+  vm.runInContext(SHOWCASE_JS, context);
+  vm.runInContext(DIRECTORY_JS, context);
+  await new Promise(resolve => setImmediate(resolve));
+
+  const listEl = documentObj.getElementById('dir-list')!;
+  const seasonEl = documentObj.getElementById('dir-season')!;
+  assert.equal(listEl.children.length, 2);
+  seasonEl.value = 'classic';
+  for (const fn of seasonEl.listeners.change ?? []) fn();
+  assert.equal(listEl.children.length, 1);
+  assert.equal(listEl.children[0].children[0].textContent, 'Classic 97d Realm');
 });

@@ -44,6 +44,24 @@ export interface LicenceBody {
   revision?: number;
   /** Paid or granted commercial feature packs unlocked on this licence (omitted when none). */
   features?: string[];
+  /** Game seasons covered by this licence (omitted for older or unrestricted licences). */
+  seasons?: Season[];
+}
+
+export const VALID_SEASONS = ['s6', 's9', 'arena', 'classic'] as const;
+export type Season = (typeof VALID_SEASONS)[number];
+const VALID_SEASON_SET = new Set<string>(VALID_SEASONS);
+
+/** Normalizes, deduplicates, and filters supported season keys while preserving order. */
+export function normalizeSeasons(value: unknown): Season[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<Season>();
+  for (const item of value) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim().toLowerCase();
+    if (VALID_SEASON_SET.has(clean)) seen.add(clean as Season);
+  }
+  return [...seen];
 }
 
 const FEATURE_ID_RE = /^[a-z0-9][a-z0-9:_-]{1,47}$/;

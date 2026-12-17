@@ -22,9 +22,9 @@ import { hostDisabledFeatures, isFeatureDisabledInSet, readFeaturePolicy, type F
 import { cleanFolder } from './limits.mts';
 import { ensureLicenceKey, listJson, type LicenceRecord, type RequestRecord, type Store } from './hub.mts';
 import { mutate, readVersioned } from './ledger.mts';
-import { clampFolders, mergeFeatureIds, normalizeFeatureIds, openText, privatePem, sealText, signLicence, type LicenceBody, type SealedText } from './keys.mts';
+import { clampFolders, mergeFeatureIds, normalizeFeatureIds, normalizeSeasons, openText, privatePem, sealText, signLicence, VALID_SEASONS, type LicenceBody, type SealedText, type Season } from './keys.mts';
 
-export type Season = 's6' | 's9' | 'arena';
+export type { Season };
 export type Currency = 'vnd' | 'aud' | 'usd';
 export type Provider = 'stripe' | 'payos' | 'bank';
 export type Billing = 'month' | 'year' | 'lifetime' | 'once';
@@ -129,19 +129,38 @@ export interface ShopLicenceRecord extends LicenceRecord {
 }
 
 const CURRENCIES: Currency[] = ['vnd', 'aud', 'usd'];
-const SEASONS: Season[] = ['s6', 's9', 'arena'];
-const ALL_SEASONS: Season[] = ['s6', 's9', 'arena'];
+const SEASONS: Season[] = [...VALID_SEASONS];
+const ALL_SEASONS: Season[] = [...VALID_SEASONS];
 const DAY = 24 * 3600 * 1000;
 export const CHECKOUTS_PER_DAY = 10;
 const catalogueKey = 'config/licence-packages';
 
 const text = (en: string, vi: string): Text => ({ en, vi });
 
+const SEASON_DISPLAY_ORDER: Season[] = ['s6', 's9', 'classic', 'arena'];
+const SEASON_LABELS: Record<Season, Text> = {
+  s6: text('Season 6.3', 'Season 6.3'),
+  s9: text('Season 9', 'Season 9'),
+  classic: text('Classic 0.97d', 'Classic 0.97d'),
+  arena: text('the Arena', 'Arena'),
+};
+
+const joinTextList = (items: string[], conjunction: string): string =>
+  items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} ${conjunction} ${items[items.length - 1]}`;
+
+function formatSeasonText(seasons: Season[]): Text {
+  const ordered = SEASON_DISPLAY_ORDER.filter(s => seasons.includes(s));
+  const list = ordered.length > 0 ? ordered : (['s6'] as Season[]);
+  return text(
+    joinTextList(list.map(s => SEASON_LABELS[s].en), 'and'),
+    joinTextList(list.map(s => SEASON_LABELS[s].vi), 'và'),
+  );
+}
+
 const plan = (id: string, tier: string, players: number, seasons: Season[], billing: Billing, order: number, highlight = false): Package => {
   const days = billing === 'month' ? 31 : billing === 'year' ? 366 : null;
   const span = billing === 'month' ? text('1 month', '1 tháng') : billing === 'year' ? text('12 months', '12 tháng') : text('lifetime', 'vĩnh viễn');
-  const seasonText = seasons.length === 3 ? text('Season 6.3, Season 9 and the Arena', 'Season 6.3, Season 9 và Arena')
-    : seasons.length === 2 ? text('Season 6.3 and Season 9', 'Season 6.3 và Season 9') : text('Season 6.3', 'Season 6.3');
+  const seasonText = formatSeasonText(seasons);
   return {
     id, kind: 'plan', name: text(`${tier} · ${span.en}`, `${tier} · ${span.vi}`),
     description: text(`Up to ${players} players at once, ${seasonText.en}, every update.`, `Tối đa ${players} người chơi cùng lúc, ${seasonText.vi}, nhận mọi bản cập nhật.`),
@@ -153,7 +172,7 @@ const plan = (id: string, tier: string, players: number, seasons: Season[], bill
 export const DEFAULT_CATALOGUE: Package[] = [
   {
     id: 'trial-14', kind: 'trial', name: text('Trial · 14 days', 'Dùng thử · 14 ngày'),
-    description: text('100 players, every Season and the Arena, for 14 days. Free, once per computer.', '100 người chơi, mọi Season và Arena, trong 14 ngày. Miễn phí, mỗi máy một lần.'),
+    description: text('100 players, Season 6.3, Season 9, Classic 0.97d and the Arena, for 14 days. Free, once per computer.', '100 người chơi, Season 6.3, Season 9, Classic 0.97d và Arena, trong 14 ngày. Miễn phí, mỗi máy một lần.'),
     maxPlayers: 100, seasons: ALL_SEASONS, billing: 'once', durationDays: 14, prices: {}, order: 0, active: true,
   },
   plan('starter-month', 'Starter', 50, ['s6'], 'month', 10),
@@ -182,7 +201,7 @@ export const DEFAULT_CATALOGUE: Package[] = [
   },
   {
     id: 'upgrade-to-pro', kind: 'addon', addon: 'upgrade', upgradeTo: 'pro-year', name: text('Upgrade to Pro', 'Nâng cấp lên Pro'),
-    description: text('Pro players, every Season and the Arena for the rest of your licence.', 'Số người chơi của Pro, mọi Season và Arena cho thời gian còn lại của license.'),
+    description: text('Pro players, Season 6.3, Season 9, Classic 0.97d and the Arena for the rest of your licence.', 'Số người chơi của Pro, Season 6.3, Season 9, Classic 0.97d và Arena cho thời gian còn lại của license.'),
     seasons: [], billing: 'once', durationDays: null, prices: {}, order: 42, active: true,
   },
   {
@@ -234,8 +253,8 @@ export function readPackage(value: unknown, strict = false): Package | null {
   const kind = item.kind === 'plan' || item.kind === 'trial' || item.kind === 'addon' ? item.kind : null;
   const billing = (['month', 'year', 'lifetime', 'once'] as const).find(b => b === item.billing) ?? null;
   if (!kind || !billing) return null;
-  const seasons = Array.isArray(item.seasons) ? item.seasons.filter((s): s is Season => SEASONS.includes(s as Season)) : null;
-  if (!seasons || seasons.length !== (item.seasons as unknown[]).length || new Set(seasons).size !== seasons.length) return null;
+  const seasons = Array.isArray(item.seasons) ? normalizeSeasons(item.seasons) : null;
+  if (!seasons || seasons.length !== (item.seasons as unknown[]).length || (item.seasons as unknown[]).some((s, i) => s !== seasons[i])) return null;
   const durationDays = item.durationDays === null || item.durationDays === undefined ? null : whole(item.durationDays, 1, 3660);
   if (item.durationDays !== null && item.durationDays !== undefined && durationDays === null) return null;
   const prices: Partial<Record<Currency, number>> = {};
@@ -1113,7 +1132,10 @@ async function orderOutcome(ctx: EffectContext, base: ShopLicenceRecord | null, 
   if (item.addon === 'feature') {
     const added = normalizeFeatureIds(item.features);
     if (added.length === 0) return { review: 'bad-package' };
-    return { deliver, record: make({ ...same, maxPlayers: base.maxPlayers, seasons, bonusPlayers: bonus, bonusFolders, bonusFeatures: mergeFeatureIds(bonusFeatures, added) }) };
+    const nextSeasons = isFeatureOnlyBase
+      ? (item.seasons.length > 0 ? [...new Set([...seasons, ...item.seasons])] : ALL_SEASONS)
+      : seasons;
+    return { deliver, record: make({ ...same, maxPlayers: base.maxPlayers, seasons: nextSeasons, bonusPlayers: bonus, bonusFolders, bonusFeatures: mergeFeatureIds(bonusFeatures, added) }) };
   }
   return { review: 'bad-package' };
 }

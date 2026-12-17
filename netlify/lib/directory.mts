@@ -3,8 +3,8 @@
 import type { Store } from './hub.mts';
 import { CDN_HEADERS, purge } from './cdn.mts';
 import { evaluateHostFeatures, isFeatureDisabledInSet, type FeaturePolicyConfig } from './features.mts';
+import { normalizeSeasons, type Season } from './keys.mts';
 import { cleanFolder } from './limits.mts';
-import type { Season } from './shop.mts';
 
 export const DIRECTORY_LIST_TTL_MS = 30 * 60_000;
 export const DIRECTORY_CODE_TTL_MS = 30 * 24 * 3600_000;
@@ -109,8 +109,6 @@ export function validatePublicServerUrl(raw: unknown): string | null {
   return url.origin + (url.pathname === '/' ? '/' : url.pathname.replace(/\/+$/, '')) + url.search;
 }
 
-const VALID_SEASONS: Season[] = ['s6', 's9', 'arena'];
-
 export function cleanDirectoryInput(body: Record<string, unknown>, machine: string): {
   code: string;
   folder: string;
@@ -130,9 +128,8 @@ export function cleanDirectoryInput(body: Record<string, unknown>, machine: stri
 
   const description = typeof body.description === 'string' ? body.description.trim().replace(/\s+/g, ' ').slice(0, 160) : '';
   const region = typeof body.region === 'string' ? body.region.trim().slice(0, 24) : 'Global';
-  const rawSeasons = Array.isArray(body.seasons) ? body.seasons : ['s6'];
-  const seasons = rawSeasons.filter((s): s is Season => VALID_SEASONS.includes(s as Season));
-  const cleanSeasons: Season[] = seasons.length > 0 ? [...new Set(seasons)] : ['s6'];
+  const seasons = normalizeSeasons(body.seasons);
+  const cleanSeasons: Season[] = seasons.length > 0 ? seasons : ['s6'];
   const onlinePlayers = Number.isInteger(body.onlinePlayers) ? Math.max(0, Math.min(100_000, body.onlinePlayers as number)) : 0;
   const maxPlayers = Number.isInteger(body.maxPlayers) ? Math.max(1, Math.min(100_000, body.maxPlayers as number)) : 10;
   const listed = body.listed !== false;
