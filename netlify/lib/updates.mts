@@ -1,5 +1,6 @@
 // Shared manifest resolution and withdrawal checks for /api/update-check and /api/update-file.
 import type { LicenceRecord, hub } from './hub.mts';
+import { compareTags, TAG } from './latest-state.mts';
 import { MAX_MANIFEST_BYTES, parseManifest, readBounded, type ManifestFile } from './release-files.mts';
 
 export type { ManifestFile };
@@ -210,8 +211,9 @@ export async function resolveManifest(store: ReturnType<typeof hub>, tag: string
         return fromCache(freshOs, freshOs.files ?? []);
       }
     }
-    // Never fall back to portable/Windows/Linux manifest.json when a macOS manifest is missing.
-    if (cleanTarget === 'macos') return null;
+    // Versions > 1.0.7 decouple macOS shipping cleanly: never fall back to portable/Windows/Linux manifest.json.
+    // Preserve portable fallback ONLY for already-published legacy versions (<= 1.0.7).
+    if (cleanTarget === 'macos' && (!TAG.test(tag) || compareTags(tag, '1.0.7') > 0)) return null;
   }
 
   const cached = (await store.get(`releases/${tag}/manifest`, { type: 'json' })) as StoredManifest | null;

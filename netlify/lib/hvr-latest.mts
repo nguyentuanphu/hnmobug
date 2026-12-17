@@ -420,10 +420,10 @@ export async function verifyHvrRelease(tag: string, store: Store): Promise<HvrVe
   if (problem) return { ok: false, kind: 'missing', reason: problem };
 
   const manifest = doc as HvrManifestDoc;
-  const hvrKeys = await resolveHvrVerificationKeys(store);
-  if (hvrKeys.size === 0) return { ok: false, kind: 'missing', reason: 'no_hvr_release_key' };
-  const hvrKey = hvrKeys.get(manifest.keyId.toLowerCase());
-  if (!hvrKey) {
+  const activeKey = await resolveHvrSigningKey(store);
+  if (!activeKey) return { ok: false, kind: 'missing', reason: 'no_hvr_release_key' };
+  const hvrKey = publicHvrReleaseKey(activeKey);
+  if (manifest.keyId.toLowerCase() !== hvrKey.keyId.toLowerCase()) {
     return { ok: false, kind: 'missing', reason: 'key-mismatch' };
   }
 

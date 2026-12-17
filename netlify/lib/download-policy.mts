@@ -8,8 +8,10 @@ import { mutate } from './ledger.mts';
 import type { LatestRelease } from './updates.mts';
 
 export const DOWNLOAD_POLICY_KEY = 'config/download-policy';
+export const DOWNLOAD_POLICY_AUDIT_KEY = 'audit/download-policy';
 export const DOWNLOAD_POLICY_TAG = 'download-policy';
 export const MACOS_COMING_SOON_MESSAGE = 'macOS version coming soon';
+export const MAX_DOWNLOAD_POLICY_AUDIT = 50;
 
 export interface DownloadPolicy {
   /** Desktop game client binary archive (HNMO-client.zip, ?os=client). Never blocks client-manifest or client-signature. */
@@ -42,6 +44,24 @@ export const DEFAULT_DOWNLOAD_POLICY: DownloadPolicy = {
 export const DOWNLOAD_POLICY_FIELDS = ['client', 'server', 'windows', 'macos', 'linux', 'autoUpdates'] as const;
 export type DownloadPolicyField = (typeof DOWNLOAD_POLICY_FIELDS)[number];
 export type DownloadPolicyPatch = Partial<Record<DownloadPolicyField, boolean>>;
+export type DownloadPolicyFlags = Pick<DownloadPolicy, DownloadPolicyField>;
+
+export interface DownloadPolicyAuditEntry {
+  timestamp: string;
+  deviceId: string;
+  before: DownloadPolicyFlags;
+  after: DownloadPolicyFlags;
+  changed: DownloadPolicyField[];
+}
+
+export const policyFlags = (policy: Pick<DownloadPolicy, DownloadPolicyField>): DownloadPolicyFlags => ({
+  client: policy.client !== false,
+  server: policy.server !== false,
+  windows: policy.windows !== false,
+  macos: policy.macos !== false,
+  linux: policy.linux !== false,
+  autoUpdates: policy.autoUpdates !== false,
+});
 
 /** Only explicit `false` disables a switch; missing or non-boolean fields fail open to `true`. */
 export function normalizeDownloadPolicy(raw: unknown): DownloadPolicy {
@@ -75,21 +95,88 @@ export async function saveDownloadPolicy(
   patch: DownloadPolicyPatch,
   now = new Date(),
 ): Promise<DownloadPolicy> {
+  const { policy } = await saveDownloadPolicyWithChange(store, patch, now);
+  return policy;
+}
+
+async function saveDownloadPolicyWithChange(
+  store: Store,
+  patch: DownloadPolicyPatch,
+  now: Date,
+): Promise<{ policy: DownloadPolicy; before: DownloadPolicyFlags; after: DownloadPolicyFlags; changed: DownloadPolicyField[] }> {
   const at = now.toISOString();
-  return mutate<DownloadPolicy, DownloadPolicy>(store, DOWNLOAD_POLICY_KEY, async (stored) => {
-    const current = normalizeDownloadPolicy(stored);
-    const next: DownloadPolicy = {
-      client: typeof patch.client === 'boolean' ? patch.client : current.client,
-      server: typeof patch.server === 'boolean' ? patch.server : current.server,
-      windows: typeof patch.windows === 'boolean' ? patch.windows : current.windows,
-      macos: typeof patch.macos === 'boolean' ? patch.macos : current.macos,
-      linux: typeof patch.linux === 'boolean' ? patch.linux : current.linux,
-      autoUpdates: typeof patch.autoUpdates === 'boolean' ? patch.autoUpdates : current.autoUpdates,
-      revision: current.revision + 1,
-      updatedAt: at,
-    };
-    return { next, result: next };
-  });
+  return mutate<DownloadPolicy, { policy: DownloadPolicy; before: DownloadPolicyFlags; after: DownloadPolicyFlags; changed: DownloadPolicyField[] }>(
+    store,
+    DOWNLOAD_POLICY_KEY,
+    async (stored) => {
+      const current = normalizeDownloadPolicy(stored);
+      const next: DownloadPolicy = {
+        client: typeof patch.client === 'boolean' ? patch.client : current.client,
+        server: typeof patch.server === 'boolean' ? patch.server : current.server,
+        windows: typeof patch.windows === 'boolean' ? patch.windows : current.windows,
+        macos: typeof patch.macos === 'boolean' ? patch.macos : current.macos,
+        linux: typeof patch.linux === 'boolean' ? patch.linux : current.linux,
+        autoUpdates: typeof patch.autoUpdates === 'boolean' ? patch.autoUpdates : current.autoUpdates,
+        revision: current.revision + 1,
+        updatedAt: at,
+      };
+      const before = policyFlags(current);
+      const after = policyFlags(next);
+      const changed = DOWNLOAD_POLICY_FIELDS.filter((f) => before[f] !== after[f]);
+      return { next, result: { policy: next, before, after, changed } };
+    },
+  );
+}
+
+/** Reads recent durable switch change audit entries (fail-safe empty list on Blobs error). */
+export async function readDownloadPolicyAuditSafe(store: Store, limit = 20): Promise<DownloadPolicyAuditEntry[]> {
+  try {
+    const raw = await store.get(DOWNLOAD_POLICY_AUDIT_KEY, { type: 'json' });
+    if (!Array.isArray(raw)) return [];
+    const clean: DownloadPolicyAuditEntry[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const r = item as Record<string, unknown>;
+      if (typeof r.timestamp !== 'string' || typeof r.deviceId !== 'string') continue;
+      const before = policyFlags(normalizeDownloadPolicy(r.before));
+      const after = policyFlags(normalizeDownloadPolicy(r.after));
+      const changed = Array.isArray(r.changed)
+        ? r.changed.filter((f): f is DownloadPolicyField => typeof f === 'string' && (DOWNLOAD_POLICY_FIELDS as readonly string[]).includes(f))
+        : DOWNLOAD_POLICY_FIELDS.filter((f) => before[f] !== after[f]);
+      clean.push({ timestamp: r.timestamp, deviceId: r.deviceId, before, after, changed });
+      if (clean.length >= limit) break;
+    }
+    return clean;
+  } catch {
+    return [];
+  }
+}
+
+/** Atomically saves `config/download-policy` and appends a durable audit record in `audit/download-policy`. */
+export async function saveDownloadPolicyWithAudit(
+  store: Store,
+  patch: DownloadPolicyPatch,
+  deviceId: string,
+  now = new Date(),
+): Promise<{ policy: DownloadPolicy; entry: DownloadPolicyAuditEntry; audit: DownloadPolicyAuditEntry[] }> {
+  const { policy, before, after, changed } = await saveDownloadPolicyWithChange(store, patch, now);
+  const entry: DownloadPolicyAuditEntry = {
+    timestamp: policy.updatedAt ?? now.toISOString(),
+    deviceId: deviceId || 'unknown',
+    before,
+    after,
+    changed,
+  };
+  const audit = await mutate<DownloadPolicyAuditEntry[], DownloadPolicyAuditEntry[]>(
+    store,
+    DOWNLOAD_POLICY_AUDIT_KEY,
+    async (stored) => {
+      const existing = Array.isArray(stored) ? stored : [];
+      const next = [entry, ...existing].slice(0, MAX_DOWNLOAD_POLICY_AUDIT);
+      return { next, result: next };
+    },
+  );
+  return { policy, entry, audit };
 }
 
 /**

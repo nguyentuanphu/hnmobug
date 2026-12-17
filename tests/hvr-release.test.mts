@@ -685,13 +685,13 @@ test('HVR key rotation: stored release key_id always matches public_pem via HUB_
   process.env.HUB_HVR_SIGNING_PRIVATE_KEY_PEM = key2.privatePem;
   delete process.env.HUB_HVR_SIGNING_KEY_MAP;
 
-  // Stored release 0.2.0 must NOT be served with key_id=key1 + public_pem=key2; fails cleanly 503 no-store.
+  // Old stored release 0.2.0 MUST fail cleanly (503) when key1 is missing from HUB_HVR_SIGNING_KEY_MAP;
+  // and a new release signed with old key1 MUST be rejected by verifyHvrRelease & POST /api/hvr/publish even if mapped!
   const mismatchFeed = await hvrLatestFn(new Request('https://hub.example/api/hvr/latest'));
   assert.equal(mismatchFeed.status, 503);
   assert.equal(mismatchFeed.headers.get('cache-control'), 'no-store');
   assert.deepEqual(await mismatchFeed.json(), { error: 'key-mismatch' });
 
-  // Stored manifest verification also rejects unmapped rotated key1.
   const verifyMissing = await verifyHvrRelease('0.2.0', s.store);
   assert.deepEqual(verifyMissing, { ok: false, kind: 'missing', reason: 'key-mismatch' });
 
@@ -732,9 +732,32 @@ test('HVR key rotation: stored release key_id always matches public_pem via HUB_
       true,
     );
 
-    const verified = await verifyHvrRelease('0.2.0', s.store);
-    assert.equal(verified.ok, true);
+    // Already-stored release 0.2.0 stays readable on /api/hvr/latest & verifies with feed.public_pem via HUB_HVR_SIGNING_KEY_MAP,
+    // while any NEW upload/publish signed by retired key1 is REJECTED (verifyHvrRelease accepts active key2 ONLY!).
+    const verifyRetiredPublish = await verifyHvrRelease('0.2.0', s.store);
+    assert.deepEqual(verifyRetiredPublish, { ok: false, kind: 'missing', reason: 'key-mismatch' });
   }
+
+  // Attempting to publish a NEW tag (0.4.0) signed with retired key1 while key1 is in HUB_HVR_SIGNING_KEY_MAP is rejected 409!
+  process.env.HUB_HVR_SIGNING_PRIVATE_KEY_PEM = key1.privatePem;
+  await seedSignedHvrRelease(s, '0.4.0', { stamp: NOW + 2 });
+  process.env.HUB_HVR_SIGNING_PRIVATE_KEY_PEM = key2.privatePem;
+  process.env.HUB_HVR_SIGNING_KEY_MAP = JSON.stringify({ [key1.keyId]: key1.publicPem });
+
+  const retiredPublishRes = await hvrPublishFn(
+    new Request('https://hub.example/api/hvr/publish', {
+      method: 'POST',
+      body: JSON.stringify({
+        tag: '0.4.0',
+        timestamp: NOW + 3,
+        signature: hvrPublishSignature(HVR_HMAC_KEY, '0.4.0', String(NOW + 3)),
+      }),
+    }),
+    CTX,
+  );
+  assert.equal(retiredPublishRes.status, 409);
+  assert.equal(((await retiredPublishRes.json()) as { reason: string }).reason, 'key-mismatch');
+  assert.equal((await readHvrLatest(s.store))?.tag, '0.2.0');
 
   // Active signing key endpoint (/api/hvr/release-key) now returns key2 for upcoming builds.
   const activeRes = await hvrReleaseKeyFn(new Request('https://hub.example/api/hvr/release-key'));

@@ -154,7 +154,7 @@ export default async (req: Request, context: { ip?: string }) => {
 
   const manifest = await resolveManifest(store, offerTag, pinnedManifestSha, target);
   if (!manifest) {
-    return json({ error: 'manifest_unavailable', limits, featurePolicy }, 404);
+    return json({ error: target === 'macos' ? 'none' : 'manifest_unavailable', limits, featurePolicy }, 404);
   }
 
   const origin = URL.canParse(req.url) ? new URL(req.url).origin : '';

@@ -160,12 +160,22 @@ test('the console page script parses and keeps valid regex escapes and feature U
     assert.ok(toggleCall);
     assert.deepEqual(toggleCall.body, { client: false });
 
-    // Exercise macOS-coming-soon rendering in Downloads view.
+    // Exercise macOS-coming-soon + audit log rendering (XSS-safe textContent) in Downloads view.
     vm.runInContext(
-      `state.downloadPolicy = { client: true, server: true, windows: true, macos: true, linux: true, autoUpdates: true, macosComingSoon: true, macosMessage: 'macOS version coming soon', latestTag: '1.0.8', macosTag: '1.0.7', updatedAt: null };`,
+      `state.downloadPolicy = {
+        client: false, server: true, windows: true, macos: true, linux: true, autoUpdates: true,
+        macosComingSoon: true, macosMessage: 'macOS version coming soon', latestTag: '1.0.8', macosTag: '1.0.7', updatedAt: '2026-12-17T00:00:00Z',
+        audit: [{ timestamp: '2026-12-17T00:00:00Z', deviceId: '<img src=x onerror=alert(1)>', before: { client: true, server: true, windows: true, macos: true, linux: true, autoUpdates: true }, after: { client: false, server: true, windows: true, macos: true, linux: true, autoUpdates: true }, changed: ['client'] }]
+      };`,
       ctx,
     );
     const macPendingView = vm.runInContext(`VIEWS.downloads()`, ctx) as FakeEl;
-    assert.match(macPendingView.textTree(), /macOS version coming soon/);
+    const pendingText = macPendingView.textTree();
+    assert.match(pendingText, /macOS version coming soon/);
+    assert.match(pendingText, /Recent switch changes/);
+    assert.match(pendingText, /client: ON -> OFF/);
+    assert.match(pendingText, /<img src=x onerror=alert\(1\)>/);
+    assert.equal(macPendingView.findAll((n) => n.tagName === 'IMG').length, 0);
+    assert.equal(macPendingView.findAll((n) => n.tagName === 'BUTTON').length, 6);
   });
 });

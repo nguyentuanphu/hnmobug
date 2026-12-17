@@ -52,6 +52,7 @@
         <details open>
           <summary>macOS <span>Apple Silicon · Intel</span></summary>
           <p><a href="/download?os=macos" data-vi="Tải bản macOS (Start HNMO.app)">Download for macOS (Start HNMO.app)</a></p>
+          <p class="tour-note download-status-note" data-download-notice="macos" hidden></p>
           <p data-vi="Giải nén HNMO-macos.zip rồi mở Start HNMO.app. Lần đầu nếu macOS báo nhà phát triển chưa xác minh: giữ Control rồi bấm vào ứng dụng -> Mở, hoặc vào Cài đặt hệ thống -> Quyền riêng tư &amp; Bảo mật -> Vẫn mở. PostgreSQL có sẵn trong gói. Dữ liệu lưu nằm ở Library/Application Support/HNMO trong thư mục người dùng. Để dừng, chọn Stop HNMO trong trang Điều khiển máy chủ của bảng quản trị (http://localhost:8095/server-control).">Extract HNMO-macos.zip and open Start HNMO.app. On first open if macOS warns about an unverified developer: Control-click the app -> Open, or allow it in System Settings -> Privacy &amp; Security -> Open Anyway. PostgreSQL is bundled. Your save is under Library/Application Support/HNMO in your home folder. To stop, choose Stop HNMO on the admin panel’s Server control page (http://localhost:8095/server-control).</p>
         </details>
         <details open>
@@ -62,6 +63,7 @@
             <a href="/download?os=linux-arm64" data-vi="ARM64 (.deb)">ARM64 (.deb)</a> ·
             <a href="/download?os=linux-arm64-tar" data-vi="ARM64 (.tar.gz)">ARM64 (.tar.gz)</a>
           </p>
+          <p class="tour-note download-status-note" data-download-notice="linux" hidden></p>
           <p data-vi="Mở gói .deb bằng trình cài ứng dụng, chọn Cài đặt, rồi mở HNMO từ danh sách ứng dụng. PostgreSQL có sẵn trong gói. Trên các bản Linux khác, giải nén bản .tar.gz rồi chạy trình khởi động trong thư mục HNMO bằng tài khoản thường.">Open the .deb package in the software installer, choose Install, then open HNMO from the applications menu. PostgreSQL is bundled. On other Linux distributions, extract the .tar.gz archive and run the launcher from the HNMO folder as a regular user.</p>
           <pre><code>./start-hnmo.sh</code></pre>
         </details>
@@ -69,6 +71,7 @@
       <h3 id="desktop-client" data-vi="Bản game cho máy tính (người chơi, Windows)">Desktop game for players (Windows)</h3>
       <p data-vi="Người chơi vào game ngay trên trình duyệt, không cần cài gì. Ai muốn chơi bản cài trên máy tính Windows thì tải HNMO-client.zip, giải nén vào một thư mục như Documents rồi mở HNMO.exe. Trang web của mỗi server có nút tải bản này với địa chỉ server đã điền sẵn.">Players can play in the browser with nothing to install. For the installed game on a Windows PC, download HNMO-client.zip, extract it to a folder such as Documents, and open HNMO.exe. Each server's website offers the same download with its address already set.</p>
       <p><a href="/download?os=client" data-vi="Tải bản game cho máy tính (HNMO-client.zip)">Download the desktop game (HNMO-client.zip)</a></p>
+      <p class="tour-note download-status-note" data-download-notice="client" hidden></p>
       <h3 data-vi="Thiết lập lần đầu">First launch</h3>
       <ol class="guide-steps">
         <li data-vi="Chờ HNMO tạo dữ liệu lần đầu, có thể mất vài phút. Trên máy chủ, mở http://localhost:8080/control. Nếu hiện First-start setup wizard, đặt tên game, chọn ngôn ngữ, giữ cổng mặc định rồi bấm Save and start HNMO.">Allow a few minutes for initial database setup. On the host, open http://localhost:8080/control. If you see the first-start setup wizard, enter your game name, pick a language, keep the default ports, then select Save and start HNMO.</li>

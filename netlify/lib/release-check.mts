@@ -200,35 +200,29 @@ export async function verifyRelease(tag: string): Promise<Verification> {
     }
   }
 
-  // macOS assets may ship with the release or later for the same tag.
-  // Absent (404/410 on archive, manifest-macos.json, and manifest-macos.json.sig) => hasMacos: false.
-  // Any present/broken macOS object => strictly verify complete macOS archive + manifest + optional signature + files.
-  const anyMacosPresent = macArchiveProbe !== 'absent' || macManifest.kind !== 'absent' || macSig.kind !== 'absent';
-  let hasMacos = false;
-  if (anyMacosPresent) {
-    if (macArchiveProbe !== 'present') {
-      return { ok: false, kind: 'missing', reason: 'archive-missing', missing: [MACOS_ARCHIVE] };
-    }
-    if (presentNonMacos.length > 0 && macManifest.kind !== 'bytes') {
-      return { ok: false, kind: 'missing', reason: 'manifest-missing', missing: ['manifest-macos.json'] };
-    }
-    if (macManifest.kind === 'invalid' || (macSig.kind === 'bytes' && macManifest.kind !== 'bytes')) {
-      return { ok: false, kind: 'missing', reason: 'manifest-missing', missing: ['manifest-macos.json'] };
-    }
-    if (macSig.kind === 'invalid' || (macSig.kind === 'bytes' && !isValidSignatureJson(macSig.bytes))) {
-      return { ok: false, kind: 'missing', reason: 'invalid-manifest' };
-    }
-    if (macManifest.kind === 'bytes') {
-      const parsedMac = parseManifest(macManifest.bytes, tag);
-      if (!parsedMac.ok) return { ok: false, kind: 'missing', reason: parsedMac.reason };
+  // macOS assets may ship in parallel CI after Windows/Linux. Never block Windows/Linux when macOS is absent or incomplete:
+  // treat any missing, empty, half-uploaded, invalid-sig, or incomplete-file macOS set as `hasMacos: false` so Windows/Linux
+  // publish cleanly while `macosTag` stays on the previous macOS-ready release until the full macOS set lands.
+  let macCompleteCandidate =
+    macArchiveProbe === 'present'
+    && (presentNonMacos.length === 0 || macManifest.kind === 'bytes')
+    && macManifest.kind !== 'invalid'
+    && macSig.kind !== 'invalid'
+    && (macSig.kind !== 'bytes' || (macManifest.kind === 'bytes' && isValidSignatureJson(macSig.bytes)));
+
+  const macHashes: string[] = [];
+  if (macCompleteCandidate && macManifest.kind === 'bytes') {
+    const parsedMac = parseManifest(macManifest.bytes, tag);
+    if (!parsedMac.ok) {
+      macCompleteCandidate = false;
+    } else {
       for (const sha of sampleHashes(parsedMac.files)) {
         if (!checkedHashes.has(sha)) {
           checkedHashes.add(sha);
-          extraHashes.push(sha);
+          macHashes.push(sha);
         }
       }
     }
-    hasMacos = true;
   }
 
   if (extraHashes.length > 0) {
@@ -236,6 +230,20 @@ export async function verifyRelease(tag: string): Promise<Verification> {
     const extraAbsent = extraResults.filter((r) => r === 'absent' || r === 'invalid').length;
     if (extraAbsent) return { ok: false, kind: 'missing', reason: 'files-missing', missingFiles: extraAbsent };
     if (extraResults.includes('error')) return { ok: false, kind: 'storage' };
+  }
+
+  let hasMacos = false;
+  if (macCompleteCandidate) {
+    if (macHashes.length > 0) {
+      const macResults = await run(macHashes, (sha) => head(`${base}/files/${sha}`, false));
+      const macAbsent = macResults.some((r) => r === 'absent' || r === 'invalid');
+      if (!macAbsent) {
+        if (macResults.includes('error')) return { ok: false, kind: 'storage' };
+        hasMacos = true;
+      }
+    } else {
+      hasMacos = true;
+    }
   }
 
   return { ok: true, manifestSha256: parsed.sha256, files: parsed.files.length, hasMacos };

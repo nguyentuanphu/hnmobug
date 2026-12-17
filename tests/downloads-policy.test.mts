@@ -3,11 +3,10 @@ import assert from 'node:assert/strict';
 import { createSession, upsertVerifiedAccount } from '../netlify/lib/accounts.mts';
 import { sign as signConsoleSession } from '../netlify/lib/auth.mts';
 import { CDN_HEADERS, usePurgerForTests } from '../netlify/lib/cdn.mts';
-import { DOWNLOAD_POLICY_KEY, readDownloadPolicySafe } from '../netlify/lib/download-policy.mts';
+import { DOWNLOAD_POLICY_AUDIT_KEY, DOWNLOAD_POLICY_KEY, MACOS_COMING_SOON_MESSAGE, readDownloadPolicyAuditSafe, readDownloadPolicySafe, type DownloadPolicyAuditEntry } from '../netlify/lib/download-policy.mts';
 import { verifySignedFeaturePolicy, type SignedFeaturePolicy } from '../netlify/lib/features.mts';
 import { licenceKeys, useStoreForTests, verifyUpdateToken } from '../netlify/lib/hub.mts';
 import { makeLicenceKey, privatePem, signLicence } from '../netlify/lib/keys.mts';
-import { MACOS_COMING_SOON_MESSAGE } from '../netlify/lib/download-policy.mts';
 import { resolveManifest } from '../netlify/lib/updates.mts';
 import { saveLimits } from '../netlify/lib/limits.mts';
 import consoleFn from '../netlify/functions/console.mts';
@@ -60,9 +59,9 @@ function setupEnv(t: { after: (fn: () => void) => void }, remoteOk = true) {
   return { store, purged, fetchCalls };
 }
 
-async function ownerCookie(store: ReturnType<typeof memoryStore>): Promise<string> {
-  await store.setJSON('devices/owner-dl', { id: 'owner-dl' });
-  return 'hnmo_session=' + signConsoleSession({ d: 'owner-dl', exp: Date.now() + 60_000 });
+async function ownerCookie(store: ReturnType<typeof memoryStore>, deviceId = 'owner-dl'): Promise<string> {
+  await store.setJSON(`devices/${deviceId}`, { id: deviceId });
+  return 'hnmo_session=' + signConsoleSession({ d: deviceId, exp: Date.now() + 60_000 });
 }
 
 async function seedRelease(store: ReturnType<typeof memoryStore>) {
@@ -146,11 +145,41 @@ test('Downloads tab API is owner-only (401 unauthenticated & hnmo_account, 403 m
   assert.equal(toggled.autoUpdates, false);
   assert.deepEqual(purged, [['latest'], ['download-policy']]);
 
+  // Durable audit record captures timestamp, deviceId, before, after, and changed fields.
+  const auditStored = (await store.get(DOWNLOAD_POLICY_AUDIT_KEY, { type: 'json' })) as DownloadPolicyAuditEntry[] | null;
+  assert.ok(Array.isArray(auditStored) && auditStored.length === 1);
+  assert.equal(auditStored[0].deviceId, 'owner-dl');
+  assert.ok(auditStored[0].timestamp.includes('T'));
+  assert.equal(auditStored[0].before.client, true);
+  assert.equal(auditStored[0].before.autoUpdates, true);
+  assert.equal(auditStored[0].after.client, false);
+  assert.equal(auditStored[0].after.autoUpdates, false);
+  assert.deepEqual(auditStored[0].changed, ['client', 'autoUpdates']);
+
+  // A second owner device makes another change -> audit appends newest-first and surfaces in GET & state.
+  const owner2 = await ownerCookie(store, 'owner-dl-2');
+  const secondToggle = await postConsole('download-policy', { macos: false }, { Cookie: owner2, 'X-Console': '1' });
+  assert.equal(secondToggle.status, 200);
+  const secondJson = (await secondToggle.json()) as { audit: DownloadPolicyAuditEntry[] };
+  assert.equal(secondJson.audit.length, 2);
+  assert.equal(secondJson.audit[0].deviceId, 'owner-dl-2');
+  assert.deepEqual(secondJson.audit[0].changed, ['macos']);
+  assert.equal(secondJson.audit[0].before.macos, true);
+  assert.equal(secondJson.audit[0].after.macos, false);
+  assert.equal(secondJson.audit[1].deviceId, 'owner-dl');
+
+  const getAudit = await readDownloadPolicyAuditSafe(store);
+  assert.equal(getAudit.length, 2);
+
   const stateRes = await getConsole('state', { Cookie: owner });
   assert.equal(stateRes.status, 200);
-  const stateJson = (await stateRes.json()) as { downloadPolicy: { client: boolean; autoUpdates: boolean } };
+  const stateJson = (await stateRes.json()) as {
+    downloadPolicy: { client: boolean; autoUpdates: boolean; audit: DownloadPolicyAuditEntry[] };
+  };
   assert.equal(stateJson.downloadPolicy.client, false);
   assert.equal(stateJson.downloadPolicy.autoUpdates, false);
+  assert.equal(stateJson.downloadPolicy.audit.length, 2);
+  assert.equal(stateJson.downloadPolicy.audit[0].deviceId, 'owner-dl-2');
 });
 
 test('CDN headers: max-age=60 with SWR<=60 ONLY on latest & download-status; no-store on /download & update-check; 86400/604800 preserved on shared tags', async (t) => {
@@ -622,4 +651,70 @@ test('macOS release decoupling: 1.0.8 without macOS serves 1.0.7 to macOS, block
   assert.equal(macNoTagJson.macos_available, false);
   assert.equal(macNoTagJson.macos_coming_soon, true);
   assert.equal(macNoTagJson.macos_message, MACOS_COMING_SOON_MESSAGE);
+});
+
+test('upgrade from live config/latest lacking macosTag: 1.0.8 without macOS preserves 1.0.7 and serves 1.0.7 portable fallback cleanly (or 404 none when manifest absent)', async (t) => {
+  const s = setupReleaseFixture(t);
+  const licKey = makeLicenceKey();
+  await s.store.setJSON('keys/licence', licKey);
+  await s.store.setJSON('keys/release', {
+    publicPem: licKey.publicPem,
+    iv: 'aQ==',
+    tag: 'dA==',
+    data: 'ZA==',
+    made: '2026-12-17T00:00:00Z',
+  });
+
+  // Live pre-feature 1.0.7 config/latest record WITHOUT macosTag field, where R2 1.0.7 has HNMO-macos.zip + portable manifest.json (no manifest-macos.json).
+  const man7 = manifestOf('1.0.7');
+  s.release('1.0.7');
+  await s.store.setJSON('config/latest', {
+    tag: '1.0.7',
+    url: '',
+    notes: 'Live 1.0.7',
+    published: '2026-12-16T00:00:00Z',
+    highWaterTag: '1.0.7',
+    revision: 12,
+  });
+
+  // Publish 1.0.8 without macOS assets (and with per-OS manifests for win/linux only).
+  const man8Body = JSON.stringify(manifestOf('1.0.8'));
+  s.release('1.0.8', { omit: ['HNMO-macos.zip'] });
+  for (const target of ['win-x64', 'linux-x64', 'linux-arm64']) {
+    s.objects.set(`${REL_BASE}/releases/1.0.8/manifest-${target}.json`, { length: man8Body.length, body: man8Body });
+  }
+  assert.equal((await sendPublish(signedPublish('1.0.8', REL_NOW))).status, 200);
+
+  const upgraded = (await s.store.get('config/latest', { type: 'json' })) as { tag: string; macosTag?: string; macosPublished?: string };
+  assert.equal(upgraded.tag, '1.0.8');
+  assert.equal(upgraded.macosTag, '1.0.7');
+  assert.equal(upgraded.macosPublished, '2026-12-16T00:00:00Z');
+
+  // Mac host querying /api/update-check receives 1.0.7 via legacy <= 1.0.7 portable manifest.json fallback (NEVER 404 manifest_unavailable)!
+  const macOfferRes = await updateCheckFn(
+    new Request('https://hub.example/api/update-check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ machineId: MACHINE, buildStamp: 'HNMO-mac', target: 'macos' }),
+    }),
+    CTX,
+  );
+  assert.equal(macOfferRes.status, 200);
+  const macOffer = (await macOfferRes.json()) as { manifestVersion: string; files: unknown[] };
+  assert.equal(macOffer.manifestVersion, '1.0.7');
+  assert.equal(macOffer.files.length, man7.files.length);
+
+  // Negative check: if offered macosTag has NO manifest in R2 or Blobs cache, macOS receives clean `none` instead of `manifest_unavailable` (`refused`).
+  s.objects.delete(`${REL_BASE}/releases/1.0.7/manifest.json`);
+  await s.store.delete('releases/1.0.7/manifest');
+  const missingMacRes = await updateCheckFn(
+    new Request('https://hub.example/api/update-check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ machineId: MACHINE, buildStamp: 'HNMO-mac', target: 'macos' }),
+    }),
+    CTX,
+  );
+  assert.equal(missingMacRes.status, 404);
+  assert.equal(((await missingMacRes.json()) as { error: string }).error, 'none');
 });

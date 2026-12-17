@@ -37,8 +37,10 @@ interface FakeElement {
   style: Record<string, string>;
   children: FakeElement[];
   listeners: Record<string, Array<(event?: unknown) => unknown>>;
+  classList?: { add: (...cls: string[]) => void; classes: Set<string> };
   getAttribute(name: string): string | null;
   setAttribute(name: string, val: string): void;
+  removeAttribute(name: string): void;
   addEventListener(type: string, fn: (event?: unknown) => unknown): void;
   click(): void;
   querySelector(selector: string): FakeElement | null;
@@ -81,6 +83,13 @@ function makeElement(tag: string, attrsRaw = '', textContent = ''): FakeElement 
     value: attrs.value ?? '',
     placeholder: attrs.placeholder ?? '',
     className: attrs.class ?? '',
+    classList: {
+      classes: new Set((attrs.class ?? '').split(/\s+/).filter(Boolean)),
+      add(...cls: string[]) {
+        for (const c of cls) this.classes.add(c);
+        el.className = [...this.classes].join(' ');
+      },
+    },
     style: {},
     children: [],
     listeners: {},
@@ -94,6 +103,11 @@ function makeElement(tag: string, attrsRaw = '', textContent = ''): FakeElement 
       if (k === 'content') this.content = String(val);
       if (k === 'href') this.href = String(val);
       if (k === 'placeholder') this.placeholder = String(val);
+    },
+    removeAttribute(name: string) {
+      const k = name.toLowerCase();
+      delete this.attrs[k];
+      if (k === 'href') this.href = '';
     },
     addEventListener(type: string, fn: (event?: unknown) => unknown) {
       (this.listeners[type] ??= []).push(fn);
@@ -140,6 +154,8 @@ function matchesSelector(el: FakeElement, selector: string): boolean {
   if (selector === 'a[href^="/download"]') return el.tag === 'a' && (el.attrs.href ?? '').startsWith('/download');
   if (selector === '[data-tour]') return 'data-tour' in el.attrs;
   if (selector === '[data-latest-release]') return 'data-latest-release' in el.attrs;
+  if (selector === '[data-download-notice]') return 'data-download-notice' in el.attrs;
+  if (selector === 'a[aria-disabled="true"]') return el.tag === 'a' && el.attrs['aria-disabled'] === 'true';
   if (selector === 'option[value=""]') return el.tag === 'option' && (el.attrs.value ?? '') === '';
   return false;
 }
@@ -183,7 +199,12 @@ function parseElements(html: string): { lang: string; elements: FakeElement[] } 
 function runScriptsInHtml(
   html: string,
   scripts: string[],
-  opts: { navigatorLang?: string; initialStorageLang?: string; search?: string } = {},
+  opts: {
+    navigatorLang?: string;
+    initialStorageLang?: string;
+    search?: string;
+    fetchMock?: (url: string) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
+  } = {},
 ) {
   const { lang, elements } = parseElements(html);
   const storage = new Map<string, string>();
@@ -220,7 +241,7 @@ function runScriptsInHtml(
       getItem: (k: string) => storage.get(k) ?? null,
       setItem: (k: string, v: string) => { storage.set(k, v); },
     },
-    fetch: async () => ({ ok: false, status: 404, json: async () => ({ servers: [] }) }),
+    fetch: opts.fetchMock ?? (async () => ({ ok: false, status: 404, json: async () => ({ servers: [] }) })),
     setTimeout(fn: () => void) {
       timers.push(fn);
       return timers.length;
@@ -415,4 +436,76 @@ test('/directory/ filters Classic 0.97d servers via #dir-season = classic', asyn
   for (const fn of seasonEl.listeners.change ?? []) fn();
   assert.equal(listEl.children.length, 1);
   assert.equal(listEl.children[0].children[0].textContent, 'Classic 97d Realm');
+});
+
+test('/downloads/ and /setup.html disable turned-off OS downloads and show "macOS version coming soon" via /api/download-status', async () => {
+  const fetchMock = async (url: string) => {
+    if (url === '/api/download-status') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          client: true,
+          server: true,
+          windows: true,
+          macos: false,
+          macosComingSoon: true,
+          macosMessage: 'macOS version coming soon',
+          macosTag: '1.0.7',
+          linux: false,
+          autoUpdates: true,
+        }),
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+
+  const dlHtml = readFileSync(join(PUBLIC_ROOT, 'downloads', 'index.html'), 'utf8');
+  const dlEnv = runScriptsInHtml(dlHtml, [SHOWCASE_JS], { navigatorLang: 'en-US', fetchMock });
+  await new Promise(resolve => setImmediate(resolve));
+
+  const disabledLinks = dlEnv.document.querySelectorAll('a[aria-disabled="true"]');
+  const macLink = disabledLinks.find(a => a.dataset.originalHref === '/download?os=macos')!;
+  const linuxLink = disabledLinks.find(a => a.dataset.originalHref === '/download?os=linux')!;
+  const winLink = dlEnv.document.querySelectorAll('a[href^="/download"]').find(a => a.getAttribute('href') === '/download?os=windows')!;
+  const clientLink = dlEnv.document.querySelectorAll('a[href^="/download"]').find(a => a.getAttribute('href') === '/download?os=client')!;
+
+  assert.equal(macLink.getAttribute('aria-disabled'), 'true');
+  assert.equal(macLink.getAttribute('href'), null);
+  assert.equal(linuxLink.getAttribute('aria-disabled'), 'true');
+  assert.equal(linuxLink.getAttribute('href'), null);
+  assert.ok(disabledLinks.some(a => a.dataset.originalHref === '/download?os=linux-arm64-tar'));
+  assert.equal(winLink.getAttribute('aria-disabled'), null);
+  assert.equal(clientLink.getAttribute('aria-disabled'), null);
+
+  let prevented = false;
+  for (const fn of macLink.listeners.click ?? []) fn({ preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+
+  const notices = dlEnv.document.querySelectorAll('[data-download-notice]');
+  const noticeFor = (k: string) => notices.find(n => n.dataset.downloadNotice === k)!;
+  assert.equal(noticeFor('macos').hidden, false);
+  assert.match(noticeFor('macos').textContent, /macOS version coming soon/);
+  assert.equal(noticeFor('linux').hidden, false);
+  assert.match(noticeFor('linux').textContent, /temporarily unavailable/);
+  assert.equal(noticeFor('windows').hidden, true);
+  assert.equal(noticeFor('client').hidden, true);
+
+  // Toggling EN -> VI updates notices while preserving "macOS version coming soon".
+  dlEnv.document.querySelector('[data-language]')!.click();
+  assert.match(noticeFor('macos').textContent, /Phiên bản macOS sẽ sớm ra mắt/);
+  assert.match(noticeFor('macos').textContent, /macOS version coming soon/);
+  assert.match(noticeFor('linux').textContent, /tạm thời đang tạm dừng/);
+
+  // /setup.html also disables turned-off OS links and shows macOS + Linux notices.
+  const setupHtml = readFileSync(join(PUBLIC_ROOT, 'setup.html'), 'utf8');
+  const setupEnv = runScriptsInHtml(setupHtml, [SHOWCASE_JS], { navigatorLang: 'en-US', fetchMock });
+  await new Promise(resolve => setImmediate(resolve));
+
+  const setupMac = setupEnv.document.querySelectorAll('a[aria-disabled="true"]').find(a => a.dataset.originalHref === '/download?os=macos')!;
+  assert.equal(setupMac.getAttribute('aria-disabled'), 'true');
+  const setupNotices = setupEnv.document.querySelectorAll('[data-download-notice]');
+  const setupMacNotice = setupNotices.find(n => n.dataset.downloadNotice === 'macos')!;
+  assert.equal(setupMacNotice.hidden, false);
+  assert.match(setupMacNotice.textContent, /macOS version coming soon/);
 });

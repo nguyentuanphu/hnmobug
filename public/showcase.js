@@ -95,3 +95,75 @@ if (releaseNotes.length) {
     languageButton?.addEventListener('click', renderLatest);
   }).catch(() => {});
 }
+
+const downloadLinks = [...document.querySelectorAll('a[href^="/download"]')];
+const downloadNotices = [...document.querySelectorAll('[data-download-notice]')];
+if (downloadLinks.length || downloadNotices.length) {
+  const downloadBucketFor = href => {
+    try {
+      const parsed = new URL(href, location.origin);
+      const os = (parsed.searchParams.get('os') || 'windows').trim().toLowerCase();
+      if (os === 'client-manifest' || os === 'client-signature') return null;
+      if (os === 'client') return 'client';
+      if (os === 'all') return 'server';
+      if (os === 'macos' || os === 'mac') return 'macos';
+      if (os === 'linux' || os === 'deb' || os === 'linux-tar' || os === 'linux-arm64' || os === 'linux-arm64-tar') {
+        return 'linux';
+      }
+      return 'windows';
+    } catch {
+      return null;
+    }
+  };
+  fetch('/api/download-status').then(async response => {
+    if (!response.ok) return;
+    const status = await response.json();
+    if (!status || typeof status !== 'object') return;
+    const disabledText = key => {
+      const vi = language === 'vi';
+      if (key === 'macos') {
+        if (status.macosComingSoon) {
+          const msg = status.macosMessage || 'macOS version coming soon';
+          return vi ? `Phiên bản macOS sẽ sớm ra mắt (${msg}).` : `${msg}.`;
+        }
+        return vi ? 'Tải gói macOS tạm thời đang tạm dừng.' : 'macOS download is temporarily unavailable.';
+      }
+      if (key === 'windows') {
+        return vi ? 'Tải gói Windows tạm thời đang tạm dừng.' : 'Windows download is temporarily unavailable.';
+      }
+      if (key === 'linux') {
+        return vi ? 'Tải gói Linux tạm thời đang tạm dừng.' : 'Linux downloads are temporarily unavailable.';
+      }
+      if (key === 'client') {
+        return vi ? 'Tải bản game cho máy tính tạm thời đang tạm dừng.' : 'Desktop game client download is temporarily unavailable.';
+      }
+      return vi ? 'Gói tải xuống tạm thời đang tạm dừng.' : 'Download is temporarily unavailable.';
+    };
+    for (const link of downloadLinks) {
+      const originalHref = link.dataset?.originalHref || link.getAttribute('href') || '';
+      if (link.dataset && !link.dataset.originalHref && originalHref) link.dataset.originalHref = originalHref;
+      const bucket = downloadBucketFor(originalHref);
+      if (!bucket || status[bucket] !== false) continue;
+      link.setAttribute('aria-disabled', 'true');
+      link.setAttribute('tabindex', '-1');
+      if (link.classList) link.classList.add('is-disabled');
+      if (link.removeAttribute) link.removeAttribute('href');
+      else link.setAttribute('href', '#unavailable');
+      link.addEventListener('click', event => event.preventDefault());
+    }
+    const renderNotices = () => {
+      for (const box of downloadNotices) {
+        const key = box.dataset?.downloadNotice || box.getAttribute('data-download-notice') || '';
+        if (!key || status[key] !== false) {
+          box.hidden = true;
+          box.textContent = '';
+          continue;
+        }
+        box.textContent = disabledText(key);
+        box.hidden = false;
+      }
+    };
+    renderNotices();
+    languageButton?.addEventListener('click', renderNotices);
+  }).catch(() => {});
+}

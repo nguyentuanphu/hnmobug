@@ -11,7 +11,7 @@ import { clientIp, consoleCredentials, countOnce, hub, ipHash, json, licenceKey,
 import { consolePage, notFoundPage } from '../lib/console-page.mts';
 import { makeReleaseKey, publicReleaseKey, releaseKey, signNotes } from '../lib/release-sign.mts';
 import { purge } from '../lib/cdn.mts';
-import { DOWNLOAD_POLICY_FIELDS, purgeDownloadPolicy, readDownloadPolicySafe, readLatestSafe, resolveDownloadStatus, saveDownloadPolicy, type DownloadPolicy, type DownloadPolicyPatch } from '../lib/download-policy.mts';
+import { DOWNLOAD_POLICY_FIELDS, purgeDownloadPolicy, readDownloadPolicyAuditSafe, readDownloadPolicySafe, readLatestSafe, resolveDownloadStatus, saveDownloadPolicyWithAudit, type DownloadPolicy, type DownloadPolicyAuditEntry, type DownloadPolicyPatch } from '../lib/download-policy.mts';
 import { compareTags, hasCurrentMacos, normalizeLatest, purgeLatest, updateLatest } from '../lib/latest-state.mts';
 import { hasMacosReleaseAssets, verifyRelease } from '../lib/release-check.mts';
 import { publicHvrReleaseKey, purgeHvrLatest, readHvrLatest, resolveHvrSigningKey, updateHvrLatest, verifyHvrRelease, type HvrManifestDoc } from '../lib/hvr-latest.mts';
@@ -50,9 +50,11 @@ async function consoleDownloadPolicy(
   store: Store,
   preloadedPolicy?: DownloadPolicy,
   preloadedLatest?: LatestRelease | null,
+  preloadedAudit?: DownloadPolicyAuditEntry[],
 ) {
   const policy = preloadedPolicy ?? (await readDownloadPolicySafe(store)).policy;
   const latest = preloadedLatest !== undefined ? preloadedLatest : (await readLatestSafe(store)).latest;
+  const audit = preloadedAudit ?? (await readDownloadPolicyAuditSafe(store, 20));
   const status = resolveDownloadStatus(policy, latest);
   return {
     ...policy,
@@ -61,6 +63,7 @@ async function consoleDownloadPolicy(
     macosTag: status.macosTag,
     latestTag: status.latestTag,
     macosEffective: status.macos,
+    audit,
   };
 }
 
@@ -351,9 +354,9 @@ self.addEventListener('notificationclick', (event) => {
       hasField = true;
     }
     if (!hasField) return json({ error: 'download-policy' }, 400);
-    const saved = await saveDownloadPolicy(store, patch);
+    const { policy: saved, audit } = await saveDownloadPolicyWithAudit(store, patch, session.d);
     const [enriched, purgedLatest, purgedPolicy] = await Promise.all([
-      consoleDownloadPolicy(store, saved),
+      consoleDownloadPolicy(store, saved, undefined, audit.slice(0, 20)),
       purgeLatest(),
       purgeDownloadPolicy(),
     ]);

@@ -62,14 +62,23 @@ test('per-OS manifests in release check: accepts complete set, rejects missing t
   assert.equal(missingTarget.status, 409);
   assert.equal(((await missingTarget.json()) as { reason: string }).reason, 'manifest-missing');
 
-  // All 4 present, but mac-only file object missing -> 409 files-missing.
-  s.objects.set(`${dir}/manifest-linux-arm64.json`, { body: makeTarget('server/arm.so', '0'.repeat(64)) });
-  const missingFile = await postLatest('1.0.7');
-  assert.equal(missingFile.status, 409);
-  assert.equal(((await missingFile.json()) as { reason: string }).reason, 'files-missing');
+  // Missing non-macOS per-OS file object (linux-arm64) -> 409 files-missing.
+  s.objects.set(`${dir}/manifest-linux-arm64.json`, { body: makeTarget('server/arm.so', 'f'.repeat(64)) });
+  const missingLinuxFile = await postLatest('1.0.7');
+  assert.equal(missingLinuxFile.status, 409);
+  assert.equal(((await missingLinuxFile.json()) as { reason: string }).reason, 'files-missing');
 
-  // Upload the mac-only file object -> 200 OK.
+  // Non-macOS files complete, while mac-only file object is still uploading -> 200 OK for Windows/Linux with macosTag='' (not blocked!).
+  s.objects.set(`${dir}/manifest-linux-arm64.json`, { body: makeTarget('server/arm.so', '0'.repeat(64)) });
+  const partialMacRes = await postLatest('1.0.7');
+  assert.equal(partialMacRes.status, 200);
+  const partialLatest = (await s.store.get('config/latest', { type: 'json' })) as { macosTag?: string } | null;
+  assert.equal(partialLatest?.macosTag, '');
+
+  // Upload the mac-only file object and re-save -> 200 OK with macosTag='1.0.7'.
   s.objects.set(`https://cdn.example/hnmo/files/${macSha}`, { length: 10 });
   const okRes = await postLatest('1.0.7');
   assert.equal(okRes.status, 200);
+  const completeLatest = (await s.store.get('config/latest', { type: 'json' })) as { macosTag?: string } | null;
+  assert.equal(completeLatest?.macosTag, '1.0.7');
 });
