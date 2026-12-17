@@ -55,7 +55,7 @@ export function cleanShortCode(raw: unknown): string | null {
   return code;
 }
 
-const isPrivateOrReservedIPv4 = (ip: string): boolean => {
+export function isPrivateOrReservedIPv4(ip: string): boolean {
   const parts = ip.split('.').map(Number);
   if (parts.length !== 4 || parts.some(p => !Number.isInteger(p) || p < 0 || p > 255)) return true;
   const [a, b, c] = parts;
@@ -70,7 +70,32 @@ const isPrivateOrReservedIPv4 = (ip: string): boolean => {
   if (a === 203 && b === 0 && c === 113) return true;
   if (a >= 224) return true;
   return false;
-};
+}
+
+/** Rejects loopback/internal hostnames, bare/obfuscated/private IPs, IPv6 brackets, and single-label hosts. */
+export function isUnsafeNonLoopbackHost(rawHost: string): boolean {
+  const host = rawHost.toLowerCase();
+  if (!host || host.includes(':')) return true;
+  if (
+    host === 'localhost'
+    || host.endsWith('.localhost')
+    || host.endsWith('.local')
+    || host.endsWith('.internal')
+    || host.endsWith('.localdomain')
+    || host.endsWith('.arpa')
+    || host === 'metadata'
+  ) {
+    return true;
+  }
+  // Reject bare integer, hex, or octal IP representations while allowing domains whose first label starts with digits.
+  if (/^(\d+|0x[0-9a-f]+)(\.(\d+|0x[0-9a-f]+))*$/i.test(host)) {
+    if (!/^(0|[1-9]\d{0,2})(\.(0|[1-9]\d{0,2})){3}$/.test(host)) return true;
+    if (isPrivateOrReservedIPv4(host)) return true;
+  } else if (!host.includes('.') || host.startsWith('.') || host.endsWith('.')) {
+    return true;
+  }
+  return false;
+}
 
 /**
  * Validates that a public game URL is strictly HTTPS, has no credentials/control chars, and is not targeting localhost,
@@ -84,27 +109,7 @@ export function validatePublicServerUrl(raw: unknown): string | null {
   const url = new URL(trimmed);
   if (url.protocol !== 'https:') return null;
   if (url.username || url.password || url.hash) return null;
-
-  const host = url.hostname.toLowerCase();
-  if (!host || host.includes(':')) return null; // rejects IPv6 brackets and colons in hostname
-  if (
-    host === 'localhost'
-    || host.endsWith('.localhost')
-    || host.endsWith('.local')
-    || host.endsWith('.internal')
-    || host.endsWith('.localdomain')
-    || host.endsWith('.arpa')
-    || host === 'metadata'
-  ) {
-    return null;
-  }
-  // Reject bare integer, hex, or octal IP representations while allowing domains whose first label starts with digits.
-  if (/^(\d+|0x[0-9a-f]+)(\.(\d+|0x[0-9a-f]+))*$/i.test(host)) {
-    if (!/^(0|[1-9]\d{0,2})(\.(0|[1-9]\d{0,2})){3}$/.test(host)) return null;
-    if (isPrivateOrReservedIPv4(host)) return null;
-  } else if (!host.includes('.') || host.startsWith('.') || host.endsWith('.')) {
-    return null;
-  }
+  if (isUnsafeNonLoopbackHost(url.hostname)) return null;
 
   return url.origin + (url.pathname === '/' ? '/' : url.pathname.replace(/\/+$/, '')) + url.search;
 }

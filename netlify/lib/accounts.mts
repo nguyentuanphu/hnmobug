@@ -456,13 +456,13 @@ export interface VerifiedGoogleClaims {
   name: string | null;
 }
 
-export async function verifyGoogleIdToken(
+/** Verifies a Google OIDC ID token against Google JWKS with caller-supplied nonce matching (independent of ACCOUNT_HASH_SALT). */
+export async function verifyGoogleIdTokenWithMatcher(
   idToken: unknown,
   expectedClientId: string,
-  expectedNonceHash: string,
+  matchesNonce: (rawNonce: string) => boolean,
   send: typeof fetch = fetch,
   now = new Date(),
-  env: NodeJS.ProcessEnv = process.env,
 ): Promise<VerifiedGoogleClaims | null> {
   if (typeof idToken !== 'string' || !expectedClientId) return null;
   const segments = idToken.split('.');
@@ -511,11 +511,7 @@ export async function verifyGoogleIdToken(
   if (claims.email_verified !== true) return null;
   if (typeof claims.sub !== 'string' || !claims.sub.trim() || typeof claims.email !== 'string') return null;
   if (typeof claims.exp !== 'number' || claims.exp <= nowSec - 60) return null;
-  if (typeof claims.nonce !== 'string') return null;
-  const nonceHash = accountHash('nonce', claims.nonce, env);
-  if (nonceHash.length !== expectedNonceHash.length || !timingSafeEqual(Buffer.from(nonceHash), Buffer.from(expectedNonceHash))) {
-    return null;
-  }
+  if (typeof claims.nonce !== 'string' || !matchesNonce(claims.nonce)) return null;
 
   const email = normalizeEmail(claims.email);
   if (!email) return null;
@@ -524,6 +520,26 @@ export async function verifyGoogleIdToken(
     email,
     name: typeof claims.name === 'string' && claims.name.trim() ? claims.name.trim().slice(0, 80) : null,
   };
+}
+
+export async function verifyGoogleIdToken(
+  idToken: unknown,
+  expectedClientId: string,
+  expectedNonceHash: string,
+  send: typeof fetch = fetch,
+  now = new Date(),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<VerifiedGoogleClaims | null> {
+  return verifyGoogleIdTokenWithMatcher(
+    idToken,
+    expectedClientId,
+    rawNonce => {
+      const nonceHash = accountHash('nonce', rawNonce, env);
+      return nonceHash.length === expectedNonceHash.length && timingSafeEqual(Buffer.from(nonceHash), Buffer.from(expectedNonceHash));
+    },
+    send,
+    now,
+  );
 }
 
 /** Deletes expired ephemeral records older than CLEANUP_AGE_MS (called by daily digest schedule). */

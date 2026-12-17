@@ -28,6 +28,12 @@
   status = 301
   force = true
 
+[[redirects]]
+  from = "/auth/admin-relay"
+  to = "/api/admin-auth/relay"
+  status = 200
+  force = true
+
 # Prevent iPhone Safari / mobile browsers from serving stale HTML pages after hub updates (B3).
 [[headers]]
   for = "/*"
@@ -95,5 +101,15 @@
 
 [[headers]]
   for = "/terms/*"
+  [headers.values]
+    Cache-Control = "no-store"
+
+[[headers]]
+  for = "/api/admin-auth/*"
+  [headers.values]
+    Cache-Control = "no-store"
+
+[[headers]]
+  for = "/auth/admin-relay"
   [headers.values]
     Cache-Control = "no-store"
