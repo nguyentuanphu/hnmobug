@@ -12,8 +12,8 @@ import { consolePage, notFoundPage } from '../lib/console-page.mts';
 import { makeReleaseKey, publicReleaseKey, releaseKey, signNotes } from '../lib/release-sign.mts';
 import { purge } from '../lib/cdn.mts';
 import { DOWNLOAD_POLICY_FIELDS, purgeDownloadPolicy, readDownloadPolicyAuditSafe, readDownloadPolicySafe, readLatestSafe, resolveDownloadStatus, saveDownloadPolicyWithAudit, type DownloadPolicy, type DownloadPolicyAuditEntry, type DownloadPolicyPatch } from '../lib/download-policy.mts';
-import { compareTags, hasCurrentMacos, normalizeLatest, purgeLatest, updateLatest } from '../lib/latest-state.mts';
-import { hasMacosReleaseAssets, verifyRelease } from '../lib/release-check.mts';
+import { compareTags, computeNextMacosState, executePurgesWithPending, normalizeLatest, purgeLatest, shouldPurgeDownloadPolicy, updateLatest } from '../lib/latest-state.mts';
+import { resolveLegacyPriorMacos, verifyRelease } from '../lib/release-check.mts';
 import { publicHvrReleaseKey, purgeHvrLatest, readHvrLatest, resolveHvrSigningKey, updateHvrLatest, verifyHvrRelease, type HvrManifestDoc } from '../lib/hvr-latest.mts';
 import { hvrStorage, releaseStorage, type LatestRelease } from '../lib/updates.mts';
 import { listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
@@ -520,11 +520,11 @@ self.addEventListener('notificationclick', (event) => {
     if (tag && !/^\d+\.\d+\.\d+$/.test(tag)) return json({ error: 'The version is like 1.0.0.' }, 400);
     let manifestSha256: string | undefined;
     let hasMacos: boolean | undefined;
-    let beforeTag: string | undefined;
-    let prevMacosTag = '';
-    let prevMacosPublished: string | undefined;
+    let macosManifestSha256: string | undefined;
+    let targetManifestSha256: Record<string, string> | undefined;
+    let priorLegacy: { tag: string; published: string; manifestSha256?: string } | null = null;
     if (tag && releaseStorage()) {
-      const verified = await verifyRelease(tag);
+      const verified = await verifyRelease(tag, store);
       if (!verified.ok) {
         if (verified.kind === 'storage') {
           return json({ error: 'Could not reach release storage to verify files.' }, 502);
@@ -537,28 +537,23 @@ self.addEventListener('notificationclick', (event) => {
       }
       manifestSha256 = verified.manifestSha256;
       hasMacos = verified.hasMacos;
+      macosManifestSha256 = verified.macosManifestSha256;
+      targetManifestSha256 = verified.targetManifestSha256;
       if (!hasMacos) {
         const before = (await readLatestSafe(store)).latest;
-        if (before?.macosTag === undefined && before?.tag && before.tag !== tag) {
-          const priorCheck = await hasMacosReleaseAssets(before.tag);
-          if (priorCheck === 'error') {
-            return json({ error: 'Could not reach release storage to verify files.' }, 502);
-          }
-          if (priorCheck === 'present') {
-            beforeTag = before.tag;
-            prevMacosTag = before.tag;
-            prevMacosPublished = before.published;
-          }
+        const legacyRes = await resolveLegacyPriorMacos(before, tag, store);
+        if (!legacyRes.ok) {
+          return json({ error: 'Could not reach release storage to verify files.' }, 502);
         }
+        priorLegacy = legacyRes.entry;
       }
     }
     const published = new Date().toISOString();
     // Same record and same compare-and-set as the package workflow's publish (lib/latest-state.mts). Going below the
     // highest version ever offered, or unpublishing, freezes the workflow's endpoint until the owner resumes it.
-    const outcome = await updateLatest<{ held: boolean; purgePolicy: boolean }>(store, (current) => {
-      const prevComingSoon = Boolean(current?.tag && !hasCurrentMacos(current));
+    const outcome = await updateLatest<{ held: boolean }>(store, (current) => {
       if (!tag) {
-        if (!current || (!current.tag && current.frozen)) return { result: { held: Boolean(current?.frozen), purgePolicy: false } };
+        if (!current || (!current.tag && current.frozen)) return { result: { held: Boolean(current?.frozen) } };
         return {
           next: {
             tag: '',
@@ -566,32 +561,23 @@ self.addEventListener('notificationclick', (event) => {
             notes: '',
             published,
             frozen: true,
-            ...(current.macosTag !== undefined ? { macosTag: current.macosTag } : {}),
-            ...(current.macosPublished ? { macosPublished: current.macosPublished } : {}),
+            macosTag: '',
+            ...(current.macosHistory?.length ? { macosHistory: current.macosHistory } : {}),
           },
-          result: { held: true, purgePolicy: prevComingSoon },
+          result: { held: true },
         };
       }
       // The download link may stay empty: the release's own HNMO.zip on the update storage is used then.
       const back = Boolean(current?.highWaterTag) && compareTags(tag, current!.highWaterTag!) < 0;
-      let macosTagVal: string | undefined;
-      let macosPublishedVal: string | undefined;
-      if (hasMacos !== undefined) {
-        if (hasMacos) {
-          macosTagVal = tag;
-          macosPublishedVal = current?.macosTag === tag && current.macosPublished ? current.macosPublished : published;
-        } else if (current?.macosTag !== undefined) {
-          macosTagVal = current.macosTag === tag ? '' : current.macosTag;
-          macosPublishedVal = macosTagVal
-            ? (macosTagVal === current.tag ? current.published : current.macosPublished)
-            : undefined;
-        } else if (current?.tag && current.tag === beforeTag) {
-          macosTagVal = prevMacosTag;
-          macosPublishedVal = prevMacosPublished;
-        } else {
-          macosTagVal = '';
-        }
-      }
+      const macState = computeNextMacosState({
+        tag,
+        published,
+        hasMacos,
+        macosManifestSha256,
+        current,
+        priorVerifiedLegacy: priorLegacy,
+        clampToTarget: true,
+      });
       return {
         next: {
           tag,
@@ -599,17 +585,20 @@ self.addEventListener('notificationclick', (event) => {
           notes: cleanText(body.notes, 4000),
           published,
           ...(manifestSha256 ? { manifestSha256 } : {}),
+          ...(targetManifestSha256 ? { targetManifestSha256 } : {}),
           ...(back ? { frozen: true } : {}),
-          ...(macosTagVal !== undefined ? { macosTag: macosTagVal } : {}),
-          ...(macosPublishedVal ? { macosPublished: macosPublishedVal } : {}),
+          ...macState,
         },
-        result: { held: back, purgePolicy: hasMacos === false || prevComingSoon },
+        result: { held: back },
       };
     });
     if (outcome.busy) return json({ error: 'The release record changed at the same moment. Try again.' }, 503);
-    const purgedLatest = await purgeLatest();
-    const purgedPolicy = outcome.result.purgePolicy ? await purgeDownloadPolicy() : true;
-    const purged = purgedLatest && purgedPolicy;
+    let purged = true;
+    if (outcome.committed) {
+      const purgeTags: ('latest' | 'download-policy')[] = ['latest'];
+      if (shouldPurgeDownloadPolicy(outcome.previous, outcome.committed)) purgeTags.push('download-policy');
+      purged = await executePurgesWithPending(store, purgeTags);
+    }
     return json({ ok: true, latest: outcome.committed?.tag ? outcome.committed : null, held: outcome.result.held, ...(purged ? {} : { warnings: ['cdn-purge-failed'] }) });
   }
 
@@ -625,12 +614,15 @@ self.addEventListener('notificationclick', (event) => {
             ...(current.manifestSha256 ? { manifestSha256: current.manifestSha256 } : {}),
             ...(current.macosTag !== undefined ? { macosTag: current.macosTag } : {}),
             ...(current.macosPublished ? { macosPublished: current.macosPublished } : {}),
+            ...(current.macosManifestSha256 ? { macosManifestSha256: current.macosManifestSha256 } : {}),
+            ...(current.macosHistory?.length ? { macosHistory: current.macosHistory } : {}),
+            ...(current.targetManifestSha256 ? { targetManifestSha256: current.targetManifestSha256 } : {}),
           },
           result: true,
         }
       : { result: false });
     if (outcome.busy) return json({ error: 'The release record changed at the same moment. Try again.' }, 503);
-    const purged = outcome.result ? await purgeLatest() : true;
+    const purged = outcome.result ? await executePurgesWithPending(store, ['latest']) : true;
     return json({ ok: true, resumed: outcome.result, ...(purged ? {} : { warnings: ['cdn-purge-failed'] }) });
   }
 

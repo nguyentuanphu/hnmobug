@@ -5,7 +5,7 @@
 import { activeMachineLicenceFeatures, buildSignedFeaturePolicy, verifiedLegacyMachine } from '../lib/features.mts';
 import { readDownloadPolicySafe } from '../lib/download-policy.mts';
 import { checkLicence } from '../lib/license.mts';
-import { effectiveMacosTag } from '../lib/latest-state.mts';
+import { effectiveMacosMetadata, normalizeLatest } from '../lib/latest-state.mts';
 import { readLimits } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { sydneyDay } from '../lib/day.mts';
@@ -132,7 +132,7 @@ export default async (req: Request, context: { ip?: string }) => {
   if (!policy.autoUpdates) {
     return json({ available: false, limits, featurePolicy });
   }
-  const latest = (await store.get('config/latest', { type: 'json' })) as LatestRelease | null;
+  const latest = normalizeLatest(await store.get('config/latest', { type: 'json' }));
   if (!latest?.tag) {
     return json({ error: 'none', limits, featurePolicy }, 404);
   }
@@ -140,19 +140,21 @@ export default async (req: Request, context: { ip?: string }) => {
   let offerTag = latest.tag;
   let offerNotes = latest.notes;
   let pinnedManifestSha: string | null | undefined = latest.manifestSha256;
+  let targetPinnedManifestSha: string | null | undefined = target ? latest.targetManifestSha256?.[target] : undefined;
   if (target === 'macos') {
-    const macTag = effectiveMacosTag(latest);
-    if (!macTag) {
+    const macMeta = effectiveMacosMetadata(latest);
+    if (!macMeta.tag) {
       return json({ error: 'none', limits, featurePolicy }, 404);
     }
-    offerTag = macTag;
-    if (macTag !== latest.tag) {
+    offerTag = macMeta.tag;
+    targetPinnedManifestSha = macMeta.manifestSha256 ?? (macMeta.tag === latest.tag ? latest.targetManifestSha256?.['macos'] : undefined);
+    if (macMeta.tag !== latest.tag) {
       offerNotes = '';
       pinnedManifestSha = null;
     }
   }
 
-  const manifest = await resolveManifest(store, offerTag, pinnedManifestSha, target);
+  const manifest = await resolveManifest(store, offerTag, pinnedManifestSha, target, targetPinnedManifestSha);
   if (!manifest) {
     return json({ error: target === 'macos' ? 'none' : 'manifest_unavailable', limits, featurePolicy }, 404);
   }

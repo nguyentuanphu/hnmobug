@@ -362,8 +362,6 @@ test('the newest release: set in the console, read by HNMO servers at /api/lates
     assert.equal(download.headers.get('location'), 'https://updates.example/releases/1.2.0/HNMO-windows-x64.zip', 'default /download serves Windows x64 per-OS package');
   }
   for (const [os, file] of [
-    ['macos', 'HNMO-macos.zip'],
-    ['mac', 'HNMO-macos.zip'],
     ['linux', 'HNMO-linux-x64.deb'],
     ['deb', 'HNMO-linux-x64.deb'],
     ['linux-tar', 'HNMO-linux-x64.tar.gz'],
@@ -376,6 +374,11 @@ test('the newest release: set in the console, read by HNMO servers at /api/lates
     const perSystem = await latestFn(new Request(`https://hub.example/download?os=${os}`));
     assert.equal(perSystem.status, 302);
     assert.equal(perSystem.headers.get('location'), `https://updates.example/releases/1.2.0/${file}`, `?os=${os}`);
+  }
+  // 1.2.0 without verified macosTag must fail closed (503 macOS version coming soon).
+  for (const macOs of ['macos', 'mac']) {
+    const macPending = await latestFn(new Request(`https://hub.example/download?os=${macOs}`));
+    assert.equal(macPending.status, 503, `?os=${macOs} without macosTag`);
   }
   // The desktop game client: sent to the release's HNMO-client.zip only when the storage has it.
   assert.equal(latest.client_url, 'https://hub.example/download?os=client');
@@ -394,23 +397,25 @@ test('the newest release: set in the console, read by HNMO servers at /api/lates
     }
     globalThis.fetch = (async () => { throw new Error('offline'); }) as typeof fetch;
     assert.equal((await latestFn(new Request('https://hub.example/download?os=client'))).status, 503, 'storage not answering: not a broken link');
-    // #569 (14 Dec 2026): a release without per-OS packages (1.0.6) answers 404 for them; Windows and Linux x64 fall
-    // back to that release's HNMO.zip / HNMO-linux.deb, arm64 and .tar.gz are unavailable (never another architecture).
+    // #569 (14 Dec 2026): a legacy release without per-OS packages (1.0.6) answers 404 for them; Windows and Linux x64 fall
+    // back to that release's HNMO.zip / HNMO-linux.deb, macOS serves HNMO-macos.zip once verified present, and arm64/tar.gz are unavailable.
+    await store.setJSON('config/latest', { tag: '1.0.6', url: 'https://downloads.example/HNMO.zip', notes: 'Legacy', published: '2026-12-14T00:00:00Z' });
     const legacy = new Set(['HNMO.zip', 'HNMO-macos.zip', 'HNMO-linux.deb', 'HNMO-client.zip']);
     globalThis.fetch = (async (input: string | URL | Request) => {
       const name = String(input).split('/').pop() || '';
       return new Response(null, { status: legacy.has(name) ? 200 : 404, headers: { 'content-length': '900' } });
     }) as typeof fetch;
-    for (const [os, file] of [['', 'HNMO.zip'], ['windows', 'HNMO.zip'], ['nonsense', 'HNMO.zip'], ['linux', 'HNMO-linux.deb'], ['deb', 'HNMO-linux.deb'], ['macos', 'HNMO-macos.zip'], ['all', 'HNMO.zip']]) {
+    for (const [os, file] of [['', 'HNMO.zip'], ['windows', 'HNMO.zip'], ['nonsense', 'HNMO.zip'], ['linux', 'HNMO-linux.deb'], ['deb', 'HNMO-linux.deb'], ['macos', 'HNMO-macos.zip'], ['mac', 'HNMO-macos.zip'], ['all', 'HNMO.zip']]) {
       for (const method of ['GET', 'HEAD']) {
         const res = await latestFn(new Request(`https://hub.example/download${os ? '?os=' + os : ''}`, { method }));
         assert.equal(res.status, 302, `legacy ${os || 'default'} ${method}`);
-        assert.equal(res.headers.get('location'), `https://updates.example/releases/1.2.0/${file}`, `legacy ${os || 'default'}`);
+        assert.equal(res.headers.get('location'), `https://updates.example/releases/1.0.6/${file}`, `legacy ${os || 'default'}`);
       }
     }
     for (const os of ['linux-tar', 'linux-arm64', 'linux-arm64-tar']) {
       assert.equal((await latestFn(new Request(`https://hub.example/download?os=${os}`))).status, 503, `legacy ${os}: none, not x64`);
     }
+    await store.setJSON('config/latest', { tag: '1.2.0', url: 'https://downloads.example/HNMO.zip', notes: 'Arena', published: '2026-12-15T00:00:00Z', macosTag: '1.2.0' });
     // A per-OS release answers 200 for its own names: they are used as they are.
     globalThis.fetch = (async () => new Response(null, { status: 200, headers: { 'content-length': '900' } })) as typeof fetch;
     for (const [os, file] of [['windows', 'HNMO-windows-x64.zip'], ['linux', 'HNMO-linux-x64.deb'], ['linux-arm64', 'HNMO-linux-arm64.deb']]) {

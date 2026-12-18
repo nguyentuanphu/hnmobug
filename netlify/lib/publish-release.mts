@@ -7,10 +7,19 @@
 // (a manual downgrade or unpublish freezes this endpoint until the owner resumes it). The write is a compare-and-set
 // (lib/latest-state.mts). The request is signed with RELEASE_PUBLISH_KEY: HMAC-SHA256 over "publish-release\n<tag>\n<unix seconds>".
 import { createHmac, timingSafeEqual, createHash } from 'node:crypto';
-import { purgeDownloadPolicy } from './download-policy.mts';
 import { clientIp, ipHash, json, type Store } from './hub.mts';
-import { compareTags, hasCurrentMacos, purgeLatest, readLatest, TAG, updateLatest } from './latest-state.mts';
-import { hasMacosReleaseAssets, verifyRelease } from './release-check.mts';
+import {
+  compareTags,
+  computeNextMacosState,
+  effectiveMacosTag,
+  executePurgesWithPending,
+  isLegacyPreMacosRecord,
+  readLatest,
+  shouldPurgeDownloadPolicy,
+  TAG,
+  updateLatest,
+} from './latest-state.mts';
+import { resolveLegacyPriorMacos, verifyRelease } from './release-check.mts';
 import type { LatestRelease } from './updates.mts';
 
 /** A request is good for this long before and after its timestamp; a signature is remembered as long. */
@@ -26,14 +35,16 @@ export const publishSignature = (key: string, tag: string, timestamp: string): s
 
 const refused = (): Response => json({ error: 'refused' }, 403);
 
-type Verdict = 'changed' | 'macos-added' | 'same' | 'held' | 'superseded';
+type Verdict = 'changed' | 'macos-added' | 'same' | 'held' | 'superseded' | 'manifest-mismatch' | 'legacy-race';
 
 /** What to do with a publish of `tag` given the current record: the same decision is made again after a lost race. */
 const decide = (tag: string, current: LatestRelease | null): Verdict => {
   if (current?.tag === tag) {
-    // Allow re-running publish-release for the same tag when macOS was deferred (`macosTag !== tag`), unless frozen.
-    if (current.macosTag !== undefined && current.macosTag !== tag) {
-      return current.frozen ? 'held' : 'macos-added';
+    if (current.frozen) return 'held';
+    if (current.highWaterTag && compareTags(tag, current.highWaterTag) < 0) return 'superseded';
+    // Allow re-running publish-release for the same tag when macOS is not yet at `tag`, provided it is not held or rolled back.
+    if (effectiveMacosTag(current) !== tag) {
+      return 'macos-added';
     }
     return 'same';
   }
@@ -42,8 +53,12 @@ const decide = (tag: string, current: LatestRelease | null): Verdict => {
   return 'changed';
 };
 
-const answer = (verdict: 'same' | 'held' | 'superseded', tag: string): Response =>
-  verdict === 'same' ? json({ ok: true, tag, changed: false }) : json({ error: verdict }, 409);
+const answer = (verdict: 'same' | 'held' | 'superseded' | 'manifest-mismatch', tag: string): Response =>
+  verdict === 'same'
+    ? json({ ok: true, tag, changed: false })
+    : verdict === 'manifest-mismatch'
+      ? json({ error: 'not-uploaded', reason: 'manifest-mismatch' }, 409)
+      : json({ error: verdict }, 409);
 
 export async function publishRelease(req: Request, context: { ip?: string }, store: Store, now = new Date(Date.now())): Promise<Response> {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
@@ -91,79 +106,126 @@ export async function publishRelease(req: Request, context: { ip?: string }, sto
   // Cheap answers first (no storage calls): already the latest (with macOS), held by the owner, or not above high-water.
   const beforeRecord = await readLatest(store);
   const before = decide(tag, beforeRecord);
-  if (before !== 'changed' && before !== 'macos-added') return answer(before, tag);
+  if (before !== 'changed' && before !== 'macos-added') {
+    if (before === 'same') await executePurgesWithPending(store, []);
+    return answer(before as 'same' | 'held' | 'superseded', tag);
+  }
 
-  const checked = await verifyRelease(tag);
+  const checked = await verifyRelease(tag, store);
   if (!checked.ok) {
     if (checked.kind === 'storage') return json({ error: 'storage' }, 502);
     const { ok: _ok, kind: _kind, ...why } = checked;
     return json({ error: 'not-uploaded', ...why }, 409);
   }
 
-  if (before === 'macos-added' && !checked.hasMacos) {
-    return answer('same', tag);
-  }
-
-  let priorMacosTag = '';
-  let priorMacosPublished: string | undefined;
-  if (!checked.hasMacos) {
-    if (beforeRecord?.macosTag !== undefined) {
-      priorMacosTag = beforeRecord.macosTag;
-      priorMacosPublished = beforeRecord.macosTag
-        ? (beforeRecord.macosTag === beforeRecord.tag ? beforeRecord.published : beforeRecord.macosPublished)
-        : undefined;
-    } else if (beforeRecord?.tag && beforeRecord.tag !== tag) {
-      const priorCheck = await hasMacosReleaseAssets(beforeRecord.tag);
-      if (priorCheck === 'error') return json({ error: 'storage' }, 502);
-      if (priorCheck === 'present') {
-        priorMacosTag = beforeRecord.tag;
-        priorMacosPublished = beforeRecord.published;
-      }
+  if (before === 'macos-added') {
+    if (beforeRecord?.manifestSha256 && checked.manifestSha256 !== beforeRecord.manifestSha256) {
+      return answer('manifest-mismatch', tag);
+    }
+    if (!checked.hasMacos) {
+      await executePurgesWithPending(store, []);
+      return answer('same', tag);
     }
   }
 
-  const prevComingSoon = Boolean(beforeRecord?.tag && !hasCurrentMacos(beforeRecord));
+  let priorLegacy: { tag: string; published: string; manifestSha256?: string } | null = null;
+  if (!checked.hasMacos) {
+    const legacyRes = await resolveLegacyPriorMacos(beforeRecord, tag, store);
+    if (!legacyRes.ok) return json({ error: 'storage' }, 502);
+    priorLegacy = legacyRes.entry;
+  }
 
   // The state may have changed while the storage was checked: decide again on what is stored now, and write only if
   // it is still the state that was read (compare-and-set; lib/latest-state.mts).
-  const outcome = await updateLatest<'changed' | 'macos-added' | 'same' | 'held' | 'superseded'>(store, (current) => {
+  let outcome = await updateLatest<Verdict>(store, (current) => {
     const verdict = decide(tag, current);
     if (verdict !== 'changed' && verdict !== 'macos-added') return { result: verdict };
-    if (verdict === 'macos-added' && !checked.hasMacos) return { result: 'same' };
-
-    let macosTag = checked.hasMacos ? tag : '';
-    let macosPublished: string | undefined;
-    if (!checked.hasMacos) {
-      if (current?.macosTag !== undefined) {
-        macosTag = current.macosTag;
-        macosPublished = current.macosTag
-          ? (current.macosTag === current.tag ? current.published : current.macosPublished)
-          : undefined;
-      } else if (current?.tag && current.tag === beforeRecord?.tag) {
-        macosTag = priorMacosTag;
-        macosPublished = priorMacosPublished;
+    if (verdict === 'macos-added') {
+      if (current?.manifestSha256 && checked.manifestSha256 !== current.manifestSha256) {
+        return { result: 'manifest-mismatch' };
       }
+      if (!checked.hasMacos) return { result: 'same' };
     }
+    if (!checked.hasMacos && current && isLegacyPreMacosRecord(current) && current.tag !== tag && (!priorLegacy || priorLegacy.tag !== current.tag)) {
+      return { result: 'legacy-race' };
+    }
+
+    const published = verdict === 'macos-added' && current?.published ? current.published : now.toISOString();
+    const macState = computeNextMacosState({
+      tag,
+      published,
+      hasMacos: checked.hasMacos,
+      macosManifestSha256: checked.macosManifestSha256,
+      current,
+      priorVerifiedLegacy: priorLegacy,
+      clampToTarget: false,
+    });
+    const mergedTargetSha = checked.targetManifestSha256 ?? (verdict === 'macos-added' ? current?.targetManifestSha256 : undefined);
 
     return {
       next: {
         tag,
         url: verdict === 'macos-added' ? (current?.url ?? '') : '',
         notes: verdict === 'macos-added' ? (current?.notes ?? '') : '',
-        published: verdict === 'macos-added' && current?.published ? current.published : now.toISOString(),
+        published,
         manifestSha256: checked.manifestSha256,
-        macosTag,
-        ...(macosPublished ? { macosPublished } : {}),
+        ...(mergedTargetSha ? { targetManifestSha256: mergedTargetSha } : {}),
+        ...macState,
       },
       result: verdict,
     };
   });
-  if (outcome.busy) return json({ error: 'busy' }, 503, { 'Retry-After': '5' });
-  if (outcome.result !== 'changed' && outcome.result !== 'macos-added') return answer(outcome.result, tag);
 
-  const purgedLatest = await purgeLatest();
-  const shouldPurgePolicy = !checked.hasMacos || prevComingSoon;
-  const purgedPolicy = shouldPurgePolicy ? await purgeDownloadPolicy() : true;
-  const purged = purgedLatest && purgedPolicy;
+  if (!outcome.busy && outcome.result === 'legacy-race') {
+    const currentAfterRace = await readLatest(store);
+    const retryLegacy = await resolveLegacyPriorMacos(currentAfterRace, tag, store);
+    if (!retryLegacy.ok) return json({ error: 'storage' }, 502);
+    priorLegacy = retryLegacy.entry;
+    outcome = await updateLatest<Verdict>(store, (current) => {
+      const verdict = decide(tag, current);
+      if (verdict !== 'changed' && verdict !== 'macos-added') return { result: verdict };
+      if (verdict === 'macos-added') {
+        if (current?.manifestSha256 && checked.manifestSha256 !== current.manifestSha256) {
+          return { result: 'manifest-mismatch' };
+        }
+        if (!checked.hasMacos) return { result: 'same' };
+      }
+      const published = verdict === 'macos-added' && current?.published ? current.published : now.toISOString();
+      const macState = computeNextMacosState({
+        tag,
+        published,
+        hasMacos: checked.hasMacos,
+        macosManifestSha256: checked.macosManifestSha256,
+        current,
+        priorVerifiedLegacy: priorLegacy,
+        clampToTarget: false,
+      });
+      const mergedTargetSha = checked.targetManifestSha256 ?? (verdict === 'macos-added' ? current?.targetManifestSha256 : undefined);
+      return {
+        next: {
+          tag,
+          url: verdict === 'macos-added' ? (current?.url ?? '') : '',
+          notes: verdict === 'macos-added' ? (current?.notes ?? '') : '',
+          published,
+          manifestSha256: checked.manifestSha256,
+          ...(mergedTargetSha ? { targetManifestSha256: mergedTargetSha } : {}),
+          ...macState,
+        },
+        result: verdict,
+      };
+    });
+  }
+
+  if (outcome.busy) return json({ error: 'busy' }, 503, { 'Retry-After': '5' });
+  if (outcome.result !== 'changed' && outcome.result !== 'macos-added') {
+    if (outcome.result === 'same') await executePurgesWithPending(store, []);
+    return answer(outcome.result as 'same' | 'held' | 'superseded' | 'manifest-mismatch', tag);
+  }
+
+  const purgeTags: ('latest' | 'download-policy')[] = ['latest'];
+  if (shouldPurgeDownloadPolicy(outcome.previous, outcome.committed)) {
+    purgeTags.push('download-policy');
+  }
+  const purged = await executePurgesWithPending(store, purgeTags);
   return json({ ok: true, tag, changed: true, ...(purged ? {} : { warnings: ['cdn-purge-failed'] }) });
 }

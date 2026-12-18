@@ -1,10 +1,12 @@
 // A fake release storage (HEAD and GET over a stubbed fetch), a fake store and a fake CDN purger for the publish tests.
 // Nothing here calls the network, and the key is made up for these tests only.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign as edSign, type KeyObject } from 'node:crypto';
 import { useStoreForTests } from '../netlify/lib/hub.mts';
 import { usePurgerForTests } from '../netlify/lib/cdn.mts';
+import { keyIdOf } from '../netlify/lib/keys.mts';
 import { publishSignature } from '../netlify/lib/publish-release.mts';
+import type { MacosHistoryEntry } from '../netlify/lib/updates.mts';
 import { memoryStore } from './memory-store.mts';
 import publishFn from '../netlify/functions/publish-release.mts';
 
@@ -15,7 +17,31 @@ export const ctx = { ip: '203.0.113.7' };
 
 export const sha = (n: number): string => createHash('sha256').update(`file-${n}`).digest('hex');
 
-interface Object_ { status?: number; length?: number; body?: string; throws?: boolean }
+export interface TestReleaseKey {
+  publicPem: string;
+  privateKey: KeyObject;
+  keyId: string;
+  stored: { publicPem: string; iv: string; tag: string; data: string; made: string };
+}
+
+export function makeTestReleaseKey(): TestReleaseKey {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const publicPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  return {
+    publicPem,
+    privateKey,
+    keyId: keyIdOf(publicPem),
+    stored: { publicPem, iv: 'aQ==', tag: 'dA==', data: 'ZA==', made: '2026-12-17T00:00:00Z' },
+  };
+}
+
+export function signManifestBytes(manifestBytes: Buffer | Uint8Array | string, key: Pick<TestReleaseKey, 'privateKey' | 'keyId'>): string {
+  const raw = typeof manifestBytes === 'string' ? Buffer.from(manifestBytes, 'utf8') : Buffer.from(manifestBytes);
+  const signature = edSign(null, raw, key.privateKey).toString('base64');
+  return JSON.stringify({ schemaVersion: 1, algorithm: 'Ed25519', keyId: key.keyId, signature });
+}
+
+interface Object_ { status?: number; length?: number; body?: string; headers?: Record<string, string>; throws?: boolean }
 
 export interface Fixture {
   store: ReturnType<typeof memoryStore>;
@@ -25,7 +51,15 @@ export interface Fixture {
   /** Holds a request to this URL until the returned promise settles (a barrier). */
   hold: (url: string) => Promise<void> | undefined;
   failPurge: boolean;
+  failPurgeTags: Set<string>;
   release: (tag: string, options?: ReleaseOptions) => void;
+  seedReleaseKey: (key?: TestReleaseKey) => Promise<TestReleaseKey>;
+  stageSignedPerOs: (tag: string, key: TestReleaseKey, options?: {
+    includeMacos?: boolean;
+    omit?: string[];
+    macFiles?: { path: string; sha256: string; size?: number }[];
+    winFiles?: { path: string; sha256: string; size?: number }[];
+  }) => void;
 }
 
 export interface ReleaseOptions {
@@ -42,7 +76,7 @@ export const manifestOf = (tag: string, files = 3): { version: string; files: { 
 export function setup(t: { after: (fn: () => void) => void }, key: string | undefined = KEY): Fixture {
   const store = memoryStore();
   const fixture: Fixture = {
-    store, purged: [], calls: [], objects: new Map(), hold: () => undefined, failPurge: false,
+    store, purged: [], calls: [], objects: new Map(), hold: () => undefined, failPurge: false, failPurgeTags: new Set(),
     release(tag, options = {}) {
       const omit = new Set(options.omit ?? []);
       const dir = `${BASE}/releases/${tag}`;
@@ -60,10 +94,49 @@ export function setup(t: { after: (fn: () => void) => void }, key: string | unde
       if (!omit.has('manifest.json')) fixture.objects.set(`${dir}/manifest.json`, { length: body.length, body });
       for (let i = 0; i < (options.files ?? 3); i++) if (!omit.has(`files/${i}`)) fixture.objects.set(`${BASE}/files/${sha(i)}`, { length: 10 + i });
     },
+    async seedReleaseKey(relKey = makeTestReleaseKey()) {
+      await store.setJSON('keys/release', relKey.stored);
+      return relKey;
+    },
+    stageSignedPerOs(tag, relKey, options = {}) {
+      const includeMacos = options.includeMacos !== false;
+      const omit = new Set(options.omit ?? []);
+      if (!includeMacos) omit.add('HNMO-macos.zip');
+      const portable = manifestOf(tag);
+      const portableBody = JSON.stringify(portable);
+      fixture.release(tag, { omit: [...omit], manifestText: portableBody });
+      const dir = `${BASE}/releases/${tag}`;
+      fixture.objects.set(`${dir}/manifest.json.sig`, {
+        length: 128,
+        body: signManifestBytes(portableBody, relKey),
+      });
+      for (const target of ['win-x64', 'linux-x64', 'linux-arm64']) {
+        const files = target === 'win-x64' && options.winFiles ? options.winFiles : portable.files;
+        const body = JSON.stringify({ version: tag, files });
+        for (const f of files) {
+          if (!fixture.objects.has(`${BASE}/files/${f.sha256}`)) {
+            fixture.objects.set(`${BASE}/files/${f.sha256}`, { length: f.size ?? 10 });
+          }
+        }
+        fixture.objects.set(`${dir}/manifest-${target}.json`, { length: body.length, body });
+        fixture.objects.set(`${dir}/manifest-${target}.json.sig`, { length: 128, body: signManifestBytes(body, relKey) });
+      }
+      if (includeMacos) {
+        const macFiles = options.macFiles ?? portable.files;
+        const macBody = JSON.stringify({ version: tag, files: macFiles });
+        for (const f of macFiles) {
+          if (!fixture.objects.has(`${BASE}/files/${f.sha256}`)) {
+            fixture.objects.set(`${BASE}/files/${f.sha256}`, { length: f.size ?? 10 });
+          }
+        }
+        fixture.objects.set(`${dir}/manifest-macos.json`, { length: macBody.length, body: macBody });
+        fixture.objects.set(`${dir}/manifest-macos.json.sig`, { length: 128, body: signManifestBytes(macBody, relKey) });
+      }
+    },
   };
   useStoreForTests(store);
   usePurgerForTests(async (tags) => {
-    if (fixture.failPurge) throw new Error('purge down');
+    if (fixture.failPurge || tags.some((tag) => fixture.failPurgeTags.has(tag))) throw new Error('purge down');
     fixture.purged.push(tags);
   });
   const saved = { key: process.env.RELEASE_PUBLISH_KEY, updates: process.env.UPDATES_URL, fetch: globalThis.fetch, now: Date.now };
@@ -78,7 +151,10 @@ export function setup(t: { after: (fn: () => void) => void }, key: string | unde
     const object = fixture.objects.get(url);
     if (object?.throws) throw new Error('down');
     if (!object) return new Response(null, { status: 404 });
-    const headers: Record<string, string> = object.length === undefined ? {} : { 'content-length': String(object.length) };
+    const headers: Record<string, string> = {
+      ...(object.length === undefined ? {} : { 'content-length': String(object.length) }),
+      ...(object.headers ?? {}),
+    };
     if (object.status && object.status !== 200) return new Response(null, { status: object.status, headers });
     return method === 'HEAD' ? new Response(null, { status: 200, headers }) : new Response(object.body ?? '', { status: 200, headers });
   }) as typeof fetch;
@@ -96,7 +172,21 @@ export function setup(t: { after: (fn: () => void) => void }, key: string | unde
 export const send = (body: unknown, ip = ctx.ip): Promise<Response> =>
   publishFn(new Request('https://hub.example/api/publish-release', { method: 'POST', body: JSON.stringify(body) }), { ip });
 export const signed = (tag: string, stamp = NOW, key = KEY) => ({ tag, timestamp: stamp, signature: publishSignature(key, tag, String(stamp)) });
-export type LatestState = { tag: string; url: string; notes: string; published: string; highWaterTag?: string; revision?: number; frozen?: boolean; manifestSha256?: string; macosTag?: string; macosPublished?: string };
+export type LatestState = {
+  tag: string;
+  url: string;
+  notes: string;
+  published: string;
+  highWaterTag?: string;
+  revision?: number;
+  frozen?: boolean;
+  manifestSha256?: string;
+  macosTag?: string;
+  macosPublished?: string;
+  macosManifestSha256?: string;
+  macosHistory?: MacosHistoryEntry[];
+  targetManifestSha256?: Record<string, string>;
+};
 export const latest = async (s: Fixture): Promise<LatestState | null> => (await s.store.get('config/latest', { type: 'json' })) as LatestState | null;
 /** Publishes a release in full: every object on the storage, then the signed request. */
 export const publish = async (s: Fixture, tag: string, options?: ReleaseOptions, stamp = NOW): Promise<Response> => {
