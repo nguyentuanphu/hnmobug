@@ -11,7 +11,7 @@
 //   devices/<id>        trusted browsers of the console
 //   limits/<day>/…      counters for the limits
 import { getStore } from '@netlify/blobs';
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
 import { buildKey } from './license.mts';
 import { makeLicenceKey, type StoredKey } from './keys.mts';
 import type { Setup, Weekly } from './report.mts';
@@ -169,6 +169,81 @@ export async function authenticRequest(store: Store, body: Record<string, unknow
   const sameComputer = record !== null && (record.machine === machine || (legacy !== null && record.machine === legacy));
   return record && sameComputer && given.length === record.tokenHash.length && timingSafeEqual(given, Buffer.from(record.tokenHash)) ? record : null;
 }
+const MIN_LICENCE_KEY_SECRET = 32;
+
+const masterLicenceSecret = (env: NodeJS.ProcessEnv = process.env): string | null => {
+  const raw = env.LICENCE_KEY_SECRET ?? '';
+  return raw.length >= MIN_LICENCE_KEY_SECRET ? raw : null;
+};
+
+/** Domain-separated account secret specs resolved from env override or HKDF-SHA256 over `LICENCE_KEY_SECRET`. */
+export const HUB_SECRET_SPECS = {
+  accountSession: { envName: 'ACCOUNT_SESSION_SECRET', info: 'hnmo-hub-session-v1/account', minLength: 32, format: 'buffer' as const },
+  accountPii: { envName: 'ACCOUNT_PII_SECRET', info: 'hnmo-hub-pii-v1/account', minLength: 32, format: 'sha256-buffer' as const },
+  accountHash: { envName: 'ACCOUNT_HASH_SALT', info: 'hnmo-hub-hash-v1/account', minLength: 16, format: 'hex' as const },
+} as const;
+
+export type HubSecretId = keyof typeof HUB_SECRET_SPECS;
+export type SecretSource = 'env' | 'derived' | 'missing';
+
+export interface HubSecretSpec {
+  readonly envName: string;
+  readonly info: string;
+  readonly minLength: number;
+  readonly format: 'buffer' | 'sha256-buffer' | 'hex';
+}
+
+/**
+ * Resolves a hub secret/salt from `spec.envName` when configured, or derives 32 bytes via HKDF-SHA256 from
+ * `LICENCE_KEY_SECRET` bound to `spec.info`. Fails closed when both the env override and master secret are missing,
+ * or when a non-empty env override is shorter than `spec.minLength`.
+ */
+export function resolveHubSecret(
+  spec: HubSecretSpec,
+  env: NodeJS.ProcessEnv = process.env,
+): { value: Buffer | string; source: 'env' | 'derived' } {
+  const raw = (env[spec.envName] || '').trim();
+  if (raw.length > 0) {
+    if (raw.length < spec.minLength) {
+      throw new Error(`${spec.envName} is shorter than ${spec.minLength} characters`);
+    }
+    const value = spec.format === 'sha256-buffer'
+      ? createHash('sha256').update(raw, 'utf8').digest()
+      : spec.format === 'buffer'
+        ? Buffer.from(raw, 'utf8')
+        : raw;
+    return { value, source: 'env' };
+  }
+  const master = masterLicenceSecret(env);
+  if (!master) {
+    throw new Error(`${spec.envName} (or LICENCE_KEY_SECRET >= ${MIN_LICENCE_KEY_SECRET} chars) is missing or invalid`);
+  }
+  const derived = Buffer.from(
+    hkdfSync('sha256', Buffer.from(master, 'utf8'), Buffer.alloc(0), Buffer.from(spec.info, 'utf8'), 32),
+  );
+  return {
+    value: spec.format === 'hex' ? derived.toString('hex') : derived,
+    source: 'derived',
+  };
+}
+
+/** Reports whether a hub secret is supplied by env, derived via HKDF, or missing (never returns secret material). */
+export function hubSecretSource(spec: Pick<HubSecretSpec, 'envName' | 'minLength'>, env: NodeJS.ProcessEnv = process.env): SecretSource {
+  const raw = (env[spec.envName] || '').trim();
+  if (raw.length >= spec.minLength) return 'env';
+  if (raw.length === 0 && masterLicenceSecret(env)) return 'derived';
+  return 'missing';
+}
+
+/** Returns per-secret resolution status (`env` | `derived` | `missing`) for Keys & secrets diagnostics. */
+export function hubSecretStatuses(env: NodeJS.ProcessEnv = process.env): Record<HubSecretId, SecretSource> {
+  return {
+    accountSession: hubSecretSource(HUB_SECRET_SPECS.accountSession, env),
+    accountPii: hubSecretSource(HUB_SECRET_SPECS.accountPii, env),
+    accountHash: hubSecretSource(HUB_SECRET_SPECS.accountHash, env),
+  };
+}
+
 export const ipHash = (ip: string): string => createHash('sha256').update((process.env.HUB_SALT || 'hnmo') + ip).digest('hex').slice(0, 16);
 
 export async function licenceKey(store: Store): Promise<StoredKey | null> {

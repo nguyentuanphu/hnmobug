@@ -14,7 +14,7 @@ import {
   type JsonWebKey as CryptoJsonWebKey,
 } from 'node:crypto';
 import { cookies } from './auth.mts';
-import { hub, type Store } from './hub.mts';
+import { hub, HUB_SECRET_SPECS, resolveHubSecret, type Store } from './hub.mts';
 import { mutate } from './ledger.mts';
 
 export const ACCOUNT_COOKIE = 'hnmo_account';
@@ -114,23 +114,14 @@ export interface AccountClaimRecord {
   usedAt?: string;
 }
 
-const sessionSecret = (env: NodeJS.ProcessEnv = process.env): Buffer => {
-  const s = (env.ACCOUNT_SESSION_SECRET || '').trim();
-  if (s.length < 32) throw new Error('ACCOUNT_SESSION_SECRET is missing or shorter than 32 characters');
-  return Buffer.from(s, 'utf8');
-};
+export const sessionSecret = (env: NodeJS.ProcessEnv = process.env): Buffer =>
+  resolveHubSecret(HUB_SECRET_SPECS.accountSession, env).value as Buffer;
 
-const piiKey = (env: NodeJS.ProcessEnv = process.env): Buffer => {
-  const s = (env.ACCOUNT_PII_SECRET || '').trim();
-  if (s.length < 32) throw new Error('ACCOUNT_PII_SECRET is missing or shorter than 32 characters');
-  return createHash('sha256').update(s, 'utf8').digest();
-};
+export const piiKey = (env: NodeJS.ProcessEnv = process.env): Buffer =>
+  resolveHubSecret(HUB_SECRET_SPECS.accountPii, env).value as Buffer;
 
-const hashSalt = (env: NodeJS.ProcessEnv = process.env): string => {
-  const s = (env.ACCOUNT_HASH_SALT || '').trim();
-  if (s.length < 16) throw new Error('ACCOUNT_HASH_SALT is missing or shorter than 16 characters');
-  return s;
-};
+export const hashSalt = (env: NodeJS.ProcessEnv = process.env): string =>
+  resolveHubSecret(HUB_SECRET_SPECS.accountHash, env).value as string;
 
 export function sealAccountText(text: string, env: NodeJS.ProcessEnv = process.env): SealedAccountText {
   const iv = randomBytes(12);
