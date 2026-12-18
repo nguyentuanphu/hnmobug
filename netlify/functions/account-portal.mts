@@ -15,7 +15,7 @@ import {
 } from '../lib/accounts.mts';
 import { accountPortalPage, claimServerPage } from '../lib/account-pages.mts';
 import { clientIp, hub, json, type LicenceRecord, type RequestRecord } from '../lib/hub.mts';
-import { recordMachineAccountLink } from '../lib/host-links.mts';
+import { revokeLinksForAccount } from '../lib/host-links.mts';
 import { cleanFolder, wipeAccountHostIps } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { turnstileSiteKey, verifyTurnstile } from '../lib/turnstile.mts';
@@ -129,17 +129,6 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     }
 
     const accountClaim = await issueAccountClaimToken(store, auth.account, machine, folder, requestId, now);
-    await recordMachineAccountLink(
-      store,
-      {
-        machine,
-        folder,
-        accountId: auth.account.id,
-        method: auth.account.verifiedMethods.includes('google') ? 'google' : 'email',
-        purpose: 'account',
-      },
-      now,
-    );
     return json({ ok: true, accountClaim });
   }
 
@@ -185,12 +174,13 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     await store.delete(`accounts-by-email/${account.emailHash}`);
     if (account.googleSubHash) await store.delete(`accounts-by-google/${account.googleSubHash}`);
 
+    const deletedAt = now.toISOString();
     const deleted: AccountRecord = {
       ...account,
       emailSealed: null,
       displayName: null,
       signInHistory: [],
-      deletedAt: now.toISOString(),
+      deletedAt,
     };
     await store.setJSON(`accounts/${account.id}`, deleted);
 
@@ -199,6 +189,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       const s = (await store.get(blob.key, { type: 'json' })) as AccountSession | null;
       if (s?.accountId === account.id) await store.delete(blob.key);
     }
+    await revokeLinksForAccount(store, account.id, deletedAt, true);
     return json({ ok: true, deletedAt: deleted.deletedAt }, 200, {
       'Set-Cookie': accountCookie('', 0, origin),
     });

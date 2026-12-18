@@ -53,10 +53,50 @@ test('the console page script parses and keeps valid regex escapes and feature U
   }
 
   const byId = new Map<string, FakeEl>();
-  for (const id of ['lang', 'logout', 'login', 'setup', 'setup-done', 'menu', 'tabs', 'view-title', 'view', 'queue-actions', 'reload', 'app', 'password', 'code', 'code-row']) {
+  for (const id of ['lang', 'logout', 'login', 'setup', 'setup-done', 'menu', 'tabs', 'view-title', 'view', 'queue-actions', 'reload', 'app', 'password', 'code', 'code-row', 'footer-keys-link', 'console-footer']) {
     byId.set(id, new FakeEl('div'));
   }
-  const apiCalls: Array<{ action: string; body: unknown }> = [];
+  const apiCalls: Array<{ action: string; body: unknown; headers: Record<string, string> }> = [];
+  const sampleInventory = {
+    generatedAt: '2026-12-18T00:00:00Z',
+    inventory: [
+      {
+        id: 'key-hvr',
+        name: 'HVR Ed25519 signing key (keys/hvr)',
+        where: 'hub-store',
+        purpose: { en: 'Signs HVR manifests.', vi: 'Ký manifest HVR.' },
+        dateKind: 'rotated',
+        timestamp: '2026-12-18T00:00:00Z',
+        status: 'ok',
+        keyId: '1111222233334444',
+        rotatePurpose: 'hvr',
+        leakSteps: { en: 'Click Rotate here.', vi: 'Bấm Đổi khoá tại đây.' },
+      },
+      {
+        id: 'hmac-release-publish',
+        name: 'RELEASE_PUBLISH_KEY (legacy HNMO HMAC)',
+        where: 'github-hnmo',
+        purpose: { en: 'Legacy HMAC secret.', vi: 'Khoá HMAC cũ.' },
+        dateKind: 'last-used',
+        timestamp: '2026-12-18T00:00:00Z',
+        status: 'to-retire',
+        canRetire: true,
+        leakSteps: { en: 'Click Retire old publish key.', vi: 'Bấm Ngừng dùng khoá phát hành cũ.' },
+      },
+      {
+        id: 'cf-r2-and-edge',
+        name: 'Cloudflare R2 API tokens & Edge/DNS credentials',
+        where: 'cloudflare',
+        purpose: { en: 'Uploads release bundles to R2.', vi: 'Tải gói lên R2.' },
+        dateKind: 'external',
+        timestamp: null,
+        status: 'external',
+        leakSteps: { en: 'Revoke R2 API token in Cloudflare.', vi: 'Thu hồi R2 token trong Cloudflare.' },
+      },
+    ],
+    migration: { hnmoOidcSeenAt: '2026-12-18T00:00:00Z', hmacRetired: false },
+    audit: [{ timestamp: '2026-12-18T00:05:00Z', deviceId: 'dev-1', purpose: 'keys-secrets', action: 'view-secrets' }],
+  };
   const ctx: Record<string, unknown> = {
     document: {
       documentElement: { lang: 'en' },
@@ -70,13 +110,16 @@ test('the console page script parses and keeps valid regex escapes and feature U
     navigator: {},
     localStorage: { getItem: () => 'en', setItem: () => {} },
     location: { hash: '', origin: 'https://hnmo.au' },
-    fetch: async (url: string, init?: { body?: string }) => {
+    fetch: async (url: string, init?: { body?: string; headers?: Record<string, string> }) => {
       const action = String(url).split('/api/')[1];
       const body = init?.body ? JSON.parse(init.body) : undefined;
-      apiCalls.push({ action, body });
+      apiCalls.push({ action, body, headers: (init?.headers ?? {}) as Record<string, string> });
       if (action === 'status') return { ok: true, status: 200, json: async () => ({ configured: true }) };
       if (action === 'state') return { ok: true, status: 200, json: async () => ({ today: '2026-12-16', hosts: [], requests: [], licences: [], setups: [], devices: [], pendingBugs: 0 }) };
       if (action === 'download-policy') return { ok: true, status: 200, json: async () => ({ ok: true, client: true, server: true, windows: true, macos: true, linux: true, autoUpdates: true, updatedAt: null, ...(body ?? {}) }) };
+      if (action === 'keys-secrets' || action === 'retire-release-publish-key') {
+        return { ok: true, status: 200, json: async () => sampleInventory };
+      }
       if (action === 'hosts') {
         return {
           ok: true,
@@ -179,8 +222,11 @@ test('the console page script parses and keeps valid regex escapes and feature U
     };
   `, ctx);
 
-  const card = vm.runInContext(`machineCard({ machine: 'aa11bb22cc33dd44', host: null, setup: null, test: false })`, ctx) as FakeEl;
+  const card = vm.runInContext(`machineCard({ machine: 'aa11bb22cc33dd44', host: null, setup: { ip: '198.51.100.99', ipHash: 'a1b2c3d4e5f6', country: 'AU', system: { os:'Windows', arch:'x64', cpu:'x', cores:4, ramGb:16, freeDiskGb:50, dotnet:'8' }, game: { seasons:['s6'], servers:['main'], name:'G', address:'g.example', language:'en' }, host: { name:'Alice', contact:'' }, firstAt:'2026-12-16T00:00:00Z', times:1, version:'1.0.8' }, test: false })`, ctx) as FakeEl;
   const cardText = card.textTree();
+  assert.doesNotMatch(cardText, /198\.51\.100\.99/, 'Hosts card must NEVER expose raw IP address');
+  assert.match(cardText, /AU/);
+  assert.match(cardText, /#a1b2c3d4e5f6/);
   assert.match(cardText, /Licensed features: payments-vip, studio-content/);
   assert.match(cardText, /Effective enabled: payments-vip, scale-bots/);
   assert.match(cardText, /Blocked features: studio-content/);
@@ -235,46 +281,55 @@ test('the console page script parses and keeps valid regex escapes and feature U
     assert.equal(macPendingView.findAll((n) => n.tagName === 'IMG').length, 0);
     assert.equal(macPendingView.findAll((n) => n.tagName === 'BUTTON').length, 6);
 
-    // Exercise Security view managed keygen cards, one-time HVR_PUBLISH_KEY display, Rotate buttons, and XSS-safe audit.
+    // Exercise Security view auto-created managed keys (Rotate-only, zero Create or HVR_PUBLISH_KEY) and XSS-safe audit.
     vm.runInContext(
       `state.managedKeys = {
         hvr: { purpose:'hvr', configured:false, source:null, keyId:null, publicPem:null, made:null, envVar:'HUB_HVR_SIGNING_PRIVATE_KEY_PEM', envOverridden:false, blobConfigured:false, blobKeyId:null, blobMade:null, retiredCount:0 },
         'admin-auth': { purpose:'admin-auth', configured:true, source:'blob', keyId:'1111222233334444', publicPem:'-----BEGIN PUBLIC KEY-----\\nAAA\\n-----END PUBLIC KEY-----', made:'2026-12-18T00:00:00Z', envVar:'HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM', envOverridden:false, blobConfigured:true, blobKeyId:'1111222233334444', blobMade:'2026-12-18T00:00:00Z' },
-        'hub-link': { purpose:'hub-link', configured:true, source:'env', keyId:'5555666677778888', publicPem:'-----BEGIN PUBLIC KEY-----\\nBBB\\n-----END PUBLIC KEY-----', made:null, envVar:'HUB_LINK_SIGNING_PRIVATE_KEY_PEM', envOverridden:true, blobConfigured:false, blobKeyId:null, blobMade:null },
-        'hvr-publish': { purpose:'hvr-publish', configured:false, source:null, fingerprint:null, made:null, envVar:'HVR_PUBLISH_KEY', envOverridden:false, blobConfigured:false, blobFingerprint:null, blobMade:null }
+        'hub-link': { purpose:'hub-link', configured:true, source:'env', keyId:'5555666677778888', publicPem:'-----BEGIN PUBLIC KEY-----\\nBBB\\n-----END PUBLIC KEY-----', made:null, envVar:'HUB_LINK_SIGNING_PRIVATE_KEY_PEM', envOverridden:true, blobConfigured:false, blobKeyId:null, blobMade:null }
       };
-      state.managedKeyAudit = [{ timestamp:'2026-12-18T00:00:00Z', deviceId:'<script>alert(1)</script>', purpose:'admin-auth', action:'create', keyId:'1111222233334444' }];`,
+      state.managedKeyAudit = [{ timestamp:'2026-12-18T00:00:00Z', deviceId:'<script>alert(1)</script>', purpose:'admin-auth', action:'auto-create', keyId:'1111222233334444' }];`,
       ctx,
     );
     const secView = vm.runInContext(`VIEWS.security()`, ctx) as FakeEl;
     const secText = secView.textTree();
-    assert.match(secText, /Hub Signing Keys & Secrets/);
+    assert.match(secText, /Hub Signing Keys/);
     assert.match(secText, /HVR signing key/);
     assert.match(secText, /Admin-auth assertion key/);
     assert.match(secText, /Hub-link receipt key/);
-    assert.match(secText, /HVR_PUBLISH_KEY secret/);
+    assert.doesNotMatch(secText, /HVR_PUBLISH_KEY/);
+    assert.doesNotMatch(secText, /\bCreate key\b/);
+    assert.match(secText, /\bRotate key\b/);
     assert.match(secText, /Netlify env override is currently active/);
     assert.match(secText, /<script>alert\(1\)<\/script>/);
     assert.equal(secView.findAll((n) => n.tagName === 'SCRIPT').length, 0);
 
-    // Simulate one-time reveal of HVR_PUBLISH_KEY and verify exact prompt + Hide hides it cleanly.
-    vm.runInContext(`onceHvrPublish = { secret: 'abcdef0123456789'.repeat(4), fingerprint: 'abcdef0123456789', made: '2026-12-18T00:01:00Z' };`, ctx);
-    const onceView = vm.runInContext(`VIEWS.security()`, ctx) as FakeEl;
-    const onceText = onceView.textTree();
-    assert.match(onceText, /Paste this into GitHub dktx, Environment hvr-release, secret HVR_PUBLISH_KEY/);
-    assert.match(onceText, /abcdef0123456789abcdef0123456789/);
-    assert.ok(onceView.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Copy').length === 1);
-    const hideBtn = onceView.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Hide secret')[0];
-    assert.ok(hideBtn);
-    (hideBtn.listeners.click ?? [])[0]?.({ preventDefault: () => {} });
-    assert.equal(vm.runInContext(`onceHvrPublish`, ctx), null);
-
-    // Also confirm Vietnamese dictionary has translations for managed keys and HVR_PUBLISH_KEY instruction.
+    // Also confirm Vietnamese dictionary translates Security & HVR without HVR_PUBLISH_KEY.
     vm.runInContext(`lang = 'vi';`, ctx);
-    vm.runInContext(`onceHvrPublish = { secret: 'fedcba9876543210'.repeat(4), fingerprint: 'fedcba9876543210', made: '2026-12-18T00:01:00Z' };`, ctx);
     const viSecText = (vm.runInContext(`VIEWS.security()`, ctx) as FakeEl).textTree();
-    assert.match(viSecText, /Khóa ký & Khóa bí mật của Hub/);
-    assert.match(viSecText, /Dán giá trị này vào GitHub dktx, Environment hvr-release, secret HVR_PUBLISH_KEY/);
+    assert.match(viSecText, /Khoá ký của Hub/);
+    assert.doesNotMatch(viSecText, /HVR_PUBLISH_KEY/);
+
+    // Exercise Keys & secrets view, Hosts header link + footer link navigation, X-Console: 1 on GETs, and EN/VI toggle.
+    vm.runInContext(`lang = 'en';`, ctx);
+    const keysView = vm.runInContext(`VIEWS.keys()`, ctx) as FakeEl;
+    await new Promise((r) => setImmediate(r));
+    const keysGetCall = apiCalls.find((c) => c.action === 'keys-secrets' && c.body === undefined);
+    assert.ok(keysGetCall);
+    assert.equal(keysGetCall.headers['X-Console'], '1');
+    const keysText = keysView.textTree();
+    assert.match(keysText, /Keys & secrets inventory/);
+    assert.match(keysText, /HVR Ed25519 signing key/);
+    assert.match(keysText, /RELEASE_PUBLISH_KEY/);
+    assert.match(keysText, /Cloudflare R2 API tokens/);
+    assert.match(keysText, /Retire old publish key/);
+    assert.match(keysText, /If this leaks, do this:/);
+
+    vm.runInContext(`lang = 'vi';`, ctx);
+    const keysViView = vm.runInContext(`VIEWS.keys()`, ctx) as FakeEl;
+    await new Promise((r) => setImmediate(r));
+    assert.match(keysViView.textTree(), /Danh sách Khoá & bí mật/);
+    assert.match(keysViView.textTree(), /Ngừng dùng khoá phát hành cũ/);
 
     // Exercise unified Hosts tab (no separate Host accounts tab) with filter chips, summary, columns, drawer, and VI toggle.
     vm.runInContext(`
@@ -291,6 +346,13 @@ test('the console page script parses and keeps valid regex escapes and feature U
 
     const hostsView = vm.runInContext(`VIEWS.hosts()`, ctx) as FakeEl;
     await new Promise((r) => setImmediate(r));
+    const hostsGetCall = apiCalls.find((c) => c.action === 'hosts' && c.body === undefined);
+    assert.ok(hostsGetCall);
+    assert.equal(hostsGetCall.headers['X-Console'], '1');
+    const hostsKeysBtn = hostsView.findAll((n) => n.attrs.id === 'hosts-keys-link')[0];
+    assert.ok(hostsKeysBtn, 'Hosts tab header has link to Keys & secrets');
+    const footerKeysBtn = byId.get('footer-keys-link');
+    assert.ok(footerKeysBtn && (footerKeysBtn.listeners.click ?? []).length > 0, 'Console footer has Keys & secrets click handler');
     const hostsText = hostsView.textTree();
     assert.match(hostsText, /3 servers: 1 Google, 1 email code, 1 offline/);
     assert.match(hostsText, /servers that turned Hub reporting off do not appear here/);

@@ -55,6 +55,10 @@ export function consolePage(base: string): string {
       <div class="overview" id="queue-actions"></div>
       <h1 id="view-title" tabindex="-1"></h1>
       <div id="view"></div>
+      <footer id="console-footer" class="console-footer">
+        <span class="muted" data-t="footerNote"></span>
+        <button id="footer-keys-link" type="button" data-t="keysAndSecrets"></button>
+      </footer>
     </div>
   </div>
 </main>
@@ -85,8 +89,13 @@ const T = {
     noMuName:'(unnamed server)', noHost:'host not filled in', markTest:'It is a test machine', markReal:'It is a real host', allTest:'Mark every real host here as a test machine', allTestAsk:'Mark all these as your test machines?', details:'Details', firstSetup:'First setup', noReport:'no weekly report yet', latestTitle:'Newest HNMO release', latestHint:'The version HNMO servers are offered (their admin panel shows it with an Update button). Build it first: the package workflow uploads each version to the update storage. Empty version: none offered. The download link may stay empty (the version’s HNMO.zip on the update storage).', latestTag:'Version (1.0.0)', latestHeld:'Held by you: the package workflow cannot publish a release until you resume it. The highest version offered so far is ', latestResume:'Resume automatic publishing', latestResumed:'Resumed.', latestHeldSaved:'Saved. Automatic publishing is held until you resume it.', latestUrl:'Download link of the whole folder (optional)', latestNotes:'Notes', save:'Save', machineId:'Machine id', plugins:'plug-ins', reportsSent:'bug reports', none2:'No test machines.',
     stats:'Statistics', notifications:'Notifications', turnOnPush:'Turn on notifications', sendTestPush:'Send test notification', pushOff:'Push keys (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) are not set on the site.', pushReady:'Push notifications ready.', pushNeedHttps:'Push requires HTTPS and a supported browser.', pushIosHint:'iPhone / iPad: requires iOS 16.4+ and adding this console to your Home Screen from Safari.', pushDevices:'Notification devices', pushNone:'No notification devices yet.', crashThreshold:'Crash spike alert threshold (weekly crashes)', statsActive:'Active hosts', statsSilent:'Silent (14+ days)', statsPeak:'Highest player peak', statsUptime:'Total uptime (hours)', statsCountries:'By country', statsOs:'By OS', statsVersions:'By version', statsSources:'Host sources', statsNewWeek:'New hosts per week', statsDownloads:'Downloads by source', statsHosts:'Host runtimes', statsRunDays:'days',
     downloads:'Downloads', downloadsTitle:'Public Downloads & Auto-Updates', downloadsHint:'Control what visitors and HNMO servers can download or update from hnmo.au.', downloadsCacheNote:'Links copied before turning a switch OFF may still work until cached/expired.', downloadsEdgeNote:'Every change purges Netlify CDN tags (latest, download-policy); public metadata caches expire within 60s. Client manifests and signatures stay enabled.', downloadsOn:'ON', downloadsOff:'OFF', downloadsMasterOff:'OFF (master OFF)', downloadsMacosComingSoon:'OFF · macOS version coming soon', downloadsMacosComingSoonHint:'macOS version coming soon — macOS assets are not yet published for this release; /download?os=macos returns 503 and macOS auto-updates stay on the previous macOS version until macOS files exist.', downloadsTurnOn:'Turn ON', downloadsTurnOff:'Turn OFF', downloadsUpdatedAt:'Last changed', downloadsAuditTitle:'Recent switch changes', downloadsAuditEmpty:'No switch changes recorded yet.', downloadsAuditDevice:'Device', downloadsAuditNoDiff:'No switch values changed', downloadsClientTitle:'Client download (HNMO-client.zip)', downloadsClientHint:'Controls /download?os=client and client_url in /api/latest. Never blocks client-manifest or client-signature.', downloadsServerTitle:'Server & portable packages (HNMO.zip / master)', downloadsServerHint:'Controls /download?os=all (HNMO.zip), html_url in /api/latest, and acts as master switch for all server OS packages below.', downloadsWindowsTitle:'Windows server package', downloadsWindowsHint:'Controls /download?os=windows and default /download.', downloadsMacosTitle:'macOS server package', downloadsMacosHint:'Controls /download?os=macos and /download?os=mac.', downloadsLinuxTitle:'Linux server packages', downloadsLinuxHint:'Controls /download?os=linux, deb, linux-tar, linux-arm64, and linux-arm64-tar.', downloadsAutoUpdatesTitle:'Auto-Updates (/api/update-check & /api/update-file)', downloadsAutoUpdatesHint:'When OFF, POST /api/update-check returns HTTP 200 { available: false, limits, featurePolicy } so servers cleanly clear offers instead of triggering 404 refused, and /api/update-file is blocked.', downloadsStatusUrl:'Public status endpoint', downloadsError:'Could not update download switch.',
-    hvr:'HVR', hvrTitle:'HNMO VPS Remote (HVR) — Package Downloads & Auto-Update', hvrHint:'Download HVR builds directly from your dedicated hnmo-hvr Cloudflare R2 bucket and manage automatic updates pushed to connected HVR installations.', hvrCurrent:'Current HVR release', hvrNone:'No HVR release has been published yet. Create keys in Security and paste HVR_PUBLISH_KEY into GitHub dktx, or enter an uploaded tag below.', hvrDownloadExe:'Download HVR.exe (Windows single-file app)', hvrDownloadZip:'Download HVR-Windows-x64.zip (Full bundle: HVR.exe + Control Plane)', hvrDownloadLinux:'Download HVR-linux-control-plane.tar.gz (Linux VPS bundle)', hvrDownloadsTitle:'Packages on Cloudflare R2', hvrEndpointLabel:'Auto-update feed', hvrKeyLabel:'Dedicated HVR Ed25519 signing key', hvrPublishKeyLabel:'HVR publish webhook secret (HVR_PUBLISH_KEY)', hvrStorageLabel:'Cloudflare R2 storage (bucket hnmo-hvr via HVR_UPDATES_URL)', hvrNotConfigured:'HVR_UPDATES_URL is not configured on this site yet.', hvrNoRelKey:'Not created yet — open Security to create your HVR signing key (or set HUB_HVR_SIGNING_PRIVATE_KEY_PEM in Netlify env).', hvrManageKeysBtn:'Open Security keys', hvrManageTitle:'Manage HVR release', hvrManageHint:'CI updates this automatically on release workflow/tag. Leave Version empty and Save to unpublish & hold automatic updates.', hvrTagLabel:'HVR Version (e.g. 0.2.0)', hvrNotesEn:'Release notes (English)', hvrNotesVi:'Release notes (Vietnamese)', hvrHeld:'Held by you: HVR auto-publish cannot move forward until you resume. Highest offered: ', hvrResume:'Resume HVR automatic publishing', hvrChecklist:'Secrets and variables required in the HVR repository (dktx, GitHub Settings -> Actions) to push to bucket hnmo-hvr:',
-    managedKeysTitle:'Hub Signing Keys & Secrets', managedKeysHint:'Generate and rotate dedicated keys right in the Console (stored encrypted per purpose in Blobs with HKDF-SHA256). Environment variables always override when set in Netlify.', managedKeyCreate:'Create key', managedKeyRotate:'Rotate key', managedKeyRotateAsk:'Rotate this key now? Existing tokens/configs relying only on the old key must use the new one.', managedKeySourceEnv:'Env override', managedKeySourceBlob:'Console Blob', managedKeyNotCreated:'Not created yet', managedKeyEnvOverrideHint:'Netlify env override is currently active for this purpose and takes precedence over any Blob key until removed.', managedKeyKeyId:'Key id', managedKeyFingerprint:'Fingerprint (SHA-256)', managedKeyMade:'Created in Blob', managedKeyRetired:'Retired public keys kept', managedKeyPurposeHvr:'HVR signing key', managedKeyPurposeHvrHint:'Signs HVR release manifests (/api/hvr/release-sign). Rotating keeps old HVR public keys in Blobs so older HVR releases keep verifying.', managedKeyPurposeAdminAuth:'Admin-auth assertion key', managedKeyPurposeAdminAuthHint:'Signs AdminPanel Google OIDC relay assertions (/api/admin-auth/exchange).', managedKeyPurposeHubLink:'Hub-link receipt key', managedKeyPurposeHubLinkHint:'Signs Hub-link receipts (/api/hub-link/key).', managedKeyPurposeHvrPublish:'HVR_PUBLISH_KEY secret', managedKeyPurposeHvrPublishHint:'32-byte HMAC secret authenticating HVR CI release uploads (/api/hvr/publish & /api/hvr/release-sign). Shown only once on create/rotate.', hvrPublishOnceTitle:'HVR_PUBLISH_KEY (shown once)', hvrPublishOnceHint:'Paste this into GitHub dktx, Environment hvr-release, secret HVR_PUBLISH_KEY', hvrPublishCopy:'Copy', hvrPublishHide:'Hide secret', managedKeyAuditTitle:'Key creation & rotation audit log', managedKeyAuditEmpty:'No console key changes recorded yet.', managedKeyAuditActionCreate:'create', managedKeyAuditActionRotate:'rotate', managedKeyAuditDevice:'Device', managedKeyError:'Could not update key.',
+    hvr:'HVR', hvrTitle:'HNMO VPS Remote (HVR) — Package Downloads & Auto-Update', hvrHint:'Download HVR builds directly from your dedicated hnmo-hvr Cloudflare R2 bucket and manage automatic updates pushed to connected HVR installations.', hvrCurrent:'Current HVR release', hvrNone:'No HVR release has been published yet. GitHub OIDC (dktx, environment hvr-release) auto-signs with your HVR key, or enter an uploaded tag below.', hvrDownloadExe:'Download HVR.exe (Windows single-file app)', hvrDownloadZip:'Download HVR-Windows-x64.zip (Full bundle: HVR.exe + Control Plane)', hvrDownloadLinux:'Download HVR-linux-control-plane.tar.gz (Linux VPS bundle)', hvrDownloadsTitle:'Packages on Cloudflare R2', hvrEndpointLabel:'Auto-update feed', hvrKeyLabel:'Dedicated HVR Ed25519 signing key', hvrAuthLabel:'CI publish authentication', hvrAuthOidc:'GitHub OIDC only (nguyentuanphu/dktx, environment hvr-release)', hvrStorageLabel:'Cloudflare R2 storage (bucket hnmo-hvr via HVR_UPDATES_URL)', hvrNotConfigured:'HVR_UPDATES_URL is not configured on this site yet.', hvrNoRelKey:'Auto-created on first use when LICENCE_KEY_SECRET is set — manage or rotate in Keys & secrets.', hvrManageKeysBtn:'Open Keys & secrets', hvrManageTitle:'Manage HVR release', hvrManageHint:'CI updates this automatically via GitHub OIDC. Leave Version empty and Save to unpublish & hold automatic updates.', hvrTagLabel:'HVR Version (e.g. 0.2.0)', hvrNotesEn:'Release notes (English)', hvrNotesVi:'Release notes (Vietnamese)', hvrHeld:'Held by you: HVR auto-publish cannot move forward until you resume. Highest offered: ', hvrResume:'Resume HVR automatic publishing', hvrChecklist:'GitHub OIDC and Cloudflare R2 configuration required in the HVR repository (dktx, id-token: write):',
+    managedKeysTitle:'Hub Signing Keys (Auto-Created on First Use)', managedKeysHint:'Each dedicated Ed25519 key (HVR, admin-auth, hub-link) is auto-generated on first use and sealed in Blobs per purpose with HKDF-SHA256. Rotate any key anytime here or in Keys & secrets (Netlify env overrides still take precedence when set).', managedKeyRotate:'Rotate key', managedKeyRotateAsk:'Rotate this key now? Existing tokens/configs relying only on the old key must use the new one.', managedKeySourceEnv:'Env override', managedKeySourceBlob:'Console Blob', managedKeyNotCreated:'Auto-created on first use', managedKeyEnvOverrideHint:'Netlify env override is currently active for this purpose and takes precedence over any Blob key until removed.', managedKeyKeyId:'Key id', managedKeyMade:'Created in Blob', managedKeyRetired:'Retired public keys kept', managedKeyPurposeHvr:'HVR signing key', managedKeyPurposeHvrHint:'Signs HVR release manifests (/api/hvr/release-sign). Rotating keeps old HVR public keys in Blobs so older HVR releases keep verifying.', managedKeyPurposeAdminAuth:'Admin-auth assertion key', managedKeyPurposeAdminAuthHint:'Signs AdminPanel Google OIDC relay assertions (/api/admin-auth/exchange).', managedKeyPurposeHubLink:'Hub-link receipt key', managedKeyPurposeHubLinkHint:'Signs Host-link unlimited-season receipts (/api/hub-link/key).', managedKeyAuditTitle:'Keys & secrets audit log', managedKeyAuditEmpty:'No key or secrets audit events recorded yet.', managedKeyAuditActionCreate:'auto-created', managedKeyAuditActionRotate:'rotated', managedKeyAuditActionView:'viewed secrets', managedKeyAuditActionRetire:'retired HMAC', managedKeyAuditDevice:'Device', managedKeyError:'Could not update key.',
+    keys:'Keys & secrets', keysAndSecrets:'Keys & secrets', footerNote:'Hub console', keysTitle:'Keys & secrets inventory', keysHint:'Owner-only view of every Hub, GitHub, and Cloudflare credential. Secret values are never displayed or returned by the server.', keysWhereNetlify:'Netlify', keysWhereStore:'Hub store', keysWhereHnmo:'GitHub HNMO', keysWhereDktx:'GitHub dktx', keysWhereCloudflare:'Cloudflare',
+    keysColName:'Name', keysColWhere:'Where it lives', keysColPurpose:'Purpose', keysColDate:'Created / Rotated / Last used', keysColStatus:'Status', keysColActions:'Actions & leak response',
+    keysStOk:'OK', keysStMissing:'Missing', keysStToRetire:'To retire', keysStRetired:'Retired', keysStPending:'Pending', keysStExternal:'External',
+    keysDatePresence:'Present (Netlify env)', keysDateNever:'Not yet recorded', keysLeakTitle:'If this leaks, do this:',
+    keysRetireBtn:'Retire old publish key', keysRetireAsk:'Permanently retire RELEASE_PUBLISH_KEY HMAC auth? After confirming, only GitHub OIDC from nguyentuanphu/HNMO (main) will be accepted.', keysRetireDone:'Old RELEASE_PUBLISH_KEY retired in Hub. Now delete RELEASE_PUBLISH_KEY from GitHub nguyentuanphu/HNMO Actions secrets and Netlify env.',
     hostsSummary:'{total} servers: {google} Google, {email} email code, {offline} offline',
     hostsReportsOffNote:'Note: servers that turned Hub reporting off do not appear here.',
     hostsFilterAll:'All', hostsFilterGoogle:'Google', hostsFilterEmail:'Email code', hostsFilterOffline:'Offline', hostsFilterTest:'Test machines',
@@ -121,8 +130,13 @@ const T = {
     noMuName:'(server chưa có tên)', noHost:'chưa điền chủ server', markTest:'Đây là máy test', markReal:'Đây là máy thật', allTest:'Đánh dấu tất cả máy ở đây là máy test', allTestAsk:'Đánh dấu tất cả những máy này là máy test của anh?', details:'Chi tiết', firstSetup:'Cài đặt lần đầu', noReport:'chưa có báo cáo tuần', latestTitle:'Bản HNMO mới nhất', latestHint:'Phiên bản được đưa cho các server HNMO (admin panel của họ hiện kèm nút Cập nhật). Build trước: workflow đóng gói tự đưa mỗi phiên bản lên kho cập nhật. Để trống phiên bản: không đưa bản nào. Link tải có thể để trống (dùng HNMO.zip của phiên bản đó trên kho cập nhật).', latestTag:'Phiên bản (1.0.0)', latestHeld:'Đang giữ theo ý anh: workflow đóng gói không thể đưa bản mới lên cho tới khi anh bật lại. Phiên bản cao nhất từng được đưa là ', latestResume:'Bật lại tự đăng bản mới', latestResumed:'Đã bật lại.', latestHeldSaved:'Đã lưu. Tự đăng bản mới đang bị giữ cho tới khi anh bật lại.', latestUrl:'Link tải trọn bộ (không bắt buộc)', latestNotes:'Ghi chú', save:'Lưu', machineId:'Mã máy', plugins:'plug-in', reportsSent:'báo lỗi', none2:'Không có máy test.',
     stats:'Thống kê', notifications:'Thông báo', turnOnPush:'Bật thông báo', sendTestPush:'Gửi thông báo thử', pushOff:'Chưa đặt khoá push (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) trên site.', pushReady:'Thông báo đẩy sẵn sàng.', pushNeedHttps:'Thông báo đẩy cần HTTPS và trình duyệt hỗ trợ.', pushIosHint:'iPhone / iPad: cần iOS 16.4+ và thêm trang quản lý này vào Màn hình chính từ Safari.', pushDevices:'Thiết bị nhận thông báo', pushNone:'Chưa có thiết bị nào.', crashThreshold:'Ngưỡng cảnh báo sập tuần (số lần sập)', statsActive:'Máy đang chạy', statsSilent:'Im lặng (14+ ngày)', statsPeak:'Người chơi cao nhất', statsUptime:'Tổng giờ chạy', statsCountries:'Theo quốc gia', statsOs:'Theo hệ điều hành', statsVersions:'Theo phiên bản', statsSources:'Nguồn biết đến', statsNewWeek:'Máy mới theo tuần', statsDownloads:'Lượt tải theo nguồn', statsHosts:'Thời gian chạy từng máy', statsRunDays:'ngày',
     downloads:'Tải xuống', downloadsTitle:'Quản lý Tải xuống & Tự động cập nhật', downloadsHint:'Bật hoặc tắt các gói tải công khai và kiểm tra cập nhật tự động của server trên hnmo.au.', downloadsCacheNote:'Các đường dẫn đã sao chép trước khi tắt công tắc vẫn có thể hoạt động cho đến khi hết hạn cache.', downloadsEdgeNote:'Mỗi thay đổi sẽ xóa cache Netlify CDN ngay lập tức (latest, download-policy); dữ liệu công khai tự hết hạn trong tối đa 60 giây. Manifest và chữ ký client luôn được giữ mở.', downloadsOn:'Đang BẬT', downloadsOff:'Đang TẮT', downloadsMasterOff:'Đang TẮT (công tắc chính TẮT)', downloadsMacosComingSoon:'Đang TẮT · macOS version coming soon', downloadsMacosComingSoonHint:'macOS version coming soon — Phiên bản hiện tại chưa có gói macOS; /download?os=macos trả về 503 và cập nhật tự động macOS vẫn giữ ở bản có macOS trước đó cho đến khi có tệp macOS.', downloadsTurnOn:'Bật', downloadsTurnOff:'Tắt', downloadsUpdatedAt:'Thay đổi gần nhất', downloadsAuditTitle:'Lịch sử bật/tắt gần nhất', downloadsAuditEmpty:'Chưa có thay đổi công tắc nào được ghi nhận.', downloadsAuditDevice:'Thiết bị', downloadsAuditNoDiff:'Không có công tắc nào thay đổi giá trị', downloadsClientTitle:'Tải client game (HNMO-client.zip)', downloadsClientHint:'Điều khiển /download?os=client và client_url trong /api/latest. Không bao giờ chặn client-manifest hoặc client-signature.', downloadsServerTitle:'Gói server & bản đầy đủ (HNMO.zip / công tắc chính)', downloadsServerHint:'Điều khiển /download?os=all (HNMO.zip), html_url trong /api/latest và là công tắc chính cho toàn bộ gói server theo hệ điều hành bên dưới.', downloadsWindowsTitle:'Gói server Windows', downloadsWindowsHint:'Điều khiển /download?os=windows và /download mặc định.', downloadsMacosTitle:'Gói server macOS', downloadsMacosHint:'Điều khiển /download?os=macos và /download?os=mac.', downloadsLinuxTitle:'Các gói server Linux', downloadsLinuxHint:'Điều khiển /download?os=linux, deb, linux-tar, linux-arm64 và linux-arm64-tar.', downloadsAutoUpdatesTitle:'Tự động cập nhật (/api/update-check & /api/update-file)', downloadsAutoUpdatesHint:'Khi TẮT, POST /api/update-check trả HTTP 200 { available: false, limits, featurePolicy } để server tự xoá thông báo cập nhật sạch sẽ thay vì báo lỗi 404/refused, và /api/update-file bị chặn.', downloadsStatusUrl:'Endpoint trạng thái công khai', downloadsError:'Không lưu được công tắc tải xuống.',
-    hvr:'HVR', hvrTitle:'HNMO VPS Remote (HVR) — Tải gói & Tự động cập nhật', hvrHint:'Tải các gói HVR trực tiếp từ bucket Cloudflare R2 riêng (hnmo-hvr) và quản lý phiên bản tự động đẩy xuống các máy đang dùng HVR.', hvrCurrent:'Phiên bản HVR hiện tại', hvrNone:'Chưa có bản phát hành HVR nào được đăng. Tạo khóa trong mục Bảo mật và dán HVR_PUBLISH_KEY vào GitHub dktx, hoặc nhập version đã upload bên dưới.', hvrDownloadExe:'Tải HVR.exe (File đơn Windows chạy ngay)', hvrDownloadZip:'Tải HVR-Windows-x64.zip (Trọn bộ Windows: HVR.exe + Server/Web)', hvrDownloadLinux:'Tải HVR-linux-control-plane.tar.gz (Gói Linux VPS)', hvrDownloadsTitle:'Gói tải trên Cloudflare R2', hvrEndpointLabel:'Link kiểm tra cập nhật tự động', hvrKeyLabel:'Khoá ký Ed25519 riêng cho HVR', hvrPublishKeyLabel:'Khóa webhook phát hành HVR (HVR_PUBLISH_KEY)', hvrStorageLabel:'Kho Cloudflare R2 (bucket hnmo-hvr qua HVR_UPDATES_URL)', hvrNotConfigured:'Site chưa cấu hình biến môi trường HVR_UPDATES_URL.', hvrNoRelKey:'Chưa tạo khóa — hãy vào mục Bảo mật để tạo khóa ký HVR (hoặc đặt biến HUB_HVR_SIGNING_PRIVATE_KEY_PEM trên Netlify).', hvrManageKeysBtn:'Mở khóa trong Bảo mật', hvrManageTitle:'Quản lý bản phát hành HVR', hvrManageHint:'CI tự động đẩy và công bố bản mới theo workflow/tag phát hành. Để trống ô Version và bấm Lưu để gỡ & tạm giữ tự động đăng.', hvrTagLabel:'Phiên bản HVR (vd: 0.2.0)', hvrNotesEn:'Ghi chú phát hành (Tiếng Anh)', hvrNotesVi:'Ghi chú phát hành (Tiếng Việt)', hvrHeld:'Đang giữ theo ý anh: CI không tự nâng bản HVR cho tới khi anh bật lại. Phiên bản cao nhất từng phát: ', hvrResume:'Bật lại tự động phát hành HVR', hvrChecklist:'Các secret và biến cần có trong repo HVR (dktx, GitHub Settings -> Actions) để đẩy file lên bucket hnmo-hvr:',
-    managedKeysTitle:'Khóa ký & Khóa bí mật của Hub', managedKeysHint:'Tạo và xoay vòng từng khóa riêng ngay trong khu quản lý (lưu mã hóa riêng từng mục đích bằng HKDF-SHA256 trong Blobs). Biến môi trường trên Netlify luôn được ưu tiên nếu có.', managedKeyCreate:'Tạo khóa', managedKeyRotate:'Xoay vòng khóa', managedKeyRotateAsk:'Xoay vòng khóa này ngay? Các phiên/tài nguyên chỉ tin khóa cũ sẽ cần dùng khóa mới.', managedKeySourceEnv:'Biến môi trường (Env)', managedKeySourceBlob:'Blob Console', managedKeyNotCreated:'Chưa tạo', managedKeyEnvOverrideHint:'Biến môi trường Netlify đang bật cho mục đích này và được ưu tiên dùng thay cho khóa Blob cho tới khi xóa biến đó.', managedKeyKeyId:'Mã khóa (keyId)', managedKeyFingerprint:'Dấu vân tay (SHA-256)', managedKeyMade:'Đã tạo trong Blob', managedKeyRetired:'Số khóa công khai cũ được giữ', managedKeyPurposeHvr:'Khóa ký HVR', managedKeyPurposeHvrHint:'Ký manifest phát hành HVR (/api/hvr/release-sign). Khi xoay vòng vẫn giữ khóa công khai cũ trong Blob để bản HVR cũ tiếp tục xác thực.', managedKeyPurposeAdminAuth:'Khóa xác nhận Admin-auth', managedKeyPurposeAdminAuthHint:'Ký phản hồi Google OIDC relay cho AdminPanel (/api/admin-auth/exchange).', managedKeyPurposeHubLink:'Khóa xác nhận Hub-link', managedKeyPurposeHubLinkHint:'Ký biên nhận liên kết máy chủ (/api/hub-link/key).', managedKeyPurposeHvrPublish:'Khóa bí mật HVR_PUBLISH_KEY', managedKeyPurposeHvrPublishHint:'Khóa HMAC 32 byte xác thực CI đẩy bản HVR (/api/hvr/publish & /api/hvr/release-sign). Chỉ hiển thị một lần khi tạo hoặc xoay vòng.', hvrPublishOnceTitle:'HVR_PUBLISH_KEY (chỉ hiện một lần)', hvrPublishOnceHint:'Dán giá trị này vào GitHub dktx, Environment hvr-release, secret HVR_PUBLISH_KEY', hvrPublishCopy:'Sao chép', hvrPublishHide:'Ẩn khóa', managedKeyAuditTitle:'Nhật ký tạo & xoay vòng khóa', managedKeyAuditEmpty:'Chưa có thao tác khóa nào được ghi nhận.', managedKeyAuditActionCreate:'tạo mới', managedKeyAuditActionRotate:'xoay vòng', managedKeyAuditDevice:'Thiết bị', managedKeyError:'Không cập nhật được khóa.',
+    hvr:'HVR', hvrTitle:'HNMO VPS Remote (HVR) — Tải gói & Tự động cập nhật', hvrHint:'Tải các gói HVR trực tiếp từ bucket Cloudflare R2 riêng (hnmo-hvr) và quản lý phiên bản tự động đẩy xuống các máy đang dùng HVR.', hvrCurrent:'Phiên bản HVR hiện tại', hvrNone:'Chưa có bản phát hành HVR nào được đăng. GitHub OIDC (dktx, environment hvr-release) sẽ tự ký bằng khoá HVR, hoặc nhập version đã upload bên dưới.', hvrDownloadExe:'Tải HVR.exe (File đơn Windows chạy ngay)', hvrDownloadZip:'Tải HVR-Windows-x64.zip (Trọn bộ Windows: HVR.exe + Server/Web)', hvrDownloadLinux:'Tải HVR-linux-control-plane.tar.gz (Gói Linux VPS)', hvrDownloadsTitle:'Gói tải trên Cloudflare R2', hvrEndpointLabel:'Link kiểm tra cập nhật tự động', hvrKeyLabel:'Khoá ký Ed25519 riêng cho HVR', hvrAuthLabel:'Xác thực phát hành CI', hvrAuthOidc:'Chỉ dùng GitHub OIDC (nguyentuanphu/dktx, environment hvr-release)', hvrStorageLabel:'Kho Cloudflare R2 (bucket hnmo-hvr qua HVR_UPDATES_URL)', hvrNotConfigured:'Site chưa cấu hình biến môi trường HVR_UPDATES_URL.', hvrNoRelKey:'Tự tạo khi dùng lần đầu nếu đã đặt LICENCE_KEY_SECRET — quản lý hoặc xoay vòng trong Khoá & bí mật.', hvrManageKeysBtn:'Mở Khoá & bí mật', hvrManageTitle:'Quản lý bản phát hành HVR', hvrManageHint:'CI tự động đẩy và công bố bản mới bằng GitHub OIDC. Để trống ô Version và bấm Lưu để gỡ & tạm giữ tự động đăng.', hvrTagLabel:'Phiên bản HVR (vd: 0.2.0)', hvrNotesEn:'Ghi chú phát hành (Tiếng Anh)', hvrNotesVi:'Ghi chú phát hành (Tiếng Việt)', hvrHeld:'Đang giữ theo ý anh: CI không tự nâng bản HVR cho tới khi anh bật lại. Phiên bản cao nhất từng phát: ', hvrResume:'Bật lại tự động phát hành HVR', hvrChecklist:'Cấu hình GitHub OIDC và Cloudflare R2 cần có trong repo HVR (dktx, quyền id-token: write):',
+    managedKeysTitle:'Khoá ký của Hub (tự tạo khi dùng lần đầu)', managedKeysHint:'Mỗi khoá Ed25519 riêng (HVR, admin-auth, hub-link) được tự tạo khi dùng lần đầu và bọc trong Blob theo từng mục đích bằng HKDF-SHA256. Anh có thể xoay vòng bất kỳ lúc nào tại đây hoặc trong Khoá & bí mật (biến env Netlify vẫn được ưu tiên nếu đặt).', managedKeyRotate:'Xoay vòng khoá', managedKeyRotateAsk:'Xoay vòng khoá này ngay? Các phiên/tài nguyên chỉ tin khoá cũ sẽ cần dùng khoá mới.', managedKeySourceEnv:'Biến môi trường (Env)', managedKeySourceBlob:'Blob Console', managedKeyNotCreated:'Tự tạo khi dùng lần đầu', managedKeyEnvOverrideHint:'Biến môi trường Netlify đang bật cho mục đích này và được ưu tiên dùng thay cho khoá Blob cho tới khi xoá biến đó.', managedKeyKeyId:'Mã khoá (keyId)', managedKeyMade:'Đã tạo trong Blob', managedKeyRetired:'Số khoá công khai cũ được giữ', managedKeyPurposeHvr:'Khoá ký HVR', managedKeyPurposeHvrHint:'Ký manifest phát hành HVR (/api/hvr/release-sign). Khi xoay vòng vẫn giữ khoá công khai cũ trong Blob để bản HVR cũ tiếp tục xác thực.', managedKeyPurposeAdminAuth:'Khoá xác nhận Admin-auth', managedKeyPurposeAdminAuthHint:'Ký phản hồi Google OIDC relay cho AdminPanel (/api/admin-auth/exchange).', managedKeyPurposeHubLink:'Khoá xác nhận Hub-link', managedKeyPurposeHubLinkHint:'Ký biên nhận liên kết máy chủ mở toàn bộ season (/api/hub-link/key).', managedKeyAuditTitle:'Nhật ký khoá & bí mật', managedKeyAuditEmpty:'Chưa có sự kiện nào về khoá hoặc bí mật.', managedKeyAuditActionCreate:'tự tạo lần đầu', managedKeyAuditActionRotate:'xoay vòng', managedKeyAuditActionView:'đã xem bí mật', managedKeyAuditActionRetire:'đã ngừng HMAC', managedKeyAuditDevice:'Thiết bị', managedKeyError:'Không cập nhật được khoá.',
+    keys:'Khoá & bí mật', keysAndSecrets:'Khoá & bí mật', footerNote:'Bảng điều khiển Hub', keysTitle:'Danh sách Khoá & bí mật', keysHint:'Trang chỉ dành cho chủ Hub liệt kê mọi khoá & bí mật trên Hub, GitHub và Cloudflare. Giá trị bí mật không bao giờ được hiển thị hay trả về.', keysWhereNetlify:'Netlify', keysWhereStore:'Hub store', keysWhereHnmo:'GitHub HNMO', keysWhereDktx:'GitHub dktx', keysWhereCloudflare:'Cloudflare',
+    keysColName:'Tên', keysColWhere:'Nơi lưu', keysColPurpose:'Mục đích', keysColDate:'Ngày tạo / Đổi / Dùng cuối', keysColStatus:'Trạng thái', keysColActions:'Thao tác & xử lý nếu lộ',
+    keysStOk:'OK', keysStMissing:'Thiếu', keysStToRetire:'Cần ngừng dùng', keysStRetired:'Đã ngừng', keysStPending:'Chờ chạy', keysStExternal:'Quản lý ngoài Hub',
+    keysDatePresence:'Đã đặt (Netlify env)', keysDateNever:'Chưa ghi nhận', keysLeakTitle:'Nếu bị lộ, hãy làm:',
+    keysRetireBtn:'Ngừng dùng khoá phát hành cũ', keysRetireAsk:'Ngừng vĩnh viễn RELEASE_PUBLISH_KEY HMAC? Sau khi xác nhận, Hub chỉ nhận GitHub OIDC từ nguyentuanphu/HNMO (main).', keysRetireDone:'Đã ngừng dùng RELEASE_PUBLISH_KEY trong Hub. Hãy xoá RELEASE_PUBLISH_KEY khỏi GitHub Actions secrets của nguyentuanphu/HNMO và Netlify env.',
     hostsSummary:'{total} máy chủ: {google} Google, {email} mã email, {offline} offline',
     hostsReportsOffNote:'Lưu ý: các máy chủ tắt báo cáo sẽ không hiện ở đây.',
     hostsFilterAll:'Tất cả', hostsFilterGoogle:'Google', hostsFilterEmail:'Mã email', hostsFilterOffline:'Offline', hostsFilterTest:'Máy test',
@@ -137,7 +151,7 @@ const T = {
 let lang = (() => { try { return localStorage.getItem('hnmo-console-lang') === 'en' ? 'en' : 'vi'; } catch { return 'vi'; } })();
 const t = (k) => T[lang][k] ?? T.en[k] ?? k;
 const parseCsv = (val) => String(val || '').split(/[\\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
-let state = null, tab = 'hosts', hostFilter = 'all', onceHvrPublish = null;
+let state = null, tab = 'hosts', hostFilter = 'all';
 const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'on') for (const [ev, fn] of Object.entries(v)) e.addEventListener(ev, fn); else if (k === 'text') e.textContent = v; else e.setAttribute(k, v); } for (const kid of kids) if (kid != null) e.append(kid); return e; };
 const when = (iso) => iso ? new Intl.DateTimeFormat(lang === 'vi' ? 'vi-VN' : 'en-AU', { timeZone:'Australia/Sydney', dateStyle:'medium', timeStyle:'short' }).format(new Date(iso)) : '';
 const shortAt = (iso) => { if (!iso) return ''; const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone:'Australia/Sydney', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false }).formatToParts(new Date(iso)).map((x) => [x.type, x.value])); return p.hour + ':' + p.minute + ' ' + p.day + '/' + p.month; };
@@ -166,7 +180,11 @@ function grow(key, items, render, text, size = 20) {
   return box;
 }
 async function api(action, body) {
-  const r = await fetch(BASE + '/api/' + action, body === undefined ? { credentials:'same-origin', headers:{ 'X-Console':'1' } } : { method:'POST', credentials:'same-origin', headers:{ 'Content-Type':'application/json', 'X-Console':'1' }, body:JSON.stringify(body) });
+  const headers = { 'X-Console':'1' };
+  const opts = body === undefined
+    ? { credentials:'same-origin', headers }
+    : { method:'POST', credentials:'same-origin', headers:{ ...headers, 'Content-Type':'application/json' }, body:JSON.stringify(body) };
+  const r = await fetch(BASE + '/api/' + action, opts);
   const data = await r.json().catch(() => ({}));
   if (r.status === 401 && action !== 'login' && action !== 'setup') { showLogin(); throw new Error('sign in'); }
   if (!r.ok) throw new Error(data.error || data.message || r.status);
@@ -204,7 +222,6 @@ const tabs = document.getElementById('tabs');
 const viewTitle = document.getElementById('view-title');
 const view = document.getElementById('view');
 function goTo(id) {
-  if (id !== 'security') onceHvrPublish = null;
   tab = id;
   editing = false;
   menu.setAttribute('aria-expanded', 'false');
@@ -837,19 +854,21 @@ const VIEWS = {
     };
     loadDir();
     const managedCard = el('div', { class:'card' },
-      el('h2', { text: t('managedKeysTitle') }),
+      el('div', { class:'host-head' },
+        el('h2', { text: t('managedKeysTitle') }),
+        el('button', { type:'button', text: t('keysAndSecrets'), on:{ click: () => goTo('keys') } })
+      ),
       el('p', { class:'muted', text: t('managedKeysHint') })
     );
     const mkStatus = state.managedKeys || {};
     const mkErr = el('p', { class:'bad', role:'alert' });
     const purposeMeta = [
-      { id:'hvr', title:'managedKeyPurposeHvr', hint:'managedKeyPurposeHvrHint', isSecret:false },
-      { id:'admin-auth', title:'managedKeyPurposeAdminAuth', hint:'managedKeyPurposeAdminAuthHint', isSecret:false },
-      { id:'hub-link', title:'managedKeyPurposeHubLink', hint:'managedKeyPurposeHubLinkHint', isSecret:false },
-      { id:'hvr-publish', title:'managedKeyPurposeHvrPublish', hint:'managedKeyPurposeHvrPublishHint', isSecret:true },
+      { id:'hvr', title:'managedKeyPurposeHvr', hint:'managedKeyPurposeHvrHint' },
+      { id:'admin-auth', title:'managedKeyPurposeAdminAuth', hint:'managedKeyPurposeAdminAuthHint' },
+      { id:'hub-link', title:'managedKeyPurposeHubLink', hint:'managedKeyPurposeHubLinkHint' },
     ];
     for (const pm of purposeMeta) {
-      const info = mkStatus[pm.id] || { configured:false, source:null, keyId:null, fingerprint:null, publicPem:null, made:null, envOverridden:false, blobConfigured:false, blobKeyId:null, blobFingerprint:null, blobMade:null };
+      const info = mkStatus[pm.id] || { configured:false, source:null, keyId:null, publicPem:null, made:null, envOverridden:false, blobConfigured:false, blobKeyId:null, blobMade:null };
       const box = el('div', { style:'margin-top:12px;padding-top:12px;border-top:1px solid var(--line)' });
       const badgeCls = info.configured ? 'ok' : 'warn';
       const badgeText = info.source === 'env' ? t('managedKeySourceEnv') : info.source === 'blob' ? t('managedKeySourceBlob') : t('managedKeyNotCreated');
@@ -858,52 +877,26 @@ const VIEWS = {
         el('p', { class:'muted', text: t(pm.hint) })
       );
       if (info.envOverridden) box.append(el('p', { class:'warn', text: t('managedKeyEnvOverrideHint') }));
-      if (!pm.isSecret && info.keyId) {
+      if (info.keyId) {
         const retiredPart = typeof info.retiredCount === 'number' && info.retiredCount > 0 ? (' · ' + t('managedKeyRetired') + ': ' + info.retiredCount) : '';
         box.append(el('p', { text: t('managedKeyKeyId') + ': ' + info.keyId + retiredPart }));
       }
-      if (pm.isSecret && info.fingerprint) {
-        box.append(el('p', { text: t('managedKeyFingerprint') + ': ' + info.fingerprint }));
-      }
       if (info.blobConfigured) {
-        const blobId = pm.isSecret ? info.blobFingerprint : info.blobKeyId;
-        box.append(el('p', { class:'muted', text: t('managedKeyMade') + ' · ' + when(info.blobMade) + (blobId ? ' (' + blobId + ')' : '') }));
+        box.append(el('p', { class:'muted', text: t('managedKeyMade') + ' · ' + when(info.blobMade) + (info.blobKeyId ? ' (' + info.blobKeyId + ')' : '') }));
       }
-      if (!pm.isSecret && info.publicPem) {
+      if (info.publicPem) {
         box.append(el('details', {}, el('summary', { text: t('showPublicKey') }), el('pre', { text: info.publicPem })));
       }
-      if (pm.isSecret && onceHvrPublish && onceHvrPublish.secret) {
-        const copyNote = el('span', { class:'muted' });
-        const copyBtn = el('button', { type:'button', text: t('hvrPublishCopy'), on:{ click: async () => {
-          try { await navigator.clipboard?.writeText(onceHvrPublish.secret); copyNote.textContent = t('copied'); }
-          catch { copyNote.textContent = t('copied'); }
-        } } });
-        const hideBtn = el('button', { type:'button', text: t('hvrPublishHide'), on:{ click: () => { onceHvrPublish = null; render(); } } });
-        box.append(
-          el('div', { style:'margin:8px 0;padding:10px;border:1px solid var(--gold);border-radius:8px;background:var(--surface)' },
-            el('strong', { text: t('hvrPublishOnceTitle') }),
-            el('p', { class:'warn', text: t('hvrPublishOnceHint') }),
-            el('pre', { text: onceHvrPublish.secret }),
-            el('div', { class:'row' }, copyBtn, hideBtn, copyNote)
-          )
-        );
-      }
-      const nextAction = info.blobConfigured ? 'rotate' : 'create';
-      const btnText = nextAction === 'rotate' ? t('managedKeyRotate') : t('managedKeyCreate');
-      const btnCls = nextAction === 'rotate' ? 'danger' : 'primary';
       const btn = el('button', {
         type:'button',
-        class: btnCls,
-        text: btnText,
+        class: 'danger',
+        text: t('managedKeyRotate'),
         on:{
           click: async () => {
-            if (nextAction === 'rotate' && !confirm(t('managedKeyRotateAsk'))) return;
+            if (!confirm(t('managedKeyRotateAsk'))) return;
             mkErr.textContent = '';
             try {
-              const res = await api('managed-key', { purpose: pm.id, action: nextAction });
-              if (pm.id === 'hvr-publish' && res.secret) {
-                onceHvrPublish = { secret: res.secret, fingerprint: res.fingerprint, made: res.made };
-              }
+              await api('managed-key', { purpose: pm.id, action: 'rotate' });
               await load();
             } catch (err) {
               mkErr.textContent = String(err.message || t('managedKeyError'));
@@ -916,16 +909,22 @@ const VIEWS = {
     }
     managedCard.append(mkErr);
 
+    const fmtKeyAuditAction = (action) => action === 'rotate'
+      ? t('managedKeyAuditActionRotate')
+      : action === 'view-secrets'
+        ? t('managedKeyAuditActionView')
+        : action === 'retire-hmac'
+          ? t('managedKeyAuditActionRetire')
+          : t('managedKeyAuditActionCreate');
     const managedAuditEntries = state.managedKeyAudit || [];
     const managedAuditCard = el('div', { class:'card' }, el('h3', { text: t('managedKeyAuditTitle') }));
     if (!managedAuditEntries.length) {
       managedAuditCard.append(el('p', { class:'muted', text: t('managedKeyAuditEmpty') }));
     } else {
       for (const a of managedAuditEntries) {
-        const actLabel = a.action === 'rotate' ? t('managedKeyAuditActionRotate') : t('managedKeyAuditActionCreate');
-        const idPart = a.keyId ? (' · keyId ' + a.keyId) : a.fingerprint ? (' · sha256 ' + a.fingerprint) : '';
+        const idPart = a.keyId ? (' · keyId ' + a.keyId) : '';
         managedAuditCard.append(
-          el('p', { class:'muted', text: when(a.timestamp) + ' · ' + a.purpose + ' (' + actLabel + ')' + idPart + ' · ' + t('managedKeyAuditDevice') + ': ' + a.deviceId })
+          el('p', { class:'muted', text: when(a.timestamp) + ' · ' + a.purpose + ' (' + fmtKeyAuditAction(a.action) + ')' + idPart + ' · ' + t('managedKeyAuditDevice') + ': ' + a.deviceId })
         );
       }
     }
@@ -1063,14 +1062,13 @@ const VIEWS = {
     const mb = (bytes) => bytes ? (bytes / (1024 * 1024)).toFixed(2) + ' MB' : '';
     const assetMeta = (entry) => entry ? (' · ' + mb(entry.size) + ' · SHA-256: ' + entry.sha256.slice(0, 16) + '…') : '';
 
-    const hvrPubStatus = (state.managedKeys && state.managedKeys['hvr-publish']) || null;
     const statusCard = el('div', { class:'card' },
       el('h2', { text: t('hvrTitle') }),
       el('p', { class:'muted', text: t('hvrHint') }),
       el('p', { class: storageUrl ? 'ok' : 'warn', text: t('hvrStorageLabel') + ': ' + (storageUrl ? (storageUrl + '/hvr/') : t('hvrNotConfigured')) }),
       el('p', { class: hvrKey ? 'ok' : 'warn', text: t('hvrKeyLabel') + ': ' + (hvrKey ? ('Key ID ' + hvrKey.keyId) : t('hvrNoRelKey')) }),
-      el('p', { class: hvrPubStatus && hvrPubStatus.configured ? 'ok' : 'warn', text: t('hvrPublishKeyLabel') + ': ' + (hvrPubStatus && hvrPubStatus.configured ? (t(hvrPubStatus.source === 'env' ? 'managedKeySourceEnv' : 'managedKeySourceBlob') + (hvrPubStatus.fingerprint ? ' · ' + hvrPubStatus.fingerprint : '')) : t('managedKeyNotCreated')) }),
-      (!hvrKey || !(hvrPubStatus && hvrPubStatus.configured)) ? el('div', { class:'row', style:'margin-bottom:8px' }, el('button', { type:'button', text: t('hvrManageKeysBtn'), on:{ click: () => goTo('security') } })) : null,
+      el('p', { class: 'ok', text: t('hvrAuthLabel') + ': ' + t('hvrAuthOidc') }),
+      el('div', { class:'row', style:'margin-bottom:8px' }, el('button', { type:'button', text: t('hvrManageKeysBtn'), on:{ click: () => goTo('keys') } })),
       el('p', { class:'muted', text: t('hvrEndpointLabel') + ': ' + location.origin + '/api/hvr/latest' })
     );
 
@@ -1138,10 +1136,152 @@ const VIEWS = {
 
     const checklistCard = el('div', { class:'card' },
       el('p', { class:'muted', text: t('hvrChecklist') }),
-      el('pre', { text: 'Secrets: DKTX_R2_ACCOUNT_ID, DKTX_R2_ACCESS_KEY_ID, DKTX_R2_SECRET_ACCESS_KEY, DKTX_R2_BUCKET (= hnmo-hvr), HVR_PUBLISH_KEY\\nVariables: HUB_URL = https://hnmo.au, HVR_EXPECTED_KEY_ID = ' + (hvrKey ? hvrKey.keyId : '<keyId>') })
+      el('pre', { text: 'Secrets: DKTX_R2_ACCOUNT_ID, DKTX_R2_ACCESS_KEY_ID, DKTX_R2_SECRET_ACCESS_KEY, DKTX_R2_BUCKET (= hnmo-hvr)\\nOIDC: GitHub Actions id-token: write -> https://hnmo.au (environment: hvr-release)\\nVariables: HUB_URL = https://hnmo.au · Repo key pin: hvr-release-key.json (keyId ' + (hvrKey ? hvrKey.keyId : '<auto>') + ')' })
     );
 
     wrap.append(statusCard, dlCard, manageForm, checklistCard);
+    return wrap;
+  },
+  keys() {
+    const wrap = el('div');
+    const msg = el('span', { class:'muted', role:'status' });
+    const tableBox = el('div', { class:'table-wrap' }, el('p', { class:'muted', style:'padding:1rem', text: '…' }));
+    const auditCard = el('div', { class:'card' }, el('h3', { text: t('managedKeyAuditTitle') }));
+    const whereLabel = (w) => {
+      if (w === 'netlify') return t('keysWhereNetlify');
+      if (w === 'hub-store') return t('keysWhereStore');
+      if (w === 'github-hnmo') return t('keysWhereHnmo');
+      if (w === 'github-dktx') return t('keysWhereDktx');
+      return t('keysWhereCloudflare');
+    };
+    const statusMeta = (st) => {
+      if (st === 'ok' || st === 'retired') return [st === 'ok' ? 'ok' : '', t(st === 'ok' ? 'keysStOk' : 'keysStRetired')];
+      if (st === 'to-retire' || st === 'pending') return ['warn', t(st === 'to-retire' ? 'keysStToRetire' : 'keysStPending')];
+      if (st === 'external') return ['', t('keysStExternal')];
+      return ['bad', t('keysStMissing')];
+    };
+    const dateText = (row) => {
+      if (row.timestamp) return when(row.timestamp);
+      if (row.dateKind === 'presence-only') return row.status === 'ok' ? t('keysDatePresence') : t('keysStMissing');
+      if (row.dateKind === 'external') return t('keysStExternal');
+      return t('keysDateNever');
+    };
+    const pickText = (copy) => copy ? (lang === 'vi' ? copy.vi : copy.en) : '';
+    const fmtAction = (action) => action === 'rotate'
+      ? t('managedKeyAuditActionRotate')
+      : action === 'view-secrets'
+        ? t('managedKeyAuditActionView')
+        : action === 'retire-hmac'
+          ? t('managedKeyAuditActionRetire')
+          : t('managedKeyAuditActionCreate');
+
+    const drawAudit = (entries) => {
+      const kids = [el('h3', { text: t('managedKeyAuditTitle') })];
+      const rows = Array.isArray(entries) ? entries : [];
+      if (!rows.length) {
+        kids.push(el('p', { class:'muted', text: t('managedKeyAuditEmpty') }));
+      } else {
+        for (const a of rows) {
+          const idPart = a.keyId ? (' · keyId ' + a.keyId) : '';
+          kids.push(el('p', { class:'muted', text: when(a.timestamp) + ' · ' + a.purpose + ' (' + fmtAction(a.action) + ')' + idPart + ' · ' + t('managedKeyAuditDevice') + ': ' + a.deviceId }));
+        }
+      }
+      auditCard.replaceChildren(...kids);
+    };
+
+    const draw = (data) => {
+      const tbody = el('tbody');
+      for (const row of (data.inventory || [])) {
+        const [stCls, stText] = statusMeta(row.status);
+        const whereKids = [el('div', { text: whereLabel(row.where) })];
+        if (row.whereDetail) whereKids.push(el('div', { class:'muted', text: pickText(row.whereDetail) }));
+
+        const purpKids = [el('div', { text: pickText(row.purpose) })];
+        if (row.keyId) purpKids.push(el('div', { class:'muted', text: t('managedKeyKeyId') + ': ' + row.keyId }));
+
+        const stKids = [el('span', { class:'badge ' + stCls, text: stText })];
+        if (row.statusDetail) stKids.push(el('div', { class:'muted', style:'margin-top:4px', text: pickText(row.statusDetail) }));
+
+        const actKids = [];
+        if (row.rotatePurpose) {
+          actKids.push(el('button', {
+            type:'button',
+            class:'danger',
+            text: t('managedKeyRotate'),
+            on:{ click: async () => {
+              if (!confirm(t('managedKeyRotateAsk'))) return;
+              msg.textContent = '…';
+              try {
+                await api('managed-key', { purpose: row.rotatePurpose, action: 'rotate' });
+                msg.textContent = t('saved');
+                await refresh();
+              } catch (err) {
+                msg.textContent = String(err.message || err);
+              }
+            } },
+          }));
+        }
+        if (row.canRetire) {
+          actKids.push(el('button', {
+            type:'button',
+            class:'primary',
+            text: t('keysRetireBtn'),
+            on:{ click: async () => {
+              if (!confirm(t('keysRetireAsk'))) return;
+              msg.textContent = '…';
+              try {
+                const updated = await api('retire-release-publish-key', {});
+                msg.textContent = t('keysRetireDone');
+                draw(updated);
+              } catch (err) {
+                msg.textContent = String(err.message || err);
+              }
+            } },
+          }));
+        }
+        const leakEl = el('div', { class:'leak-note', text: t('keysLeakTitle') + ' ' + pickText(row.leakSteps) });
+
+        tbody.append(el('tr', {},
+          el('td', {}, el('strong', { text: row.name })),
+          el('td', {}, ...whereKids),
+          el('td', {}, ...purpKids),
+          el('td', {}, dateText(row)),
+          el('td', {}, ...stKids),
+          el('td', {}, actKids.length ? el('div', { class:'row' }, ...actKids) : null, leakEl)
+        ));
+      }
+      const thead = el('thead', {}, el('tr', {},
+        el('th', { text: t('keysColName') }),
+        el('th', { text: t('keysColWhere') }),
+        el('th', { text: t('keysColPurpose') }),
+        el('th', { text: t('keysColDate') }),
+        el('th', { text: t('keysColStatus') }),
+        el('th', { text: t('keysColActions') })
+      ));
+      tableBox.replaceChildren(el('table', { class:'secrets-table' }, thead, tbody));
+      drawAudit(data.audit);
+    };
+
+    const refresh = async () => {
+      try {
+        const fresh = await api('keys-secrets');
+        draw(fresh);
+      } catch (err) {
+        tableBox.replaceChildren(el('p', { class:'bad', style:'padding:1rem', text: String(err.message || err) }));
+      }
+    };
+
+    const headerCard = el('div', { class:'card' },
+      el('div', { class:'host-head' },
+        el('h2', { text: t('keysTitle') }),
+        el('button', { type:'button', text: t('reload'), on:{ click: () => { refresh(); } } })
+      ),
+      el('p', { class:'muted', text: t('keysHint') }),
+      el('div', { class:'row' }, msg)
+    );
+
+    wrap.append(headerCard, tableBox, auditCard);
+    refresh();
     return wrap;
   },
 };
@@ -1483,7 +1623,18 @@ function unifiedHostsView() {
     } catch {}
   };
 
-  wrap.append(el('div', { class:'card' }, summaryLine, offNote, chipsRow), listWrap, auditBox);
+  wrap.append(
+    el('div', { class:'card' },
+      el('div', { class:'host-head' },
+        summaryLine,
+        el('button', { id:'hosts-keys-link', type:'button', text: t('keysAndSecrets'), on:{ click: () => goTo('keys') } })
+      ),
+      offNote,
+      chipsRow
+    ),
+    listWrap,
+    auditBox
+  );
   draw();
   refreshHosts();
   return wrap;
@@ -1517,7 +1668,8 @@ function issueForm(start) {
   return f;
 }
 document.getElementById('lang').addEventListener('click', () => { lang = lang === 'vi' ? 'en' : 'vi'; try { localStorage.setItem('hnmo-console-lang', lang); } catch {} if (state) render(); else labels(); });
-document.getElementById('logout').addEventListener('click', async () => { await api('logout', {}).catch(() => {}); state = null; onceHvrPublish = null; showLogin(); });
+document.getElementById('footer-keys-link').addEventListener('click', () => { if (state) goTo('keys'); });
+document.getElementById('logout').addEventListener('click', async () => { await api('logout', {}).catch(() => {}); state = null; showLogin(); });
 document.getElementById('login').addEventListener('submit', async (e) => {
   e.preventDefault();
   const error = document.getElementById('login-error'); error.textContent = '';
@@ -1569,6 +1721,7 @@ if ('serviceWorker' in navigator) {
 function applyHash() {
   const h = location.hash || '';
   if (h === '#stats') { if (state) goTo('stats'); else tab = 'stats'; return; }
+  if (h === '#keys') { if (state) goTo('keys'); else tab = 'keys'; return; }
   if (h.startsWith('#host=') && state) {
     const target = decodeURIComponent(h.slice(6));
     const isTest = machines(true).some((m) => m.machine === target);

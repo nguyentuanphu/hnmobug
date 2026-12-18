@@ -1,4 +1,4 @@
-// POST /api/hvr/publish {tag, timestamp, signature}: advertises a new HVR release once verified on R2.
+// POST /api/hvr/publish {tag}: advertises a new HVR release once verified on R2, authenticated via GitHub OIDC (`dktx`).
 import { hub } from '../lib/hub.mts';
 import { publishHvrRelease } from '../lib/hvr-publish.mts';
 

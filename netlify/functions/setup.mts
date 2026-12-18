@@ -51,7 +51,7 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
   const now = receivedAt.toISOString();
   const country = context.geo?.country?.code ? `${context.geo.country.code}${context.geo.country.name ? ' · ' + context.geo.country.name : ''}` : (req.headers.get('x-country') ?? '').slice(0, 40);
   const linkedRec = (await store.get(`${HOST_LINK_PREFIX}${machine}`, { type: 'json' })) as HostLinkRecord | null;
-  const linkedAccountId = linkedRec && !linkedRec.deleted ? linkedRec.accountId : (previous?.accountId ?? null);
+  const linkedAccountId = linkedRec ? (!linkedRec.deleted ? linkedRec.accountId : null) : (previous?.accountId ?? null);
   const record: SetupRecord = {
     machine,
     legacyMachine: legacyClean,

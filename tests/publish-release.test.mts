@@ -305,7 +305,7 @@ test('it only sets config/latest: every other record stays as it was', async (t)
   const before = new Map(s.store.data);
   assert.equal((await publish(s, '1.0.1')).status, 200);
   const changed = [...s.store.data.keys()].filter((k) => before.get(k) !== s.store.data.get(k)).sort();
-  assert.deepEqual(changed.filter((k) => !k.startsWith('publish-used/')), ['config/latest']);
+  assert.deepEqual(changed.filter((k) => !k.startsWith('publish-used/') && k !== 'config/oidc-migration'), ['config/latest']);
   assert.equal(changed.filter((k) => k.startsWith('publish-used/')).length, 1);
 });
 

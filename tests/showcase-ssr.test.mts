@@ -560,7 +560,7 @@ test('every public page footer (static + SSR) includes unobtrusive /login link i
     assert.equal(footerLogin.textContent, 'Console');
   }
 
-  // Verify /privacy page explains every stored field, why it is kept, and how to delete account in EN & VI.
+  // Verify /privacy page explains every stored field, why it is kept, Server reports/directory, and how to delete account in EN & VI.
   const privacyHtml = readFileSync(join(PUBLIC_ROOT, 'privacy', 'index.html'), 'utf8');
   const privacyEnv = runScriptsInHtml(privacyHtml, [SHOWCASE_JS], { navigatorLang: 'en-US' });
   const privacyTextEn = privacyEnv.document.querySelectorAll('li, p, h2').map(n => n.textContent).join(' ');
@@ -570,11 +570,13 @@ test('every public page footer (static + SSR) includes unobtrusive /login link i
   assert.match(privacyTextEn, /creation and last sign-in times/);
   assert.match(privacyTextEn, /Hashed IP address/);
   assert.match(privacyTextEn, /Linked-server reports/);
+  assert.match(privacyTextEn, /Server reports and optional public directory/);
   assert.match(privacyTextEn, /Delete account/);
   privacyEnv.document.querySelector('[data-language]')!.click();
   const privacyTextVi = privacyEnv.document.querySelectorAll('li, p, h2').map(n => n.textContent).join(' ');
   assert.match(privacyTextVi, /Email được mã hóa/);
   assert.match(privacyTextVi, /Mã băm Google ID/);
   assert.match(privacyTextVi, /Địa chỉ IP dạng mã băm/);
+  assert.match(privacyTextVi, /Báo cáo máy chủ và danh bạ công khai tùy chọn/);
   assert.match(privacyTextVi, /Xóa tài khoản/);
 });

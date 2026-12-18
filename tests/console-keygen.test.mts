@@ -1,14 +1,30 @@
-// Automated tests for console-generated keys, HKDF-SHA256 per-purpose wrapping, env override precedence,
-// collision refusal, HVR_PUBLISH_KEY show-once & rotation, audit log, auth guards, and <branch>--hnmobug.netlify.app
-// console compatibility (tracker #506 comment 7826033388 & 7826111524).
+// Automated tests for auto-generated Console Ed25519 keys, HKDF-SHA256 per-purpose wrapping,
+// env override precedence, collision refusal, GitHub OIDC verifier & HNMO HMAC retirement,
+// Keys & secrets inventory + audit, X-Console: 1 GET/POST guards, raw IP redaction, branch preview compatibility,
+// hub-link receipt signing isolation, link-check proof/rate-limit, anti-takeover/revival, and PII wipe on deletion.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, createHmac, createPublicKey, createSign, generateKeyPairSync, sign as edSign, verify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sign as signSession } from '../netlify/lib/auth.mts';
-import { accountIpHash, clearJwksCacheForTests, hubSiteOrigin, upsertVerifiedAccount } from '../netlify/lib/accounts.mts';
+import {
+  ACCOUNT_COOKIE,
+  accountHash,
+  accountIpHash,
+  clearJwksCacheForTests,
+  createSession,
+  hubSiteOrigin,
+  upsertVerifiedAccount,
+} from '../netlify/lib/accounts.mts';
 import { usePurgerForTests } from '../netlify/lib/cdn.mts';
+import {
+  clearGithubJwksCacheForTests,
+  GITHUB_OIDC_JWKS_URL,
+  GITHUB_OIDC_TARGETS,
+  readOidcMigrationStateSafe,
+  useGithubJwksFetcherForTests,
+} from '../netlify/lib/github-oidc.mts';
 import { ipHash, useStoreForTests } from '../netlify/lib/hub.mts';
 import {
   HOST_LINK_DOMAIN,
@@ -28,18 +44,19 @@ import {
   resolveAdminAuthKey,
   resolveHubLinkKey,
   resolveHvrKey,
-  resolveHvrPublishKey,
   unwrapPurposeSecret,
   wrapPurposeSecret,
   type ManagedKeyAuditEntry,
-  type ManagedKeyPurpose,
 } from '../netlify/lib/hub-keys.mts';
 import { HVR_ASSETS, HVR_SIGN_DOMAIN, verifyHvrRelease } from '../netlify/lib/hvr-latest.mts';
-import { hvrPublishSignature } from '../netlify/lib/hvr-publish.mts';
-import { hvrSignMessage, hvrSignRequestSignature } from '../netlify/lib/hvr-release-sign.mts';
-import { keyIdOf, makeLicenceKey, sealText } from '../netlify/lib/keys.mts';
+import { type KeysAndSecretsPayload } from '../netlify/lib/keys-secrets.mts';
+import { keyIdOf, makeLicenceKey } from '../netlify/lib/keys.mts';
 import { buildKey } from '../netlify/lib/license.mts';
-import { RELEASE_KEY } from '../netlify/lib/release-sign.mts';
+import { publishSignature } from '../netlify/lib/publish-release.mts';
+import { makeReleaseKey, RELEASE_KEY, signRequestSignature } from '../netlify/lib/release-sign.mts';
+import { newAutoErrorKey } from '../netlify/lib/shop.mts';
+import accountAuthFn from '../netlify/functions/account-auth.mts';
+import accountPortalFn from '../netlify/functions/account-portal.mts';
 import adminAuthFn from '../netlify/functions/admin-auth.mts';
 import consoleFn from '../netlify/functions/console.mts';
 import hubLinkKeyFn from '../netlify/functions/hub-link-key.mts';
@@ -48,6 +65,8 @@ import hvrPublishFn from '../netlify/functions/hvr-publish.mts';
 import hvrReleaseKeyFn from '../netlify/functions/hvr-release-key.mts';
 import hvrReleaseSignFn from '../netlify/functions/hvr-release-sign.mts';
 import loginFn from '../netlify/functions/login.mts';
+import publishReleaseFn from '../netlify/functions/publish-release.mts';
+import releaseSignFn from '../netlify/functions/release-sign.mts';
 import setupFn from '../netlify/functions/setup.mts';
 import weeklyFn from '../netlify/functions/weekly.mts';
 import { memoryStore } from './memory-store.mts';
@@ -56,8 +75,61 @@ const BASE_LICENCE_SECRET = 'k'.repeat(40);
 const CTX = { ip: '203.0.113.42' };
 const SLUG = 'testslug12345678';
 const HVR_BASE = 'https://cdn.example/hnmo-hvr';
+const HNMO_BASE = 'https://cdn.example/hnmo';
+const HNMO_HMAC = 'legacy-release-publish-key-0123456789abcdef01234567';
 const LOCKFILE_SHA = 'd'.repeat(64);
 const sha256Hex = (buf: Buffer | string) => createHash('sha256').update(buf).digest('hex');
+
+const oidcRsa1 = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const oidcRsa2 = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const oidcJwk1 = {
+  ...(oidcRsa1.publicKey.export({ format: 'jwk' }) as Record<string, unknown>),
+  kid: 'gh-oidc-1',
+  alg: 'RS256',
+  use: 'sig',
+};
+const oidcJwk2 = {
+  ...(oidcRsa2.publicKey.export({ format: 'jwk' }) as Record<string, unknown>),
+  kid: 'gh-oidc-2',
+  alg: 'RS256',
+  use: 'sig',
+};
+let jtiCounter = 0;
+
+function makeOidcJwt(
+  target: 'hnmo' | 'dktx',
+  overrides: Record<string, unknown> = {},
+  keyOpt: { key: typeof oidcRsa1.privateKey; kid: string } = { key: oidcRsa1.privateKey, kid: 'gh-oidc-1' },
+  nowSec = Math.floor(Date.now() / 1000),
+): string {
+  const spec = GITHUB_OIDC_TARGETS[target];
+  const ref = typeof overrides.ref === 'string'
+    ? overrides.ref
+    : target === 'hnmo'
+      ? 'refs/heads/main'
+      : 'refs/tags/v0.2.0';
+  const payload = {
+    iss: 'https://token.actions.githubusercontent.com',
+    aud: 'https://hnmo.au',
+    repository: spec.repository,
+    repository_id: spec.repositoryId,
+    repository_owner: spec.repositoryOwner,
+    repository_owner_id: spec.repositoryOwnerId,
+    environment: spec.environment,
+    event_name: 'push',
+    ref,
+    workflow_ref: `${spec.repository}/${spec.workflowFile}@${ref}`,
+    job_workflow_ref: `${spec.repository}/${spec.workflowFile}@${ref}`,
+    iat: nowSec - 10,
+    exp: nowSec + 120,
+    jti: `oidc-jti-${target}-${++jtiCounter}-${nowSec}`,
+    ...overrides,
+  };
+  const h = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: keyOpt.kid })).toString('base64url');
+  const p = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const s = createSign('RSA-SHA256').update(`${h}.${p}`, 'utf8').sign(keyOpt.key).toString('base64url');
+  return `${h}.${p}.${s}`;
+}
 
 const makeEdPemPair = () => {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
@@ -91,16 +163,29 @@ function setupEnv(t: { after: (fn: () => void) => void }, envOverrides: Record<s
 
   useStoreForTests(store);
   usePurgerForTests(async (tags) => { purged.push(tags); });
+  let currentJwks = [oidcJwk1];
+  useGithubJwksFetcherForTests(async (url) => {
+    if (String(url) === GITHUB_OIDC_JWKS_URL) {
+      return new Response(JSON.stringify({ keys: currentJwks }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return new Response(null, { status: 404 });
+  });
+  clearGithubJwksCacheForTests();
 
   process.env.SESSION_SECRET = 's'.repeat(40);
   process.env.LICENCE_KEY_SECRET = BASE_LICENCE_SECRET;
   process.env.CONSOLE_SLUG = SLUG;
   process.env.HVR_UPDATES_URL = `${HVR_BASE}/`;
+  process.env.UPDATES_URL = `${HNMO_BASE}/`;
   delete process.env.HUB_HVR_SIGNING_PRIVATE_KEY_PEM;
   delete process.env.HUB_HVR_SIGNING_PUBLIC_KEY_PEM;
   delete process.env.HUB_HVR_SIGNING_KEY_MAP;
   delete process.env.HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM;
   delete process.env.HUB_LINK_SIGNING_PRIVATE_KEY_PEM;
+  delete process.env.HUB_LINK_SIGNING_PUBLIC_KEY_PEM;
   delete process.env.HVR_PUBLISH_KEY;
   delete process.env.RELEASE_PUBLISH_KEY;
   delete process.env.HUB_PACKAGE_SIGNING_PRIVATE_KEY_PEM;
@@ -113,6 +198,8 @@ function setupEnv(t: { after: (fn: () => void) => void }, envOverrides: Record<s
   t.after(() => {
     useStoreForTests(null);
     usePurgerForTests(null);
+    useGithubJwksFetcherForTests(null);
+    clearGithubJwksCacheForTests();
     globalThis.fetch = savedFetch;
     for (const key of Object.keys(process.env)) {
       if (!(key in savedEnv)) delete process.env[key];
@@ -120,7 +207,11 @@ function setupEnv(t: { after: (fn: () => void) => void }, envOverrides: Record<s
     Object.assign(process.env, savedEnv);
   });
 
-  return { store, purged };
+  return {
+    store,
+    purged,
+    setJwks: (keys: typeof currentJwks) => { currentJwks = keys; },
+  };
 }
 
 const consoleApi = (
@@ -137,7 +228,7 @@ const consoleApi = (
   const method = opts.method ?? (opts.body === undefined ? 'GET' : 'POST');
   const headers: Record<string, string> = {};
   if (opts.cookie) headers.Cookie = opts.cookie;
-  if (opts.xConsole !== false && method === 'POST') headers['X-Console'] = '1';
+  if (opts.xConsole !== false) headers['X-Console'] = '1';
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   return consoleFn(
     new Request(`${origin}/c/${SLUG}/api/${action}`, {
@@ -167,71 +258,53 @@ test('HKDF-SHA256 wrapping uses independent per-purpose keys and cannot cross-un
 
     for (const other of ALL_MANAGED_PURPOSES) {
       if (other === purpose) continue;
-      // Both unwrapping directly and spoofing stored metadata `purpose` fail authentication.
       assert.throws(() => unwrapPurposeSecret(other, sealed));
       assert.throws(() => unwrapPurposeSecret(other, { ...sealed, purpose: other }));
     }
   }
 
-  // Without a >=32 char LICENCE_KEY_SECRET, wrapping fails closed.
   process.env.LICENCE_KEY_SECRET = 'short';
   assert.throws(() => purposeWrapKey('hvr'));
 });
 
-test('Console create -> use -> rotate lifecycle works for HVR + HVR_PUBLISH_KEY with rotation history preserved', async (t) => {
-  const { store, purged } = setupEnv(t);
+test('First-use auto-gen + Rotate-only lifecycle works for HVR (with OIDC + history), admin-auth, and hub-link', async (t) => {
+  const { store, purged } = setupEnv(t, {
+    GOOGLE_CLIENT_ID: 'client-id.example',
+    GOOGLE_CLIENT_SECRET: 'client-secret',
+  });
   const { bothCookies } = await seedConsoleSession(store, 'dev-hvr-1');
 
-  // Unconfigured before creation.
+  // Fails closed 404 when LICENCE_KEY_SECRET is unset and no env key exists.
+  delete process.env.LICENCE_KEY_SECRET;
   assert.equal((await hvrReleaseKeyFn(new Request('https://hub.example/api/hvr/release-key'))).status, 404);
+  assert.equal((await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/public-key'), CTX)).status, 404);
+  assert.equal((await hubLinkKeyFn(new Request('https://hnmo.au/api/hub-link/key'))).status, 404);
 
-  // Create HVR_PUBLISH_KEY (32 random bytes = 64 lowercase hex chars), shown ONCE.
-  const pubCreateRes = await consoleApi('managed-key', {
-    cookie: bothCookies,
-    body: { purpose: 'hvr-publish', action: 'create' },
-  });
-  assert.equal(pubCreateRes.status, 200);
-  const pubCreate = (await pubCreateRes.json()) as {
-    secret: string;
-    fingerprint: string;
-    key: { configured: boolean; source: string; fingerprint: string; blobConfigured: boolean };
-  };
-  assert.match(pubCreate.secret, /^[0-9a-f]{64}$/);
-  assert.equal(pubCreate.fingerprint, sha256Hex(pubCreate.secret).slice(0, 16));
-  assert.equal(pubCreate.key.configured, true);
-  assert.equal(pubCreate.key.source, 'blob');
-  assert.equal(pubCreate.key.blobConfigured, true);
-
-  // Creating again returns 409 without overwriting.
-  assert.equal(
-    (await consoleApi('managed-key', { cookie: bothCookies, body: { purpose: 'hvr-publish', action: 'create' } })).status,
-    409,
-  );
-
-  // Subsequent GET state & GET managed-keys MUST omit HVR_PUBLISH_KEY secret completely.
-  const afterStateText = await (await consoleApi('state', { cookie: bothCookies })).text();
-  const afterManagedText = await (await consoleApi('managed-keys', { cookie: bothCookies })).text();
-  assert.equal(afterStateText.includes(pubCreate.secret), false);
-  assert.equal(afterManagedText.includes(pubCreate.secret), false);
-  assert.equal(afterStateText.includes('BEGIN PRIVATE KEY'), false);
-
-  // Create HVR Ed25519 signing key in Console -> stored in keys/hvr and active on /api/hvr/release-key.
-  const hvrCreateRes = await consoleApi('managed-key', {
-    cookie: bothCookies,
-    body: { purpose: 'hvr', action: 'create' },
-  });
-  assert.equal(hvrCreateRes.status, 200);
-  const hvrCreate = (await hvrCreateRes.json()) as { key: { keyId: string; publicPem: string; source: string } };
-  assert.equal(hvrCreate.key.source, 'blob');
-  const key1Id = hvrCreate.key.keyId;
-  const key1Pem = hvrCreate.key.publicPem;
-  assert.notEqual(await store.get(MANAGED_BLOB_PATHS.hvr), null);
+  // Restore LICENCE_KEY_SECRET -> first call to each public key endpoint auto-creates its own HKDF-wrapped Blob key!
+  process.env.LICENCE_KEY_SECRET = BASE_LICENCE_SECRET;
 
   const relKey1Res = await hvrReleaseKeyFn(new Request('https://hub.example/api/hvr/release-key'));
+  const admKey1Res = await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/public-key'), CTX);
+  const hlKey1Res = await hubLinkKeyFn(new Request('https://hnmo.au/api/hub-link/key'));
   assert.equal(relKey1Res.status, 200);
-  assert.equal(((await relKey1Res.json()) as { keyId: string }).keyId, key1Id);
+  assert.equal(admKey1Res.status, 200);
+  assert.equal(hlKey1Res.status, 200);
+  const relKey1 = (await relKey1Res.json()) as { keyId: string; publicPem: string };
+  const admKey1 = (await admKey1Res.json()) as { keyId: string; publicPem: string };
+  const hlKey1 = (await hlKey1Res.json()) as { keyId: string; publicPem: string; purpose: string };
+  assert.equal(hlKey1.purpose, 'hnmo-host-link');
+  assert.notEqual(relKey1.keyId, admKey1.keyId);
+  assert.notEqual(relKey1.keyId, hlKey1.keyId);
+  assert.notEqual(admKey1.keyId, hlKey1.keyId);
+  for (const purpose of ALL_MANAGED_PURPOSES) {
+    assert.notEqual(await store.get(MANAGED_BLOB_PATHS[purpose]), null);
+  }
 
-  // Use Console HVR_PUBLISH_KEY + Console HVR key to sign & publish HVR 0.2.0.
+  // Console rejects legacy 'create' action (auto-created + Rotate-only!) and legacy 'hvr-publish' purpose.
+  assert.equal((await consoleApi('managed-key', { cookie: bothCookies, body: { purpose: 'hvr', action: 'create' } })).status, 400);
+  assert.equal((await consoleApi('managed-key', { cookie: bothCookies, body: { purpose: 'hvr-publish', action: 'rotate' } })).status, 400);
+
+  // Sign & publish HVR 0.2.0 using GitHub OIDC (nguyentuanphu/dktx) + auto-created HVR key.
   const objects = new Map<string, { status?: number; length?: number; body?: string }>();
   globalThis.fetch = (async (url: string) => {
     const obj = objects.get(url);
@@ -242,251 +315,125 @@ test('Console create -> use -> rotate lifecycle works for HVR + HVR_PUBLISH_KEY 
     });
   }) as typeof fetch;
 
-  const signAndSeed = async (tag: string, hmacSecret: string, expectedKeyId: string, stampSec: number) => {
-    const exeBody = `exe-${tag}`;
-    const zipBody = `zip-${tag}`;
-    const tarBody = `tar-${tag}`;
-    const manifestObj = {
-      schemaVersion: 1,
-      artifactType: 'hnmo-vps-remote',
-      channel: 'official',
-      version: tag,
-      releaseDate: '2026-12-18',
-      keyId: expectedKeyId,
-      commit: '1234abcd5678ef90',
-      notes: { en: `HVR ${tag}`, vi: `HVR ${tag}` },
-      assets: {
-        windowsExe: { file: HVR_ASSETS.windowsExe, size: exeBody.length, sha256: sha256Hex(exeBody) },
-        windowsZip: { file: HVR_ASSETS.windowsZip, size: zipBody.length, sha256: sha256Hex(zipBody) },
-        linuxTar: { file: HVR_ASSETS.linuxTar, size: tarBody.length, sha256: sha256Hex(tarBody) },
-      },
-      lockfileSha256: LOCKFILE_SHA,
-    };
-    const manifestJson = `${JSON.stringify(manifestObj, null, 2)}\n`;
-    const payload = Buffer.concat([Buffer.from(HVR_SIGN_DOMAIN, 'utf8'), Buffer.from(manifestJson, 'utf8')]);
-    const payloadSha = sha256Hex(payload);
-    const signRes = await hvrReleaseSignFn(
-      new Request('https://hnmo.au/api/hvr/release-sign', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          tag,
-          kind: 'hvr-manifest',
-          payload: payload.toString('base64'),
-          timestamp: stampSec,
-          signature: hvrSignRequestSignature(hmacSecret, tag, 'hvr-manifest', payloadSha, String(stampSec)),
-        }),
-      }),
-      CTX,
-    );
-    return { signRes, manifestJson, exeBody, zipBody, tarBody };
+  const exeBody = 'exe-0.2.0';
+  const zipBody = 'zip-0.2.0';
+  const tarBody = 'tar-0.2.0';
+  const manifestObj = {
+    schemaVersion: 1,
+    artifactType: 'hnmo-vps-remote',
+    channel: 'official',
+    version: '0.2.0',
+    releaseDate: '2026-12-18',
+    keyId: relKey1.keyId,
+    commit: '1234abcd5678ef90',
+    notes: { en: 'HVR 0.2.0', vi: 'HVR 0.2.0' },
+    assets: {
+      windowsExe: { file: HVR_ASSETS.windowsExe, size: exeBody.length, sha256: sha256Hex(exeBody) },
+      windowsZip: { file: HVR_ASSETS.windowsZip, size: zipBody.length, sha256: sha256Hex(zipBody) },
+      linuxTar: { file: HVR_ASSETS.linuxTar, size: tarBody.length, sha256: sha256Hex(tarBody) },
+    },
+    lockfileSha256: LOCKFILE_SHA,
   };
-
-  const nowSec = Math.floor(Date.now() / 1000);
-  const s020 = await signAndSeed('0.2.0', pubCreate.secret, key1Id, nowSec);
-  assert.equal(s020.signRes.status, 200);
-  const sig020 = ((await s020.signRes.json()) as { signature: string }).signature;
-  const sigDoc020 = JSON.stringify({ schemaVersion: 1, algorithm: 'ed25519', keyId: key1Id, signature: sig020 });
+  const manifestJson = `${JSON.stringify(manifestObj, null, 2)}\n`;
+  const payload = Buffer.concat([Buffer.from(HVR_SIGN_DOMAIN, 'utf8'), Buffer.from(manifestJson, 'utf8')]);
+  const signRes = await hvrReleaseSignFn(
+    new Request('https://hnmo.au/api/hvr/release-sign', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${makeOidcJwt('dktx')}` },
+      body: JSON.stringify({ tag: '0.2.0', kind: 'hvr-manifest', payload: payload.toString('base64') }),
+    }),
+    CTX,
+  );
+  assert.equal(signRes.status, 200);
+  const sig020 = ((await signRes.json()) as { signature: string }).signature;
+  const sigDoc020 = JSON.stringify({ schemaVersion: 1, algorithm: 'ed25519', keyId: relKey1.keyId, signature: sig020 });
   const base020 = `${HVR_BASE}/hvr/releases/0.2.0`;
-  objects.set(`${base020}/hvr-manifest.json`, { status: 200, length: Buffer.byteLength(s020.manifestJson), body: s020.manifestJson });
+  objects.set(`${base020}/hvr-manifest.json`, { status: 200, length: Buffer.byteLength(manifestJson), body: manifestJson });
   objects.set(`${base020}/hvr-manifest.json.sig`, { status: 200, length: Buffer.byteLength(sigDoc020), body: sigDoc020 });
-  objects.set(`${base020}/${HVR_ASSETS.windowsExe}`, { status: 200, length: s020.exeBody.length, body: s020.exeBody });
-  objects.set(`${base020}/${HVR_ASSETS.windowsZip}`, { status: 200, length: s020.zipBody.length, body: s020.zipBody });
-  objects.set(`${base020}/${HVR_ASSETS.linuxTar}`, { status: 200, length: s020.tarBody.length, body: s020.tarBody });
+  objects.set(`${base020}/${HVR_ASSETS.windowsExe}`, { status: 200, length: exeBody.length, body: exeBody });
+  objects.set(`${base020}/${HVR_ASSETS.windowsZip}`, { status: 200, length: zipBody.length, body: zipBody });
+  objects.set(`${base020}/${HVR_ASSETS.linuxTar}`, { status: 200, length: tarBody.length, body: tarBody });
 
   const pub020Res = await hvrPublishFn(
     new Request('https://hnmo.au/api/hvr/publish', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        tag: '0.2.0',
-        timestamp: nowSec + 1,
-        signature: hvrPublishSignature(pubCreate.secret, '0.2.0', String(nowSec + 1)),
-      }),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${makeOidcJwt('dktx')}` },
+      body: JSON.stringify({ tag: '0.2.0' }),
     }),
     CTX,
   );
   assert.equal(pub020Res.status, 200);
 
-  // Rotate HVR signing key in Console -> old key1 archived in keys/hvr-history; active key becomes key2.
-  const hvrRotateRes = await consoleApi('managed-key', {
-    cookie: bothCookies,
-    body: { purpose: 'hvr', action: 'rotate' },
-  });
+  // Rotate HVR, admin-auth, and hub-link via Console Rotate -> keys change, history archived for HVR, audit records auto-create + rotate!
+  const hvrRotateRes = await consoleApi('managed-key', { cookie: bothCookies, body: { purpose: 'hvr', action: 'rotate' } });
+  const admRotateRes = await consoleApi('managed-key', { cookie: bothCookies, body: { purpose: 'admin-auth', action: 'rotate' } });
+  const hlRotateRes = await consoleApi('managed-key', { cookie: bothCookies, body: { purpose: 'hub-link', action: 'rotate' } });
   assert.equal(hvrRotateRes.status, 200);
-  const hvrRotate = (await hvrRotateRes.json()) as { key: { keyId: string; publicPem: string; retiredCount: number } };
-  const key2Id = hvrRotate.key.keyId;
-  assert.notEqual(key2Id, key1Id);
+  assert.equal(admRotateRes.status, 200);
+  assert.equal(hlRotateRes.status, 200);
+  const hvrRotate = (await hvrRotateRes.json()) as { key: { keyId: string; retiredCount: number } };
+  const admRotate = (await admRotateRes.json()) as { key: { keyId: string } };
+  const hlRotate = (await hlRotateRes.json()) as { key: { keyId: string } };
+  assert.notEqual(hvrRotate.key.keyId, relKey1.keyId);
+  assert.notEqual(admRotate.key.keyId, admKey1.keyId);
+  assert.notEqual(hlRotate.key.keyId, hlKey1.keyId);
   assert.equal(hvrRotate.key.retiredCount, 1);
   assert.ok(purged.some((tags) => tags.includes('hvr-latest')));
 
-  // /api/hvr/release-key now returns key2, while old stored release 0.2.0 on /api/hvr/latest STILL verifies cleanly with key1!
-  const relKey2Json = (await (await hvrReleaseKeyFn(new Request('https://hnmo.au/api/hvr/release-key'))).json()) as { keyId: string };
-  assert.equal(relKey2Json.keyId, key2Id);
+  // Old 0.2.0 release on /api/hvr/latest STILL verifies with archived key1 while new upload verification rejects retired key1!
   const feedAfterRotate = (await (await hvrLatestFn(new Request('https://hnmo.au/api/hvr/latest'))).json()) as {
-    tag_name: string;
     key_id: string;
     public_pem: string;
   };
-  assert.equal(feedAfterRotate.tag_name, '0.2.0');
-  assert.equal(feedAfterRotate.key_id, key1Id);
-  assert.equal(feedAfterRotate.public_pem, key1Pem);
+  assert.equal(feedAfterRotate.key_id, relKey1.keyId);
+  assert.equal(feedAfterRotate.public_pem, relKey1.publicPem);
   assert.notEqual(await store.get(HVR_HISTORY_KEY), null);
+  assert.deepEqual(await verifyHvrRelease('0.2.0', store), { ok: false, kind: 'missing', reason: 'key-mismatch' });
 
-  // Retired key1 CANNOT sign or verify a NEW release upload (must use active key2 ONLY).
-  const retiredCheck = await verifyHvrRelease('0.2.0', store);
-  assert.deepEqual(retiredCheck, { ok: false, kind: 'missing', reason: 'key-mismatch' });
-
-  // Rotate HVR_PUBLISH_KEY -> returns new secret ONCE; old secret is refused (403); new secret works!
-  const pubRotateRes = await consoleApi('managed-key', {
-    cookie: bothCookies,
-    body: { purpose: 'hvr-publish', action: 'rotate' },
-  });
-  assert.equal(pubRotateRes.status, 200);
-  const pubRotate = (await pubRotateRes.json()) as { secret: string };
-  assert.match(pubRotate.secret, /^[0-9a-f]{64}$/);
-  assert.notEqual(pubRotate.secret, pubCreate.secret);
-
-  const afterRotateStateText = await (await consoleApi('state', { cookie: bothCookies })).text();
-  assert.equal(afterRotateStateText.includes(pubRotate.secret), false);
-
-  const s030OldSecret = await signAndSeed('0.3.0', pubCreate.secret, key2Id, nowSec + 2);
-  assert.equal(s030OldSecret.signRes.status, 403);
-  const s030NewSecret = await signAndSeed('0.3.0', pubRotate.secret, key2Id, nowSec + 3);
-  assert.equal(s030NewSecret.signRes.status, 200);
-});
-
-test('Console create -> use -> rotate works for admin-auth and hub-link keys without env vars', async (t) => {
-  const { store } = setupEnv(t, {
-    GOOGLE_CLIENT_ID: 'client-id.example',
-    GOOGLE_CLIENT_SECRET: 'client-secret',
-  });
-  const { bothCookies } = await seedConsoleSession(store, 'dev-auth-1');
-
-  assert.equal((await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/public-key'), CTX)).status, 404);
-  assert.equal((await hubLinkKeyFn(new Request('https://hnmo.au/api/hub-link/key'))).status, 404);
-
-  // Create + use + rotate admin-auth key via Blobs.
-  const adm1 = (await (await consoleApi('managed-key', { cookie: bothCookies, body: { purpose: 'admin-auth', action: 'create' } })).json()) as {
-    key: { keyId: string; publicPem: string; source: string };
-  };
-  assert.equal(adm1.key.source, 'blob');
-  const pubAdm1 = await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/public-key'), CTX);
-  assert.equal(pubAdm1.status, 200);
-  assert.equal(((await pubAdm1.json()) as { keyId: string }).keyId, adm1.key.keyId);
-
-  const resolvedAdm1 = await resolveAdminAuthKey(store);
-  assert.ok(resolvedAdm1);
-  const admSig = edSign(null, Buffer.from('test-assertion'), resolvedAdm1.privateKey);
-  assert.equal(verify(null, Buffer.from('test-assertion'), createPublicKey(adm1.key.publicPem), admSig), true);
-
-  const adm2 = (await (await consoleApi('managed-key', { cookie: bothCookies, body: { purpose: 'admin-auth', action: 'rotate' } })).json()) as {
-    key: { keyId: string; publicPem: string };
-  };
-  assert.notEqual(adm2.key.keyId, adm1.key.keyId);
-  const pubAdm2 = (await (await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/public-key'), CTX)).json()) as { keyId: string };
-  assert.equal(pubAdm2.keyId, adm2.key.keyId);
-
-  // /api/admin-auth/start succeeds (past 503 key check -> returns 200 when params valid or 400 when invalid json, NEVER 503).
-  const startAttempt = await adminAuthFn(
-    new Request('https://hnmo.au/api/admin-auth/start', { method: 'POST', body: '{}' }),
-    CTX,
-  );
-  assert.equal(startAttempt.status, 400);
-
-  // Create + use + rotate hub-link key via Blobs and /api/hub-link/key.
-  const hl1 = (await (await consoleApi('managed-key', { cookie: bothCookies, body: { purpose: 'hub-link', action: 'create' } })).json()) as {
-    key: { keyId: string; publicPem: string; source: string };
-  };
-  assert.equal(hl1.key.source, 'blob');
-  const pubHl1Res = await hubLinkKeyFn(new Request('https://hnmo.au/api/hub-link/key'));
-  assert.equal(pubHl1Res.status, 200);
-  assert.equal(pubHl1Res.headers.get('cache-control'), 'no-store');
-  const pubHl1 = (await pubHl1Res.json()) as { keyId: string; publicPem: string; purpose: string; algorithm: string };
-  assert.equal(pubHl1.keyId, hl1.key.keyId);
-  assert.equal(pubHl1.purpose, 'hnmo-host-link');
-  assert.equal(pubHl1.algorithm, 'Ed25519');
-
-  const resolvedHl1 = await resolveHubLinkKey(store);
-  assert.ok(resolvedHl1);
-  const hlSig = edSign(null, Buffer.from('HNMO-HOST-LINK-V1\npayload'), resolvedHl1.privateKey);
-  assert.equal(verify(null, Buffer.from('HNMO-HOST-LINK-V1\npayload'), createPublicKey(pubHl1.publicPem), hlSig), true);
-
-  const hl2 = (await (await consoleApi('managed-key', { cookie: bothCookies, body: { purpose: 'hub-link', action: 'rotate' } })).json()) as {
-    key: { keyId: string; publicPem: string };
-  };
-  assert.notEqual(hl2.key.keyId, hl1.key.keyId);
-  const pubHl2 = (await (await hubLinkKeyFn(new Request('https://hnmo.au/api/hub-link/key'))).json()) as { keyId: string };
-  assert.equal(pubHl2.keyId, hl2.key.keyId);
-
-  // Separate Blob paths & durable audit log entries recorded for every create/rotate.
-  assert.notEqual(await store.get('keys/admin-auth'), null);
-  assert.notEqual(await store.get('keys/hub-link'), null);
   const audit = (await store.get(MANAGED_KEY_AUDIT_KEY, { type: 'json' })) as ManagedKeyAuditEntry[];
-  assert.equal(audit.length, 4);
-  assert.equal(audit[0].purpose, 'hub-link');
-  assert.equal(audit[0].action, 'rotate');
-  assert.equal(audit[0].keyId, hl2.key.keyId);
-  assert.equal(audit[0].deviceId, 'dev-auth-1');
-  assert.ok(Number.isFinite(Date.parse(audit[0].timestamp)));
+  assert.ok(audit.some((e) => e.action === 'auto-create' && e.purpose === 'hvr'));
+  assert.ok(audit.some((e) => e.action === 'rotate' && e.purpose === 'hub-link' && e.keyId === hlRotate.key.keyId));
 });
 
 test('Env override strictly wins over Blob key, and key collisions across Hub/HNMO/purposes are refused', async (t) => {
   const { store } = setupEnv(t);
   const { bothCookies } = await seedConsoleSession(store, 'dev-env-1');
 
-  // Create Blob keys for all 4 purposes first.
-  for (const purpose of ALL_MANAGED_PURPOSES) {
-    assert.equal(
-      (await consoleApi('managed-key', { cookie: bothCookies, body: { purpose, action: 'create' } })).status,
-      200,
-    );
-  }
+  // Auto-generate Blob keys on first use for all 3 purposes.
   const blobHvr = await resolveHvrKey(store);
   const blobAdm = await resolveAdminAuthKey(store);
   const blobLink = await resolveHubLinkKey(store);
-  const blobPub = await resolveHvrPublishKey(store);
-  assert.ok(blobHvr && blobAdm && blobLink && blobPub);
+  assert.ok(blobHvr && blobAdm && blobLink);
+  assert.equal(blobHvr.source, 'blob');
 
   // Env overrides beat Blob keys for every purpose.
   const envHvr = makeEdPemPair();
   const envAdm = makeEdPemPair();
   const envLink = makeEdPemPair();
-  const envPubSecret = 'env-override-hvr-publish-secret-0123456789abcdef';
   process.env.HUB_HVR_SIGNING_PRIVATE_KEY_PEM = envHvr.privatePem;
   process.env.HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM = envAdm.privatePem;
   process.env.HUB_LINK_SIGNING_PRIVATE_KEY_PEM = envLink.privatePem;
-  process.env.HVR_PUBLISH_KEY = envPubSecret;
 
   assert.equal((await resolveHvrKey(store))?.keyId, envHvr.keyId);
   assert.equal((await resolveHvrKey(store))?.source, 'env');
   assert.equal((await resolveAdminAuthKey(store))?.keyId, envAdm.keyId);
-  assert.equal((await resolveAdminAuthKey(store))?.source, 'env');
   assert.equal((await resolveHubLinkKey(store))?.keyId, envLink.keyId);
-  assert.equal((await resolveHubLinkKey(store))?.source, 'env');
-  assert.equal((await resolveHvrPublishKey(store))?.secret, envPubSecret);
-  assert.equal((await resolveHvrPublishKey(store))?.source, 'env');
 
-  // Clear env vars -> Blob keys seamlessly take over again.
+  // Clear env vars -> Blob keys take back over seamlessly.
   delete process.env.HUB_HVR_SIGNING_PRIVATE_KEY_PEM;
   delete process.env.HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM;
   delete process.env.HUB_LINK_SIGNING_PRIVATE_KEY_PEM;
-  delete process.env.HVR_PUBLISH_KEY;
   assert.equal((await resolveHvrKey(store))?.keyId, blobHvr.keyId);
-  assert.equal((await resolveHvrKey(store))?.source, 'blob');
   assert.equal((await resolveAdminAuthKey(store))?.keyId, blobAdm.keyId);
   assert.equal((await resolveHubLinkKey(store))?.keyId, blobLink.keyId);
-  assert.equal((await resolveHvrPublishKey(store))?.secret, blobPub.secret);
 
-  // Refuse key reuse: env colliding with keys/licence, keys/release, HUB_PACKAGE_SIGNING_PRIVATE_KEY_PEM, or another purpose fails closed.
-  const licKey = makeLicenceKey();
+  // Collision checks: env or Blob key reusing keys/release, keys/licence, package key, or another purpose fails closed!
+  await store.setJSON('keys/licence', makeLicenceKey());
   const relPair = makeEdPemPair();
   const pkgPair = makeEdPemPair();
-  await store.setJSON('keys/licence', licKey);
   await store.setJSON(RELEASE_KEY, { publicPem: relPair.publicPem, iv: 'aQ==', tag: 'dA==', data: 'ZA==', made: new Date().toISOString() });
   process.env.HUB_PACKAGE_SIGNING_PRIVATE_KEY_PEM = pkgPair.privatePem;
 
-  // Test hub-link reusing package key, or reusing keys/release, or reusing active Blob hvr key (stored/env), or reusing buildKey().
   for (const badEnv of [pkgPair.privatePem, relPair.privatePem]) {
     process.env.HUB_LINK_SIGNING_PRIVATE_KEY_PEM = badEnv;
     assert.equal(await resolveHubLinkKey(store), null);
@@ -494,69 +441,292 @@ test('Env override strictly wins over Blob key, and key collisions across Hub/HN
   }
   delete process.env.HUB_LINK_SIGNING_PRIVATE_KEY_PEM;
 
-  // Tamper stored Blob keys/hub-link to equal keys/licence publicPem -> fails closed even from Blobs!
-  const sealedLicReuse = wrapPurposeSecret('hub-link', pkgPair.privatePem);
+  const sealedReuse = wrapPurposeSecret('hub-link', pkgPair.privatePem);
   await store.setJSON(MANAGED_BLOB_PATHS['hub-link'], {
-    ...sealedLicReuse,
+    ...sealedReuse,
     purpose: 'hub-link',
     keyId: pkgPair.keyId,
     publicPem: pkgPair.publicPem,
     made: new Date().toISOString(),
   });
   assert.equal(await resolveHubLinkKey(store), null);
-
-  // HVR key colliding with buildKey publicPem via forged record also fails closed.
   assert.ok(buildKey().includes('BEGIN PUBLIC KEY'));
-  const licStoreCheck = await store.get('keys/licence', { type: 'json' }) as { publicPem: string };
-  assert.ok(licStoreCheck.publicPem);
-
-  // hvr-publish colliding with RELEASE_PUBLISH_KEY is refused in both env and Blob!
-  process.env.RELEASE_PUBLISH_KEY = blobPub.secret;
-  assert.equal(await resolveHvrPublishKey(store), null);
-  process.env.HVR_PUBLISH_KEY = blobPub.secret;
-  assert.equal(await resolveHvrPublishKey(store), null);
+  // Ensure Rotate restores a non-colliding Blob key cleanly.
+  assert.equal((await consoleApi('managed-key', { cookie: bothCookies, body: { purpose: 'hub-link', action: 'rotate' } })).status, 200);
+  assert.ok(await resolveHubLinkKey(store));
 });
 
-test('Auth guards reject unauthenticated, hnmo_account-only, missing/untrusted device, and missing X-Console requests with 401/403', async (t) => {
-  const { store } = setupEnv(t);
+test('GitHub OIDC enforces pinned IDs/workflow/env/aud/time/JWKS rotation/jti replay/cross-repo isolation and HNMO HMAC retire', async (t) => {
+  const { store, setJwks } = setupEnv(t, { RELEASE_PUBLISH_KEY: HNMO_HMAC });
+  const { bothCookies } = await seedConsoleSession(store, 'dev-oidc-1');
+  const { key: hnmoRelKey } = await makeReleaseKey(store, false);
+
+  const manifestDoc = {
+    version: '1.0.8',
+    channel: 'official',
+    files: [
+      'server/HNMO.Startup.dll',
+      'server/HNMO.GameLogic.dll',
+      'server/HNMO.Integrity.dll',
+      'server/HNMO.GameServer.dll',
+      'server/HNMO.Persistence.dll',
+      'web/HNMO.dll',
+      'version.json',
+    ].map((path, i) => ({ path, sha256: String(i % 10).repeat(64), size: 123 })),
+  };
+  const manBytes = Buffer.from(JSON.stringify(manifestDoc), 'utf8');
+  const manB64 = manBytes.toString('base64');
+  const manSha = sha256Hex(manBytes);
+
+  const hvrDoc = {
+    schemaVersion: 1,
+    artifactType: 'hnmo-vps-remote',
+    channel: 'official',
+    version: '0.2.0',
+    releaseDate: '2026-12-18',
+    keyId: (await resolveHvrKey(store))!.keyId,
+    commit: '1234abcd5678ef90',
+    notes: { en: 'n', vi: 'n' },
+    assets: {
+      windowsExe: { file: HVR_ASSETS.windowsExe, size: 3, sha256: 'a'.repeat(64) },
+      windowsZip: { file: HVR_ASSETS.windowsZip, size: 3, sha256: 'b'.repeat(64) },
+      linuxTar: { file: HVR_ASSETS.linuxTar, size: 3, sha256: 'c'.repeat(64) },
+    },
+    lockfileSha256: LOCKFILE_SHA,
+  };
+  const hvrPayloadB64 = Buffer.concat([Buffer.from(HVR_SIGN_DOMAIN, 'utf8'), Buffer.from(JSON.stringify(hvrDoc))]).toString('base64');
+
+  const signHnmo = (jwt: string | null, ip = '203.0.113.10') =>
+    releaseSignFn(
+      new Request('https://hnmo.au/api/release-sign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(jwt ? { Authorization: `Bearer ${jwt}` } : {}) },
+        body: JSON.stringify({ tag: '1.0.8', kind: 'manifest', payload: manB64 }),
+      }),
+      { ip },
+    );
+
+  const signHvr = (jwt: string, ip = '203.0.113.11') =>
+    hvrReleaseSignFn(
+      new Request('https://hnmo.au/api/hvr/release-sign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt}` },
+        body: JSON.stringify({ tag: '0.2.0', kind: 'hvr-manifest', payload: hvrPayloadB64 }),
+      }),
+      { ip },
+    );
+
+  // 1. OIDC failure matrix (each using distinct IP so lockout 429 never masks 403 reason).
+  const nowSec = Math.floor(Date.now() / 1000);
+  const badHnmoCases: Array<[string, Record<string, unknown>]> = [
+    ['wrong_repository_id', { repository_id: '9999999999' }],
+    ['wrong_owner_id', { repository_owner_id: '88888888' }],
+    ['wrong_ref', { ref: 'refs/heads/feature-branch', workflow_ref: 'nguyentuanphu/HNMO/.github/workflows/hnmo-package.yml@refs/heads/feature-branch' }],
+    ['wrong_workflow_ref', { workflow_ref: 'nguyentuanphu/HNMO/.github/workflows/evil.yml@refs/heads/main' }],
+    ['mismatched_job_workflow_ref', { job_workflow_ref: 'other/repo/.github/workflows/x.yml@refs/heads/main' }],
+    ['wrong_environment', { environment: 'preview' }],
+    ['wrong_aud', { aud: 'https://evil.example' }],
+    ['expired', { exp: nowSec - 120, iat: nowSec - 300 }],
+    ['fork_pr', { event_name: 'pull_request', workflow_ref: 'nguyentuanphu/HNMO/.github/workflows/hnmo-package.yml@refs/pull/1/merge', ref: 'refs/pull/1/merge' }],
+  ];
+  let idx = 1;
+  for (const [label, ov] of badHnmoCases) {
+    const res = await signHnmo(makeOidcJwt('hnmo', ov), `198.51.100.${idx++}`);
+    assert.equal(res.status, 403, `HNMO OIDC case ${label} must return 403`);
+  }
+
+  // 2. Cross-repo isolation: HNMO OIDC rejected on HVR route; dktx OIDC rejected on HNMO route!
+  assert.equal((await signHvr(makeOidcJwt('hnmo'), '198.51.100.50')).status, 403);
+  assert.equal((await signHnmo(makeOidcJwt('dktx'), '198.51.100.51')).status, 403);
+  assert.equal(
+    (await publishReleaseFn(new Request('https://hnmo.au/api/publish-release', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${makeOidcJwt('dktx')}` },
+      body: JSON.stringify({ tag: '1.0.8' }),
+    }), { ip: '198.51.100.52' })).status,
+    403,
+  );
+  assert.equal(
+    (await hvrPublishFn(new Request('https://hnmo.au/api/hvr/publish', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${makeOidcJwt('hnmo')}` },
+      body: JSON.stringify({ tag: '0.2.0' }),
+    }), { ip: '198.51.100.53' })).status,
+    403,
+  );
+
+  // 3. dktx allows workflow_dispatch on refs/heads/main, and rejects non-main workflow_dispatch / non-tag push.
+  assert.equal(
+    (await signHvr(makeOidcJwt('dktx', { event_name: 'workflow_dispatch', ref: 'refs/heads/main', workflow_ref: 'nguyentuanphu/dktx/.github/workflows/ci.yml@refs/heads/main', job_workflow_ref: 'nguyentuanphu/dktx/.github/workflows/ci.yml@refs/heads/main' }), '198.51.100.60')).status,
+    200,
+  );
+  assert.equal(
+    (await signHvr(makeOidcJwt('dktx', { event_name: 'workflow_dispatch', ref: 'refs/heads/dev', workflow_ref: 'nguyentuanphu/dktx/.github/workflows/ci.yml@refs/heads/dev', job_workflow_ref: 'nguyentuanphu/dktx/.github/workflows/ci.yml@refs/heads/dev' }), '198.51.100.61')).status,
+    403,
+  );
+
+  // 4. Unknown JWKS kid fails when not in JWKS, then succeeds automatically after key rotation once refetch finds new kid!
+  assert.equal(
+    (await signHnmo(makeOidcJwt('hnmo', {}, { key: oidcRsa2.privateKey, kid: 'gh-oidc-2' }), '198.51.100.70')).status,
+    403,
+  );
+  setJwks([oidcJwk2]);
+
+  // 5. Before HNMO OIDC succeeds on main, RELEASE_PUBLISH_KEY HMAC works and retire-release-publish-key returns 409!
+  const premRetire = await consoleApi('retire-release-publish-key', { cookie: bothCookies, body: {} });
+  assert.equal(premRetire.status, 409);
+
+  const stampHmac = Math.floor(Date.now() / 1000);
+  const hmacRes1 = await releaseSignFn(
+    new Request('https://hnmo.au/api/release-sign', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tag: '1.0.8',
+        kind: 'manifest',
+        payload: manB64,
+        timestamp: stampHmac,
+        signature: signRequestSignature(HNMO_HMAC, '1.0.8', 'manifest', manSha, String(stampHmac)),
+      }),
+    }),
+    { ip: '198.51.100.71' },
+  );
+  assert.equal(hmacRes1.status, 200);
+  assert.ok((await readOidcMigrationStateSafe(store)).hnmoHmacLastUsedAt);
+
+  // 6. Valid HNMO OIDC (refetched rotated JWKS key!) signs + records hnmoOidcSeenAt, and replaying same jti fails 403!
+  const validHnmoJwt = makeOidcJwt('hnmo', {}, { key: oidcRsa2.privateKey, kid: 'gh-oidc-2' });
+  const oidcRes1 = await signHnmo(validHnmoJwt, '198.51.100.72');
+  assert.equal(oidcRes1.status, 200);
+  const oidcSigned = (await oidcRes1.json()) as { signature: string; keyId: string };
+  assert.equal(oidcSigned.keyId, hnmoRelKey.keyId);
+  assert.equal(verify(null, manBytes, hnmoRelKey.publicPem, Buffer.from(oidcSigned.signature, 'base64')), true);
+  assert.equal((await signHnmo(validHnmoJwt, '198.51.100.72')).status, 403, 'replayed jti must fail 403');
+  assert.ok((await readOidcMigrationStateSafe(store)).hnmoOidcSeenAt);
+
+  // 7. Clicking "Retire old publish key" succeeds 200, writes audit entry, and permanently blocks HMAC even while env stays set!
+  const retireRes = await consoleApi('retire-release-publish-key', { cookie: bothCookies, body: {} });
+  assert.equal(retireRes.status, 200);
+  const stampHmac2 = stampHmac + 5;
+  const hmacAfterRetireSign = await releaseSignFn(
+    new Request('https://hnmo.au/api/release-sign', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tag: '1.0.8',
+        kind: 'manifest',
+        payload: manB64,
+        timestamp: stampHmac2,
+        signature: signRequestSignature(HNMO_HMAC, '1.0.8', 'manifest', manSha, String(stampHmac2)),
+      }),
+    }),
+    { ip: '198.51.100.73' },
+  );
+  assert.equal(hmacAfterRetireSign.status, 403);
+  const hmacAfterRetirePub = await publishReleaseFn(
+    new Request('https://hnmo.au/api/publish-release', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tag: '1.0.8',
+        timestamp: stampHmac2,
+        signature: publishSignature(HNMO_HMAC, '1.0.8', String(stampHmac2)),
+      }),
+    }),
+    { ip: '198.51.100.74' },
+  );
+  assert.equal(hmacAfterRetirePub.status, 403);
+});
+
+test('Auth guards enforce 401/403, X-Console: 1 on sensitive GETs & Keys/secrets omits secrets + GET state redacts setup IP', async (t) => {
+  const { store } = setupEnv(t, {
+    HUB_KEY: 'super-secret-hub-key-0123456789',
+    RELEASE_PUBLISH_KEY: HNMO_HMAC,
+    GOOGLE_CLIENT_ID: 'client-id.example',
+    GOOGLE_CLIENT_SECRET: 'top-secret-google-oauth-secret',
+    EMAIL_API_KEY: 're_top_secret_resend_key_12345',
+    ACCOUNT_SESSION_SECRET: 'x'.repeat(40),
+    ACCOUNT_PII_SECRET: 'y'.repeat(40),
+    ACCOUNT_HASH_SALT: 'z'.repeat(24),
+  });
   const { sessionCookie, bothCookies } = await seedConsoleSession(store, 'dev-owner-auth');
   const otherDeviceExp = Date.now() + 86400_000;
   const mismatchedDevice = `hnmo_device=${encodeURIComponent(signSession({ exp: otherDeviceExp, d: 'other-device' }))}`;
 
-  // 401 when unauthenticated, expired, deleted device, or hnmo_account cookie only.
-  assert.equal((await consoleApi('managed-keys')).status, 401);
-  assert.equal((await consoleApi('managed-keys', { cookie: 'hnmo_account=fake-account-session' })).status, 401);
-  assert.equal((await consoleApi('managed-key', { body: { purpose: 'hvr', action: 'create' } })).status, 401);
-  assert.equal((await consoleApi('managed-key', { cookie: 'hnmo_account=fake-account-session', body: { purpose: 'hvr', action: 'create' } })).status, 401);
+  // Seed a setup record carrying a raw IP to prove GET state never echoes raw IP.
+  await store.setJSON('setups/0011223344556677', {
+    machine: '0011223344556677',
+    ip: '198.51.100.199',
+    country: 'AU',
+    at: '2026-12-18T00:00:00Z',
+    firstAt: '2026-12-18T00:00:00Z',
+    times: 1,
+    version: '1.0.8',
+    system: { os: 'Windows', arch: 'x64', cpu: 'x86_64', cores: 4, ramGb: 16, freeDiskGb: 50, dotnet: '8.0' },
+    game: { seasons: ['s6'], servers: ['main'], name: 'G', address: 'g.example', language: 'en' },
+    host: { name: 'H', contact: '' },
+    test: false,
+  });
 
-  // 403 when X-Console: 1 header is omitted on POST.
-  assert.equal(
-    (await consoleApi('managed-key', { cookie: bothCookies, xConsole: false, body: { purpose: 'hvr', action: 'create' } })).status,
-    403,
-  );
+  // Unauthenticated or hnmo_account-only -> 401.
+  for (const act of ['managed-keys', 'keys-secrets', 'hosts', 'host-accounts-audit']) {
+    assert.equal((await consoleApi(act)).status, 401);
+    assert.equal((await consoleApi(act, { cookie: 'hnmo_account=fake-account-session' })).status, 401);
+  }
+  assert.equal((await consoleApi('managed-key', { body: { purpose: 'hvr', action: 'rotate' } })).status, 401);
 
-  // 403 when hnmo_device cookie is missing or untrusted (valid hnmo_session alone is NOT enough).
+  // Missing X-Console: 1 -> 403 on BOTH POSTs and sensitive GETs!
+  for (const act of ['managed-keys', 'keys-secrets', 'hosts', 'host-accounts-audit']) {
+    const res = await consoleApi(act, { cookie: bothCookies, xConsole: false });
+    assert.equal(res.status, 403, `GET ${act} without X-Console: 1 must return 403`);
+  }
+  assert.equal((await consoleApi('managed-key', { cookie: bothCookies, xConsole: false, body: { purpose: 'hvr', action: 'rotate' } })).status, 403);
+  assert.equal((await consoleApi('retire-release-publish-key', { cookie: bothCookies, xConsole: false, body: {} })).status, 403);
+
+  // Missing/mismatched hnmo_device cookie -> 403.
+  assert.equal((await consoleApi('keys-secrets', { cookie: sessionCookie })).status, 403);
   assert.equal((await consoleApi('managed-keys', { cookie: sessionCookie })).status, 403);
-  assert.equal(
-    (await consoleApi('managed-key', { cookie: sessionCookie, body: { purpose: 'hvr', action: 'create' } })).status,
-    403,
-  );
-  assert.equal(
-    (await consoleApi('managed-key', { cookie: `${mismatchedDevice}; ${sessionCookie}`, body: { purpose: 'hvr', action: 'create' } })).status,
-    403,
-  );
+  assert.equal((await consoleApi('managed-key', { cookie: `${mismatchedDevice}; ${sessionCookie}`, body: { purpose: 'hvr', action: 'rotate' } })).status, 403);
 
-  // Removing the device invalidates both session & key access (401).
+  // GET keys-secrets returns inventory across all 5 locations, writes view-secrets audit, and NEVER returns secret values!
+  const ksRes = await consoleApi('keys-secrets', { cookie: bothCookies });
+  assert.equal(ksRes.status, 200);
+  const ksText = await ksRes.text();
+  for (const leaked of [
+    BASE_LICENCE_SECRET,
+    process.env.SESSION_SECRET!,
+    HNMO_HMAC,
+    'super-secret-hub-key-0123456789',
+    'top-secret-google-oauth-secret',
+    're_top_secret_resend_key_12345',
+    'BEGIN PRIVATE KEY',
+  ]) {
+    assert.equal(ksText.includes(leaked), false, `keys-secrets leaked secret material`);
+  }
+  const ksJson = JSON.parse(ksText) as KeysAndSecretsPayload;
+  const wheres = new Set(ksJson.inventory.map((r) => r.where));
+  for (const loc of ['netlify', 'hub-store', 'github-hnmo', 'github-dktx', 'cloudflare'] as const) {
+    assert.equal(wheres.has(loc), true, `keys-secrets must include location ${loc}`);
+  }
+  assert.ok(ksJson.audit.some((a) => a.action === 'view-secrets' && a.purpose === 'keys-secrets'));
+
+  // GET state redacts setup IP address cleanly!
+  const stText = await (await consoleApi('state', { cookie: bothCookies })).text();
+  assert.equal(stText.includes('198.51.100.199'), false, 'GET state must never return raw setup IP');
+  assert.match(stText, new RegExp(ipHash('198.51.100.199').slice(0, 12)));
+
+  // Deleting device revokes access immediately (401).
   await store.delete('devices/dev-owner-auth');
-  assert.equal((await consoleApi('managed-keys', { cookie: bothCookies })).status, 401);
-  assert.equal((await consoleApi('managed-key', { cookie: bothCookies, body: { purpose: 'hvr', action: 'create' } })).status, 401);
+  assert.equal((await consoleApi('keys-secrets', { cookie: bothCookies })).status, 401);
 });
 
-test('Console works seamlessly on Netlify branch URL (<branch>--hnmobug.netlify.app) without redirecting to hnmo.au', async (t) => {
-  const { store } = setupEnv(t);
+test('Console works seamlessly on Netlify branch URL (<branch>--hnmobug.netlify.app) while relay iss stays https://hnmo.au', async (t) => {
+  const { store } = setupEnv(t, {
+    GOOGLE_CLIENT_ID: 'branch-google-client.apps.googleusercontent.com',
+    GOOGLE_CLIENT_SECRET: 'branch-google-secret',
+  });
   const branchOrigin = 'https://feat-108-hub-console-keygen--hnmobug.netlify.app';
 
-  // /login and /admin keep the branch host and NEVER redirect to hnmo.au.
   for (const path of ['/login', '/admin']) {
     const res = await loginFn(new Request(`${branchOrigin}${path}`));
     assert.equal(res.status, 302);
@@ -564,38 +734,80 @@ test('Console works seamlessly on Netlify branch URL (<branch>--hnmobug.netlify.
     assert.equal(res.headers.get('cache-control'), 'no-store');
   }
 
-  // Console HTML page renders cleanly on branch host with relative BASE and no hnmo.au redirect.
   const pageRes = await consoleFn(new Request(`${branchOrigin}/c/${SLUG}/`), CTX);
   assert.equal(pageRes.status, 200);
-  assert.equal(pageRes.headers.get('cache-control'), 'no-store');
   const html = await pageRes.text();
   assert.match(html, new RegExp(`const BASE = "/c/${SLUG}"`));
 
-  // First-time setup & login set cookies without hardcoded hnmo.au Domain so branch host receives them cleanly.
   const { bothCookies } = await seedConsoleSession(store, 'dev-branch-1');
-  const stateRes = await consoleApi('state', { origin: branchOrigin, cookie: bothCookies });
-  assert.equal(stateRes.status, 200);
-  const createRes = await consoleApi('managed-key', {
-    origin: branchOrigin,
-    cookie: bothCookies,
-    body: { purpose: 'hub-link', action: 'create' },
-  });
-  assert.equal(createRes.status, 200);
+  assert.equal((await consoleApi('state', { origin: branchOrigin, cookie: bothCookies })).status, 200);
+  assert.equal((await consoleApi('managed-key', { origin: branchOrigin, cookie: bothCookies, body: { purpose: 'hub-link', action: 'rotate' } })).status, 200);
 
-  // Verify hubSiteOrigin & /api/admin-auth/start keep <branch>--hnmobug.netlify.app even when HUB_ORIGIN is set.
-  const prevHubOrigin = process.env.HUB_ORIGIN;
-  process.env.HUB_ORIGIN = 'https://hnmo.au';
+  // Relay assertion `iss` must ALWAYS be canonical HUB_ORIGIN (https://hnmo.au), even when started via branch preview URL!
+  clearJwksCacheForTests();
+  const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const rsaJwk = { ...(rsa.publicKey.export({ format: 'jwk' }) as Record<string, unknown>), kid: 'rsa-b1', alg: 'RS256', use: 'sig' };
+  let nextNonce = '';
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const u = String(input);
+    if (u === 'https://www.googleapis.com/oauth2/v3/certs') return Response.json({ keys: [rsaJwk] });
+    if (u === 'https://oauth2.googleapis.com/token') {
+      const h = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: 'rsa-b1' })).toString('base64url');
+      const p = Buffer.from(JSON.stringify({
+        iss: 'https://accounts.google.com',
+        aud: process.env.GOOGLE_CLIENT_ID,
+        sub: 'branch-sub-1',
+        email: 'branch-admin@example.com',
+        email_verified: true,
+        nonce: nextNonce,
+        exp: Math.floor(Date.now() / 1000) + 300,
+      })).toString('base64url');
+      const s = createSign('RSA-SHA256').update(`${h}.${p}`, 'utf8').sign(rsa.privateKey).toString('base64url');
+      return Response.json({ id_token: `${h}.${p}.${s}` });
+    }
+    throw new Error('unexpected fetch: ' + u);
+  }) as typeof fetch;
+
+  const verifier = 'b'.repeat(48);
+  const startRes = await adminAuthFn(new Request(`${branchOrigin}/api/admin-auth/start`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      challenge: createHash('sha256').update(verifier, 'ascii').digest('base64url'),
+      nonceHash: 'n'.repeat(32),
+      state: 'branch_state_123456',
+      callbackUrl: 'https://panel.example.test/auth/google/callback',
+      machine: '8e5abdd396d53501',
+    }),
+  }), CTX);
+  assert.equal(startRes.status, 200);
+  const { relayStartUrl } = (await startRes.json()) as { relayStartUrl: string };
+  assert.ok(relayStartUrl.startsWith(branchOrigin));
+  const relayRes = await adminAuthFn(new Request(relayStartUrl), CTX);
+  const relayCookie = relayRes.headers.get('set-cookie')!.split(';')[0];
+  const gUrl = new URL(relayRes.headers.get('location')!);
+  nextNonce = gUrl.searchParams.get('nonce')!;
+  const cbRes = await adminAuthFn(new Request(`${branchOrigin}/api/admin-auth/callback?code=gb&state=${encodeURIComponent(gUrl.searchParams.get('state')!)}`, {
+    headers: { Cookie: relayCookie },
+  }), CTX);
+  const relayCode = new URL(cbRes.headers.get('location')!).searchParams.get('code')!;
+  const exRes = await adminAuthFn(new Request(`${branchOrigin}/api/admin-auth/exchange`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: relayCode, code_verifier: verifier, callbackUrl: 'https://panel.example.test/auth/google/callback' }),
+  }), CTX);
+  assert.equal(exRes.status, 200);
+  const exData = (await exRes.json()) as { payload: string };
+  const relayClaims = JSON.parse(Buffer.from(exData.payload, 'base64').toString('utf8')) as { iss: string };
+  assert.equal(relayClaims.iss, 'https://hnmo.au', 'relay iss must always be canonical HUB_ORIGIN');
+
   assert.equal(hubSiteOrigin(new Request(`${branchOrigin}/api/admin-auth/start`)), branchOrigin);
-  if (prevHubOrigin === undefined) delete process.env.HUB_ORIGIN;
-  else process.env.HUB_ORIGIN = prevHubOrigin;
-
-  // Verify netlify.toml only redirects exact apex hnmobug.netlify.app, leaving *--hnmobug.netlify.app untouched.
   const toml = readFileSync(join(import.meta.dirname, '..', 'netlify.toml'), 'utf8');
   assert.doesNotMatch(toml, /from\s*=\s*"https:\/\/\*--hnmobug\.netlify\.app/);
   assert.match(toml, /from\s*=\s*"https:\/\/hnmobug\.netlify\.app\/\*"/);
 });
 
-test('Google admin relay enforces purpose="admin", joins servers to owners, and Hosts view supports plans, history hash, disable & 401/403', async (t) => {
+test('Google relay signs hostLink with hub-link key, protects link-check with proof+429, blocks takeover/revive, and wipes PII/links on delete', async (t) => {
   const { store } = setupEnv(t, {
     GOOGLE_CLIENT_ID: 'host-admin-client.apps.googleusercontent.com',
     GOOGLE_CLIENT_SECRET: 'host-admin-secret',
@@ -604,48 +816,34 @@ test('Google admin relay enforces purpose="admin", joins servers to owners, and 
     ACCOUNT_HASH_SALT: 's'.repeat(24),
   });
   clearJwksCacheForTests();
-  const { bothCookies, sessionCookie } = await seedConsoleSession(store, 'dev-host-audit-1');
+  const { bothCookies } = await seedConsoleSession(store, 'dev-host-audit-1');
 
-  // Create admin-auth signing key right in Console (no env var needed).
-  const admCreate = (await (await consoleApi('managed-key', {
-    cookie: bothCookies,
-    body: { purpose: 'admin-auth', action: 'create' },
-  })).json()) as { key: { publicPem: string; keyId: string } };
-
-  // Mock Google JWKS & Token endpoint cleanly.
   const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const rsaJwk = { ...(rsa.publicKey.export({ format: 'jwk' }) as Record<string, unknown>), kid: 'rsa-host-1', alg: 'RS256', use: 'sig' };
   const makeJwt = (payload: Record<string, unknown>) => {
     const h = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: 'rsa-host-1' })).toString('base64url');
     const p = Buffer.from(JSON.stringify(payload)).toString('base64url');
-    const signer = createSign('RSA-SHA256');
-    signer.update(`${h}.${p}`, 'utf8');
-    const s = signer.sign(rsa.privateKey).toString('base64url');
+    const s = createSign('RSA-SHA256').update(`${h}.${p}`, 'utf8').sign(rsa.privateKey).toString('base64url');
     return `${h}.${p}.${s}`;
   };
 
   let googleSub = 'sub-host-admin-01';
   let googleEmail = 'admin-host-owner@example.com';
-  let googleName = 'Host Owner Alice';
   let nextNonce = '';
-
   globalThis.fetch = (async (input: string | URL | Request) => {
     const u = String(input);
-    if (u === 'https://www.googleapis.com/oauth2/v3/certs') {
-      return Response.json({ keys: [rsaJwk] });
-    }
+    if (u === 'https://www.googleapis.com/oauth2/v3/certs') return Response.json({ keys: [rsaJwk] });
     if (u === 'https://oauth2.googleapis.com/token') {
-      const nowSec = Math.floor(Date.now() / 1000);
       return Response.json({
         id_token: makeJwt({
           iss: 'https://accounts.google.com',
           aud: process.env.GOOGLE_CLIENT_ID,
           sub: googleSub,
           email: googleEmail,
-          name: googleName,
+          name: 'Host Owner Alice',
           email_verified: true,
           nonce: nextNonce,
-          exp: nowSec + 300,
+          exp: Math.floor(Date.now() / 1000) + 300,
         }),
       });
     }
@@ -653,41 +851,38 @@ test('Google admin relay enforces purpose="admin", joins servers to owners, and 
   }) as typeof fetch;
 
   const MACHINE = 'a1b2c3d4e5f60708';
-  const verifier = 'v'.repeat(48);
-  const challenge = createHash('sha256').update(verifier, 'ascii').digest('base64url');
-  const startRes = await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/start', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      challenge,
-      nonceHash: 'n'.repeat(32),
-      state: 'state_token_123456',
-      callbackUrl: 'https://panel.example.test/auth/google/callback',
-      machine: MACHINE,
-      folder: '0123456789abcdef',
-    }),
-  }), CTX);
-  assert.equal(startRes.status, 200);
-  const { relayStartUrl } = (await startRes.json()) as { relayStartUrl: string };
-  const relayRes = await adminAuthFn(new Request(relayStartUrl), CTX);
-  const relayCookie = relayRes.headers.get('set-cookie')!.split(';')[0];
-  const gUrl = new URL(relayRes.headers.get('location')!);
-  nextNonce = gUrl.searchParams.get('nonce')!;
-  const cbRes = await adminAuthFn(new Request(`https://hnmo.au/api/admin-auth/callback?code=g-1&state=${encodeURIComponent(gUrl.searchParams.get('state')!)}`, {
-    headers: { Cookie: relayCookie },
-  }), CTX);
-  assert.equal(cbRes.status, 302);
-  const relayCode = new URL(cbRes.headers.get('location')!).searchParams.get('code')!;
+  const runAdminRelay = async (machineArg: string) => {
+    const verifier = 'v'.repeat(48);
+    const challenge = createHash('sha256').update(verifier, 'ascii').digest('base64url');
+    const startRes = await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        challenge,
+        nonceHash: 'n'.repeat(32),
+        state: 'state_token_123456',
+        callbackUrl: 'https://panel.example.test/auth/google/callback',
+        machine: machineArg,
+        folder: '0123456789abcdef',
+      }),
+    }), CTX);
+    const { relayStartUrl } = (await startRes.json()) as { relayStartUrl: string };
+    const relayRes = await adminAuthFn(new Request(relayStartUrl), CTX);
+    const relayCookie = relayRes.headers.get('set-cookie')!.split(';')[0];
+    const gUrl = new URL(relayRes.headers.get('location')!);
+    nextNonce = gUrl.searchParams.get('nonce')!;
+    const cbRes = await adminAuthFn(new Request(`https://hnmo.au/api/admin-auth/callback?code=g-1&state=${encodeURIComponent(gUrl.searchParams.get('state')!)}`, {
+      headers: { Cookie: relayCookie },
+    }), CTX);
+    const relayCode = new URL(cbRes.headers.get('location')!).searchParams.get('code')!;
+    return adminAuthFn(new Request('https://hnmo.au/api/admin-auth/exchange', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: relayCode, code_verifier: verifier, callbackUrl: 'https://panel.example.test/auth/google/callback' }),
+    }), CTX);
+  };
 
-  const exRes = await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/exchange', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      code: relayCode,
-      code_verifier: verifier,
-      callbackUrl: 'https://panel.example.test/auth/google/callback',
-    }),
-  }), CTX);
+  const exRes = await runAdminRelay(MACHINE);
   assert.equal(exRes.status, 200);
   const exJson = (await exRes.json()) as {
     payload: string;
@@ -696,42 +891,103 @@ test('Google admin relay enforces purpose="admin", joins servers to owners, and 
     purpose: string;
     hostLink: { payload: string; signature: string; keyId: string };
   };
-  assert.equal(exJson.purpose, 'admin');
-  assert.equal(exJson.keyId, admCreate.key.keyId);
-  const assertClaims = JSON.parse(Buffer.from(exJson.payload, 'base64').toString('utf8')) as { purpose: string };
-  assert.equal(assertClaims.purpose, 'admin');
-  assert.equal(verify(null, Buffer.from(exJson.payload, 'base64'), createPublicKey(admCreate.key.publicPem), Buffer.from(exJson.signature, 'base64')), true);
 
-  // Host link receipt is signed by the same Console-generated admin-auth key and carries purpose: 'admin', iss: 'hnmo-hub', authMethod: 'google-relay'.
-  assert.equal(exJson.hostLink.keyId, admCreate.key.keyId);
+  // Assertion is signed by admin-auth key (`purpose: 'admin'`), while hostLink is signed by SEPARATE hub-link key (`/api/hub-link/key`)!
+  const admPub = (await (await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/public-key'), CTX)).json()) as { keyId: string; publicPem: string };
+  const hlPub = (await (await hubLinkKeyFn(new Request('https://hnmo.au/api/hub-link/key'))).json()) as { keyId: string; publicPem: string };
+  assert.notEqual(admPub.keyId, hlPub.keyId);
+  assert.equal(exJson.keyId, admPub.keyId);
+  assert.equal(exJson.purpose, 'admin');
+  assert.equal(verify(null, Buffer.from(exJson.payload, 'base64'), createPublicKey(admPub.publicPem), Buffer.from(exJson.signature, 'base64')), true);
+
+  assert.equal(exJson.hostLink.keyId, hlPub.keyId);
   const hlPayloadBytes = Buffer.from(exJson.hostLink.payload, 'base64');
   assert.equal(
-    verify(
-      null,
-      Buffer.concat([Buffer.from(HOST_LINK_DOMAIN, 'utf8'), hlPayloadBytes]),
-      createPublicKey(admCreate.key.publicPem),
-      Buffer.from(exJson.hostLink.signature, 'base64'),
-    ),
+    verify(null, Buffer.concat([Buffer.from(HOST_LINK_DOMAIN, 'utf8'), hlPayloadBytes]), createPublicKey(hlPub.publicPem), Buffer.from(exJson.hostLink.signature, 'base64')),
     true,
   );
-  const hlClaims = JSON.parse(hlPayloadBytes.toString('utf8')) as {
-    iss: string;
-    authMethod: string;
-    purpose: string;
-    accountId: string;
-    machine: string;
-    rev: number;
-    unlimitedSeasons: boolean;
-  };
-  assert.equal(hlClaims.iss, 'hnmo-hub');
-  assert.equal(hlClaims.authMethod, 'google-relay');
-  assert.equal(hlClaims.purpose, 'admin');
-  assert.equal(hlClaims.machine, MACHINE);
-  assert.equal(hlClaims.rev, 1);
-  assert.equal(hlClaims.unlimitedSeasons, true);
+  assert.equal(
+    verify(null, Buffer.concat([Buffer.from(HOST_LINK_DOMAIN, 'utf8'), hlPayloadBytes]), createPublicKey(admPub.publicPem), Buffer.from(exJson.hostLink.signature, 'base64')),
+    false,
+    'admin-auth public key must NOT verify hub-link receipts',
+  );
+  const hlClaims = JSON.parse(hlPayloadBytes.toString('utf8')) as { accountId: string; machine: string; rev: number };
 
-  // Send a weekly report for MACHINE after relay sign-in -> weekly automatically stamps accountId onto hosts/<machine>.
-  const resWeeklyG = await weeklyFn(new Request('https://hnmo.au/api/weekly', {
+  // /api/admin-auth/link-check requires proof (signed receipt OR valid autoErrorKey), and rejects unauthenticated probes 401!
+  const probeRes = await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/link-check', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ machine: MACHINE }),
+  }), CTX);
+  assert.equal(probeRes.status, 401);
+
+  const checkWithReceipt = (await (await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/link-check', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ machine: MACHINE, receipt: exJson.hostLink }),
+  }), CTX)).json()) as { active: boolean; revoked: boolean; rev: number };
+  assert.equal(checkWithReceipt.active, true);
+  assert.equal(checkWithReceipt.revoked, false);
+
+  const autoErrSecret = await newAutoErrorKey(store, MACHINE);
+  const checkWithAutoKey = await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/link-check', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ machine: MACHINE, autoErrorKey: autoErrSecret }),
+  }), CTX);
+  assert.equal(checkWithAutoKey.status, 200);
+
+  // Account hijack blocked: Account B cannot take over MACHINE owned by Alice via relay OR account-auth!
+  googleSub = 'sub-attacker-99';
+  googleEmail = 'attacker@example.com';
+  const hijackRelay = await runAdminRelay(MACHINE);
+  assert.equal(hijackRelay.status, 403);
+  const hijackJson = (await hijackRelay.json()) as { error?: string; hostLink?: unknown };
+  assert.equal(hijackJson.hostLink, undefined, 'relay must never allow another account to hijack MACHINE');
+  assert.equal(hijackJson.error, 'machine-owned');
+  const afterAttemptLink = (await store.get(`${HOST_LINK_PREFIX}${MACHINE}`, { type: 'json' })) as { accountId: string };
+  assert.equal(afterAttemptLink.accountId, hlClaims.accountId);
+
+  // Account-auth PKCE exchange NEVER creates or modifies host links!
+  const attackerAcct = await upsertVerifiedAccount(store, { email: 'attacker@example.com', method: 'email', ipHash: 'hh' });
+  const clientCode = 'client_auth_code_12345678';
+  const clientVerifier = 'c'.repeat(48);
+  await store.setJSON('client-auth/poll-x', {
+    id: 'poll-x',
+    status: 'ready',
+    accountId: attackerAcct.id,
+    clientType: 'desktop',
+    codeChallenge: createHash('sha256').update(clientVerifier, 'ascii').digest('base64url'),
+    clientState: 'st_1234567890abcdef',
+    redirectKind: 'loopback',
+    authCodeHash: accountHash('auth-code', clientCode),
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  });
+  const accEx = await accountAuthFn(new Request('https://hnmo.au/api/auth/client/exchange', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ authCode: clientCode, code_verifier: clientVerifier, pollId: 'poll-x', machine: MACHINE }),
+  }), CTX);
+  assert.equal(accEx.status, 200);
+  const accExJson = (await accEx.json()) as { hostLink?: unknown };
+  assert.equal(accExJson.hostLink, undefined);
+
+  // Check link-check rate-limiting (429) on a separate machine so MACHINE stays un-throttled for disable assertions below.
+  const rateMachine = 'deadbeefcafe0001';
+  const rateErrKey = await newAutoErrorKey(store, rateMachine);
+  let hit429 = false;
+  for (let i = 0; i < 35; i++) {
+    const r = await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/link-check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ machine: rateMachine, autoErrorKey: rateErrKey }),
+    }), { ip: '198.51.100.201' });
+    if (r.status === 429) { hit429 = true; break; }
+  }
+  assert.equal(hit429, true);
+
+  // Seed weekly report & Email host + Offline box to verify Hosts view + Disable/Revival lock + both Delete paths!
+  await weeklyFn(new Request('https://hnmo.au/api/weekly', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -745,129 +1001,48 @@ test('Google admin relay enforces purpose="admin", joins servers to owners, and 
       test: false,
     }),
   }), CTX);
-  assert.equal(resWeeklyG.status, 200);
-  const storedHostG = (await store.get(`hosts/${MACHINE}`, { type: 'json' })) as { accountId?: string };
-  assert.equal(storedHostG.accountId, hlClaims.accountId);
 
-  // Add a second server under Email code owner (existing host joined automatically on link) + an Offline server.
   const MACHINE_EMAIL = 'b2c3d4e5f6070809';
-  const MACHINE_OFFLINE = 'c3d4e5f60708090a';
   const emailAcct = await upsertVerifiedAccount(store, {
     email: 'email-code-host@example.com',
     displayName: 'Email Host Bob',
     method: 'email',
     ipHash: accountIpHash('198.51.100.77'),
   });
-  await store.setJSON(`hosts/${MACHINE_EMAIL}`, {
-    machine: MACHINE_EMAIL,
-    firstSeen: '2026-12-10T00:00:00Z',
-    lastSeen: '2026-12-17T00:00:00Z',
-    licensee: null,
-    licenceId: null,
-    licenceExpires: null,
-    licenceProblem: null,
-    bugsSent: 0,
-    weeks: [],
-    latest: {
-      at: '2026-12-17T00:00:00Z',
-      version: '1.0.8',
-      os: 'linux',
-      uptimeHours: 4,
-      players: { online: 1, peak: 2, limit: 10, accounts: 5, characters: 5 },
-      game: { name: 'Server Email', address: 'email.example', seasons: ['s6'], language: 'en' },
-      health: { crashes: 0, errors: 0 },
-      test: false,
-    },
-  });
   await recordMachineAccountLink(store, {
     machine: MACHINE_EMAIL,
     folder: '1111222233334444',
     accountId: emailAcct.id,
     method: 'email',
-    purpose: 'account',
-  });
-  await store.setJSON(`hosts/${MACHINE_OFFLINE}`, {
-    machine: MACHINE_OFFLINE,
-    firstSeen: '2026-12-11T00:00:00Z',
-    lastSeen: '2026-12-16T00:00:00Z',
-    licensee: null,
-    licenceId: null,
-    licenceExpires: null,
-    licenceProblem: null,
-    bugsSent: 0,
-    weeks: [],
-    latest: {
-      at: '2026-12-16T00:00:00Z',
-      version: '1.0.7',
-      os: 'windows',
-      uptimeHours: 2,
-      players: { online: 0, peak: 1, limit: 10, accounts: 1, characters: 1 },
-      game: { name: 'Offline Box', address: 'off.example', seasons: ['s6'], language: 'en' },
-      health: { crashes: 0, errors: 0 },
-      test: true,
-    },
+    purpose: 'admin',
   });
 
-  // Owner-only guards on GET /hosts, GET /host-accounts-audit, & POST /host-account-action (401/403).
-  assert.equal((await consoleApi('hosts')).status, 401);
-  assert.equal((await consoleApi('hosts', { cookie: 'hnmo_account=player-token' })).status, 401);
-  assert.equal((await consoleApi('hosts', { cookie: sessionCookie })).status, 403);
-  assert.equal((await consoleApi('host-accounts-audit', { cookie: sessionCookie })).status, 403);
-  assert.equal((await consoleApi('host-account-action', { cookie: bothCookies, xConsole: false, body: { accountId: hlClaims.accountId, action: 'disable' } })).status, 403);
-
-  // GET /hosts returns exact counts summary, owner kinds + decrypted emails, plans, sign-in hash-only history, and records view audit without plaintext emails.
-  const hostsRes = await consoleApi('hosts', { cookie: bothCookies });
-  assert.equal(hostsRes.status, 200);
-  const hostsData = (await hostsRes.json()) as {
+  // Disable Alice's account -> link revoked, Hosts shows 'free-1-season', AND disabled Alice CANNOT relink via relay OR account-auth!
+  assert.equal((await consoleApi('host-account-action', { cookie: bothCookies, body: { accountId: hlClaims.accountId, action: 'disable' } })).status, 200);
+  const hostsData = (await (await consoleApi('hosts', { cookie: bothCookies })).json()) as {
     summary: ConsoleHostsSummary;
     byMachine: Record<string, ConsoleHostEnrichedItem>;
-    audit: HostAccountAuditEntry[];
   };
-  assert.deepEqual(hostsData.summary, { total: 3, google: 1, email: 1, offline: 1, test: 1 });
-  assert.equal(hostsData.byMachine[MACHINE].owner.kind, 'google');
-  assert.equal(hostsData.byMachine[MACHINE].owner.email, googleEmail);
-  assert.equal(hostsData.byMachine[MACHINE].plan.kind, 'free-all-seasons');
-  assert.equal(hostsData.byMachine[MACHINE].owner.signInHistory[0].ipHash, ipHash('203.0.113.42'));
-  assert.equal(hostsData.byMachine[MACHINE_EMAIL].owner.kind, 'email');
-  assert.equal(hostsData.byMachine[MACHINE_EMAIL].owner.email, 'email-code-host@example.com');
-  assert.equal(hostsData.byMachine[MACHINE_EMAIL].plan.kind, 'free-all-seasons');
-  assert.equal(hostsData.byMachine[MACHINE_OFFLINE].owner.kind, 'offline');
-  assert.equal(hostsData.byMachine[MACHINE_OFFLINE].plan.kind, 'free-1-season');
-  assert.equal(hostsData.audit[0].action, 'view');
-  assert.equal(hostsData.audit[0].serversViewed, 3);
-  assert.equal(JSON.stringify(hostsData.audit).includes(googleEmail), false, 'audit log must NEVER log decrypted email');
-  assert.equal(JSON.stringify(hostsData).includes('203.0.113.42'), false, 'signInHistory must store hashed IP only');
+  assert.equal(hostsData.byMachine[MACHINE].plan.kind, 'free-1-season');
 
-  // Online check before disable -> active: true.
-  const check1 = (await (await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/link-check', {
+  googleSub = 'sub-host-admin-01';
+  googleEmail = 'admin-host-owner@example.com';
+  const disabledRelinkRes = await runAdminRelay(MACHINE);
+  assert.equal(disabledRelinkRes.status, 403);
+  const disabledRelink = (await disabledRelinkRes.json()) as { error?: string; hostLink?: unknown };
+  assert.equal(disabledRelink.hostLink, undefined, 'disabled account must never receive active hostLink on relay retry');
+  assert.equal(disabledRelink.error, 'account-disabled');
+
+  const checkDisabled = (await (await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/link-check', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ machine: MACHINE }),
-  }), CTX)).json()) as { active: boolean; revoked: boolean; rev: number };
-  assert.equal(check1.active, true);
-  assert.equal(check1.revoked, false);
-
-  // Disable Google host account -> revokes link receipts/host-links; Hosts view falls back to 'free-1-season'; link-check, setup & weekly report revoked!
-  const disRes = await consoleApi('host-account-action', {
-    cookie: bothCookies,
-    body: { accountId: hlClaims.accountId, action: 'disable' },
-  });
-  assert.equal(disRes.status, 200);
-  const hostsAfterDisable = (await (await consoleApi('hosts', { cookie: bothCookies })).json()) as {
-    byMachine: Record<string, ConsoleHostEnrichedItem>;
-  };
-  assert.equal(hostsAfterDisable.byMachine[MACHINE].plan.kind, 'free-1-season');
-  assert.ok(hostsAfterDisable.byMachine[MACHINE].owner.disabledAt);
-  const check2 = (await (await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/link-check', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ machine: MACHINE }),
+    body: JSON.stringify({ machine: MACHINE, receipt: exJson.hostLink }),
   }), CTX)).json()) as { active: boolean; revoked: boolean; reason: string };
-  assert.equal(check2.active, false);
-  assert.equal(check2.revoked, true);
-  assert.equal(check2.reason, 'account-disabled');
+  assert.equal(checkDisabled.active, false);
+  assert.equal(checkDisabled.revoked, true);
+  assert.equal(checkDisabled.reason, 'account-disabled');
 
-  const setupAfterDis = await setupFn(new Request('https://hnmo.au/api/setup', {
+  const setupAfterDis = (await (await setupFn(new Request('https://hnmo.au/api/setup', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -876,49 +1051,36 @@ test('Google admin relay enforces purpose="admin", joins servers to owners, and 
       system: { os: 'Windows', cpu: 'x64', cores: 4, ramGb: 16, freeDiskGb: 100, dotnet: '8.0' },
       game: { name: 'Server Galaxy', address: 'galaxy.example', servers: 1, seasons: ['s6'], language: 'en' },
     }),
-  }), CTX);
-  const setupJson = (await setupAfterDis.json()) as { hostLinkActive?: boolean; hostLinkRevoked?: boolean };
-  assert.equal(setupJson.hostLinkActive, false);
-  assert.equal(setupJson.hostLinkRevoked, true);
+  }), CTX)).json()) as { hostLinkActive?: boolean; hostLinkRevoked?: boolean };
+  assert.equal(setupAfterDis.hostLinkActive, false);
+  assert.equal(setupAfterDis.hostLinkRevoked, true);
 
-  // Use a fresh IP for weekly throttle check cleanly (advance folder or setup wasn't throttling weekly!).
-  const weeklyAfterDis = await weeklyFn(new Request('https://hnmo.au/api/weekly', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      machine: MACHINE,
-      folder: 'abcd1234abcd1234',
-      version: '1.0.8',
-      os: 'windows',
-      uptimeHours: 12,
-      players: { online: 3, peak: 5, limit: 10, accounts: 20, characters: 30 },
-      game: { name: 'Server Galaxy', address: 'galaxy.example', servers: 1, seasons: ['s6'], language: 'en' },
-      health: { crashes: 0, errors: 0 },
-      test: false,
-    }),
-  }), CTX);
-  assert.equal(weeklyAfterDis.status, 200);
-  const weeklyJson = (await weeklyAfterDis.json()) as { hostLinkActive?: boolean; hostLinkRevoked?: boolean };
-  assert.equal(weeklyJson.hostLinkActive, false);
-  assert.equal(weeklyJson.hostLinkRevoked, true);
-
-  // Delete account -> clears encrypted email, displayName, lookup indexes, host-links, and records delete audit.
-  const delRes = await consoleApi('host-account-action', {
-    cookie: bothCookies,
-    body: { accountId: hlClaims.accountId, action: 'delete' },
-  });
-  assert.equal(delRes.status, 200);
-  const storedAcc = (await store.get(`accounts/${hlClaims.accountId}`, { type: 'json' })) as { emailSealed: unknown; displayName: unknown; deletedAt: string };
+  // Path 1: Console Delete wipes encrypted PII + signInHistory + marks host-links deleted.
+  assert.equal((await consoleApi('host-account-action', { cookie: bothCookies, body: { accountId: hlClaims.accountId, action: 'delete' } })).status, 200);
+  const storedAcc = (await store.get(`accounts/${hlClaims.accountId}`, { type: 'json' })) as { emailSealed: unknown; displayName: unknown; signInHistory: unknown[]; deletedAt: string };
   assert.equal(storedAcc.emailSealed, null);
   assert.equal(storedAcc.displayName, null);
+  assert.deepEqual(storedAcc.signInHistory, []);
   assert.ok(storedAcc.deletedAt);
   const storedLink = (await store.get(`${HOST_LINK_PREFIX}${MACHINE}`, { type: 'json' })) as { active: boolean; deleted?: boolean };
   assert.equal(storedLink.active, false);
   assert.equal(storedLink.deleted, true);
 
+  // Path 2: Self-service DELETE /api/account/me also wipes signInHistory AND revokes all owned host-links!
+  const { cookieValue: selfCookie } = await createSession(store, emailAcct.id, 'web', '203.0.113.42');
+  const selfDelRes = await accountPortalFn(new Request('https://hnmo.au/api/account/me', {
+    method: 'DELETE',
+    headers: { Cookie: `${ACCOUNT_COOKIE}=${encodeURIComponent(selfCookie)}`, Origin: 'https://hnmo.au', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirm: 'DELETE' }),
+  }), CTX);
+  assert.equal(selfDelRes.status, 200);
+  const storedEmailAcct = (await store.get(`accounts/${emailAcct.id}`, { type: 'json' })) as { emailSealed: unknown; signInHistory: unknown[]; deletedAt: string };
+  assert.equal(storedEmailAcct.emailSealed, null);
+  assert.deepEqual(storedEmailAcct.signInHistory, []);
+  const storedEmailLink = (await store.get(`${HOST_LINK_PREFIX}${MACHINE_EMAIL}`, { type: 'json' })) as { active: boolean; deleted?: boolean };
+  assert.equal(storedEmailLink.active, false);
+  assert.equal(storedEmailLink.deleted, true);
+
   const rawAudit = (await store.get(HOST_ACCOUNT_AUDIT_KEY, { type: 'json' })) as HostAccountAuditEntry[];
-  assert.ok(rawAudit.some((e) => e.action === 'view'));
-  assert.ok(rawAudit.some((e) => e.action === 'disable'));
   assert.ok(rawAudit.some((e) => e.action === 'delete'));
-  assert.equal(JSON.stringify(rawAudit).includes(googleEmail), false);
 });

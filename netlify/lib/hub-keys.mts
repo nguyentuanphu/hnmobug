@@ -1,15 +1,13 @@
-// Console-managed Hub keys and secrets with strict per-purpose isolation ("one key, one purpose") and per-purpose
-// HKDF-SHA256 AES-256-GCM wrapping derived from LICENCE_KEY_SECRET (info = "hnmo-hub-wrap-v1/<purpose>").
-// Env overrides always win when configured; otherwise Blob keys stored under separate purpose paths are used.
+// Console-managed Hub Ed25519 signing keys with strict per-purpose isolation ("one key, one purpose") and
+// per-purpose HKDF-SHA256 AES-256-GCM wrapping derived from LICENCE_KEY_SECRET (info = "hnmo-hub-wrap-v1/<purpose>").
+// Env overrides strictly win when set; otherwise keys are auto-generated on first use in Blobs and rotated in Console.
 import {
   createCipheriv,
   createDecipheriv,
-  createHash,
   createPublicKey,
   generateKeyPairSync,
   hkdfSync,
   randomBytes,
-  timingSafeEqual,
 } from 'node:crypto';
 import { licenceKey, type Store } from './hub.mts';
 import { keyIdOf, normalizePemEnv, parseEd25519PrivatePem, publicSpkiHex, type Ed25519SigningKey } from './keys.mts';
@@ -19,8 +17,8 @@ import { buildKey } from './license.mts';
 export const ED25519_MANAGED_PURPOSES = ['hvr', 'admin-auth', 'hub-link'] as const;
 export type ManagedEd25519Purpose = (typeof ED25519_MANAGED_PURPOSES)[number];
 
-export const ALL_MANAGED_PURPOSES = ['hvr', 'admin-auth', 'hub-link', 'hvr-publish'] as const;
-export type ManagedKeyPurpose = (typeof ALL_MANAGED_PURPOSES)[number];
+export const ALL_MANAGED_PURPOSES = ED25519_MANAGED_PURPOSES;
+export type ManagedKeyPurpose = ManagedEd25519Purpose;
 
 export const HVR_KEY_PURPOSE = 'hnmo-hvr-release';
 export const ADMIN_AUTH_KEY_PURPOSE = 'admin';
@@ -29,21 +27,19 @@ export const HUB_LINK_KEY_PURPOSE = 'hnmo-host-link';
 export const WRAP_INFO_PREFIX = 'hnmo-hub-wrap-v1/';
 export const MANAGED_KEY_AUDIT_KEY = 'audit/hub-keys';
 export const HVR_HISTORY_KEY = 'keys/hvr-history';
-export const MAX_MANAGED_KEY_AUDIT = 50;
+export const MAX_MANAGED_KEY_AUDIT = 60;
 export const MAX_HVR_HISTORY = 50;
 
-export const MANAGED_BLOB_PATHS: Record<ManagedKeyPurpose, string> = {
+export const MANAGED_BLOB_PATHS: Record<ManagedEd25519Purpose, string> = {
   'hvr': 'keys/hvr',
   'admin-auth': 'keys/admin-auth',
   'hub-link': 'keys/hub-link',
-  'hvr-publish': 'keys/hvr-publish',
 };
 
-export const MANAGED_ENV_NAMES: Record<ManagedKeyPurpose, string> = {
+export const MANAGED_ENV_NAMES: Record<ManagedEd25519Purpose, string> = {
   'hvr': 'HUB_HVR_SIGNING_PRIVATE_KEY_PEM',
   'admin-auth': 'HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM',
   'hub-link': 'HUB_LINK_SIGNING_PRIVATE_KEY_PEM',
-  'hvr-publish': 'HVR_PUBLISH_KEY',
 };
 
 const PURPOSE_LABELS: Record<ManagedEd25519Purpose, string> = {
@@ -54,7 +50,7 @@ const PURPOSE_LABELS: Record<ManagedEd25519Purpose, string> = {
 
 export interface SealedPurposeSecret {
   v: 1;
-  purpose: ManagedKeyPurpose;
+  purpose: ManagedEd25519Purpose;
   iv: string;
   tag: string;
   data: string;
@@ -64,12 +60,6 @@ export interface StoredManagedEd25519Key extends SealedPurposeSecret {
   purpose: ManagedEd25519Purpose;
   keyId: string;
   publicPem: string;
-  made: string;
-}
-
-export interface StoredHvrPublishKey extends SealedPurposeSecret {
-  purpose: 'hvr-publish';
-  fingerprint: string;
   made: string;
 }
 
@@ -107,35 +97,21 @@ export interface ManagedKeyPublicInfo {
   retiredCount?: number;
 }
 
-export interface HvrPublishKeyStatus {
-  purpose: 'hvr-publish';
-  configured: boolean;
-  source: 'env' | 'blob' | null;
-  fingerprint: string | null;
-  made: string | null;
-  envVar: 'HVR_PUBLISH_KEY';
-  envOverridden: boolean;
-  blobConfigured: boolean;
-  blobFingerprint: string | null;
-  blobMade: string | null;
-}
-
-export type ManagedKeyStatus = ManagedKeyPublicInfo | HvrPublishKeyStatus;
-
 export interface ManagedKeysStatusMap {
   hvr: ManagedKeyPublicInfo;
   'admin-auth': ManagedKeyPublicInfo;
   'hub-link': ManagedKeyPublicInfo;
-  'hvr-publish': HvrPublishKeyStatus;
 }
+
+export type KeyAuditTarget = ManagedEd25519Purpose | 'keys-secrets' | 'release-publish';
+export type KeyAuditAction = 'auto-create' | 'rotate' | 'view-secrets' | 'retire-hmac' | 'create';
 
 export interface ManagedKeyAuditEntry {
   timestamp: string;
   deviceId: string;
-  purpose: ManagedKeyPurpose;
-  action: 'create' | 'rotate';
+  purpose: KeyAuditTarget;
+  action: KeyAuditAction;
   keyId?: string;
-  fingerprint?: string;
 }
 
 export class ManagedKeyError extends Error {
@@ -149,18 +125,8 @@ export class ManagedKeyError extends Error {
   }
 }
 
-export const isManagedPurpose = (value: unknown): value is ManagedKeyPurpose =>
-  typeof value === 'string' && (ALL_MANAGED_PURPOSES as readonly string[]).includes(value);
-
-export const secretFingerprint = (secret: string): string =>
-  createHash('sha256').update(secret, 'utf8').digest('hex').slice(0, 16);
-
-const safeSecretEqual = (a: string, b: string): boolean => {
-  if (!a || !b) return false;
-  const ab = Buffer.from(a, 'utf8');
-  const bb = Buffer.from(b, 'utf8');
-  return ab.length === bb.length && timingSafeEqual(ab, bb);
-};
+export const isManagedPurpose = (value: unknown): value is ManagedEd25519Purpose =>
+  typeof value === 'string' && (ED25519_MANAGED_PURPOSES as readonly string[]).includes(value);
 
 /**
  * Derives a dedicated 32-byte AES-256-GCM wrapping key via HKDF-SHA256 from LICENCE_KEY_SECRET
@@ -286,10 +252,15 @@ function normalizeRetiredHvrEntries(raw: unknown): HvrRetiredKeyEntry[] {
   return out;
 }
 
-async function readStoredEd25519Record(store: Store, purpose: ManagedEd25519Purpose): Promise<StoredManagedEd25519Key | null> {
+/** Resolves `readStoredEd25519Record` distinguishing `missing` (`null` in Blobs) from `invalid` JSON so tamper fails closed. */
+async function readStoredEd25519State(
+  store: Store,
+  purpose: ManagedEd25519Purpose,
+): Promise<{ status: 'missing' } | { status: 'corrupt' } | { status: 'ok'; record: StoredManagedEd25519Key }> {
   try {
     const raw = await store.get(MANAGED_BLOB_PATHS[purpose], { type: 'json' });
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    if (raw === null) return { status: 'missing' };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { status: 'corrupt' };
     const rec = raw as Record<string, unknown>;
     if (
       typeof rec.publicPem !== 'string' ||
@@ -297,26 +268,17 @@ async function readStoredEd25519Record(store: Store, purpose: ManagedEd25519Purp
       typeof rec.tag !== 'string' ||
       typeof rec.data !== 'string'
     ) {
-      return null;
+      return { status: 'corrupt' };
     }
-    return raw as StoredManagedEd25519Key;
+    return { status: 'ok', record: raw as StoredManagedEd25519Key };
   } catch {
-    return null;
+    return { status: 'corrupt' };
   }
 }
 
-async function readStoredHvrPublishRecord(store: Store): Promise<StoredHvrPublishKey | null> {
-  try {
-    const raw = await store.get(MANAGED_BLOB_PATHS['hvr-publish'], { type: 'json' });
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-    const rec = raw as Record<string, unknown>;
-    if (rec.v !== 1 || rec.purpose !== 'hvr-publish' || typeof rec.iv !== 'string' || typeof rec.tag !== 'string' || typeof rec.data !== 'string') {
-      return null;
-    }
-    return raw as StoredHvrPublishKey;
-  } catch {
-    return null;
-  }
+async function readStoredEd25519Record(store: Store, purpose: ManagedEd25519Purpose): Promise<StoredManagedEd25519Key | null> {
+  const s = await readStoredEd25519State(store, purpose);
+  return s.status === 'ok' ? s.record : null;
 }
 
 /**
@@ -350,6 +312,7 @@ export async function forbiddenSpkiForPurpose(
     add(publicSpkiHex(env[MANAGED_ENV_NAMES[other]], true));
   }
   if (targetPurpose !== 'hvr') {
+    add(publicSpkiHex(env.HUB_HVR_SIGNING_PUBLIC_KEY_PEM, false));
     for (const entry of parseHvrPublicKeyMapEntries(env.HUB_HVR_SIGNING_KEY_MAP)) {
       add(publicSpkiHex(entry.pem, false));
     }
@@ -379,6 +342,11 @@ export async function forbiddenSpkiForPurpose(
   return forbidden;
 }
 
+const OPTIONAL_PUBLIC_ENV_NAMES: Partial<Record<ManagedEd25519Purpose, string>> = {
+  'hvr': 'HUB_HVR_SIGNING_PUBLIC_KEY_PEM',
+  'hub-link': 'HUB_LINK_SIGNING_PUBLIC_KEY_PEM',
+};
+
 function validateEnvEd25519Key(
   purpose: ManagedEd25519Purpose,
   forbidden: Set<string>,
@@ -386,11 +354,36 @@ function validateEnvEd25519Key(
 ): ResolvedEd25519Key | null {
   const key = parseEd25519PrivatePem(env[MANAGED_ENV_NAMES[purpose]]);
   if (!key) return null;
-  if (purpose === 'hvr') {
-    const optionalPubPem = normalizePemEnv(env.HUB_HVR_SIGNING_PUBLIC_KEY_PEM);
+  const optEnv = OPTIONAL_PUBLIC_ENV_NAMES[purpose];
+  if (optEnv) {
+    const optionalPubPem = normalizePemEnv(env[optEnv]);
     if (optionalPubPem && publicSpkiHex(optionalPubPem, false) !== key.spkiDerHex) return null;
   }
   return forbidden.has(key.spkiDerHex) ? null : { ...key, source: 'env', made: null };
+}
+
+function generateFreshDistinctEd25519Key(
+  purpose: ManagedEd25519Purpose,
+  forbidden: Set<string>,
+  previousSpki?: string | null,
+  env: NodeJS.ProcessEnv = process.env,
+): StoredManagedEd25519Key {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+    const spkiHex = publicKey.export({ type: 'spki', format: 'der' }).toString('hex');
+    if (forbidden.has(spkiHex) || (previousSpki && previousSpki === spkiHex)) continue;
+    const publicPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+    const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const sealed = wrapPurposeSecret(purpose, privatePem, env);
+    return {
+      ...sealed,
+      purpose,
+      keyId: keyIdOf(publicPem),
+      publicPem,
+      made: new Date().toISOString(),
+    };
+  }
+  throw new ManagedKeyError('config', 503, 'Could not generate distinct Ed25519 key');
 }
 
 function unwrapStoredEd25519Key(
@@ -415,31 +408,78 @@ function unwrapStoredEd25519Key(
 /**
  * Resolves the active Ed25519 key for `purpose`:
  * 1. If the env PEM override is non-empty, env strictly wins (and fails closed if invalid/colliding).
- * 2. Otherwise falls back to the HKDF-wrapped Blob key under `keys/<purpose>`, validating uniqueness.
+ * 2. If the Blob key exists under `keys/<purpose>`, unwraps with HKDF-SHA256 and validates uniqueness.
+ * 3. Otherwise (first use), automatically generates a fresh distinct Ed25519 key, wraps it for `purpose`,
+ *    persists it atomically to Blobs, and appends an `auto-create` audit entry (fails closed if `LICENCE_KEY_SECRET` is invalid).
  */
 export async function resolveManagedEd25519Key(
   store: Store,
   purpose: ManagedEd25519Purpose,
   env: NodeJS.ProcessEnv = process.env,
+  now = new Date(),
 ): Promise<ResolvedEd25519Key | null> {
   const envRaw = (env[MANAGED_ENV_NAMES[purpose]] || '').trim();
   const forbidden = await forbiddenSpkiForPurpose(store, purpose, env);
   if (envRaw) {
     return validateEnvEd25519Key(purpose, forbidden, env);
   }
-  const stored = await readStoredEd25519Record(store, purpose);
-  if (!stored) return null;
-  return unwrapStoredEd25519Key(purpose, stored, forbidden, env);
+  const existing = await readStoredEd25519State(store, purpose);
+  if (existing.status === 'corrupt') return null;
+  if (existing.status === 'ok') {
+    return unwrapStoredEd25519Key(purpose, existing.record, forbidden, env);
+  }
+
+  // First use auto-generation: require valid wrap secret first (fail closed cleanly if unset/short).
+  try {
+    purposeWrapKey(purpose, env).fill(0);
+  } catch {
+    return null;
+  }
+
+  try {
+    const outcome = await mutate<
+      StoredManagedEd25519Key | null,
+      { stored: StoredManagedEd25519Key; created: boolean } | { corrupt: true }
+    >(store, MANAGED_BLOB_PATHS[purpose], async (current) => {
+      if (current !== null) {
+        if (
+          typeof current === 'object' &&
+          !Array.isArray(current) &&
+          typeof (current as StoredManagedEd25519Key).publicPem === 'string'
+        ) {
+          return { keep: { stored: current as StoredManagedEd25519Key, created: false } };
+        }
+        return { keep: { corrupt: true } };
+      }
+      const fresh = generateFreshDistinctEd25519Key(purpose, forbidden, null, env);
+      fresh.made = now.toISOString();
+      return { next: fresh, result: { stored: fresh, created: true } };
+    });
+
+    if ('corrupt' in outcome) return null;
+    if (outcome.created) {
+      await appendManagedKeyAudit(store, {
+        timestamp: outcome.stored.made,
+        deviceId: 'auto',
+        purpose,
+        action: 'auto-create',
+        keyId: outcome.stored.keyId,
+      }).catch(() => {});
+    }
+    return unwrapStoredEd25519Key(purpose, outcome.stored, forbidden, env);
+  } catch {
+    return null;
+  }
 }
 
-export const resolveHvrKey = (store: Store, env: NodeJS.ProcessEnv = process.env) =>
-  resolveManagedEd25519Key(store, 'hvr', env);
+export const resolveHvrKey = (store: Store, env: NodeJS.ProcessEnv = process.env, now = new Date()) =>
+  resolveManagedEd25519Key(store, 'hvr', env, now);
 
-export const resolveAdminAuthKey = (store: Store, env: NodeJS.ProcessEnv = process.env) =>
-  resolveManagedEd25519Key(store, 'admin-auth', env);
+export const resolveAdminAuthKey = (store: Store, env: NodeJS.ProcessEnv = process.env, now = new Date()) =>
+  resolveManagedEd25519Key(store, 'admin-auth', env, now);
 
-export const resolveHubLinkKey = (store: Store, env: NodeJS.ProcessEnv = process.env) =>
-  resolveManagedEd25519Key(store, 'hub-link', env);
+export const resolveHubLinkKey = (store: Store, env: NodeJS.ProcessEnv = process.env, now = new Date()) =>
+  resolveManagedEd25519Key(store, 'hub-link', env, now);
 
 export const publicManagedKey = (purpose: ManagedEd25519Purpose, key: Ed25519SigningKey): PublicPurposeKey => ({
   publicPem: key.publicPem,
@@ -467,68 +507,12 @@ export async function resolveRetiredHvrPublicKeys(
   }
 }
 
-const isPublishSecretForbidden = (secret: string, env: NodeJS.ProcessEnv): boolean => {
-  const candidates = [env.RELEASE_PUBLISH_KEY, env.HUB_KEY, env.LICENCE_KEY_SECRET];
-  return candidates.some((other) => {
-    const trimmed = (other || '').trim();
-    return Boolean(trimmed) && safeSecretEqual(secret, trimmed);
-  });
-};
-
-/**
- * Resolves `HVR_PUBLISH_KEY`: env override wins when set; otherwise unwraps `keys/hvr-publish` from Blobs.
- * Fails closed if missing, shorter than 32 chars, or identical to RELEASE_PUBLISH_KEY / HUB_KEY / LICENCE_KEY_SECRET.
- */
-export async function resolveHvrPublishKey(
-  store: Store,
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<{ secret: string; source: 'env' | 'blob'; fingerprint: string; made: string | null } | null> {
-  const envSecret = (env.HVR_PUBLISH_KEY || '').trim();
-  if (envSecret) {
-    if (envSecret.length < 32 || isPublishSecretForbidden(envSecret, env)) return null;
-    return { secret: envSecret, source: 'env', fingerprint: secretFingerprint(envSecret), made: null };
-  }
-  const stored = await readStoredHvrPublishRecord(store);
-  if (!stored) return null;
-  try {
-    const secret = unwrapPurposeSecret('hvr-publish', stored, env).trim();
-    if (secret.length < 32 || isPublishSecretForbidden(secret, env)) return null;
-    const fp = secretFingerprint(secret);
-    if (stored.fingerprint && stored.fingerprint !== fp) return null;
-    return { secret, source: 'blob', fingerprint: fp, made: stored.made || null };
-  } catch {
-    return null;
-  }
-}
-
-function generateFreshDistinctEd25519Key(
-  purpose: ManagedEd25519Purpose,
-  forbidden: Set<string>,
-  previousSpki?: string | null,
-  env: NodeJS.ProcessEnv = process.env,
-): StoredManagedEd25519Key {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-    const spkiHex = publicKey.export({ type: 'spki', format: 'der' }).toString('hex');
-    if (forbidden.has(spkiHex) || (previousSpki && previousSpki === spkiHex)) continue;
-    const publicPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
-    const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
-    const sealed = wrapPurposeSecret(purpose, privatePem, env);
-    return {
-      ...sealed,
-      purpose,
-      keyId: keyIdOf(publicPem),
-      publicPem,
-      made: new Date().toISOString(),
-    };
-  }
-  throw new ManagedKeyError('config', 503, 'Could not generate distinct Ed25519 key');
-}
-
-export async function listManagedKeyAuditSafe(store: Store, limit = 20): Promise<ManagedKeyAuditEntry[]> {
+export async function listManagedKeyAuditSafe(store: Store, limit = 30): Promise<ManagedKeyAuditEntry[]> {
   try {
     const raw = await store.get(MANAGED_KEY_AUDIT_KEY, { type: 'json' });
     if (!Array.isArray(raw)) return [];
+    const allowedTargets = new Set(['hvr', 'admin-auth', 'hub-link', 'keys-secrets', 'release-publish']);
+    const allowedActions = new Set(['auto-create', 'rotate', 'view-secrets', 'retire-hmac', 'create']);
     const out: ManagedKeyAuditEntry[] = [];
     for (const item of raw) {
       if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
@@ -536,18 +520,19 @@ export async function listManagedKeyAuditSafe(store: Store, limit = 20): Promise
       if (
         typeof r.timestamp !== 'string' ||
         typeof r.deviceId !== 'string' ||
-        !isManagedPurpose(r.purpose) ||
-        (r.action !== 'create' && r.action !== 'rotate')
+        typeof r.purpose !== 'string' ||
+        typeof r.action !== 'string' ||
+        !allowedTargets.has(r.purpose) ||
+        !allowedActions.has(r.action)
       ) {
         continue;
       }
       out.push({
         timestamp: r.timestamp,
         deviceId: r.deviceId,
-        purpose: r.purpose,
-        action: r.action,
+        purpose: r.purpose as KeyAuditTarget,
+        action: r.action as KeyAuditAction,
         ...(typeof r.keyId === 'string' ? { keyId: r.keyId } : {}),
-        ...(typeof r.fingerprint === 'string' ? { fingerprint: r.fingerprint } : {}),
       });
       if (out.length >= limit) break;
     }
@@ -557,7 +542,7 @@ export async function listManagedKeyAuditSafe(store: Store, limit = 20): Promise
   }
 }
 
-async function appendManagedKeyAudit(store: Store, entry: ManagedKeyAuditEntry): Promise<ManagedKeyAuditEntry[]> {
+export async function appendManagedKeyAudit(store: Store, entry: ManagedKeyAuditEntry): Promise<ManagedKeyAuditEntry[]> {
   return mutate<ManagedKeyAuditEntry[], ManagedKeyAuditEntry[]>(
     store,
     MANAGED_KEY_AUDIT_KEY,
@@ -600,10 +585,13 @@ async function archiveRetiredHvrPublicKey(
   );
 }
 
-export async function createOrRotateEd25519Key(
+/**
+ * Rotates a managed Hub Ed25519 key in Blobs (if none exists yet, auto-generates cleanly first then rotates or creates once).
+ * Rotating `'hvr'` archives the outgoing Blob public key in `keys/hvr-history` so older HVR releases keep verifying.
+ */
+export async function rotateManagedEd25519Key(
   store: Store,
   purpose: ManagedEd25519Purpose,
-  action: 'create' | 'rotate',
   deviceId: string,
   env: NodeJS.ProcessEnv = process.env,
   now = new Date(),
@@ -612,14 +600,6 @@ export async function createOrRotateEd25519Key(
   purposeWrapKey(purpose, env).fill(0);
 
   const blobKey = MANAGED_BLOB_PATHS[purpose];
-  const existing = await readStoredEd25519Record(store, purpose);
-  if (action === 'create' && existing) {
-    throw new ManagedKeyError('exists', 409, `Key already exists for ${purpose}`);
-  }
-  if (action === 'rotate' && !existing) {
-    throw new ManagedKeyError('not-created', 409, `No key created yet for ${purpose}`);
-  }
-
   const forbidden = await forbiddenSpkiForPurpose(store, purpose, env);
   if (purpose === 'hvr') {
     for (const retired of await resolveRetiredHvrPublicKeys(store, forbidden)) {
@@ -628,15 +608,13 @@ export async function createOrRotateEd25519Key(
     }
   }
 
-  let outcome: { stored: StoredManagedEd25519Key; retired?: StoredManagedEd25519Key | null } | { err: 'exists' | 'not-created' };
+  let outcome: { stored: StoredManagedEd25519Key; retired?: StoredManagedEd25519Key | null };
   try {
-    outcome = await mutate<StoredManagedEd25519Key | null, { stored: StoredManagedEd25519Key; retired?: StoredManagedEd25519Key | null } | { err: 'exists' | 'not-created' }>(
+    outcome = await mutate<StoredManagedEd25519Key | null, { stored: StoredManagedEd25519Key; retired?: StoredManagedEd25519Key | null }>(
       store,
       blobKey,
       async (current) => {
         const cur = current && typeof current === 'object' && 'publicPem' in current ? (current as StoredManagedEd25519Key) : null;
-        if (action === 'create' && cur) return { keep: { err: 'exists' } };
-        if (action === 'rotate' && !cur) return { keep: { err: 'not-created' } };
         const prevSpki = cur?.publicPem ? publicSpkiHex(cur.publicPem, false) : null;
         const next = generateFreshDistinctEd25519Key(purpose, forbidden, prevSpki, env);
         next.made = now.toISOString();
@@ -648,13 +626,8 @@ export async function createOrRotateEd25519Key(
     throw err;
   }
 
-  if ('err' in outcome) {
-    if (outcome.err === 'exists') throw new ManagedKeyError('exists', 409, `Key already exists for ${purpose}`);
-    throw new ManagedKeyError('not-created', 409, `No key created yet for ${purpose}`);
-  }
-
   const { stored, retired } = outcome;
-  if (purpose === 'hvr' && action === 'rotate' && retired) {
+  if (purpose === 'hvr' && retired) {
     await archiveRetiredHvrPublicKey(store, retired, now.toISOString());
   }
 
@@ -662,110 +635,30 @@ export async function createOrRotateEd25519Key(
     timestamp: stored.made,
     deviceId: deviceId || 'unknown',
     purpose,
-    action,
+    action: retired ? 'rotate' : 'auto-create',
     keyId: stored.keyId,
   };
   const audit = await appendManagedKeyAudit(store, entry);
-  const all = await listManagedKeysStatus(store, env);
+  const all = await listManagedKeysStatus(store, env, now);
   return { key: all[purpose], entry, audit };
-}
-
-export async function createOrRotateHvrPublishKey(
-  store: Store,
-  action: 'create' | 'rotate',
-  deviceId: string,
-  env: NodeJS.ProcessEnv = process.env,
-  now = new Date(),
-): Promise<{
-  status: HvrPublishKeyStatus;
-  secret: string;
-  fingerprint: string;
-  made: string;
-  entry: ManagedKeyAuditEntry;
-  audit: ManagedKeyAuditEntry[];
-}> {
-  purposeWrapKey('hvr-publish', env).fill(0);
-
-  let generatedSecret = '';
-  let generatedFingerprint = '';
-  for (let i = 0; i < 5; i++) {
-    const candidate = randomBytes(32).toString('hex');
-    if (!isPublishSecretForbidden(candidate, env)) {
-      generatedSecret = candidate;
-      generatedFingerprint = secretFingerprint(candidate);
-      break;
-    }
-  }
-  if (!generatedSecret) {
-    throw new ManagedKeyError('config', 503, 'Could not generate HVR publish key');
-  }
-
-  const made = now.toISOString();
-  const sealed = wrapPurposeSecret('hvr-publish', generatedSecret, env);
-  const record: StoredHvrPublishKey = {
-    ...sealed,
-    purpose: 'hvr-publish',
-    fingerprint: generatedFingerprint,
-    made,
-  };
-
-  let outcome: StoredHvrPublishKey | { err: 'exists' | 'not-created' };
-  try {
-    outcome = await mutate<StoredHvrPublishKey | null, StoredHvrPublishKey | { err: 'exists' | 'not-created' }>(
-      store,
-      MANAGED_BLOB_PATHS['hvr-publish'],
-      async (current) => {
-        const cur = current && typeof current === 'object' && 'data' in current ? (current as StoredHvrPublishKey) : null;
-        if (action === 'create' && cur) return { keep: { err: 'exists' } };
-        if (action === 'rotate' && !cur) return { keep: { err: 'not-created' } };
-        return { next: record, result: record };
-      },
-    );
-  } catch (err) {
-    if (err instanceof TransientError) throw new ManagedKeyError('config', 503, 'Key record changed concurrently');
-    throw err;
-  }
-
-  if ('err' in outcome) {
-    if (outcome.err === 'exists') throw new ManagedKeyError('exists', 409, 'HVR_PUBLISH_KEY already exists');
-    throw new ManagedKeyError('not-created', 409, 'HVR_PUBLISH_KEY has not been created yet');
-  }
-
-  const entry: ManagedKeyAuditEntry = {
-    timestamp: made,
-    deviceId: deviceId || 'unknown',
-    purpose: 'hvr-publish',
-    action,
-    fingerprint: generatedFingerprint,
-  };
-  const audit = await appendManagedKeyAudit(store, entry);
-  const all = await listManagedKeysStatus(store, env);
-  return {
-    status: all['hvr-publish'],
-    secret: generatedSecret,
-    fingerprint: generatedFingerprint,
-    made,
-    entry,
-    audit,
-  };
 }
 
 export async function listManagedKeysStatus(
   store: Store,
   env: NodeJS.ProcessEnv = process.env,
+  now = new Date(),
 ): Promise<ManagedKeysStatusMap> {
-  const [hvrActive, adminActive, hubLinkActive, hvrBlob, adminBlob, hubLinkBlob, hvrPubActive, hvrPubBlob, hvrHistRaw] =
-    await Promise.all([
-      resolveHvrKey(store, env),
-      resolveAdminAuthKey(store, env),
-      resolveHubLinkKey(store, env),
-      readStoredEd25519Record(store, 'hvr'),
-      readStoredEd25519Record(store, 'admin-auth'),
-      readStoredEd25519Record(store, 'hub-link'),
-      resolveHvrPublishKey(store, env),
-      readStoredHvrPublishRecord(store),
-      store.get(HVR_HISTORY_KEY, { type: 'json' }).catch(() => null),
-    ]);
+  const [hvrActive, adminActive, hubLinkActive] = await Promise.all([
+    resolveHvrKey(store, env, now),
+    resolveAdminAuthKey(store, env, now),
+    resolveHubLinkKey(store, env, now),
+  ]);
+  const [hvrBlob, adminBlob, hubLinkBlob, hvrHistRaw] = await Promise.all([
+    readStoredEd25519Record(store, 'hvr'),
+    readStoredEd25519Record(store, 'admin-auth'),
+    readStoredEd25519Record(store, 'hub-link'),
+    store.get(HVR_HISTORY_KEY, { type: 'json' }).catch(() => null),
+  ]);
 
   const edStatus = (
     purpose: ManagedEd25519Purpose,
@@ -792,23 +685,9 @@ export async function listManagedKeysStatus(
   };
 
   const retiredCount = normalizeRetiredHvrEntries(hvrHistRaw).length;
-  const pubEnvSet = Boolean((env.HVR_PUBLISH_KEY || '').trim());
-
   return {
     'hvr': edStatus('hvr', hvrActive, hvrBlob, { retiredCount }),
     'admin-auth': edStatus('admin-auth', adminActive, adminBlob),
     'hub-link': edStatus('hub-link', hubLinkActive, hubLinkBlob),
-    'hvr-publish': {
-      purpose: 'hvr-publish',
-      configured: hvrPubActive !== null,
-      source: hvrPubActive?.source ?? null,
-      fingerprint: hvrPubActive?.fingerprint ?? null,
-      made: hvrPubActive?.made ?? null,
-      envVar: 'HVR_PUBLISH_KEY',
-      envOverridden: pubEnvSet,
-      blobConfigured: hvrPubBlob !== null,
-      blobFingerprint: hvrPubBlob?.fingerprint ?? null,
-      blobMade: hvrPubBlob?.made ?? null,
-    },
   };
 }

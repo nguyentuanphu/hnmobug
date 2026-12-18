@@ -1,7 +1,7 @@
 // Host-link receipts (signed by the Console/env admin-auth Ed25519 key for purpose "admin") and owner-only
 // Console host account inspection, disabling (revoking link receipts -> 1 season on next check), and deletion.
 // Strict privacy: decrypted host emails are NEVER logged and are only returned over owner-only Console APIs.
-import { createHash } from 'node:crypto';
+import { createHash, createPublicKey, verify as edVerify } from 'node:crypto';
 import {
   maskEmail,
   openAccountText,
@@ -11,6 +11,7 @@ import {
   type AuthMethod,
 } from './accounts.mts';
 import { listJson, type HostRecord, type SetupRecord, type Store } from './hub.mts';
+import { resolveHubLinkKey } from './hub-keys.mts';
 import { signPayload, type Ed25519SigningKey } from './keys.mts';
 import { mutate } from './ledger.mts';
 
@@ -153,16 +154,36 @@ export async function recordMachineAccountLink(
     keyId?: string;
   },
   now = new Date(),
-): Promise<{ allowed: boolean; record?: HostLinkRecord }> {
+): Promise<{ allowed: boolean; reason?: 'account-disabled' | 'machine-owned'; record?: HostLinkRecord }> {
   const at = now.toISOString();
   const folderClean = input.folder?.trim() || null;
 
-  const linkOutcome = await mutate<HostLinkRecord | null, { allowed: boolean; record?: HostLinkRecord }>(
+  // Reject ownership hijack if an existing host/setup record already belongs to another Hub account.
+  const [curHost, curSetup] = await Promise.all([
+    store.get(`hosts/${input.machine}`, { type: 'json' }) as Promise<HostRecord | null>,
+    store.get(`setups/${input.machine}`, { type: 'json' }) as Promise<SetupRecord | null>,
+  ]);
+  if (
+    (curHost?.accountId && curHost.accountId !== input.accountId) ||
+    (curSetup?.accountId && curSetup.accountId !== input.accountId)
+  ) {
+    return { allowed: false, reason: 'machine-owned' };
+  }
+
+  const linkOutcome = await mutate<HostLinkRecord | null, { allowed: boolean; reason?: 'account-disabled' | 'machine-owned'; record?: HostLinkRecord }>(
     store,
     `${HOST_LINK_PREFIX}${input.machine}`,
     async (current) => {
-      if (current?.disabled && current.accountId && current.accountId === input.accountId && input.accountId.startsWith('google:')) {
-        return { keep: { allowed: false } };
+      if (current?.disabled || current?.deleted) {
+        return {
+          keep: {
+            allowed: false,
+            reason: current.accountId && current.accountId !== input.accountId ? 'machine-owned' : 'account-disabled',
+          },
+        };
+      }
+      if (current?.accountId && current.accountId !== input.accountId) {
+        return { keep: { allowed: false, reason: 'machine-owned' } };
       }
       const nextRev = (current?.rev ?? 0) + 1;
       const folderSet = new Set<string>(Array.isArray(current?.folders) ? current.folders : []);
@@ -187,7 +208,7 @@ export async function recordMachineAccountLink(
   );
 
   if (!linkOutcome.allowed || !linkOutcome.record) {
-    return { allowed: false };
+    return { allowed: false, reason: linkOutcome.reason };
   }
 
   if (folderClean) {
@@ -209,13 +230,13 @@ export async function recordMachineAccountLink(
     },
   );
 
-  // Stamp accountId directly on hosts/<machine> and setups/<machine> if they already exist.
+  // Stamp accountId onto hosts/<machine> and setups/<machine> ONLY when unowned (never overwrite another owner).
   await mutate<HostRecord | null, void>(store, `hosts/${input.machine}`, async (cur) => {
-    if (!cur || cur.accountId === input.accountId) return { keep: undefined };
+    if (!cur || cur.accountId) return { keep: undefined };
     return { next: { ...cur, accountId: input.accountId }, result: undefined };
   });
   await mutate<SetupRecord | null, void>(store, `setups/${input.machine}`, async (cur) => {
-    if (!cur || cur.accountId === input.accountId) return { keep: undefined };
+    if (!cur || cur.accountId) return { keep: undefined };
     return { next: { ...cur, accountId: input.accountId }, result: undefined };
   });
 
@@ -224,11 +245,12 @@ export async function recordMachineAccountLink(
 
 /**
  * Records/refreshes the host link after Model A Google admin relay (`purpose: 'admin'`) and returns a signed
- * receipt verified against `/api/admin-auth/public-key`. Refuses if the matched host account is disabled.
+ * `hostLink` receipt verified against the dedicated `hub-link` key (`/api/hub-link/key`).
+ * Refuses disabled accounts and prevents hijacking a machine bound to another account.
  */
 export async function issueAdminHostLinkOnExchange(
   store: Store,
-  signingKey: Ed25519SigningKey,
+  hubLinkSigningKey: Ed25519SigningKey,
   input: {
     origin: string;
     email: string;
@@ -241,7 +263,7 @@ export async function issueAdminHostLinkOnExchange(
   },
   now = new Date(),
   env: NodeJS.ProcessEnv = process.env,
-): Promise<{ ok: true; accountId: string; hostLink: HostLinkReceiptEnvelope } | { ok: false; reason: 'account-disabled' }> {
+): Promise<{ ok: true; accountId: string; hostLink: HostLinkReceiptEnvelope } | { ok: false; reason: 'account-disabled' | 'machine-owned' }> {
   const at = now.toISOString();
   let account: AccountRecord | null = null;
   if (canStoreHostAccounts(env)) {
@@ -274,13 +296,13 @@ export async function issueAdminHostLinkOnExchange(
       accountId: effectiveAccountId,
       method: 'google',
       purpose: 'admin',
-      keyId: signingKey.keyId,
+      keyId: hubLinkSigningKey.keyId,
     },
     now,
   );
 
   if (!linkOutcome.allowed || !linkOutcome.record) {
-    return { ok: false, reason: 'account-disabled' };
+    return { ok: false, reason: linkOutcome.reason ?? 'account-disabled' };
   }
 
   const claims: HostLinkClaims = {
@@ -302,8 +324,36 @@ export async function issueAdminHostLinkOnExchange(
   return {
     ok: true,
     accountId: effectiveAccountId,
-    hostLink: signAdminHostLinkReceipt(signingKey, claims),
+    hostLink: signAdminHostLinkReceipt(hubLinkSigningKey, claims),
   };
+}
+
+/** Verifies a signed `HostLinkReceiptEnvelope` against the dedicated `hub-link` public key for `machine`. */
+export async function verifyHostLinkReceiptProof(
+  store: Store,
+  machine: string,
+  receiptRaw: unknown,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ valid: true; claims: { rev: number } } | { valid: false }> {
+  if (!receiptRaw || typeof receiptRaw !== 'object' || Array.isArray(receiptRaw)) return { valid: false };
+  const r = receiptRaw as Record<string, unknown>;
+  if (typeof r.payload !== 'string' || typeof r.signature !== 'string' || !r.payload || !r.signature) {
+    return { valid: false };
+  }
+  const key = await resolveHubLinkKey(store, env);
+  if (!key) return { valid: false };
+  try {
+    const payloadBytes = Buffer.from(r.payload, 'base64');
+    const sigBytes = Buffer.from(r.signature, 'base64');
+    const msg = Buffer.concat([Buffer.from(HOST_LINK_DOMAIN, 'utf8'), payloadBytes]);
+    if (!edVerify(null, msg, createPublicKey(key.publicPem), sigBytes)) return { valid: false };
+    const claims = JSON.parse(payloadBytes.toString('utf8')) as Record<string, unknown>;
+    if (claims.v !== 1 || claims.iss !== 'hnmo-hub' || claims.machine !== machine) return { valid: false };
+    const rev = typeof claims.rev === 'number' && Number.isInteger(claims.rev) ? claims.rev : 0;
+    return { valid: true, claims: { rev } };
+  } catch {
+    return { valid: false };
+  }
 }
 
 /** Checks live host-link status for a machine (fails open when no record exists unless disabled/revoked). */
@@ -463,7 +513,7 @@ export async function buildConsoleHostsEnrichment(
   const resolvedAccountIdForMachine = new Map<string, string | null>();
   for (const [m, entry] of allMachines) {
     const link = linkByMachine.get(m);
-    const aid = entry.host?.accountId ?? entry.setup?.accountId ?? (link && !link.deleted ? link.accountId : null) ?? null;
+    const aid = link ? (link.deleted ? null : link.accountId) : (entry.host?.accountId ?? entry.setup?.accountId ?? null);
     resolvedAccountIdForMachine.set(m, aid);
     if (aid && accountMap.has(aid)) {
       const serverName = entry.host?.latest?.game?.name || entry.setup?.game?.name || '';
@@ -561,7 +611,7 @@ export async function buildConsoleHostsEnrichment(
   return { summary, byMachine, decryptedEmailsViewed };
 }
 
-async function revokeLinksForAccount(store: Store, accountId: string, nowIso: string, markDeleted: boolean): Promise<number> {
+export async function revokeLinksForAccount(store: Store, accountId: string, nowIso: string, markDeleted: boolean): Promise<number> {
   const [hostLinks, ptrList] = await Promise.all([
     listJson<HostLinkRecord>(store, HOST_LINK_PREFIX),
     (store.get(`${ACCOUNT_HOST_LINKS_PREFIX}${accountId}`, { type: 'json' }) as Promise<{ machines?: string[] } | null>).catch(() => null),
@@ -577,9 +627,9 @@ async function revokeLinksForAccount(store: Store, accountId: string, nowIso: st
       return {
         next: {
           ...cur,
+          ...(markDeleted ? { accountId: null, deleted: true } : {}),
           active: false,
           disabled: !markDeleted,
-          ...(markDeleted ? { deleted: true } : {}),
           rev: (cur.rev ?? 0) + 1,
           revokedAt: nowIso,
           updatedAt: nowIso,
@@ -587,7 +637,21 @@ async function revokeLinksForAccount(store: Store, accountId: string, nowIso: st
         result: true,
       };
     });
-    if (revoked) revokedCount++;
+    if (revoked) {
+      revokedCount++;
+      if (markDeleted) {
+        await mutate<HostRecord | null, void>(store, `hosts/${machine}`, async (cur) => {
+          if (!cur || cur.accountId !== accountId) return { keep: undefined };
+          const { accountId: _dropped, ...rest } = cur;
+          return { next: rest, result: undefined };
+        });
+        await mutate<SetupRecord | null, void>(store, `setups/${machine}`, async (cur) => {
+          if (!cur || cur.accountId !== accountId) return { keep: undefined };
+          const { accountId: _dropped, ...rest } = cur;
+          return { next: rest, result: undefined };
+        });
+      }
+    }
   }
   if (markDeleted) {
     await store.delete(`${ACCOUNT_HOST_LINKS_PREFIX}${accountId}`);
@@ -644,6 +708,7 @@ export async function deleteHostAccount(
     ...account,
     emailSealed: null,
     displayName: null,
+    signInHistory: [],
     deletedAt: at,
     disabledAt: account.disabledAt ?? at,
   };

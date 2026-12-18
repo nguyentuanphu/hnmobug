@@ -105,7 +105,7 @@ export default async (req: Request, context: { ip?: string }) => {
     ? (latest.uptimeHours >= prevLatestUptime ? latest.uptimeHours - prevLatestUptime : latest.uptimeHours)
     : latest.uptimeHours;
   const linkedRec = (await store.get(`${HOST_LINK_PREFIX}${machine}`, { type: 'json' })) as HostLinkRecord | null;
-  const linkedAccountId = linkedRec && !linkedRec.deleted ? linkedRec.accountId : (previous?.accountId ?? null);
+  const linkedAccountId = linkedRec ? (!linkedRec.deleted ? linkedRec.accountId : null) : (previous?.accountId ?? null);
   const record: HostRecord = {
     machine,
     firstSeen: previous?.firstSeen ?? now.toISOString(),

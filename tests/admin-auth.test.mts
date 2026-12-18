@@ -463,8 +463,8 @@ test('3. Security negative controls: bad PKCE, mismatched callbackUrl, cookie CS
 });
 
 test('4. "One key, one purpose": refuses package/licence keys when admin-auth key missing or reused, and verifies dedicated signing isolation', async (t) => {
-  // 4a: With HUB_PACKAGE_SIGNING_PRIVATE_KEY_PEM + keys/licence + keys/release set but HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM missing -> fail closed
-  const { store, setClaims } = setupEnv(t, { HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM: undefined });
+  // 4a: With HUB_PACKAGE_SIGNING_PRIVATE_KEY_PEM + keys/licence + keys/release set, and NO env key and NO LICENCE_KEY_SECRET (cannot auto-create), fail closed.
+  const { store, setClaims } = setupEnv(t, { HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM: undefined, LICENCE_KEY_SECRET: '' });
   const storedLic = makeEdPemPair();
   const storedRel = makeEdPemPair();
   await store.setJSON('keys/licence', { publicPem: storedLic.publicPem, iv: 'aQ==', tag: 'dA==', data: 'ZA==', made: new Date().toISOString() });
@@ -476,6 +476,9 @@ test('4. "One key, one purpose": refuses package/licence keys when admin-auth ke
   assert.equal((await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/callback?code=c&state=' + 's'.repeat(24)), CTX)).status, 503);
   assert.equal((await adminAuthFn(postJson('/api/admin-auth/exchange', { code: 'x'.repeat(24), code_verifier: 'v'.repeat(48), callbackUrl: startBody.callbackUrl }), CTX)).status, 503);
   assert.equal((await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/public-key'), CTX)).status, 404);
+
+  // Restore LICENCE_KEY_SECRET before testing env overrides & auto-gen fallback.
+  process.env.LICENCE_KEY_SECRET = BASE_ENV.LICENCE_KEY_SECRET;
 
   // 4a-ii: Reject malformed PEM, non-Ed25519 (RSA) key, public-only PEM, and key reuse of package/licence/release keys
   const rsaPair = generateKeyPairSync('rsa', { modulusLength: 2048 });

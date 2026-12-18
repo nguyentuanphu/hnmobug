@@ -218,6 +218,16 @@ export function accountCookie(value: string, maxAgeSeconds: number, origin?: str
   return `${ACCOUNT_COOKIE}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; ${isHttps ? 'Secure; ' : ''}SameSite=Lax`;
 }
 
+export function canonicalHubOrigin(env: NodeJS.ProcessEnv = process.env): string {
+  for (const candidate of [env.HUB_ORIGIN]) {
+    if (candidate && URL.canParse(candidate)) {
+      const parsed = new URL(candidate);
+      if (parsed.protocol === 'https:') return parsed.origin;
+    }
+  }
+  return 'https://hnmo.au';
+}
+
 export function hubSiteOrigin(req: Request, env: NodeJS.ProcessEnv = process.env): string {
   if (URL.canParse(req.url)) {
     const reqUrl = new URL(req.url);
@@ -227,11 +237,9 @@ export function hubSiteOrigin(req: Request, env: NodeJS.ProcessEnv = process.env
       return reqUrl.origin;
     }
   }
-  for (const candidate of [env.HUB_ORIGIN]) {
-    if (candidate && URL.canParse(candidate)) {
-      const parsed = new URL(candidate);
-      if (parsed.protocol === 'https:') return parsed.origin;
-    }
+  if (env.HUB_ORIGIN && URL.canParse(env.HUB_ORIGIN)) {
+    const parsed = new URL(env.HUB_ORIGIN);
+    if (parsed.protocol === 'https:') return parsed.origin;
   }
   if (URL.canParse(req.url)) return new URL(req.url).origin;
   return 'https://hnmo.au';
