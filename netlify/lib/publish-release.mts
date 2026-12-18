@@ -15,6 +15,7 @@ import {
   effectiveMacosTag,
   executePurgesWithPending,
   isLegacyPreMacosRecord,
+  mergeMacosHistory,
   readLatest,
   shouldPurgeDownloadPolicy,
   TAG,
@@ -50,7 +51,16 @@ export const publishSignature = (key: string, tag: string, timestamp: string, op
 
 const refused = (): Response => json({ error: 'refused' }, 403);
 
-type Verdict = 'changed' | 'macos-added' | 'same' | 'held' | 'superseded' | 'manifest-mismatch' | 'legacy-race';
+type Verdict =
+  | 'changed'
+  | 'macos-added'
+  | 'commit-backfilled'
+  | 'same'
+  | 'held'
+  | 'superseded'
+  | 'manifest-mismatch'
+  | 'legacy-race'
+  | 'needs-verify';
 
 /** What to do with a publish of `tag` given the current record: the same decision is made again after a lost race. */
 const decide = (tag: string, current: LatestRelease | null): Verdict => {
@@ -75,9 +85,9 @@ const acceptedDigests = (tag: string, record: LatestRelease | null | undefined) 
   if (!record || record.tag !== tag) return {};
   const macAccepted = effectiveMacosTag(record) === tag;
   return {
-    ...(record.manifestSha256 ? { manifestSha256: record.manifestSha256 } : {}),
-    ...(macAccepted && record.macosManifestSha256 ? { macosManifestSha256: record.macosManifestSha256 } : {}),
-    ...(macAccepted && record.macosCommitSha ? { commitSha: record.macosCommitSha } : {}),
+    ...(record.manifestSha256 ? { manifestSha256: record.manifestSha256.toLowerCase() } : {}),
+    ...(macAccepted && record.macosManifestSha256 ? { macosManifestSha256: record.macosManifestSha256.toLowerCase() } : {}),
+    ...(macAccepted && record.macosCommitSha ? { commitSha: record.macosCommitSha.toLowerCase() } : {}),
   };
 };
 
@@ -88,20 +98,59 @@ const matchesSameBuild = (
   reqCommitSha: string,
 ): boolean => {
   if (!record) return false;
-  if (reqMacosSha && (!record.macosManifestSha256 || record.macosManifestSha256 !== reqMacosSha)) {
+  if (reqMacosSha && (!record.macosManifestSha256 || record.macosManifestSha256.toLowerCase() !== reqMacosSha)) {
     return false;
   }
-  if (reqCommitSha && record.macosCommitSha && record.macosCommitSha !== reqCommitSha) {
+  if (reqCommitSha && record.macosCommitSha && record.macosCommitSha.toLowerCase() !== reqCommitSha) {
     return false;
   }
   return true;
+};
+
+/** True when a same-tag record already matches `reqMacosSha` but lacks a pinned `macosCommitSha`. */
+const needsCommitBackfill = (
+  record: LatestRelease | null | undefined,
+  reqMacosSha: string,
+  reqCommitSha: string,
+): record is LatestRelease =>
+  Boolean(
+    record
+    && reqMacosSha
+    && reqCommitSha
+    && record.macosManifestSha256
+    && record.macosManifestSha256.toLowerCase() === reqMacosSha
+    && !record.macosCommitSha,
+  );
+
+/** Builds the CAS update that pins `macosCommitSha` on a digest-matching legacy record without dropping existing fields. */
+const buildCommitBackfillNext = (tag: string, current: LatestRelease, reqCommitSha: string): NextLatest => {
+  const existingHistPub = current.macosHistory?.find((e) => e.tag === tag)?.published;
+  const normalizedMacSha = current.macosManifestSha256?.toLowerCase();
+  return {
+    tag: current.tag,
+    url: current.url,
+    notes: current.notes,
+    published: current.published,
+    ...(current.manifestSha256 ? { manifestSha256: current.manifestSha256.toLowerCase() } : {}),
+    macosTag: current.macosTag ?? tag,
+    ...(current.macosPublished ? { macosPublished: current.macosPublished } : {}),
+    ...(normalizedMacSha ? { macosManifestSha256: normalizedMacSha } : {}),
+    macosCommitSha: reqCommitSha,
+    macosHistory: mergeMacosHistory(current.macosHistory, {
+      tag,
+      published: current.published || existingHistPub || '',
+      ...(normalizedMacSha ? { manifestSha256: normalizedMacSha } : {}),
+      commitSha: reqCommitSha,
+    }),
+    ...(current.targetManifestSha256 ? { targetManifestSha256: current.targetManifestSha256 } : {}),
+  };
 };
 
 /** Computes the CAS transition for `publishRelease` from the live record and verified storage state. */
 function buildCasDecision(params: {
   tag: string;
   now: Date;
-  checked: VerifiedOk;
+  checked?: VerifiedOk;
   current: LatestRelease | null;
   priorLegacy: MacosHistoryEntry | null;
   allowLegacyRaceCheck: boolean;
@@ -111,11 +160,19 @@ function buildCasDecision(params: {
   const { tag, now, checked, current, priorLegacy, allowLegacyRaceCheck, reqMacosSha, reqCommitSha } = params;
   const verdict = decide(tag, current);
   if (verdict === 'same') {
-    return matchesSameBuild(current, reqMacosSha, reqCommitSha)
-      ? { result: 'same' }
-      : { result: 'manifest-mismatch' };
+    if (!matchesSameBuild(current, reqMacosSha, reqCommitSha)) {
+      return { result: 'manifest-mismatch' };
+    }
+    if (needsCommitBackfill(current, reqMacosSha, reqCommitSha)) {
+      return {
+        next: buildCommitBackfillNext(tag, current, reqCommitSha),
+        result: 'commit-backfilled',
+      };
+    }
+    return { result: 'same' };
   }
   if (verdict !== 'changed' && verdict !== 'macos-added') return { result: verdict };
+  if (!checked) return { result: 'needs-verify' };
   if (verdict === 'macos-added' && current?.manifestSha256 && checked.manifestSha256 !== current.manifestSha256) {
     return { result: 'manifest-mismatch' };
   }
@@ -172,6 +229,31 @@ const answer = (
     : verdict === 'manifest-mismatch'
       ? json({ error: 'not-uploaded', reason: mismatchReason }, 409)
       : json({ error: verdict }, 409);
+
+const respondFromCasOutcome = async (
+  store: Store,
+  tag: string,
+  outcome: Awaited<ReturnType<typeof updateLatest<Verdict>>>,
+): Promise<Response> => {
+  if (outcome.busy) return json({ error: 'busy' }, 503, { 'Retry-After': '5' });
+  if (outcome.result !== 'changed' && outcome.result !== 'macos-added' && outcome.result !== 'commit-backfilled') {
+    if (outcome.result === 'same') await executePurgesWithPending(store, []);
+    return answer(outcome.result as 'same' | 'held' | 'superseded' | 'manifest-mismatch', tag, outcome.previous);
+  }
+
+  const purgeTags: ('latest' | 'download-policy')[] = outcome.result === 'commit-backfilled' ? [] : ['latest'];
+  if (shouldPurgeDownloadPolicy(outcome.previous, outcome.committed)) {
+    purgeTags.push('download-policy');
+  }
+  const purged = await executePurgesWithPending(store, purgeTags);
+  return json({
+    ok: true,
+    tag,
+    changed: true,
+    ...acceptedDigests(tag, outcome.committed),
+    ...(purged ? {} : { warnings: ['cdn-purge-failed'] }),
+  });
+};
 
 export async function publishRelease(req: Request, context: { ip?: string }, store: Store, now = new Date(Date.now())): Promise<Response> {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
@@ -246,10 +328,27 @@ export async function publishRelease(req: Request, context: { ip?: string }, sto
       if (!matchesSameBuild(beforeRecord, reqMacosSha, reqCommitSha)) {
         return answer('manifest-mismatch', tag);
       }
-      await executePurgesWithPending(store, []);
-      return answer('same', tag, beforeRecord);
+      if (!needsCommitBackfill(beforeRecord, reqMacosSha, reqCommitSha)) {
+        await executePurgesWithPending(store, []);
+        return answer('same', tag, beforeRecord);
+      }
+      const backfillOutcome = await updateLatest<Verdict>(store, (current) =>
+        buildCasDecision({
+          tag,
+          now,
+          current,
+          priorLegacy: null,
+          allowLegacyRaceCheck: false,
+          reqMacosSha,
+          reqCommitSha,
+        }),
+      );
+      if (backfillOutcome.busy || backfillOutcome.result !== 'needs-verify') {
+        return respondFromCasOutcome(store, tag, backfillOutcome);
+      }
+    } else {
+      return answer(before as 'held' | 'superseded', tag);
     }
-    return answer(before as 'held' | 'superseded', tag);
   }
 
   const checked = await verifyRelease(tag, store);
@@ -298,22 +397,5 @@ export async function publishRelease(req: Request, context: { ip?: string }, sto
     );
   }
 
-  if (outcome.busy) return json({ error: 'busy' }, 503, { 'Retry-After': '5' });
-  if (outcome.result !== 'changed' && outcome.result !== 'macos-added') {
-    if (outcome.result === 'same') await executePurgesWithPending(store, []);
-    return answer(outcome.result as 'same' | 'held' | 'superseded' | 'manifest-mismatch', tag, outcome.previous);
-  }
-
-  const purgeTags: ('latest' | 'download-policy')[] = ['latest'];
-  if (shouldPurgeDownloadPolicy(outcome.previous, outcome.committed)) {
-    purgeTags.push('download-policy');
-  }
-  const purged = await executePurgesWithPending(store, purgeTags);
-  return json({
-    ok: true,
-    tag,
-    changed: true,
-    ...acceptedDigests(tag, outcome.committed),
-    ...(purged ? {} : { warnings: ['cdn-purge-failed'] }),
-  });
+  return respondFromCasOutcome(store, tag, outcome);
 }

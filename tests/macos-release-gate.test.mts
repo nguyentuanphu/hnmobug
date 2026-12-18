@@ -13,6 +13,7 @@ import updateCheckFn from '../netlify/functions/update-check.mts';
 import { handleUpdateFile } from '../netlify/functions/update-file.mts';
 import {
   BASE,
+  KEY,
   NOW,
   latest,
   makeTestReleaseKey,
@@ -847,4 +848,273 @@ test('F5: <= 1.0.7 falls back to manifest.json ONLY when manifest-macos.json is 
   // 7. > 1.0.7 NEVER falls back to portable manifest.json even when manifest-macos.json is absent.
   s.stageSignedPerOs('1.0.8', relKey, { includeMacos: false });
   assert.equal(await resolveManifest(s.store, '1.0.8', null, 'macos'), null);
+});
+
+// ---------------------------------------------------------------------------
+// F6: Legacy record commitSha backfill on digest-matching publish
+// ---------------------------------------------------------------------------
+
+test('F6: legacy record with matching macosManifestSha256 and missing/empty macosCommitSha backfills once via CAS and rejects divergent commits', async (t) => {
+  const portable8 = createHash('sha256').update(JSON.stringify(manifestOf('1.0.8'))).digest('hex');
+  const mac8 = createHash('sha256').update(JSON.stringify({ version: '1.0.8', files: manifestOf('1.0.8').files })).digest('hex');
+  const commitA = '0123456789abcdef0123456789abcdef01234567';
+  const commitB = 'fedcba9876543210fedcba9876543210fedcba98';
+  const targetShas = { 'win-x64': sha(10), 'linux-x64': sha(11), 'linux-arm64': sha(12) };
+
+  // 1. Legacy 1.0.8 records with missing, empty-string, or null macosCommitSha.
+  for (const [idx, rawCommit] of [undefined, '', null].entries()) {
+    const s = setup(t);
+    await s.store.setJSON('config/latest', {
+      tag: '1.0.8',
+      url: 'https://hnmo.au/dl/1.0.8',
+      notes: 'Legacy release notes',
+      published: '2026-12-17T00:00:00Z',
+      highWaterTag: '1.0.8',
+      revision: 4,
+      manifestSha256: portable8,
+      macosTag: '1.0.8',
+      macosManifestSha256: mac8,
+      ...(rawCommit !== undefined ? { macosCommitSha: rawCommit } : {}),
+      macosHistory: [
+        { tag: '1.0.7', published: '2026-12-16T00:00:00Z', manifestSha256: sha(90), commitSha: '9'.repeat(40) },
+        { tag: '1.0.8', published: '2026-12-17T00:00:00Z', manifestSha256: mac8 },
+      ],
+      targetManifestSha256: targetShas,
+    });
+
+    // Omitting commitSha keeps existing behavior (200 changed: false, no commitSha pinned).
+    const noCommitRes = await send(signed('1.0.8', NOW + idx * 10, KEY, { macosManifestSha256: mac8 }));
+    assert.equal(noCommitRes.status, 200);
+    assert.deepEqual(await noCommitRes.json(), {
+      ok: true,
+      tag: '1.0.8',
+      changed: false,
+      manifestSha256: portable8,
+      macosManifestSha256: mac8,
+    });
+    assert.equal((await latest(s))!.revision, 4);
+
+    // First publish with valid commitSha (uppercase) backfills lowercase macosCommitSha in store & macosHistory and echoes it.
+    const first = await send(signed('1.0.8', NOW + idx * 10 + 1, KEY, {
+      macosManifestSha256: mac8.toUpperCase(),
+      commitSha: commitA.toUpperCase(),
+    }));
+    assert.equal(first.status, 200);
+    assert.deepEqual(await first.json(), {
+      ok: true,
+      tag: '1.0.8',
+      changed: true,
+      manifestSha256: portable8,
+      macosManifestSha256: mac8,
+      commitSha: commitA,
+    });
+    const stored = (await latest(s))!;
+    assert.equal(stored.macosCommitSha, commitA);
+    assert.equal(stored.revision, 5);
+    assert.equal(stored.url, 'https://hnmo.au/dl/1.0.8');
+    assert.equal(stored.notes, 'Legacy release notes');
+    assert.equal(stored.published, '2026-12-17T00:00:00Z');
+    assert.deepEqual(stored.targetManifestSha256, targetShas);
+    assert.deepEqual(stored.macosHistory, [
+      { tag: '1.0.7', published: '2026-12-16T00:00:00Z', manifestSha256: sha(90), commitSha: '9'.repeat(40) },
+      { tag: '1.0.8', published: '2026-12-17T00:00:00Z', manifestSha256: mac8, commitSha: commitA },
+    ]);
+    assert.deepEqual(s.calls, []);
+    assert.deepEqual(s.purged, []);
+
+    // Different commitSha with the same macosManifestSha256 fails closed with 409 not-uploaded.
+    const mismatch = await send(signed('1.0.8', NOW + idx * 10 + 2, KEY, {
+      macosManifestSha256: mac8,
+      commitSha: commitB,
+    }));
+    assert.equal(mismatch.status, 409);
+    assert.deepEqual(await mismatch.json(), { error: 'not-uploaded', reason: 'manifest-mismatch' });
+    assert.equal((await latest(s))!.macosCommitSha, commitA);
+    assert.equal((await latest(s))!.revision, 5);
+
+    // Same commitSha retry succeeds idempotently (changed: false) and echoes commitSha.
+    const retrySame = await send(signed('1.0.8', NOW + idx * 10 + 3, KEY, {
+      macosManifestSha256: mac8,
+      commitSha: commitA.toUpperCase(),
+    }));
+    assert.equal(retrySame.status, 200);
+    assert.deepEqual(await retrySame.json(), {
+      ok: true,
+      tag: '1.0.8',
+      changed: false,
+      manifestSha256: portable8,
+      macosManifestSha256: mac8,
+      commitSha: commitA,
+    });
+    assert.equal((await latest(s))!.revision, 5);
+  }
+
+  // 2. Legacy <= 1.0.7 record (missing macosTag, has macosManifestSha256, no macosCommitSha) backfills cleanly and survives console save + deferred 1.0.8.
+  {
+    const s = setup(t);
+    const relKey = await s.seedReleaseKey();
+    const consolePost = await ownerPost(s);
+    const man7 = createHash('sha256').update(JSON.stringify(manifestOf('1.0.7'))).digest('hex');
+    const mac7 = createHash('sha256').update(JSON.stringify({ version: '1.0.7', files: manifestOf('1.0.7').files })).digest('hex');
+    await s.store.setJSON('config/latest', {
+      tag: '1.0.7',
+      url: 'https://hnmo.au/dl/1.0.7',
+      notes: 'Legacy 1.0.7',
+      published: '2026-12-16T00:00:00Z',
+      highWaterTag: '1.0.7',
+      revision: 1,
+      manifestSha256: man7,
+      macosManifestSha256: mac7,
+    });
+
+    const p7 = await send(signed('1.0.7', NOW, KEY, { macosManifestSha256: mac7, commitSha: commitA.toUpperCase() }));
+    assert.equal(p7.status, 200);
+    assert.deepEqual(await p7.json(), {
+      ok: true,
+      tag: '1.0.7',
+      changed: true,
+      manifestSha256: man7,
+      macosManifestSha256: mac7,
+      commitSha: commitA,
+    });
+    const st7 = (await latest(s))!;
+    assert.equal(st7.macosTag, '1.0.7');
+    assert.equal(st7.macosCommitSha, commitA);
+    assert.equal(st7.revision, 2);
+    assert.deepEqual(s.calls, []);
+
+    assert.equal((await send(signed('1.0.7', NOW + 1, KEY, { macosManifestSha256: mac7, commitSha: commitB }))).status, 409);
+    const p7Retry = await send(signed('1.0.7', NOW + 2, KEY, { macosManifestSha256: mac7, commitSha: commitA }));
+    assert.equal(p7Retry.status, 200);
+    assert.deepEqual(await p7Retry.json(), {
+      ok: true,
+      tag: '1.0.7',
+      changed: false,
+      manifestSha256: man7,
+      macosManifestSha256: mac7,
+      commitSha: commitA,
+    });
+
+    // Console edit on 1.0.7 with matching staged manifest-macos.json preserves backfilled macosCommitSha.
+    s.stageSignedPerOs('1.0.7', relKey, { includeMacos: true });
+    assert.equal((await consolePost('latest', { tag: '1.0.7', url: 'https://hnmo.au/dl/1.0.7', notes: 'Edited' })).status, 200);
+    assert.equal((await latest(s))!.macosCommitSha, commitA);
+  }
+
+  // 3. Frozen (held) legacy record refuses backfill (409 held).
+  {
+    const s = setup(t);
+    await s.store.setJSON('config/latest', {
+      tag: '1.0.8',
+      url: '',
+      notes: 'held',
+      published: '2026-12-17T00:00:00Z',
+      highWaterTag: '1.0.9',
+      frozen: true,
+      revision: 3,
+      manifestSha256: portable8,
+      macosTag: '1.0.8',
+      macosManifestSha256: mac8,
+    });
+    const heldRes = await send(signed('1.0.8', NOW, KEY, { macosManifestSha256: mac8, commitSha: commitA }));
+    assert.equal(heldRes.status, 409);
+    assert.deepEqual(await heldRes.json(), { error: 'held' });
+    assert.equal((await latest(s))!.macosCommitSha, undefined);
+  }
+
+  // 4. CAS conflict during backfill: racing same-commit succeeds idempotently, racing different-commit fails 409.
+  for (const [racerCommit, expectStatus, expectChanged] of [
+    [commitA, 200, false],
+    [commitB, 409, undefined],
+  ] as const) {
+    const s = setup(t);
+    await s.store.setJSON('config/latest', {
+      tag: '1.0.8',
+      url: '',
+      notes: '',
+      published: '2026-12-17T00:00:00Z',
+      highWaterTag: '1.0.8',
+      revision: 2,
+      manifestSha256: portable8,
+      macosTag: '1.0.8',
+      macosManifestSha256: mac8,
+    });
+    let hits = 0;
+    const origGetWithMeta = s.store.getWithMetadata.bind(s.store);
+    s.store.getWithMetadata = (async (...args: Parameters<typeof origGetWithMeta>) => {
+      const read = await origGetWithMeta(...args);
+      if (args[0] === 'config/latest' && hits++ === 0) {
+        await s.store.setJSON('config/latest', {
+          tag: '1.0.8',
+          url: '',
+          notes: '',
+          published: '2026-12-17T00:00:00Z',
+          highWaterTag: '1.0.8',
+          revision: 3,
+          manifestSha256: portable8,
+          macosTag: '1.0.8',
+          macosManifestSha256: mac8,
+          macosCommitSha: racerCommit,
+        });
+      }
+      return read;
+    }) as typeof origGetWithMeta;
+
+    const raceRes = await send(signed('1.0.8', NOW, KEY, { macosManifestSha256: mac8, commitSha: commitA }));
+    assert.equal(raceRes.status, expectStatus);
+    assert.equal(hits, 2);
+    const body = (await raceRes.json()) as Record<string, unknown>;
+    if (expectStatus === 200) {
+      assert.deepEqual(body, {
+        ok: true,
+        tag: '1.0.8',
+        changed: expectChanged,
+        manifestSha256: portable8,
+        macosManifestSha256: mac8,
+        commitSha: commitA,
+      });
+    } else {
+      assert.deepEqual(body, { error: 'not-uploaded', reason: 'manifest-mismatch' });
+    }
+    assert.equal((await latest(s))!.macosCommitSha, racerCommit);
+  }
+
+  // 5. Deferred promotion race: while R2 is verifying, a legacy publish commits 1.0.8 without macosCommitSha -> buildCasDecision backfills commitSha.
+  {
+    const s = setup(t);
+    const relKey = await s.seedReleaseKey();
+    s.stageSignedPerOs('1.0.8', relKey, { includeMacos: false });
+    assert.equal((await send(signed('1.0.8', NOW))).status, 200);
+    s.stageSignedPerOs('1.0.8', relKey, { includeMacos: true });
+    const actualMac8 = createHash('sha256').update(s.objects.get(`${BASE}/releases/1.0.8/manifest-macos.json`)!.body!).digest('hex');
+
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => { open = resolve; });
+    let waiting!: () => void;
+    const reached = new Promise<void>((resolve) => { waiting = resolve; });
+    s.hold = (url) => (url === `${BASE}/releases/1.0.8/manifest-macos.json` ? (waiting(), gate) : undefined);
+
+    const reqWithCommit = send(signed('1.0.8', NOW + 1, KEY, { macosManifestSha256: actualMac8, commitSha: commitA }));
+    await reached;
+    s.hold = () => undefined;
+
+    // Concurrent legacy publish (no commitSha) wins first.
+    const legFirst = await send(signed('1.0.8', NOW + 2, KEY, { macosManifestSha256: actualMac8 }));
+    assert.equal(legFirst.status, 200);
+    assert.equal((await latest(s))!.macosCommitSha, undefined);
+
+    open();
+    const res = await reqWithCommit;
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), {
+      ok: true,
+      tag: '1.0.8',
+      changed: true,
+      manifestSha256: portable8,
+      macosManifestSha256: actualMac8,
+      commitSha: commitA,
+    });
+    assert.equal((await latest(s))!.macosCommitSha, commitA);
+    assert.equal((await send(signed('1.0.8', NOW + 3, KEY, { macosManifestSha256: actualMac8, commitSha: commitB }))).status, 409);
+  }
 });
