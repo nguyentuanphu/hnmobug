@@ -446,8 +446,9 @@ export async function deleteMachine(store: Store, machineId: string): Promise<bo
 
 /**
  * Erases all stored IP data associated with a licence (`clones/`, `update-checks/`, `limit-addresses/`,
- * `hosts.lastIp`, `setups.ip`, and matching `signInHistory` IPs) while keeping `licences/<id>`,
- * revocation state, `seen/`, `machine-licences/`, `account-licences/`, and orders intact. Returns false if not found.
+ * `hosts.lastIp`, `setups.ip`, and matching `signInHistory` IPs). Clearing `clones/<id>` also clears its
+ * passive sighting record and any clone flag, while keeping `licences/<id>`, revocation/`withdrawn` state,
+ * `seen/`, `machine-licences/`, `account-licences/`, and orders intact. Returns false if not found.
  */
 export async function deleteLicence(store: Store, licenceId: string): Promise<boolean> {
   if (!/^[A-Za-z0-9_-]{3,80}$/.test(licenceId)) return false;

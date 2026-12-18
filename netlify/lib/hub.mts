@@ -511,6 +511,13 @@ export async function noteCloneSighting(
     return false;
   };
   let nextGroup = 0;
+  const familyOfGroup: ('v4' | 'v6' | 'unknown')[] = [];
+  const ipFamily = (ip: string | null | undefined): 'v4' | 'v6' | 'unknown' => {
+    const norm = typeof ip === 'string' ? normalizeIp(ip) : null;
+    if (!norm) return 'unknown';
+    const ver = isIP(norm);
+    return ver === 4 ? 'v4' : ver === 6 ? 'v6' : 'unknown';
+  };
   for (let i = 0; i < sightings.length; i++) {
     let assigned = -1;
     for (let j = 0; j < i; j++) {
@@ -519,40 +526,51 @@ export async function noteCloneSighting(
         break;
       }
     }
-    netGroupOf[i] = assigned >= 0 ? assigned : nextGroup++;
+    const groupId = assigned >= 0 ? assigned : nextGroup++;
+    netGroupOf[i] = groupId;
+    const fam = ipFamily(sightings[i].ip);
+    if (!familyOfGroup[groupId] || familyOfGroup[groupId] === 'unknown') {
+      familyOfGroup[groupId] = fam;
+    }
   }
 
-  // Real concurrency requires either >= 2 alternations within 48h (A, B, A, B -> >= 3 network switches)
-  // OR 2 pings from different unrelated networks within minutes (<= 15 minutes apart).
+  // Evaluate real concurrency per address family ('v4' vs 'v4', 'v6' vs 'v6') so a single dual-stack
+  // host alternating or overlapping IPv4 and IPv6 connections never triggers a false flag.
+  // Requires either >= 2 alternations within 48h (A, B, A, B -> >= 3 network switches)
+  // OR 2 pings from different unrelated networks of the same address family within <= 15 minutes.
   const RAPID_PING_MS = 15 * 60_000;
   const ALTERNATE_WINDOW_MS = 48 * 3600_000;
-  const events: { ts: number; net: number }[] = [];
+  const events: { ts: number; net: number; family: 'v4' | 'v6' }[] = [];
   for (let i = 0; i < sightings.length; i++) {
     if (!sameHardwareOrLegacy(sightings[i]) && sightings[i].fingerprint !== fp) continue;
+    const family = familyOfGroup[netGroupOf[i]];
+    if (family === 'unknown') continue;
     for (const p of pingsOf(sightings[i])) {
       const ts = Date.parse(p);
-      if (Number.isFinite(ts)) events.push({ ts, net: netGroupOf[i] });
+      if (Number.isFinite(ts)) events.push({ ts, net: netGroupOf[i], family });
     }
   }
   events.sort((a, b) => a.ts - b.ts);
 
   let rapidConcurrent = false;
   let alternatingConcurrent = false;
-  for (let i = 1; i < events.length; i++) {
-    if (events[i].net !== events[i - 1].net && events[i].ts - events[i - 1].ts <= RAPID_PING_MS) {
-      rapidConcurrent = true;
-      break;
+  for (const fam of ['v4', 'v6'] as const) {
+    const famEvents = events.filter((e) => e.family === fam);
+    for (let i = 1; i < famEvents.length; i++) {
+      if (famEvents[i].net !== famEvents[i - 1].net && famEvents[i].ts - famEvents[i - 1].ts <= RAPID_PING_MS) {
+        rapidConcurrent = true;
+        break;
+      }
     }
-  }
-  if (!rapidConcurrent) {
-    for (let start = 0; start < events.length; start++) {
+    if (rapidConcurrent) break;
+    for (let start = 0; start < famEvents.length; start++) {
       let switches = 0;
-      let prevNet = events[start].net;
-      for (let end = start + 1; end < events.length; end++) {
-        if (events[end].ts - events[start].ts > ALTERNATE_WINDOW_MS) break;
-        if (events[end].net !== prevNet) {
+      let prevNet = famEvents[start].net;
+      for (let end = start + 1; end < famEvents.length; end++) {
+        if (famEvents[end].ts - famEvents[start].ts > ALTERNATE_WINDOW_MS) break;
+        if (famEvents[end].net !== prevNet) {
           switches++;
-          prevNet = events[end].net;
+          prevNet = famEvents[end].net;
           if (switches >= 3) {
             alternatingConcurrent = true;
             break;
@@ -561,6 +579,7 @@ export async function noteCloneSighting(
       }
       if (alternatingConcurrent) break;
     }
+    if (alternatingConcurrent) break;
   }
   const twoPlacesAtOnce = !unrelatedFingerprint && (rapidConcurrent || alternatingConcurrent);
 

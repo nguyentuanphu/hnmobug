@@ -19,6 +19,7 @@ import {
   type SetupRecord,
 } from '../netlify/lib/hub.mts';
 import { makeLicenceKey, privatePem, signLicence } from '../netlify/lib/keys.mts';
+import { activeMachineLicenceFeatures } from '../netlify/lib/features.mts';
 import {
   addressFlagKey,
   deleteLicence,
@@ -187,15 +188,49 @@ test('clones migration: legacy ipHash/netHash records produce zero false flags o
     );
     assert.equal(returnDaysLater.flagged, false, 'A -> B -> A over days must not false-flag');
 
-    // Genuine clone #1: unrelated network pinging within minutes (real concurrency) DOES flag
-    const twoPlaces = await noteCloneSighting(
+    // Dual-stack host sending IPv6 then IPv4 within 5 minutes (same machine & fingerprint) MUST NOT flag!
+    const dualStackSameHost = await noteCloneSighting(
       store,
       licV6,
       { machine: '1111aaaa2222bbbb', ip: '203.0.113.55', os: 'linux', arch: 'x64', cpu: 'EPYC', cores: 16 },
       new Date('2026-12-06T00:05:00Z'),
     );
-    assert.equal(twoPlaces.flagged, true);
-    assert.match(twoPlaces.reason ?? '', /two places at once/);
+    assert.equal(dualStackSameHost.flagged, false, 'dual-stack IPv4 + IPv6 pings within minutes must not false-flag');
+
+    const dualStackFlipAgain = await noteCloneSighting(
+      store,
+      licV6,
+      { machine: '1111aaaa2222bbbb', ip: '2001:db8:0:1::99', os: 'linux', arch: 'x64', cpu: 'EPYC', cores: 16 },
+      new Date('2026-12-06T00:10:00Z'),
+    );
+    assert.equal(dualStackFlipAgain.flagged, false, 'repeated dual-stack IPv4/IPv6 switches on one network pair must not false-flag');
+
+    // Genuine clone #1a: two distinct IPv4 prefixes pinging within minutes (same family real concurrency) DOES flag
+    const twoPlacesV4 = await noteCloneSighting(
+      store,
+      licV6,
+      { machine: '1111aaaa2222bbbb', ip: '198.51.100.77', os: 'linux', arch: 'x64', cpu: 'EPYC', cores: 16 },
+      new Date('2026-12-06T00:15:00Z'),
+    );
+    assert.equal(twoPlacesV4.flagged, true, 'two distinct IPv4 prefixes within 15 minutes must flag');
+    assert.match(twoPlacesV4.reason ?? '', /two places at once/);
+
+    // Genuine clone #1b: two distinct IPv6 /64 prefixes pinging within minutes DOES flag
+    const licTwoV6 = 'LIC-TWO-V6';
+    await noteCloneSighting(
+      store,
+      licTwoV6,
+      { machine: '1111aaaa2222bbbb', ip: '2001:db8:0:1::10', os: 'linux', arch: 'x64', cpu: 'EPYC', cores: 16 },
+      t0,
+    );
+    const twoPlacesV6 = await noteCloneSighting(
+      store,
+      licTwoV6,
+      { machine: '1111aaaa2222bbbb', ip: '2001:db8:0:2::10', os: 'linux', arch: 'x64', cpu: 'EPYC', cores: 16 },
+      new Date(t0.getTime() + 4 * 60_000),
+    );
+    assert.equal(twoPlacesV6.flagged, true, 'two distinct IPv6 /64 prefixes within 15 minutes must flag');
+    assert.match(twoPlacesV6.reason ?? '', /two places at once/);
 
     // Genuine clone #2: different machine / unrelated fingerprint on another licence DOES flag and records real IP
     const licDiff = 'LIC-DIFF-MACHINE';
@@ -374,10 +409,11 @@ test('delete-licence, delete-machine, and DELETE /api/account/me erase all IP st
         machine,
         issued: '2026-12-01T00:00:00Z',
         id: licId,
+        features: ['payments-vip'],
       },
       privatePem(key),
     );
-    const licRec: LicenceRecord = {
+    const licRec = {
       id: licId,
       licensee: 'Real IP Host',
       maxPlayers: 50,
@@ -387,9 +423,12 @@ test('delete-licence, delete-machine, and DELETE /api/account/me erase all IP st
       requestId: null,
       accountId: acct.id,
       revoked: null,
+      features: ['payments-vip'],
       file: signed,
     };
+    await store.setJSON('config/features', { enforceFeatureGates: true, globalDisable: [], hostOverrides: {}, revision: 1, updatedAt: '2026-12-01T00:00:00Z' });
     await store.setJSON(`licences/${licId}`, licRec);
+    await store.set(`machine-licences/${machine}`, licId);
     await store.setJSON(`account-licences/${acct.id}`, { accountId: acct.id, licenceIds: [licId], updatedAt: '2026-12-01T00:00:00Z' });
 
     const hostIp = '203.0.113.42';
@@ -599,7 +638,14 @@ test('delete-licence, delete-machine, and DELETE /api/account/me erase all IP st
       { ip: '198.51.100.3' },
     );
     assert.equal(wkWithdrawn.status, 200);
-    assert.equal(((await wkWithdrawn.json()) as { revoked: boolean }).revoked, true);
+    const wkWithdrawnJson = (await wkWithdrawn.json()) as { revoked: boolean; featurePolicy: { enabledFeatures: string[] } };
+    assert.equal(wkWithdrawnJson.revoked, true);
+    assert.deepEqual(wkWithdrawnJson.featurePolicy.enabledFeatures, [], 'features MUST stay refused after delete-licence on withdrawn licence');
+    assert.deepEqual(
+      await activeMachineLicenceFeatures(store, machine, '2026-12-05', { valid: true, id: licId, machine, features: ['payments-vip'], expires: null }),
+      [],
+    );
+    assert.deepEqual(await activeMachineLicenceFeatures(store, machine, '2026-12-05', null), []);
 
     // forget kind=machine also requires trustedDevice (403 without hnmo_device cookie)
     assert.equal(
@@ -657,8 +703,8 @@ test('delete-licence, delete-machine, and DELETE /api/account/me erase all IP st
     const selfSess = await createSession(store, selfAcct.id, 'web', '2001:db8::99');
     const selfMachine = 'cafebabe99887766';
     const selfLicId = 'L-SELF-DELETE-WITHDRAWN';
-    const selfLicFile = signLicence({ licensee: 'Self', maxPlayers: 20, expires: null, machine: selfMachine, issued: '2026-12-01T00:00:00Z', id: selfLicId }, privatePem(key));
-    await store.setJSON(`licences/${selfLicId}`, { id: selfLicId, licensee: 'Self', maxPlayers: 20, expires: null, machine: selfMachine, issued: '2026-12-01T00:00:00Z', requestId: null, accountId: selfAcct.id, revoked: '2026-12-02T00:00:00Z', revokedReason: 'refunded', file: selfLicFile });
+    const selfLicFile = signLicence({ licensee: 'Self', maxPlayers: 20, expires: null, machine: selfMachine, issued: '2026-12-01T00:00:00Z', id: selfLicId, features: ['payments-vip'] }, privatePem(key));
+    await store.setJSON(`licences/${selfLicId}`, { id: selfLicId, licensee: 'Self', maxPlayers: 20, expires: null, machine: selfMachine, issued: '2026-12-01T00:00:00Z', requestId: null, accountId: selfAcct.id, revoked: '2026-12-02T00:00:00Z', revokedReason: 'refunded', features: ['payments-vip'], file: selfLicFile });
     await store.setJSON(`seen/${selfLicId}`, { licenceId: selfLicId, computers: [{ machine: selfMachine, legacy: null, first: '2026-12-01T00:00:00Z', last: '2026-12-01T00:00:00Z' }] });
     await store.set(`machine-licences/${selfMachine}`, selfLicId);
     await store.setJSON(`account-licences/${selfAcct.id}`, { accountId: selfAcct.id, licenceIds: [selfLicId], updatedAt: '2026-12-01T00:00:00Z' });
@@ -712,7 +758,14 @@ test('delete-licence, delete-machine, and DELETE /api/account/me erase all IP st
       { ip: '198.51.100.71' },
     );
     assert.equal(selfWk.status, 200);
-    assert.equal(((await selfWk.json()) as { revoked: boolean }).revoked, true);
+    const selfWkJson = (await selfWk.json()) as { revoked: boolean; featurePolicy: { enabledFeatures: string[] } };
+    assert.equal(selfWkJson.revoked, true);
+    assert.deepEqual(selfWkJson.featurePolicy.enabledFeatures, [], 'features MUST stay refused after DELETE /api/account/me on withdrawn licence');
+    assert.deepEqual(
+      await activeMachineLicenceFeatures(store, selfMachine, '2026-12-05', { valid: true, id: selfLicId, machine: selfMachine, features: ['payments-vip'], expires: null }),
+      [],
+    );
+    assert.deepEqual(await activeMachineLicenceFeatures(store, selfMachine, '2026-12-05', null), []);
 
     // Calling deleteLicence / deleteMachine directly on missing/invalid inputs returns false
     assert.equal(await deleteLicence(store, 'UNKNOWN-ID'), false);
