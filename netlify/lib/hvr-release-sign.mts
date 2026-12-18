@@ -2,7 +2,7 @@
 // Authenticated strictly with HVR_PUBLISH_KEY (HMAC-SHA256 over "hvr-sign\n<tag>\n<kind>\n<sha256>\n<unix seconds>"),
 // signing solely `hvr-manifest` payloads with the hub's separate HVR Ed25519 key (`HUB_HVR_SIGNING_PRIVATE_KEY_PEM`).
 import { createHash, createHmac, randomBytes, sign as edSign, timingSafeEqual } from 'node:crypto';
-import { clientIp, ipHash, json, type Store } from './hub.mts';
+import { clientIp, json, type Store } from './hub.mts';
 import { HVR_SIGN_DOMAIN, hvrManifestProblem, readHvrLatest, resolveHvrSigningKey } from './hvr-latest.mts';
 import { TAG } from './latest-state.mts';
 import { LOCKOUT_SECONDS, MAX_BAD, WINDOW_SECONDS } from './publish-release.mts';
@@ -87,7 +87,7 @@ export async function hvrReleaseSign(
   const secret = hvrPublishSecret();
   const nowSeconds = Math.floor(now.getTime() / 1000);
   const ip = clientIp(req, context);
-  const lockKey = `limits/hvr-release-sign/${Math.floor(nowSeconds / LOCKOUT_SECONDS)}/${ipHash(`hvr-release-sign|${ip}`)}`;
+  const lockKey = `limits/hvr-release-sign/${Math.floor(nowSeconds / LOCKOUT_SECONDS)}/${ip || 'unknown'}`;
   if (Number((await store.get(lockKey)) ?? 0) >= MAX_BAD) {
     return json({ error: 'refused' }, 429, { ...NO_STORE_HEADERS, 'Retry-After': String(LOCKOUT_SECONDS) });
   }

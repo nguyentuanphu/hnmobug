@@ -1,7 +1,7 @@
 // Automatic publish webhook for HVR (HNMO VPS Remote): POST /api/hvr/publish.
 // Authenticated strictly with HVR_PUBLISH_KEY with domain message "publish-hvr\n<tag>\n<unix seconds>".
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { clientIp, ipHash, json, type Store } from './hub.mts';
+import { clientIp, json, type Store } from './hub.mts';
 import { HVR_LATEST_KEY, purgeHvrLatest, readHvrLatest, updateHvrLatest, verifyHvrRelease, type HvrLatestRelease } from './hvr-latest.mts';
 import { hvrPublishSecret } from './hvr-release-sign.mts';
 import { compareTags, TAG } from './latest-state.mts';
@@ -36,7 +36,7 @@ export async function publishHvrRelease(
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405, NO_STORE_HEADERS);
   const secret = hvrPublishSecret();
   const nowSeconds = Math.floor(now.getTime() / 1000);
-  const who = ipHash(`publish-hvr|${clientIp(req, context)}`);
+  const who = clientIp(req, context) || 'unknown';
   const lockKey = `limits/hvr-publish/${Math.floor(nowSeconds / LOCKOUT_SECONDS)}/${who}`;
   if (Number((await store.get(lockKey)) ?? 0) >= MAX_BAD) {
     return json({ error: 'refused' }, 429, { ...NO_STORE_HEADERS, 'Retry-After': String(LOCKOUT_SECONDS) });

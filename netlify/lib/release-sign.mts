@@ -10,7 +10,7 @@
 // file are signed with their own prefix (CLIENT_SIGN_DOMAIN, LATEST_SIGN_DOMAIN), so no signature crosses kinds.
 // Trade-off the owner chose: whoever takes over the hub (its settings and store) could sign releases too.
 import { createHash, createHmac, randomBytes, sign as edSign, timingSafeEqual } from 'node:crypto';
-import { clientIp, ipHash, json, type Store } from './hub.mts';
+import { clientIp, json, type Store } from './hub.mts';
 import { keyIdOf, makeLicenceKey, privatePem, type StoredKey } from './keys.mts';
 import { readLatest, TAG } from './latest-state.mts';
 import { LOCKOUT_SECONDS, MAX_BAD, WINDOW_SECONDS } from './publish-release.mts';
@@ -193,7 +193,7 @@ export async function releaseSign(req: Request, context: { ip?: string }, store:
   const secret = (process.env.RELEASE_PUBLISH_KEY || '').trim();
   const nowSeconds = Math.floor(now.getTime() / 1000);
   const ip = clientIp(req, context);
-  const lockKey = `limits/release-sign/${Math.floor(nowSeconds / LOCKOUT_SECONDS)}/${ipHash(`release-sign|${ip}`)}`;
+  const lockKey = `limits/release-sign/${Math.floor(nowSeconds / LOCKOUT_SECONDS)}/${ip || 'unknown'}`;
   if (Number((await store.get(lockKey)) ?? 0) >= MAX_BAD) return json({ error: 'refused' }, 429, { 'Retry-After': String(LOCKOUT_SECONDS) });
   const bad = async (): Promise<Response> => {
     await store.set(lockKey, String(Number((await store.get(lockKey)) ?? 0) + 1));

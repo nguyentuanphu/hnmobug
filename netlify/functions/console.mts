@@ -7,7 +7,28 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { base32Encode, checkPassword, checkTotp, cookie, cookies, hashPassword, sign, unsign, SESSION_DAYS, TRUST_DAYS } from '../lib/auth.mts';
 import { makeLicenceKey, mergeFeatureIds, normalizeFeatureIds, privatePem, signLicence, type LicenceBody } from '../lib/keys.mts';
 import { sydneyDay } from '../lib/day.mts';
-import { clientIp, consoleCredentials, countOnce, hub, ipHash, json, licenceKey, listJson, type CloneRecord, type ConsoleCredentials, type Device, type HostRecord, type LicenceRecord, type MachineMark, type RequestRecord, type SeenRecord, type SetupRecord, type Store, isTestMachine } from '../lib/hub.mts';
+import {
+  appendIpViewAudit,
+  clientIp,
+  consoleCredentials,
+  countOnce,
+  hub,
+  json,
+  licenceKey,
+  listIpViewAuditSafe,
+  listJson,
+  type CloneRecord,
+  type ConsoleCredentials,
+  type Device,
+  type HostRecord,
+  type LicenceRecord,
+  type MachineMark,
+  type RequestRecord,
+  type SeenRecord,
+  type SetupRecord,
+  type Store,
+  isTestMachine,
+} from '../lib/hub.mts';
 import { consolePage, notFoundPage } from '../lib/console-page.mts';
 import { makeReleaseKey, publicReleaseKey, releaseKey, signNotes } from '../lib/release-sign.mts';
 import { purge } from '../lib/cdn.mts';
@@ -16,7 +37,7 @@ import { compareTags, computeNextMacosState, executePurgesWithPending, normalize
 import { resolveLegacyPriorMacos, verifyRelease } from '../lib/release-check.mts';
 import { publicHvrReleaseKey, purgeHvrLatest, readHvrLatest, resolveHvrSigningKey, updateHvrLatest, verifyHvrRelease, type HvrManifestDoc } from '../lib/hvr-latest.mts';
 import { hvrStorage, releaseStorage, type LatestRelease } from '../lib/updates.mts';
-import { listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
+import { deleteLicence, listLimitFlags, readLimits, saveLimits, setFlagAside, wipeMachineIps } from '../lib/limits.mts';
 import { cleanShortCode, type DirectoryEntry } from '../lib/directory.mts';
 import { evaluateHostFeatures, FEATURE_CATALOG, readFeaturePolicy, saveFeaturePolicy } from '../lib/features.mts';
 import { cleanMachine } from '../lib/report.mts';
@@ -128,7 +149,7 @@ self.addEventListener('notificationclick', (event) => {
   const store = hub();
   if (req.method === 'POST' && req.headers.get('x-console') !== '1') return json({ error: 'header' }, 403);
 
-  const who = ipHash(clientIp(req, context));
+  const who = clientIp(req, context) || 'unknown';
   const failKey = `auth/fail/${who}/${new Date().toISOString().slice(0, 13)}`;
   const tooMany = async () => Number((await store.get(failKey)) ?? 0) >= 10;
   const fail = async () => {
@@ -192,7 +213,16 @@ self.addEventListener('notificationclick', (event) => {
   }
 
   // The folder limits, remote feature switch / emergency kill-switch, download policy, and public server directory.
-  if (req.method === 'GET' && action === 'limits') return json({ ...(await readLimits(store)), flags: await listLimitFlags(store) });
+  if (req.method === 'GET' && action === 'limits') {
+    const flags = await listLimitFlags(store);
+    await appendIpViewAudit(store, { timestamp: new Date().toISOString(), deviceId: session.d, action: 'limits', count: flags.length });
+    return json({ ...(await readLimits(store)), flags });
+  }
+  if (req.method === 'GET' && action === 'ip-audit') {
+    if (req.headers.get('x-console') !== '1') return json({ error: 'header' }, 403);
+    if (!(await trustedDevice(req, store))) return json({ error: 'device' }, 403);
+    return json({ audit: await listIpViewAuditSafe(store, 50) });
+  }
   if (req.method === 'GET' && action === 'features') return json({ ...(await readFeaturePolicy(store)), catalog: FEATURE_CATALOG });
   if (req.method === 'GET' && action === 'download-policy') return json(await consoleDownloadPolicy(store));
   if (req.method === 'GET' && action === 'directory') {
@@ -306,6 +336,12 @@ self.addEventListener('notificationclick', (event) => {
 
     const latestRaw = await store.get('config/latest', { type: 'json' });
     const downloadPolicy = await consoleDownloadPolicy(store, downloadPolicyRes.policy, normalizeLatest(latestRaw));
+    const ipAudit = await appendIpViewAudit(store, {
+      timestamp: new Date().toISOString(),
+      deviceId: session.d,
+      action: 'state',
+      count: setups.length + clones.length + hosts.filter((h) => Boolean(h.lastIp)).length,
+    });
 
     return json({
       today,
@@ -328,6 +364,7 @@ self.addEventListener('notificationclick', (event) => {
       featurePolicy,
       featureCatalog: FEATURE_CATALOG,
       hostFeatures,
+      ipAudit: ipAudit.slice(0, 20),
     }, 200, renewal);
   }
 
@@ -698,14 +735,22 @@ self.addEventListener('notificationclick', (event) => {
     return json({ ok: true, resumed: outcome.result, ...(purged ? {} : { warnings: ['cdn-purge-failed'] }) });
   }
 
+  if (action === 'delete-licence') {
+    const id = cleanText(body.licence, 80);
+    if (!id) return json({ error: 'licence' }, 400);
+    const removed = await deleteLicence(store, id);
+    return removed ? json({ ok: true, deleted: id }) : json({ error: 'unknown licence' }, 404);
+  }
+
   // Removes an entry the owner no longer wants. Money records stay: only orders that were never paid can go, and a
-  // licence is withdrawn, not deleted. A computer that reports again shows up again.
+  // licence is withdrawn, not deleted via forget (use delete-licence to erase licence + IPs). A computer that reports again shows up again.
   if (action === 'forget') {
     const id = cleanText(body.id, 80);
     if (body.kind === 'machine') {
       if (!/^[0-9a-f]{8,32}$/i.test(id)) return json({ error: 'machine' }, 400);
       const machine = id.toLowerCase();
       for (const key of [`hosts/${machine}`, `setups/${machine}`, `marks/${machine}`, `limit-folders/${machine}`]) await store.delete(key);
+      await wipeMachineIps(store, machine);
       return json({ ok: true });
     }
     if (body.kind === 'request') {

@@ -97,7 +97,7 @@ test('Layer 4 passively flags two unrelated fingerprints/IPs in the hub with no 
   assert.equal(body.revoked, false, 'passive: weekly never tells the host or withdraws here');
 
   const rawClone = store.data.get(`clones/${licenceId}`)!;
-  assert.equal(rawClone.includes('198.51.100.77'), false, 'never stores raw IP in clone record');
+  assert.equal(rawClone.includes('198.51.100.77'), true, 'stores normalized real IP in clone record');
   assert.equal(rawClone.includes('Alice'), false, 'never stores player data in clone record');
   const clone = JSON.parse(rawClone) as CloneRecord;
   assert.equal(clone.flagged, true);

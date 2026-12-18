@@ -8,7 +8,7 @@ import { cleanBug, cleanMachine, type Bug, type Stored } from '../lib/report.mts
 import { lastSentKey, readReportSettings } from '../lib/report-settings.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { cleanFolder } from '../lib/limits.mts';
-import { clientIp, countOnce, hub, ipHash, json, licenceKeys, type HostRecord } from '../lib/hub.mts';
+import { clientIp, countOnce, hub, json, licenceKeys, type HostRecord } from '../lib/hub.mts';
 
 const HOUR = 3600 * 1000;
 
@@ -41,7 +41,7 @@ export default async (req: Request, context: { ip?: string }) => {
     return json({ error: 'too soon', next: new Date(Date.parse(lastSent) + reports.bugHours * HOUR).toISOString(), reports }, 429);
   }
   // Many servers behind one connection are fine; a flood from one is not.
-  if (!(await countOnce(store, `limits/${today}/bugs/ip-${ipHash(clientIp(req, context))}`, 50))) return json({ error: 'limit', reports }, 429);
+  if (!(await countOnce(store, `limits/${today}/bugs/ip-${clientIp(req, context) || 'unknown'}`, 50))) return json({ error: 'limit', reports }, 429);
 
   const dayKey = `limits/${today}/bugs/m-${machine}`;
   const usedToday = Number((await store.get(dayKey)) ?? 0);

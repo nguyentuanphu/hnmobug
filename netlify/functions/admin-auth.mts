@@ -26,7 +26,7 @@ import {
   type AdminRelayCodeRecord,
 } from '../lib/admin-auth.mts';
 import { cookies } from '../lib/auth.mts';
-import { clientIp, hub, ipHash, json } from '../lib/hub.mts';
+import { clientIp, hub, json } from '../lib/hub.mts';
 import { openText, sealText } from '../lib/keys.mts';
 import { mutate } from '../lib/ledger.mts';
 import { cleanFolder } from '../lib/limits.mts';
@@ -74,7 +74,7 @@ export async function handleAdminAuth(
   const now = new Date();
   const origin = hubSiteOrigin(req);
   const ip = clientIp(req, context);
-  const ipH = ipHash(ip);
+  const ipKey = ip || 'unknown';
 
   // Public metadata for the dedicated admin-auth verification key (never exposes any private key).
   if (path === '/api/admin-auth/public-key') {
@@ -98,7 +98,7 @@ export async function handleAdminAuth(
   // 1. POST /api/admin-auth/start
   if (path === '/api/admin-auth/start') {
     if (req.method !== 'POST') return json({ error: 'POST only' }, 405, NO_STORE_HEADERS);
-    const rate = await consumeRateLimit(store, `admin-auth-start/ip-${ipH}`, 30, 15 * 60_000, now);
+    const rate = await consumeRateLimit(store, `admin-auth-start/ip-${ipKey}`, 30, 15 * 60_000, now);
     if (!rate.allowed) return json({ error: 'limit' }, 429, { ...NO_STORE_HEADERS, 'Retry-After': String(rate.retryAfterSeconds) });
 
     const body = await parseJson(req);
@@ -163,7 +163,7 @@ export async function handleAdminAuth(
   // 2. GET /api/admin-auth/relay (and /auth/admin-relay via Netlify rewrite)
   if (path === '/api/admin-auth/relay' || path === '/auth/admin-relay') {
     if (req.method !== 'GET') return json({ error: 'GET only' }, 405, NO_STORE_HEADERS);
-    const rate = await consumeRateLimit(store, `admin-auth-relay/ip-${ipH}`, 30, 15 * 60_000, now);
+    const rate = await consumeRateLimit(store, `admin-auth-relay/ip-${ip || 'unknown'}`, 30, 15 * 60_000, now);
     if (!rate.allowed) return json({ error: 'limit' }, 429, { ...NO_STORE_HEADERS, 'Retry-After': String(rate.retryAfterSeconds) });
 
     const txId = (url.searchParams.get('tx') || '').trim();
@@ -222,7 +222,7 @@ export async function handleAdminAuth(
   if (path === '/api/admin-auth/callback') {
     if (req.method !== 'GET') return json({ error: 'GET only' }, 405, NO_STORE_HEADERS);
     const clearCookie = { 'Set-Cookie': adminRelayCookieHeader('', 0, origin) };
-    const rate = await consumeRateLimit(store, `admin-auth-cb/ip-${ipH}`, 30, 15 * 60_000, now);
+    const rate = await consumeRateLimit(store, `admin-auth-cb/ip-${ipKey}`, 30, 15 * 60_000, now);
     if (!rate.allowed) {
       return json({ error: 'limit' }, 429, { ...NO_STORE_HEADERS, ...clearCookie, 'Retry-After': String(rate.retryAfterSeconds) });
     }
@@ -335,7 +335,7 @@ export async function handleAdminAuth(
   // 4. POST /api/admin-auth/exchange
   if (path === '/api/admin-auth/exchange') {
     if (req.method !== 'POST') return json({ error: 'POST only' }, 405, NO_STORE_HEADERS);
-    const rate = await consumeRateLimit(store, `admin-auth-exchange/ip-${ipH}`, 30, 15 * 60_000, now);
+    const rate = await consumeRateLimit(store, `admin-auth-exchange/ip-${ipKey}`, 30, 15 * 60_000, now);
     if (!rate.allowed) return json({ error: 'limit' }, 429, { ...NO_STORE_HEADERS, 'Retry-After': String(rate.retryAfterSeconds) });
 
     const body = await parseJson(req);

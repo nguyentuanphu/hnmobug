@@ -176,6 +176,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       ...account,
       emailSealed: null,
       displayName: null,
+      signInHistory: [],
       deletedAt: now.toISOString(),
     };
     await store.setJSON(`accounts/${account.id}`, deleted);

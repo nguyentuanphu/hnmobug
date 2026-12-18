@@ -10,7 +10,6 @@ import {
   OTP_TTL_MS,
   accountCookie,
   accountHash,
-  accountIpHash,
   canonicalEmail,
   createSession,
   generateSixDigitCode,
@@ -130,7 +129,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   const origin = hubSiteOrigin(req);
   const hostname = new URL(origin).hostname;
   const ip = clientIp(req, context);
-  const ipH = accountIpHash(ip);
+  const ipKey = ip || 'unknown';
   const googleClientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
   const googleClientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
 
@@ -166,7 +165,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   if (path === '/api/auth/client/start' && req.method === 'POST') {
     const body = await parseJson(req);
     if (!body) return json({ error: 'invalid-json' }, 400);
-    const rate = await consumeRateLimit(store, `auth-client-start/ip-${ipH}`, 20, 15 * 60_000, now);
+    const rate = await consumeRateLimit(store, `auth-client-start/ip-${ipKey}`, 20, 15 * 60_000, now);
     if (!rate.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(rate.retryAfterSeconds) });
 
     const codeChallenge = body.codeChallenge;
@@ -205,7 +204,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
   // 3. Google OAuth Start
   if (path === '/api/auth/google/start' && req.method === 'POST') {
-    const rate = await consumeRateLimit(store, `auth-google-start/ip-${ipH}`, 20, 15 * 60_000, now);
+    const rate = await consumeRateLimit(store, `auth-google-start/ip-${ipKey}`, 20, 15 * 60_000, now);
     if (!rate.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(rate.retryAfterSeconds) });
 
     if (!googleClientId || !googleClientSecret) {
@@ -253,7 +252,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
   // 4. Google OAuth Callback
   if (path === '/api/auth/google/callback' && req.method === 'GET') {
-    const rate = await consumeRateLimit(store, `auth-google-cb/ip-${ipH}`, 20, 15 * 60_000, now);
+    const rate = await consumeRateLimit(store, `auth-google-cb/ip-${ip || 'unknown'}`, 20, 15 * 60_000, now);
     if (!rate.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(rate.retryAfterSeconds) });
 
     if (url.searchParams.get('error')) {
@@ -302,7 +301,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
     const account = await upsertVerifiedAccount(
       store,
-      { email: verified.email, displayName: verified.name, method: 'google', googleSub: verified.sub },
+      { email: verified.email, displayName: verified.name, method: 'google', googleSub: verified.sub, ip },
       now,
     );
 
@@ -361,10 +360,10 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const eHash = accountHash('email', email);
     const day = sydneyDay(now);
 
-    const ipShort = await consumeRateLimit(store, `email-req-15m/ip-${ipH}`, 10, 15 * 60_000, now);
+    const ipShort = await consumeRateLimit(store, `email-req-15m/ip-${ipKey}`, 10, 15 * 60_000, now);
     if (!ipShort.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(ipShort.retryAfterSeconds) });
 
-    const ipDay = await consumeRateLimit(store, `email-req-day-${day}/ip-${ipH}`, 30, 24 * 3600_000, now);
+    const ipDay = await consumeRateLimit(store, `email-req-day-${day}/ip-${ipKey}`, 30, 24 * 3600_000, now);
     if (!ipDay.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(ipDay.retryAfterSeconds) });
 
     const targetShort = await consumeRateLimit(store, `email-req-15m/e-${eHash}`, 3, 15 * 60_000, now, 60_000);
@@ -404,7 +403,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const body = await parseJson(req);
     if (!body) return json({ error: 'invalid-json' }, 400);
 
-    const rate = await consumeRateLimit(store, `email-verify-15m/ip-${ipH}`, 20, 15 * 60_000, now);
+    const rate = await consumeRateLimit(store, `email-verify-15m/ip-${ipKey}`, 20, 15 * 60_000, now);
     if (!rate.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(rate.retryAfterSeconds) });
 
     const challengeId = typeof body.challengeId === 'string' ? body.challengeId.trim() : '';
@@ -451,7 +450,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     await store.delete(`email-codes/${challengeId}`);
 
     const verifiedEmail = openAccountText(outcome.record.emailSealed);
-    const account = await upsertVerifiedAccount(store, { email: verifiedEmail, method: 'email' }, now);
+    const account = await upsertVerifiedAccount(store, { email: verifiedEmail, method: 'email', ip }, now);
 
     const pollId = outcome.record.clientAuthPollId || (typeof body.pollId === 'string' ? body.pollId.trim() : '');
     const expectedState = outcome.record.clientAuthState ?? (typeof body.state === 'string' ? body.state : '');
@@ -512,7 +511,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
   // 8. Native Client PKCE Exchange
   if (path === '/api/auth/client/exchange' && req.method === 'POST') {
-    const rate = await consumeRateLimit(store, `client-exchange-5m/ip-${ipH}`, 30, 5 * 60_000, now);
+    const rate = await consumeRateLimit(store, `client-exchange-5m/ip-${ipKey}`, 30, 5 * 60_000, now);
     if (!rate.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(rate.retryAfterSeconds) });
 
     const body = await parseJson(req);
