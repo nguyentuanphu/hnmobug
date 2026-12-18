@@ -172,7 +172,7 @@ export async function authenticRequest(store: Store, body: Record<string, unknow
 const MIN_LICENCE_KEY_SECRET = 32;
 
 const masterLicenceSecret = (env: NodeJS.ProcessEnv = process.env): string | null => {
-  const raw = (env.LICENCE_KEY_SECRET || '').trim();
+  const raw = env.LICENCE_KEY_SECRET ?? '';
   return raw.length >= MIN_LICENCE_KEY_SECRET ? raw : null;
 };
 

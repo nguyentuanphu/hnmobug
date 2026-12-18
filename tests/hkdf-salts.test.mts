@@ -81,11 +81,15 @@ test('all 3 HKDF-derived ACCOUNT_* secrets/salts strictly differ and match docum
   assert.deepEqual(derivedPii, expected('hnmo-hub-pii-v1/account'));
   assert.equal(derivedAccountSalt, expected('hnmo-hub-hash-v1/account').toString('hex'));
 
-  // Trimmed master key matches keys.mts wrapKey trimming.
-  const paddedEnv: NodeJS.ProcessEnv = { LICENCE_KEY_SECRET: `  ${MASTER}\n` };
-  assert.deepEqual(sessionSecret(paddedEnv), derivedSession);
-  assert.deepEqual(piiKey(paddedEnv), derivedPii);
-  assert.equal(hashSalt(paddedEnv), derivedAccountSalt);
+  // Untrimmed master key uses raw input bytes consistently with keys.mts wrapKey (no trim).
+  const trailingNewlineEnv: NodeJS.ProcessEnv = { LICENCE_KEY_SECRET: `${MASTER}\n` };
+  assert.notEqual(sessionSecret(trailingNewlineEnv).toString('hex'), derivedSession.toString('hex'));
+  assert.notEqual(piiKey(trailingNewlineEnv).toString('hex'), derivedPii.toString('hex'));
+  assert.notEqual(hashSalt(trailingNewlineEnv), derivedAccountSalt);
+  assert.deepEqual(
+    sessionSecret(trailingNewlineEnv),
+    Buffer.from(hkdfSync('sha256', Buffer.from(`${MASTER}\n`, 'utf8'), Buffer.alloc(0), Buffer.from('hnmo-hub-session-v1/account', 'utf8'), 32)),
+  );
 
   // Changing master key rotates all 3 values.
   const rotatedEnv: NodeJS.ProcessEnv = { LICENCE_KEY_SECRET: 'rotated-master-licence-key-secret-0123456789' };
@@ -328,8 +332,8 @@ test('HKDF values are deterministic across repeated calls and separate cold-star
   assert.equal(parsed.accountIpHash, accountIpHash('198.51.100.7', childEnv));
 });
 
-test('fails closed when both env override and LICENCE_KEY_SECRET are missing or invalid (and keys.mts + hub.mts trim consistently)', (t) => {
-  for (const env of [{}, { LICENCE_KEY_SECRET: 'too-short-secret' }, { LICENCE_KEY_SECRET: ' '.repeat(40) }] as NodeJS.ProcessEnv[]) {
+test('fails closed when both env override and LICENCE_KEY_SECRET are missing or invalid, and preserves untrimmed trailing newlines with keys.mts', (t) => {
+  for (const env of [{}, { LICENCE_KEY_SECRET: 'too-short-secret' }, { LICENCE_KEY_SECRET: 'x'.repeat(31) }] as NodeJS.ProcessEnv[]) {
     assert.deepEqual(hubSecretStatuses(env), {
       accountSession: 'missing',
       accountPii: 'missing',
@@ -348,11 +352,14 @@ test('fails closed when both env override and LICENCE_KEY_SECRET are missing or 
   assert.throws(() => piiKey({ LICENCE_KEY_SECRET: MASTER, ACCOUNT_PII_SECRET: 'short' }));
   assert.throws(() => hashSalt({ LICENCE_KEY_SECRET: MASTER, ACCOUNT_HASH_SALT: 'short' }));
 
-  // keys.mts wrapKey trims LICENCE_KEY_SECRET identically to hub.mts and rejects whitespace-only secrets.
-  withEnv(t, { LICENCE_KEY_SECRET: ' '.repeat(40) });
-  assert.throws(() => makeLicenceKey());
-  process.env.LICENCE_KEY_SECRET = `  ${MASTER}\n`;
+  // Trailing newline in LICENCE_KEY_SECRET decrypts keys wrapped under that untrimmed secret and derives consistently.
+  withEnv(t, { LICENCE_KEY_SECRET: `${MASTER}\n` });
   const sealedKey = makeLicenceKey();
-  process.env.LICENCE_KEY_SECRET = MASTER;
   assert.ok(privatePem(sealedKey).includes('PRIVATE KEY'));
+  assert.deepEqual(
+    piiKey(),
+    Buffer.from(hkdfSync('sha256', Buffer.from(`${MASTER}\n`, 'utf8'), Buffer.alloc(0), Buffer.from('hnmo-hub-pii-v1/account', 'utf8'), 32)),
+  );
+  process.env.LICENCE_KEY_SECRET = MASTER;
+  assert.throws(() => privatePem(sealedKey));
 });

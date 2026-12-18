@@ -4,7 +4,7 @@
 import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign as edSign, type KeyObject } from 'node:crypto';
 
 const wrapKey = (): Buffer => {
-  const s = (process.env.LICENCE_KEY_SECRET || '').trim();
+  const s = process.env.LICENCE_KEY_SECRET || '';
   if (s.length < 32) throw new Error('LICENCE_KEY_SECRET is missing or shorter than 32 characters');
   return createHash('sha256').update(s).digest();
 };
