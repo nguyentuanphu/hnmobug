@@ -10,6 +10,8 @@ import bugsFn from '../netlify/functions/bugs.mts';
 import setupFn from '../netlify/functions/setup.mts';
 import weeklyFn from '../netlify/functions/weekly.mts';
 
+process.env.LICENCE_KEY_SECRET ??= 'k'.repeat(40);
+
 const post = (path: string, body: unknown) =>
   new Request(`https://hub.example${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const MACHINE = '1234567890abcdef';

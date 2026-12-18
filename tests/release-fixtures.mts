@@ -139,8 +139,15 @@ export function setup(t: { after: (fn: () => void) => void }, key: string | unde
     if (fixture.failPurge || tags.some((tag) => fixture.failPurgeTags.has(tag))) throw new Error('purge down');
     fixture.purged.push(tags);
   });
-  const saved = { key: process.env.RELEASE_PUBLISH_KEY, updates: process.env.UPDATES_URL, fetch: globalThis.fetch, now: Date.now };
+  const saved = {
+    key: process.env.RELEASE_PUBLISH_KEY,
+    licenceSecret: process.env.LICENCE_KEY_SECRET,
+    updates: process.env.UPDATES_URL,
+    fetch: globalThis.fetch,
+    now: Date.now,
+  };
   if (key === undefined) delete process.env.RELEASE_PUBLISH_KEY; else process.env.RELEASE_PUBLISH_KEY = key;
+  process.env.LICENCE_KEY_SECRET ??= 'k'.repeat(40);
   process.env.UPDATES_URL = `${BASE}/`;
   Date.now = () => NOW * 1000;
   globalThis.fetch = (async (url: string, init?: { method?: string }) => {
@@ -162,6 +169,7 @@ export function setup(t: { after: (fn: () => void) => void }, key: string | unde
     useStoreForTests(null);
     usePurgerForTests(null);
     if (saved.key === undefined) delete process.env.RELEASE_PUBLISH_KEY; else process.env.RELEASE_PUBLISH_KEY = saved.key;
+    if (saved.licenceSecret === undefined) delete process.env.LICENCE_KEY_SECRET; else process.env.LICENCE_KEY_SECRET = saved.licenceSecret;
     if (saved.updates === undefined) delete process.env.UPDATES_URL; else process.env.UPDATES_URL = saved.updates;
     globalThis.fetch = saved.fetch;
     Date.now = saved.now;

@@ -281,14 +281,18 @@ test('showcase.js safely handles missing meta[name="description"] and missing [d
 });
 
 test('all SSR pages include meta[name="description"] and toggle EN/VI cleanly without showcase.js crashes', async (t) => {
+  const prevLicenceSecret = process.env.LICENCE_KEY_SECRET;
   const store = memoryStore();
   useStoreForTests(store);
   usePurgerForTests(async () => {});
   t.after(() => {
     useStoreForTests(null);
     usePurgerForTests(null);
+    if (prevLicenceSecret === undefined) delete process.env.LICENCE_KEY_SECRET;
+    else process.env.LICENCE_KEY_SECRET = prevLicenceSecret;
   });
 
+  process.env.LICENCE_KEY_SECRET ??= 'k'.repeat(40);
   process.env.ACCOUNT_HASH_SALT ??= 'h'.repeat(32);
   process.env.ACCOUNT_PII_SECRET ??= 'p'.repeat(40);
   process.env.ACCOUNT_SESSION_SECRET ??= 'a'.repeat(40);

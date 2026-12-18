@@ -74,7 +74,6 @@ export async function handleAdminAuth(
   const now = new Date();
   const origin = hubSiteOrigin(req);
   const ip = clientIp(req, context);
-  const ipH = ipHash(ip);
 
   // Public metadata for the dedicated admin-auth verification key (never exposes any private key).
   if (path === '/api/admin-auth/public-key') {
@@ -94,6 +93,7 @@ export async function handleAdminAuth(
   if (!settings || !signingKey) {
     return json({ error: 'admin-auth-unavailable' }, 503, NO_STORE_HEADERS);
   }
+  const ipH = ipHash(ip);
 
   // 1. POST /api/admin-auth/start
   if (path === '/api/admin-auth/start') {
