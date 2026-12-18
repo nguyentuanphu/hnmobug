@@ -77,7 +77,7 @@ const T = {
     noOrders:'No test orders match these filters.', previousOrders:'Previous', nextOrders:'Next', orderPage:'Page',
     hosts:'Servers', real:'Real hosts', test:'Test machines', setups:'First setups', requests:'Licence requests', licences:'Licences', bugs:'Bug reports', security:'Security',
     lastSeen:'Last report', licence:'Licence', version:'Version', players:'Players (most at once / limit)', accounts:'Accounts / characters', health:'Crashes / errors this week', files:'Files', features:'Features',
-    none:'None yet.', free:'free (10 players)', issue:'Issue a licence', decline:'Decline', revoke:'Withdraw', undo:'Give back', name:'Name', contact:'Contact', asked:'Players asked', note:'Note', machine:'Computer id', expires:'Last day (empty: none)', maxPlayers:'Players at once', bind:'Only this computer',
+    none:'None yet.', free:'free (10 players)', issue:'Issue a licence', decline:'Decline', revoke:'Withdraw', undo:'Give back', deleteLicence:'Delete licence', deleteLicenceAsk:'Erase all stored IPs for this licence (clones, limits, setup, hosts, update-checks, tied sign-in IPs)? The licence record and any withdrawal stay intact.', deleteMachine:'Delete machine', deleteMachineAsk:'Delete this machine and erase all its stored IPs across clones, limits, setup, hosts, update-checks, and machine-tied sign-in IPs?', name:'Name', contact:'Contact', asked:'Players asked', note:'Note', machine:'Computer id', expires:'Last day (empty: none)', maxPlayers:'Players at once', bind:'Only this computer',
     open:'waiting', issued:'issued', declined:'declined', withdrawn:'withdrawn', copy:'Copy file', copied:'Copied', pending:'reports wait for the daily filing as issues', openIssues:'Open the issues',
     searchList:'Search…', showMore:'Show more', noMatch:'Nothing matches.', showPublicKey:'Show public key', signsNewest:'newest', lastSeenAt:'last used', fullAgent:'Full browser details', thisDevice:'this browser',
     makeKey:'Make the licence key', keyMade:'Licence key made', keyHint:'Give this public key to Claude to put into HNMO (licence-pub.pem), once:', relKeyTitle:'Release signing key', relKeyHint:'Signs every HNMO release (the integrity list and the update manifest). It is made here and never leaves the hub: the package workflow asks the hub to sign. Give the public key and its id to Claude to put into HNMO, once:', makeRelKey:'Make the release key', relKeyMade:'Release key made', relKeyId:'Key id', replaceRelKey:'Replace the release key', replaceRelKeyAsk:'Replace the release key? HNMO builds that know only the old key will not trust releases signed with the new one.', relSigns:'Last signatures', noRelSigns:'Nothing signed yet.', devices:'Trusted browsers', forget:'Remove', thisOne:'this browser', saved:'Done.', grace:'over the limit since', uptime:'Up', os:'System', integrity:{ok:'unchanged', modified:'MODIFIED', unsigned:'unsigned build', unknown:'unknown'},
@@ -102,7 +102,7 @@ const T = {
     noOrders:'Không có đơn thử nghiệm nào khớp bộ lọc.', previousOrders:'Trang trước', nextOrders:'Trang sau', orderPage:'Trang',
     hosts:'Server', real:'Máy thật', test:'Máy test', setups:'Cài đặt lần đầu', requests:'Yêu cầu giấy phép', licences:'Giấy phép', bugs:'Báo lỗi', security:'Bảo mật',
     lastSeen:'Báo cáo gần nhất', licence:'Giấy phép', version:'Phiên bản', players:'Người chơi (cao nhất / giới hạn)', accounts:'Tài khoản / nhân vật', health:'Sập / lỗi tuần này', files:'File', features:'Tính năng',
-    none:'Chưa có.', free:'miễn phí (10 người)', issue:'Cấp giấy phép', decline:'Từ chối', revoke:'Thu hồi', undo:'Trả lại', name:'Tên', contact:'Liên lạc', asked:'Số người xin', note:'Ghi chú', machine:'Mã máy', expires:'Ngày cuối (trống: không hạn)', maxPlayers:'Số người cùng lúc', bind:'Chỉ máy này',
+    none:'Chưa có.', free:'miễn phí (10 người)', issue:'Cấp giấy phép', decline:'Từ chối', revoke:'Thu hồi', undo:'Trả lại', deleteLicence:'Xoá giấy phép', deleteLicenceAsk:'Xoá toàn bộ IP đã lưu của giấy phép này (nhân bản, giới hạn, cài đặt, máy chủ, cập nhật, IP đăng nhập gắn với máy/giấy phép)? Bản ghi giấy phép và trạng thái thu hồi vẫn được giữ nguyên.', deleteMachine:'Xoá máy', deleteMachineAsk:'Xoá máy này và xoá toàn bộ IP đã lưu của nó (nhân bản, giới hạn, cài đặt, máy chủ, cập nhật và IP đăng nhập gắn với máy)?', name:'Tên', contact:'Liên lạc', asked:'Số người xin', note:'Ghi chú', machine:'Mã máy', expires:'Ngày cuối (trống: không hạn)', maxPlayers:'Số người cùng lúc', bind:'Chỉ máy này',
     open:'đang chờ', issued:'đã cấp', declined:'đã từ chối', withdrawn:'đã thu hồi', copy:'Copy file', copied:'Đã copy', pending:'báo lỗi chờ được chuyển thành issue mỗi ngày', openIssues:'Mở danh sách issue',
     searchList:'Tìm…', showMore:'Xem thêm', noMatch:'Không có kết quả.', showPublicKey:'Xem khóa công khai', signsNewest:'mới nhất', lastSeenAt:'dùng lần cuối', fullAgent:'Chi tiết trình duyệt', thisDevice:'trình duyệt này',
     makeKey:'Tạo khóa giấy phép', keyMade:'Đã có khóa giấy phép', keyHint:'Đưa public key này cho Claude để đặt vào HNMO (licence-pub.pem), một lần:', relKeyTitle:'Khóa ký bản phát hành', relKeyHint:'Ký mọi bản HNMO (danh sách toàn vẹn và manifest cập nhật). Khóa được tạo ở đây và không bao giờ rời hub: workflow đóng gói nhờ hub ký. Đưa public key và mã khóa này cho Claude để đặt vào HNMO, một lần:', makeRelKey:'Tạo khóa ký bản phát hành', relKeyMade:'Đã có khóa ký bản phát hành', relKeyId:'Mã khóa', replaceRelKey:'Thay khóa ký bản phát hành', replaceRelKeyAsk:'Thay khóa ký bản phát hành? Các bản HNMO chỉ biết khóa cũ sẽ không tin các bản được ký bằng khóa mới.', relSigns:'Các lần ký gần nhất', noRelSigns:'Chưa ký lần nào.', devices:'Trình duyệt tin cậy', forget:'Xóa', thisOne:'trình duyệt này', saved:'Xong.', grace:'vượt giới hạn từ', uptime:'Chạy', os:'Hệ điều hành', integrity:{ok:'nguyên vẹn', modified:'BỊ SỬA', unsigned:'bản chưa ký', unknown:'chưa rõ'},
@@ -144,7 +144,7 @@ function grow(key, items, render, text, size = 20) {
   return box;
 }
 async function api(action, body) {
-  const r = await fetch(BASE + '/api/' + action, body === undefined ? { credentials:'same-origin' } : { method:'POST', credentials:'same-origin', headers:{ 'Content-Type':'application/json', 'X-Console':'1' }, body:JSON.stringify(body) });
+  const r = await fetch(BASE + '/api/' + action, body === undefined ? { credentials:'same-origin', headers:{ 'X-Console':'1' } } : { method:'POST', credentials:'same-origin', headers:{ 'Content-Type':'application/json', 'X-Console':'1' }, body:JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
   if (r.status === 401 && action !== 'login' && action !== 'setup') { showLogin(); throw new Error('sign in'); }
   if (!r.ok) throw new Error(data.error || data.message || r.status);
@@ -663,6 +663,9 @@ const VIEWS = {
       const expired = l.expires && l.expires < state.today;
       const status = l.revoked ? (l.revokedReason ? 'autoWithdrawn' : 'withdrawn') : expired ? 'expired' : 'active';
       const licFeatures = [...new Set([...(l.features || []), ...(l.bonusFeatures || [])])].sort();
+      const cloneIps = l.clone
+        ? [...new Set([l.clone.firstRun && l.clone.firstRun.ip, ...(l.clone.sightings || []).map((x) => x.ip)].filter(Boolean))]
+        : [];
       return el('article', { class:'card manage-card' },
         el('div', { class:'host-head' }, el('h3', { text:l.licensee }),
           el('span', { class:'badge ' + (l.revoked ? 'bad' : expired ? 'warn' : 'ok'), text:t(status) })),
@@ -671,10 +674,10 @@ const VIEWS = {
         licFeatures.length ? el('div', { class:'muted', text:t('features') + ': ' + licFeatures.join(', ') }) : null,
         l.revoked ? el('div', { class:'muted', text:when(l.revoked) }) : null,
         l.revokedReason ? el('div', { class:'bad', text:l.revokedReason }) : null,
-        l.clone && l.clone.flagged ? el('div', { class:'warn', text:t('cloneFlagged') + (l.clone.reason ? ': ' + l.clone.reason : '') }) : null,
+        l.clone && l.clone.flagged ? el('div', { class:'warn', text:t('cloneFlagged') + (l.clone.reason ? ': ' + l.clone.reason : '') + (cloneIps.length ? ' · IP: ' + cloneIps.join(', ') : '') }) : null,
         l.manyComputers ? el('div', { class:'muted', text:t('manyOk') }) : null,
         l.computers.length ? el('div', { class:'muted', text:t('computers') + ': ' + l.computers.map((c) => c.machine + (c.legacy ? ' (' + t('oldId') + ' ' + c.legacy + ')' : '') + ' ' + when(c.last)).join(' · ') }) : null,
-        el('div', { class:'row' }, copy, el('button', { type:'button', class:l.revoked ? '' : 'danger', text:t(l.revoked ? 'undo' : 'revoke'), on:{ click:async () => { await api('revoke', { licence:l.id, undo:!!l.revoked }); await load(); } } })));
+        el('div', { class:'row' }, copy, el('button', { type:'button', class:l.revoked ? '' : 'danger', text:t(l.revoked ? 'undo' : 'revoke'), on:{ click:async () => { await api('revoke', { licence:l.id, undo:!!l.revoked }); await load(); } } }), el('button', { type:'button', class:'danger', text:t('deleteLicence'), on:{ click:async () => { if (!confirm(t('deleteLicenceAsk'))) return; await api('delete-licence', { licence:l.id }); await load(); } } })));
     }, (l) => JSON.stringify(l)));
     return wrap;
   },
@@ -1110,7 +1113,9 @@ function machineCard(m) {
     el('div', {}, el('h3', { class:'host-name', text: muName || t('noMuName') }),
       el('div', { class: hostName ? '' : 'warn', text: hostName ? '👤 ' + hostName + (contact ? ' · ' + contact : '') : t('noHost') })),
     el('span', { class:'badge ' + (h && h.licenceProblem ? 'bad' : h && h.licensee ? 'ok' : ''), text: licence })));
-  if (s) card.append(el('div', { class:'muted', text: '🌐 ' + (s.ip || '-') + (s.country ? ' · ' + s.country : '') }));
+  const machineIp = (s && s.ip) || (h && h.lastIp) || '';
+  const machineCountry = (s && s.country) || '';
+  if (s || machineIp) card.append(el('div', { class:'muted', text: '🌐 ' + (machineIp || '-') + (machineCountry ? ' · ' + machineCountry : '') }));
   if (h) {
     const p = latest.players, hl = latest.health;
     card.append(el('div', { class:'stats' },
@@ -1133,7 +1138,10 @@ function machineCard(m) {
     const sy = s.system, g = s.game;
     info.push(t('system') + ': ' + sy.os + ' · ' + sy.arch + ' · ' + sy.cpu + ' · ' + sy.cores + ' cores · ' + sy.ramGb + ' GB RAM · ' + (sy.freeDiskGb ?? '?') + ' GB free · ' + sy.dotnet);
     info.push(t('game') + ': ' + [g.seasons.join(', '), g.servers.length + ' servers', g.publicAddress, g.language].filter(Boolean).join(' · '));
+    if (machineIp || machineCountry) info.push(t('place') + ': ' + [machineIp, machineCountry].filter(Boolean).join(', '));
     info.push(t('firstSetup') + ': ' + when(s.firstAt) + ' · ' + s.times + ' ' + t('sentTimes'));
+  } else if (machineIp) {
+    info.push(t('place') + ': ' + machineIp);
   }
   info.push(t('machineId') + ': ' + m.machine + (s && s.legacyMachine ? ' · ' + t('oldId') + ' ' + s.legacyMachine : ''));
   card.append(el('details', {}, el('summary', { text: t('details') }), ...info.map((line) => el('div', { class:'muted', text: line }))));
@@ -1171,7 +1179,9 @@ function machineCard(m) {
       el('button', { type:'button', class:'primary', text: t('hostSave'), on:{ click: () => saveOv(parseCsv(ovEnInput.value), parseCsv(ovDisInput.value), ovNoteInput.value) } }),
       el('button', { type:'button', text: t('hostReset'), on:{ click: () => saveOv([], [], '') } }),
       ovStatus)));
-  card.append(el('div', { class:'row' }, el('button', { type:'button', text: m.test ? t('markReal') : t('markTest'), on:{ click: async () => { await api('mark', { machine: m.machine, test: !m.test }); await load(); } } })));
+  card.append(el('div', { class:'row' },
+    el('button', { type:'button', text: m.test ? t('markReal') : t('markTest'), on:{ click: async () => { await api('mark', { machine: m.machine, test: !m.test }); await load(); } } }),
+    el('button', { type:'button', class:'danger', text: t('deleteMachine'), on:{ click: async () => { if (!confirm(t('deleteMachineAsk'))) return; await api('delete-machine', { machine: m.machine }); await load(); } } })));
   return card;
 }
 function machineList(test) {

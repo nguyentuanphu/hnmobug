@@ -87,7 +87,7 @@ export async function hvrReleaseSign(
   const secret = hvrPublishSecret();
   const nowSeconds = Math.floor(now.getTime() / 1000);
   const ip = clientIp(req, context);
-  const lockKey = `limits/hvr-release-sign/${Math.floor(nowSeconds / LOCKOUT_SECONDS)}/${ipHash(`hvr-release-sign|${ip}`)}`;
+  const lockKey = `limits/hvr-release-sign/${Math.floor(nowSeconds / LOCKOUT_SECONDS)}/${ipHash(ip || 'unknown')}`;
   if (Number((await store.get(lockKey)) ?? 0) >= MAX_BAD) {
     return json({ error: 'refused' }, 429, { ...NO_STORE_HEADERS, 'Retry-After': String(LOCKOUT_SECONDS) });
   }

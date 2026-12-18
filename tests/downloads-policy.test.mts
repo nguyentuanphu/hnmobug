@@ -61,7 +61,8 @@ function setupEnv(t: { after: (fn: () => void) => void }, remoteOk = true) {
 
 async function ownerCookie(store: ReturnType<typeof memoryStore>, deviceId = 'owner-dl'): Promise<string> {
   await store.setJSON(`devices/${deviceId}`, { id: deviceId });
-  return 'hnmo_session=' + signConsoleSession({ d: deviceId, exp: Date.now() + 60_000 });
+  const tok = signConsoleSession({ d: deviceId, exp: Date.now() + 60_000 });
+  return `hnmo_session=${tok}; hnmo_device=${tok}`;
 }
 
 async function seedRelease(store: ReturnType<typeof memoryStore>) {
@@ -171,7 +172,7 @@ test('Downloads tab API is owner-only (401 unauthenticated & hnmo_account, 403 m
   const getAudit = await readDownloadPolicyAuditSafe(store);
   assert.equal(getAudit.length, 2);
 
-  const stateRes = await getConsole('state', { Cookie: owner });
+  const stateRes = await getConsole('state', { Cookie: owner, 'X-Console': '1' });
   assert.equal(stateRes.status, 200);
   const stateJson = (await stateRes.json()) as {
     downloadPolicy: { client: boolean; autoUpdates: boolean; audit: DownloadPolicyAuditEntry[] };

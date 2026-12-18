@@ -73,7 +73,8 @@ test('POST /api/update-check issues manifest + short-lived token for a valid hub
   assert.equal(verifyUpdateToken(body.token, claims.exp + 1), null, 'expired token rejected');
 
   const stored = JSON.parse(store.data.get(`update-checks/${licenceId}/${MACHINE}`)!) as Record<string, unknown>;
-  assert.deepEqual(Object.keys(stored).sort(), ['buildStamp', 'lastSeen', 'licenceId', 'machineId']);
+  assert.deepEqual(Object.keys(stored).sort(), ['buildStamp', 'ip', 'lastSeen', 'licenceId', 'machineId']);
+  assert.equal(stored.ip, '203.0.113.10');
   assert.equal(stored.licenceId, licenceId);
   assert.equal(stored.machineId, MACHINE);
 

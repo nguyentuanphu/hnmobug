@@ -12,6 +12,8 @@
 //   limits/<day>/…      counters for the limits
 import { getStore } from '@netlify/blobs';
 import { createHash, createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
+import { isIP } from 'node:net';
+import { mutate } from './ledger.mts';
 import { buildKey } from './license.mts';
 import { makeLicenceKey, type StoredKey } from './keys.mts';
 import type { Setup, Weekly } from './report.mts';
@@ -32,6 +34,7 @@ export interface HostRecord {
   machine: string;
   firstSeen: string;
   lastSeen: string;
+  lastIp?: string;
   licensee: string | null;
   licenceId: string | null;
   licenceExpires: string | null;
@@ -117,7 +120,7 @@ export async function noteLicenceUse(store: Store, licenceId: string, machine: s
   const others = record.computers.filter((c) => !same.includes(c));
   const oldId = legacy ?? same.map((c) => (c.machine !== machine ? c.machine : c.legacy)).find((x): x is string => !!x) ?? null;
   const first = same.reduce((min, c) => (c.first < min ? c.first : min), at);
-  record.computers = [...others, { machine, legacy: oldId, first, last: at }].slice(-20);
+  record.computers = [...others, { machine, legacy: oldId, first, last: at }];
   await store.setJSON(key, record);
   const since = now.getTime() - SEEN_DAYS * 24 * 3600 * 1000;
   return record.computers.filter((c) => Date.parse(c.last) >= since);
@@ -294,16 +297,69 @@ export async function listJson<T>(store: Store, prefix: string, max = 1000): Pro
 export const json = (body: unknown, status = 200, headers: Record<string, string> = {}): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers } });
 
-export const clientIp = (req: Request, context: { ip?: string }): string => context.ip || req.headers.get('x-nf-client-connection-ip') || '';
+export const clientIp = (req: Request, context: { ip?: string }): string => {
+  const raw = context.ip || req.headers.get('x-nf-client-connection-ip') || '';
+  return normalizeIp(raw);
+};
+
+/**
+ * Normalizes IPv4, IPv4-mapped IPv6 (`::ffff:192.0.2.1` / `::ffff:c000:201`), and IPv6 addresses into
+ * canonical lowercase RFC 5952 form; returns `''` for empty or invalid non-IP strings.
+ */
+export function normalizeIp(raw: string): string {
+  if (typeof raw !== 'string') return '';
+  let candidate = raw.trim();
+  if (!candidate) return '';
+  if (candidate.startsWith('[') && candidate.endsWith(']')) candidate = candidate.slice(1, -1);
+  const zoneIdx = candidate.indexOf('%');
+  if (zoneIdx > 0) candidate = candidate.slice(0, zoneIdx);
+  const kind = isIP(candidate);
+  if (kind === 4) {
+    return candidate.split('.').map((octet) => String(Number(octet))).join('.');
+  }
+  if (kind !== 6) return '';
+  let canonicalHost = '';
+  try {
+    canonicalHost = new URL(`http://[${candidate}]/`).hostname;
+  } catch {
+    return '';
+  }
+  const inner = canonicalHost.startsWith('[') && canonicalHost.endsWith(']')
+    ? canonicalHost.slice(1, -1).toLowerCase()
+    : canonicalHost.toLowerCase();
+  // Unwrap IPv4-mapped IPv6 addresses (e.g. ::ffff:192.0.2.1 or ::ffff:c000:201 -> 192.0.2.1).
+  const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(inner);
+  if (mappedHex) {
+    const hi = parseInt(mappedHex[1], 16);
+    const lo = parseInt(mappedHex[2], 16);
+    return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+  }
+  return inner;
+}
+
+const expandIpv6Groups = (ip: string): number[] | null => {
+  const halves = ip.split('::');
+  if (halves.length > 2) return null;
+  const parsePart = (part: string) => (part ? part.split(':').map((g) => parseInt(g, 16)) : []);
+  const left = parsePart(halves[0]);
+  const right = halves.length === 2 ? parsePart(halves[1]) : [];
+  if (left.some(Number.isNaN) || right.some(Number.isNaN)) return null;
+  const missing = 8 - (left.length + right.length);
+  if (halves.length === 1 && missing !== 0) return null;
+  if (missing < 0) return null;
+  return [...left, ...new Array<number>(missing).fill(0), ...right];
+};
 
 export interface CloneSighting {
   fingerprint: string;
   machine: string;
   legacyMachine: string | null;
-  ipHash: string;
-  netHash: string;
+  ip?: string;
+  ipHash?: string;
+  netHash?: string;
   firstSeen: string;
   lastSeen: string;
+  pings?: string[];
 }
 
 export interface CloneRecord {
@@ -315,12 +371,22 @@ export interface CloneRecord {
   reason: string | null;
 }
 
-export const ipPrefix = (ip: string): string => {
+const legacyRawPrefix = (ip: string): string => {
   const clean = ip.trim();
   const v4 = /^(\d+\.\d+\.\d+)\.\d+$/.exec(clean);
   if (v4) return v4[1];
   if (clean.includes(':')) return clean.split(':').slice(0, 4).join(':');
   return clean;
+};
+
+export const ipPrefix = (ip: string): string => {
+  const norm = normalizeIp(ip);
+  if (!norm) return legacyRawPrefix(ip);
+  const v4 = /^(\d+\.\d+\.\d+)\.\d+$/.exec(norm);
+  if (v4) return v4[1];
+  const groups = expandIpv6Groups(norm);
+  if (groups) return groups.slice(0, 4).map((g) => g.toString(16)).join(':');
+  return norm;
 };
 
 export const buildFingerprint = (info: {
@@ -372,12 +438,19 @@ export async function noteCloneSighting(
   const existing = (await store.get(key, { type: 'json' })) as CloneRecord | null;
   const at = now.toISOString();
   const fp = buildFingerprint(info);
-  const iph = ipHash(info.ip);
-  const neth = ipHash(`net|${ipPrefix(info.ip)}`);
+  const normIp = normalizeIp(info.ip);
+  const normNet = ipPrefix(normIp || info.ip);
+  const v6Groups = normIp && isIP(normIp) === 6 ? expandIpv6Groups(normIp) : null;
+  const legacyIpHashes = new Set([ipHash(normIp || info.ip), ipHash(info.ip.trim())]);
+  const legacyNetHashes = new Set([
+    ipHash(`net|${normNet}`),
+    ipHash(`net|${legacyRawPrefix(info.ip)}`),
+    ...(v6Groups ? [ipHash(`net|${v6Groups.slice(0, 4).map((g) => g.toString(16).padStart(4, '0')).join(':')}`)] : []),
+  ]);
   const legacy = info.legacyMachine && info.legacyMachine !== info.machine ? info.legacyMachine : null;
 
   if (!existing) {
-    const firstRun: CloneSighting = { fingerprint: fp, machine: info.machine, legacyMachine: legacy, ipHash: iph, netHash: neth, firstSeen: at, lastSeen: at };
+    const firstRun: CloneSighting = { fingerprint: fp, machine: info.machine, legacyMachine: legacy, ip: normIp, firstSeen: at, lastSeen: at, pings: [at] };
     const created: CloneRecord = { licenceId, firstRun, sightings: [firstRun], flagged: false, flaggedAt: null, reason: null };
     await store.setJSON(key, created);
     return created;
@@ -388,27 +461,134 @@ export async function noteCloneSighting(
     || s.machine === info.machine
     || (legacy !== null && (s.machine === legacy || s.legacyMachine === legacy))
     || (s.legacyMachine !== null && s.legacyMachine === info.machine);
-  const sameNetwork = (s: CloneSighting) => s.netHash === neth || s.ipHash === iph;
+  const sameNetwork = (s: CloneSighting): boolean => {
+    if (typeof s.ip === 'string' && normIp) {
+      const sNorm = normalizeIp(s.ip);
+      if (sNorm && (sNorm === normIp || ipPrefix(sNorm) === normNet)) return true;
+    }
+    if (typeof s.netHash === 'string' && legacyNetHashes.has(s.netHash)) return true;
+    if (typeof s.ipHash === 'string' && legacyIpHashes.has(s.ipHash)) return true;
+    return false;
+  };
 
-  const matched = existing.sightings.find((s) => s.fingerprint === fp && sameNetwork(s));
+  const MAX_RECENT_PINGS = 16;
+  const pingsOf = (s: CloneSighting): string[] =>
+    Array.isArray(s.pings) && s.pings.length
+      ? s.pings
+      : (s.firstSeen === s.lastSeen ? [s.firstSeen] : [s.firstSeen, s.lastSeen]);
+
+  const matchedIdx = existing.sightings.findIndex((s) => s.fingerprint === fp && sameNetwork(s));
+  const matched = matchedIdx >= 0 ? existing.sightings[matchedIdx] : null;
   const sightings = matched
-    ? existing.sightings.map((s) => (s === matched ? { ...s, lastSeen: at } : s))
-    : [...existing.sightings, { fingerprint: fp, machine: info.machine, legacyMachine: legacy, ipHash: iph, netHash: neth, firstSeen: at, lastSeen: at }].slice(-20);
+    ? existing.sightings.map((s, idx) => (idx === matchedIdx
+      ? {
+          ...s,
+          ...(normIp && !s.ip ? { ip: normIp } : {}),
+          lastSeen: at,
+          pings: [...pingsOf(s), at].slice(-MAX_RECENT_PINGS),
+        }
+      : s))
+    : [...existing.sightings, { fingerprint: fp, machine: info.machine, legacyMachine: legacy, ip: normIp, firstSeen: at, lastSeen: at, pings: [at] }];
 
   let flagged = existing.flagged;
   let flaggedAt = existing.flaggedAt;
   let reason = existing.reason;
 
   const unrelatedFingerprint = !sameHardwareOrLegacy(existing.firstRun);
-  const unrelatedIp = !sameNetwork(existing.firstRun);
-  if (!flagged && (unrelatedFingerprint || unrelatedIp)) {
+
+  // Assign each sighting an equivalence class by network (ip/prefix, or legacy netHash/ipHash)
+  const netGroupOf = new Array<number>(sightings.length);
+  const sameSightingNetwork = (a: CloneSighting, b: CloneSighting): boolean => {
+    if (a.ip && b.ip) {
+      const aNorm = normalizeIp(a.ip);
+      const bNorm = normalizeIp(b.ip);
+      if (aNorm && bNorm) return aNorm === bNorm || ipPrefix(aNorm) === ipPrefix(bNorm);
+    }
+    if (a.netHash && b.netHash && a.netHash === b.netHash) return true;
+    if (a.ipHash && b.ipHash && a.ipHash === b.ipHash) return true;
+    if (!a.ip && b.ip && sameNetwork(a) && b === sightings[matchedIdx >= 0 ? matchedIdx : sightings.length - 1]) return true;
+    if (!b.ip && a.ip && sameNetwork(b) && a === sightings[matchedIdx >= 0 ? matchedIdx : sightings.length - 1]) return true;
+    return false;
+  };
+  let nextGroup = 0;
+  const familyOfGroup: ('v4' | 'v6' | 'unknown')[] = [];
+  const ipFamily = (ip: string | null | undefined): 'v4' | 'v6' | 'unknown' => {
+    const norm = typeof ip === 'string' ? normalizeIp(ip) : null;
+    if (!norm) return 'unknown';
+    const ver = isIP(norm);
+    return ver === 4 ? 'v4' : ver === 6 ? 'v6' : 'unknown';
+  };
+  for (let i = 0; i < sightings.length; i++) {
+    let assigned = -1;
+    for (let j = 0; j < i; j++) {
+      if (sameSightingNetwork(sightings[j], sightings[i])) {
+        assigned = netGroupOf[j];
+        break;
+      }
+    }
+    const groupId = assigned >= 0 ? assigned : nextGroup++;
+    netGroupOf[i] = groupId;
+    const fam = ipFamily(sightings[i].ip);
+    if (!familyOfGroup[groupId] || familyOfGroup[groupId] === 'unknown') {
+      familyOfGroup[groupId] = fam;
+    }
+  }
+
+  // Evaluate real concurrency per address family ('v4' vs 'v4', 'v6' vs 'v6') so a single dual-stack
+  // host alternating or overlapping IPv4 and IPv6 connections never triggers a false flag.
+  // Requires either >= 2 alternations within 48h (A, B, A, B -> >= 3 network switches)
+  // OR 2 pings from different unrelated networks of the same address family within <= 15 minutes.
+  const RAPID_PING_MS = 15 * 60_000;
+  const ALTERNATE_WINDOW_MS = 48 * 3600_000;
+  const events: { ts: number; net: number; family: 'v4' | 'v6' }[] = [];
+  for (let i = 0; i < sightings.length; i++) {
+    if (!sameHardwareOrLegacy(sightings[i]) && sightings[i].fingerprint !== fp) continue;
+    const family = familyOfGroup[netGroupOf[i]];
+    if (family === 'unknown') continue;
+    for (const p of pingsOf(sightings[i])) {
+      const ts = Date.parse(p);
+      if (Number.isFinite(ts)) events.push({ ts, net: netGroupOf[i], family });
+    }
+  }
+  events.sort((a, b) => a.ts - b.ts);
+
+  let rapidConcurrent = false;
+  let alternatingConcurrent = false;
+  for (const fam of ['v4', 'v6'] as const) {
+    const famEvents = events.filter((e) => e.family === fam);
+    for (let i = 1; i < famEvents.length; i++) {
+      if (famEvents[i].net !== famEvents[i - 1].net && famEvents[i].ts - famEvents[i - 1].ts <= RAPID_PING_MS) {
+        rapidConcurrent = true;
+        break;
+      }
+    }
+    if (rapidConcurrent) break;
+    for (let start = 0; start < famEvents.length; start++) {
+      let switches = 0;
+      let prevNet = famEvents[start].net;
+      for (let end = start + 1; end < famEvents.length; end++) {
+        if (famEvents[end].ts - famEvents[start].ts > ALTERNATE_WINDOW_MS) break;
+        if (famEvents[end].net !== prevNet) {
+          switches++;
+          prevNet = famEvents[end].net;
+          if (switches >= 3) {
+            alternatingConcurrent = true;
+            break;
+          }
+        }
+      }
+      if (alternatingConcurrent) break;
+    }
+    if (alternatingConcurrent) break;
+  }
+  const twoPlacesAtOnce = !unrelatedFingerprint && (rapidConcurrent || alternatingConcurrent);
+
+  if (!flagged && (unrelatedFingerprint || twoPlacesAtOnce)) {
     flagged = true;
     flaggedAt = at;
-    reason = unrelatedFingerprint && unrelatedIp
-      ? 'unrelated fingerprint and IP network'
-      : unrelatedFingerprint
-        ? 'unrelated host fingerprint'
-        : 'unrelated IP network';
+    reason = unrelatedFingerprint
+      ? 'unrelated host fingerprint'
+      : 'unrelated IP network — running in two places at once';
   }
 
   const updated: CloneRecord = { ...existing, sightings, flagged, flaggedAt, reason };
@@ -416,11 +596,60 @@ export async function noteCloneSighting(
   return updated;
 }
 
+export const IP_VIEW_AUDIT_KEY = 'audit/ip-views';
+const MAX_IP_VIEW_AUDIT = 100;
+
+export interface IpViewAuditEntry {
+  timestamp: string;
+  deviceId: string;
+  action: 'state' | 'limits' | 'ip-audit';
+  count?: number;
+}
+
+/** Records every authenticated Console IP view into a capped durable audit list. */
+export async function appendIpViewAudit(store: Store, entry: IpViewAuditEntry): Promise<IpViewAuditEntry[]> {
+  return mutate<IpViewAuditEntry[], IpViewAuditEntry[]>(store, IP_VIEW_AUDIT_KEY, async (cur) => {
+    const existing = Array.isArray(cur) ? cur : [];
+    const next = [entry, ...existing].slice(0, MAX_IP_VIEW_AUDIT);
+    return { next, result: next };
+  });
+}
+
+export async function listIpViewAuditSafe(store: Store, limit = 50): Promise<IpViewAuditEntry[]> {
+  try {
+    const raw = await store.get(IP_VIEW_AUDIT_KEY, { type: 'json' });
+    if (!Array.isArray(raw)) return [];
+    const out: IpViewAuditEntry[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const r = item as Record<string, unknown>;
+      if (
+        typeof r.timestamp !== 'string' ||
+        typeof r.deviceId !== 'string' ||
+        (r.action !== 'state' && r.action !== 'limits' && r.action !== 'ip-audit')
+      ) {
+        continue;
+      }
+      out.push({
+        timestamp: r.timestamp,
+        deviceId: r.deviceId,
+        action: r.action,
+        ...(typeof r.count === 'number' ? { count: r.count } : {}),
+      });
+      if (out.length >= limit) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 export interface UpdateCheckRecord {
   licenceId: string;
   machineId: string;
   buildStamp: string;
   lastSeen: string;
+  ip?: string;
 }
 
 const updateTokenSecret = (): Buffer => {

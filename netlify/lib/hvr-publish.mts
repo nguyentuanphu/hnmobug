@@ -36,7 +36,7 @@ export async function publishHvrRelease(
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405, NO_STORE_HEADERS);
   const secret = hvrPublishSecret();
   const nowSeconds = Math.floor(now.getTime() / 1000);
-  const who = ipHash(`publish-hvr|${clientIp(req, context)}`);
+  const who = ipHash(clientIp(req, context) || 'unknown');
   const lockKey = `limits/hvr-publish/${Math.floor(nowSeconds / LOCKOUT_SECONDS)}/${who}`;
   if (Number((await store.get(lockKey)) ?? 0) >= MAX_BAD) {
     return json({ error: 'refused' }, 429, { ...NO_STORE_HEADERS, 'Retry-After': String(LOCKOUT_SECONDS) });

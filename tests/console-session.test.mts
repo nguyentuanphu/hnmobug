@@ -11,7 +11,7 @@ process.env.LICENCE_KEY_SECRET ??= 'k'.repeat(40);
 process.env.CONSOLE_SLUG ??= 'a1b2c3d4e5f6a7b8';
 
 const ctx = { ip: '203.0.113.9' };
-const state = (cookie: string) => consoleFn(new Request(`https://hub.example/c/${process.env.CONSOLE_SLUG}/api/state`, { headers: { Cookie: cookie } }), ctx);
+const state = (cookie: string) => consoleFn(new Request(`https://hub.example/c/${process.env.CONSOLE_SLUG}/api/state`, { headers: { Cookie: cookie, 'X-Console': '1' } }), ctx);
 const DAY = 86400_000;
 
 test('a session lasts 30 days and is renewed once it is a day old; a fresh one is left alone; a removed device ends it', async (t) => {
@@ -20,12 +20,13 @@ test('a session lasts 30 days and is renewed once it is a day old; a fresh one i
   t.after(() => useStoreForTests(null));
   assert.equal(SESSION_DAYS, 30);
   await store.setJSON('devices/mine', { id: 'mine', name: 'browser', added: '', lastSeen: '' });
+  const devCookie = 'hnmo_device=' + sign({ exp: Date.now() + 365 * DAY, d: 'mine' });
 
-  const fresh = await state('hnmo_session=' + sign({ exp: Date.now() + SESSION_DAYS * DAY - 60_000, d: 'mine' }));
+  const fresh = await state(devCookie + '; hnmo_session=' + sign({ exp: Date.now() + SESSION_DAYS * DAY - 60_000, d: 'mine' }));
   assert.equal(fresh.status, 200);
   assert.equal(fresh.headers.getSetCookie().length, 0, 'under a day old: no new cookie');
 
-  const old = await state('hnmo_session=' + sign({ exp: Date.now() + 5 * DAY, d: 'mine' }));
+  const old = await state(devCookie + '; hnmo_session=' + sign({ exp: Date.now() + 5 * DAY, d: 'mine' }));
   assert.equal(old.status, 200);
   const [renewed] = old.headers.getSetCookie();
   assert.match(renewed, /^hnmo_session=/);
@@ -35,9 +36,9 @@ test('a session lasts 30 days and is renewed once it is a day old; a fresh one i
   assert.equal(session?.d, 'mine');
   assert.ok(session && session.exp > Date.now() + 29 * DAY);
 
-  assert.equal((await state('hnmo_session=' + sign({ exp: Date.now() - 1000, d: 'mine' }))).status, 401, 'expired');
+  assert.equal((await state(devCookie + '; hnmo_session=' + sign({ exp: Date.now() - 1000, d: 'mine' }))).status, 401, 'expired');
   await store.delete('devices/mine');
-  assert.equal((await state('hnmo_session=' + sign({ exp: Date.now() + 5 * DAY, d: 'mine' }))).status, 401, 'removing the device ends its sessions');
+  assert.equal((await state(devCookie + '; hnmo_session=' + sign({ exp: Date.now() + 5 * DAY, d: 'mine' }))).status, 401, 'removing the device ends its sessions');
 });
 
 test('forget: a computer or a request goes, an unpaid order goes, a paid order and bad input stay', async (t) => {
@@ -45,7 +46,7 @@ test('forget: a computer or a request goes, an unpaid order goes, a paid order a
   useStoreForTests(store);
   t.after(() => useStoreForTests(null));
   await store.setJSON('devices/mine', { id: 'mine', name: 'browser', added: '', lastSeen: '' });
-  const cookie = 'hnmo_session=' + sign({ exp: Date.now() + 5 * DAY, d: 'mine' });
+  const cookie = 'hnmo_session=' + sign({ exp: Date.now() + 5 * DAY, d: 'mine' }) + '; hnmo_device=' + sign({ exp: Date.now() + 365 * DAY, d: 'mine' });
   const forget = (body: unknown) => consoleFn(new Request(`https://hub.example/c/${process.env.CONSOLE_SLUG}/api/forget`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-Console': '1' }, body: JSON.stringify(body),
   }), ctx);

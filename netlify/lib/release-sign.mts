@@ -193,7 +193,7 @@ export async function releaseSign(req: Request, context: { ip?: string }, store:
   const secret = (process.env.RELEASE_PUBLISH_KEY || '').trim();
   const nowSeconds = Math.floor(now.getTime() / 1000);
   const ip = clientIp(req, context);
-  const lockKey = `limits/release-sign/${Math.floor(nowSeconds / LOCKOUT_SECONDS)}/${ipHash(`release-sign|${ip}`)}`;
+  const lockKey = `limits/release-sign/${Math.floor(nowSeconds / LOCKOUT_SECONDS)}/${ipHash(ip || 'unknown')}`;
   if (Number((await store.get(lockKey)) ?? 0) >= MAX_BAD) return json({ error: 'refused' }, 429, { 'Retry-After': String(LOCKOUT_SECONDS) });
   const bad = async (): Promise<Response> => {
     await store.set(lockKey, String(Number((await store.get(lockKey)) ?? 0) + 1));

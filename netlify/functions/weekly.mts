@@ -77,7 +77,7 @@ export default async (req: Request, context: { ip?: string }) => {
   }
   // Many servers behind one connection are fine; a flood from one is not.
   const ip = clientIp(req, context);
-  if (!(await countOnce(store, `limits/${today}/weekly/ip-${ipHash(ip)}`, 50))) return json({ error: 'limit' }, 429);
+  if (!(await countOnce(store, `limits/${today}/weekly/ip-${ipHash(ip || 'unknown')}`, 50))) return json({ error: 'limit' }, 429);
 
   const keys = await licenceKeys(store);
   const licence = checkLicence(body.licence ?? null, today, keys);
@@ -107,6 +107,7 @@ export default async (req: Request, context: { ip?: string }) => {
     machine,
     firstSeen: previous?.firstSeen ?? now.toISOString(),
     lastSeen: now.toISOString(),
+    ...(ip ? { lastIp: ip } : previous?.lastIp ? { lastIp: previous.lastIp } : {}),
     licensee: licence.valid ? licence.licensee : null,
     licenceId: licence.valid ? licence.id : null,
     licenceExpires: licence.valid ? licence.expires : null,

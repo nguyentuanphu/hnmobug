@@ -110,7 +110,7 @@ test('the console: password, then the code on a new browser; issuing a licence a
   assert.equal(checkLicence(answer.licence, '2026-11-20', made.publicPem).valid, true);
 
   // The state lists it all, never the request's secret.
-  const state = await (await consoleFn(new Request(`https://hub.example${base}/api/state`, { headers: { cookie: jar } }), ctx)).json() as Record<string, unknown[]>;
+  const state = await (await consoleFn(new Request(`https://hub.example${base}/api/state`, { headers: as }), ctx)).json() as Record<string, unknown[]>;
   assert.equal(state.requests.length, 1);
   assert.equal(JSON.stringify(state).includes('tokenHash'), false);
 
@@ -131,7 +131,7 @@ test('the console: password, then the code on a new browser; issuing a licence a
   // Removing the browser ends its session.
   const devices = (state.devices as { id: string }[]);
   await consoleFn(post(`${base}/api/forget-device`, { device: devices[0].id }, as), ctx);
-  assert.equal((await consoleFn(new Request(`https://hub.example${base}/api/state`, { headers: { cookie: jar } }), ctx)).status, 401);
+  assert.equal((await consoleFn(new Request(`https://hub.example${base}/api/state`, { headers: as }), ctx)).status, 401);
   useStoreForTests(null);
 });
 
@@ -248,7 +248,7 @@ test('a licence seen on two computers is withdrawn by itself; the old and new id
   const shared = await (await weeklyFn(post('/api/weekly', weekly(OTHER)), ctx)).json() as { revoked: boolean };
   assert.equal(shared.revoked, true);
   type Lic = { id: string; revoked: string | null; revokedReason?: string; manyComputers?: boolean; computers: { machine: string }[] };
-  const state = async () => (await (await consoleFn(new Request(`https://hub.example${base}/api/state`, { headers: { cookie: jar } }), ctx)).json() as { licences: Lic[] }).licences[0];
+  const state = async () => (await (await consoleFn(new Request(`https://hub.example${base}/api/state`, { headers: { cookie: jar, 'X-Console': '1' } }), ctx)).json() as { licences: Lic[] }).licences[0];
   const withdrawn = await state();
   assert.ok(withdrawn.revoked);
   assert.match(withdrawn.revokedReason!, /seen on 2 computers: bbbbbbbbbbbbbbbb, cccccccccccccccc/);
@@ -313,7 +313,7 @@ test('the weekly report names the MU and its host; test machines are told apart,
   await weeklyFn(post('/api/weekly', { machine: REAL, version: '1.0', game: { name: 'Mu Rồng Vàng' }, host: { name: 'Minh', contact: 'zalo 0900' } }), ctx);
   await weeklyFn(post('/api/weekly', { machine: DEV, version: '1.0', test: true }), ctx);
   type Host = { machine: string; test: boolean; latest: { game: { name: string }; host: { name: string; contact: string } } };
-  const hosts = async () => (await (await consoleFn(new Request(`https://hub.example${base}/api/state`, { headers: { cookie: jar } }), ctx)).json() as { hosts: Host[] }).hosts;
+  const hosts = async () => (await (await consoleFn(new Request(`https://hub.example${base}/api/state`, { headers: as }), ctx)).json() as { hosts: Host[] }).hosts;
   let list = await hosts();
   const real = list.find((h) => h.machine === REAL)!;
   assert.deepEqual([real.test, real.latest.game.name, real.latest.host.name, real.latest.host.contact], [false, 'Mu Rồng Vàng', 'Minh', 'zalo 0900']);

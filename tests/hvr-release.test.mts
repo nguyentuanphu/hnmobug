@@ -483,7 +483,7 @@ test('HVR refuses HVR_PUBLISH_KEY === RELEASE_PUBLISH_KEY, refuses HNMO release-
 test('HVR publish rejects tampered Ed25519 signature or missing assets, and console hvr-latest holds/resumes cleanly', async (t) => {
   const s = setupHvr(t);
   await s.store.setJSON('devices/fixture', { id: 'fixture' });
-  const cookie = 'hnmo_session=' + signSession({ d: 'fixture', exp: Date.now() + 60_000 });
+  const cookie = 'hnmo_session=' + signSession({ d: 'fixture', exp: Date.now() + 60_000 }) + '; hnmo_device=' + signSession({ d: 'fixture', exp: Date.now() + 60_000 });
 
   await seedSignedHvrRelease(s, '0.2.0', { corruptSig: true });
   const badSigPub = await hvrPublishFn(
@@ -567,7 +567,7 @@ test('HVR publish rejects tampered Ed25519 signature or missing assets, and cons
 
   // Console state exposes dedicated hvrReleaseKey & hvrStorageUrl (from HVR_UPDATES_URL).
   const stateRes = await consoleFn(
-    new Request(`https://hub.example/c/${process.env.CONSOLE_SLUG}/api/state`, { headers: { Cookie: cookie } }),
+    new Request(`https://hub.example/c/${process.env.CONSOLE_SLUG}/api/state`, { headers: { Cookie: cookie, 'X-Console': '1' } }),
     CTX,
   );
   assert.equal(stateRes.status, 200);

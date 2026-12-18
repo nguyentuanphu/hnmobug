@@ -1,7 +1,7 @@
 // POST /api/update-check: checks a server's licence before issuing update metadata and a short-lived download token.
 // A server without a licence file gets the update as a free host (owner, 2026-11-27: the free 10-player build updates
 // itself too; the player limit is the server's own business). A licence that is sent must be valid, bound to this
-// machine and not withdrawn. Stores only { licenceId, machineId, buildStamp, lastSeen } — zero player data.
+// machine and not withdrawn. Stores { licenceId, machineId, buildStamp, lastSeen, ip? } — zero player data.
 import { activeMachineLicenceFeatures, buildSignedFeaturePolicy, verifiedLegacyMachine } from '../lib/features.mts';
 import { readDownloadPolicySafe } from '../lib/download-policy.mts';
 import { checkLicence } from '../lib/license.mts';
@@ -84,7 +84,8 @@ export default async (req: Request, context: { ip?: string }) => {
   const store = hub();
   const now = new Date(Date.now());
   const today = sydneyDay(now);
-  if (!(await countOnce(store, `limits/${today}/update-check/ip-${ipHash(clientIp(req, context))}`, 120))) {
+  const ip = clientIp(req, context);
+  if (!(await countOnce(store, `limits/${today}/update-check/ip-${ipHash(ip || 'unknown')}`, 120))) {
     return json({ error: 'limit' }, 429);
   }
 
@@ -114,6 +115,7 @@ export default async (req: Request, context: { ip?: string }) => {
     machineId,
     buildStamp,
     lastSeen: now.toISOString(),
+    ...(ip ? { ip } : {}),
   };
   await store.setJSON(`update-checks/${licenceId}/${machineId}`, record);
 

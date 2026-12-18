@@ -1,6 +1,6 @@
 // Opt-in Public Server Directory & hnmo.au/j/:code short join redirects (A5 Phone Reach).
 // Routes: GET /api/directory, GET /api/directory/:code, POST|DELETE /api/directory, GET /j/:code.
-import { accountIpHash, hubSiteOrigin } from '../lib/accounts.mts';
+import { hubSiteOrigin } from '../lib/accounts.mts';
 import { escapeAttr, escapeHtml } from '../lib/account-pages.mts';
 import { purge } from '../lib/cdn.mts';
 import { sydneyDay } from '../lib/day.mts';
@@ -14,7 +14,7 @@ import {
   type DirectoryEntry,
 } from '../lib/directory.mts';
 import { evaluateHostFeatures, isFeatureDisabledInSet, isKillSwitchActive, readFeaturePolicy, type FeaturePolicyConfig } from '../lib/features.mts';
-import { authenticRequest, clientIp, hub, json } from '../lib/hub.mts';
+import { authenticRequest, clientIp, hub, ipHash, json } from '../lib/hub.mts';
 import { notFoundPage } from '../lib/console-page.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { cleanMachine } from '../lib/report.mts';
@@ -84,7 +84,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   const now = new Date();
   const origin = hubSiteOrigin(req);
   const ip = clientIp(req, context);
-  const ipH = accountIpHash(ip);
+  const ipKey = ipHash(ip || 'unknown');
   const featurePolicy = await readFeaturePolicy(store);
   const directoryKilled = isKillSwitchActive(featurePolicy, 'directory');
 
@@ -182,7 +182,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       return json({ error: 'feature-disabled', feature: 'directory' }, 403);
     }
 
-    const hourIp = await consumeRateLimit(store, `dir-1h/ip-${ipH}`, 12, 3600_000, now);
+    const hourIp = await consumeRateLimit(store, `dir-1h/ip-${ipKey}`, 12, 3600_000, now);
     if (!hourIp.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(hourIp.retryAfterSeconds) });
     const hourMachine = await consumeRateLimit(store, `dir-1h/m-${machine}`, 12, 3600_000, now);
     if (!hourMachine.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(hourMachine.retryAfterSeconds) });

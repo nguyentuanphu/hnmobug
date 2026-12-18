@@ -14,7 +14,7 @@ import {
   type JsonWebKey as CryptoJsonWebKey,
 } from 'node:crypto';
 import { cookies } from './auth.mts';
-import { hub, HUB_SECRET_SPECS, resolveHubSecret, type Store } from './hub.mts';
+import { hub, HUB_SECRET_SPECS, normalizeIp, resolveHubSecret, type Store } from './hub.mts';
 import { mutate } from './ledger.mts';
 
 export const ACCOUNT_COOKIE = 'hnmo_account';
@@ -30,6 +30,12 @@ export interface SealedAccountText { iv: string; tag: string; data: string }
 
 export type AuthMethod = 'google' | 'email';
 
+export interface SignInHistoryEntry {
+  at: string;
+  method: AuthMethod;
+  ip: string;
+}
+
 export interface AccountRecord {
   id: string;
   emailSealed: SealedAccountText | null;
@@ -38,6 +44,7 @@ export interface AccountRecord {
   googleSubHash: string | null;
   displayName: string | null;
   verifiedMethods: AuthMethod[];
+  signInHistory?: SignInHistoryEntry[];
   createdAt: string;
   lastLoginAt: string;
   deletedAt: string | null;
@@ -50,7 +57,7 @@ export interface AccountSession {
   createdAt: string;
   expiresAt: string;
   lastSeenAt: string;
-  ipHash: string;
+  ip: string;
 }
 
 export interface EmailChallengeRecord {
@@ -252,7 +259,7 @@ export async function createSession(
     createdAt,
     expiresAt,
     lastSeenAt: createdAt,
-    ipHash: accountIpHash(ip, env),
+    ip: normalizeIp(ip) || 'unknown',
   };
   await store.setJSON(`account-sessions/${id}`, session);
   const expMs = Date.parse(expiresAt);
@@ -282,7 +289,7 @@ export async function readAuthenticatedAccount(
 
 export async function upsertVerifiedAccount(
   store: Store,
-  input: { email: string; displayName?: string | null; method: AuthMethod; googleSub?: string | null },
+  input: { email: string; displayName?: string | null; method: AuthMethod; googleSub?: string | null; ip?: string },
   now = new Date(),
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<AccountRecord> {
@@ -293,6 +300,8 @@ export async function upsertVerifiedAccount(
   const cHash = accountHash('canon-email', canon, env);
   const gHash = input.googleSub ? accountHash('google', input.googleSub, env) : null;
   const at = now.toISOString();
+  const realIp = (input.ip ? normalizeIp(input.ip) : '') || 'unknown';
+  const historyEntry: SignInHistoryEntry = { at, method: input.method, ip: realIp };
 
   let existingId: string | null = null;
   if (gHash) {
@@ -310,6 +319,7 @@ export async function upsertVerifiedAccount(
       const methods = current.verifiedMethods.includes(input.method)
         ? current.verifiedMethods
         : [...current.verifiedMethods, input.method];
+      const history = [historyEntry, ...(Array.isArray(current.signInHistory) ? current.signInHistory : [])];
       const next: AccountRecord = {
         ...current,
         emailSealed: current.emailSealed ?? sealAccountText(normalized, env),
@@ -317,6 +327,7 @@ export async function upsertVerifiedAccount(
         googleSubHash: current.googleSubHash ?? gHash,
         displayName: input.displayName?.trim() ? input.displayName.trim().slice(0, 80) : current.displayName,
         verifiedMethods: methods,
+        signInHistory: history,
         lastLoginAt: at,
       };
       return { next, result: next };
@@ -337,6 +348,7 @@ export async function upsertVerifiedAccount(
     googleSubHash: gHash,
     displayName: input.displayName?.trim() ? input.displayName.trim().slice(0, 80) : null,
     verifiedMethods: [input.method],
+    signInHistory: [historyEntry],
     createdAt: at,
     lastLoginAt: at,
     deletedAt: null,

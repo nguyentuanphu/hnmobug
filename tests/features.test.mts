@@ -102,7 +102,7 @@ function setupEnv(t: { after(fn: () => void): void }) {
 
 async function createConsoleCookie(store: ReturnType<typeof memoryStore>): Promise<string> {
   await store.setJSON('devices/dev1', { id: 'dev1' });
-  return 'hnmo_session=' + signSession({ d: 'dev1', exp: Date.now() + 3600_000 });
+  return 'hnmo_session=' + signSession({ d: 'dev1', exp: Date.now() + 3600_000 }) + '; hnmo_device=' + signSession({ d: 'dev1', exp: Date.now() + 3600_000 });
 }
 
 function catalogueWithFeaturePacks(): Package[] {
@@ -1074,7 +1074,7 @@ test('9. Console state exposes per-host licensed/effective features (gated by ve
   assert.ok(purged.flat().includes('directory'));
   assert.ok(purged.flat().includes('licence-packages'));
 
-  const stateRes = await consoleFn(new Request(`https://hnmo.au/c/${slug}/api/state`, { headers: { Cookie: cookie } }), CTX);
+  const stateRes = await consoleFn(new Request(`https://hnmo.au/c/${slug}/api/state`, { headers: { Cookie: cookie, 'X-Console': '1' } }), CTX);
   assert.equal(stateRes.status, 200);
   const stateJson = (await stateRes.json()) as {
     hostFeatures: Record<string, { licensedFeatures: string[]; enabledFeatures: string[]; disabledFeatures: string[] }>;

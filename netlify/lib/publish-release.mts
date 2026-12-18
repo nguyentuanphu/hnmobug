@@ -259,7 +259,7 @@ export async function publishRelease(req: Request, context: { ip?: string }, sto
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
   const secret = (process.env.RELEASE_PUBLISH_KEY || '').trim();
   const nowSeconds = Math.floor(now.getTime() / 1000);
-  const who = ipHash(`publish|${clientIp(req, context)}`);
+  const who = ipHash(clientIp(req, context) || 'unknown');
   const lockKey = `limits/publish/${Math.floor(nowSeconds / LOCKOUT_SECONDS)}/${who}`;
   if (Number((await store.get(lockKey)) ?? 0) >= MAX_BAD) return json({ error: 'refused' }, 429, { 'Retry-After': String(LOCKOUT_SECONDS) });
   const bad = async (): Promise<Response> => {

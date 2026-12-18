@@ -58,7 +58,7 @@ export default async (req: Request, context: { ip?: string }) => {
   const request = cleanRequest(body);
   if (!request) return json({ error: 'not a request' }, 400);
   const today = sydneyDay();
-  for (const who of [`m-${machine}`, `ip-${ipHash(clientIp(req, context))}`]) {
+  for (const who of [`m-${machine}`, `ip-${ipHash(clientIp(req, context) || 'unknown')}`]) {
     if (!(await countOnce(store, `limits/${today}/request/${who}`, REQUESTS_PER_DAY))) {
       return json({ error: 'limit', message: `This computer asked ${REQUESTS_PER_DAY} times today; more tomorrow (Sydney time).` }, 429);
     }

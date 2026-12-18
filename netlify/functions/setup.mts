@@ -34,7 +34,7 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
   const receivedAt = new Date();
   const today = sydneyDay(receivedAt);
   const ip = clientIp(req, context);
-  for (const who of [`m-${machine}`, `ip-${ipHash(ip)}`]) {
+  for (const who of [`m-${machine}`, `ip-${ipHash(ip || 'unknown')}`]) {
     if (!(await countOnce(store, `limits/${today}/setup/${who}`, who.startsWith('m-') ? SETUPS_PER_DAY : 20))) return json({ error: 'limit' }, 429);
   }
   const legacy = cleanMachine(body.legacyMachine);
@@ -58,7 +58,7 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
     times: (previous?.times ?? 0) + 1,
     version: typeof body.version === 'string' ? body.version.slice(0, 40) : '',
     licensee: licence.valid ? licence.licensee : null,
-    ip: ip.slice(0, 60),
+    ip,
     country,
     ...setup,
     heardFrom: setup.heardFrom ?? previous?.heardFrom ?? null,

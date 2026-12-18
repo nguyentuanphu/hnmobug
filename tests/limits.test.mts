@@ -79,7 +79,7 @@ test('free computers sharing one public address are flagged; licensed ones are n
   assert.equal(flags.length, 1);
   assert.deepEqual([flags[0].kind, flags[0].count], ['address', 3]);
   assert.equal(flags[0].machines.length, 3);
-  assert.ok(!JSON.stringify(flags).includes('198.51.100.7'), 'the address itself is never kept or shown');
+  assert.equal(flags[0].subject, '198.51.100.7', 'keeps and shows normalized IP address to console');
 });
 
 test('the weekly and setup answers carry the switch, off by default', async (t) => {
@@ -120,7 +120,7 @@ const machine = '1122334455667788';
 const ip = '203.0.113.10';
 const folderId = (n: number) => n.toString(16).padStart(16, '0');
 const folderKey = `limit-folders/${machine}`;
-const addressKey = `limit-addresses/${ipHash(`limits|${ip}`)}`;
+const addressKey = `limit-addresses/${ip}`;
 const weekly = (folder: string, licence?: string) => ({
   machine, folder, ...(licence ? { licence } : {}), os: 'Windows 11', version: '1.0.0', players: { peak: 3, limit: 10 },
 });
@@ -193,7 +193,7 @@ test('concurrent workers merge new and existing keys, including multiple seasons
   assert.deepEqual(Object.keys(folders).sort(), [1, 2, 3, 4, 5].map(folderId));
   const address = await store.get(addressKey, { type: 'json' }) as AddressRecord;
   assert.deepEqual(Object.keys(address.machines).sort(), [machine, ...[6, 7, 8].map(folderId)].sort());
-  assert.ok(!JSON.stringify(address).includes(ip));
+  assert.equal(address.address, ip);
 });
 
 test('the pinned Blobs SDK uses one GET and conditional PUT per key when there is no conflict', async () => {
@@ -361,7 +361,7 @@ test('owner console exposes the snapshot and rejects stale dismissal', async (t)
   });
   const device = 'folder-test-browser';
   await store.setJSON(`devices/${device}`, { id: device, name: 'Fixture', added: '', lastSeen: '' });
-  const cookie = 'hnmo_session=' + sign({ exp: Date.now() + DAY, d: device });
+  const cookie = 'hnmo_session=' + sign({ exp: Date.now() + DAY, d: device }) + '; hnmo_device=' + sign({ exp: Date.now() + DAY, d: device });
   const call = (action: string, body?: unknown, authenticated = true) => consoleFn(new Request(`https://hub.example/c/${slug}/api/${action}`, {
     method: body === undefined ? 'GET' : 'POST',
     headers: { ...(authenticated ? { Cookie: cookie } : {}), 'Content-Type': 'application/json', 'X-Console': '1' },
