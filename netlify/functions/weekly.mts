@@ -11,7 +11,7 @@ import { lastSentKey, readReportSettings } from '../lib/report-settings.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { checkAutoErrorKey } from '../lib/shop.mts';
 import { cleanFolder, folderEntitlement, noteFolder, readLimits } from '../lib/limits.mts';
-import { clientIp, countOnce, hub, json, licenceKeys, noteCloneSighting, noteLicenceUse, withdrawIfShared, type HostRecord, type LicenceRecord } from '../lib/hub.mts';
+import { clientIp, countOnce, hub, ipHash, json, licenceKeys, noteCloneSighting, noteLicenceUse, withdrawIfShared, type HostRecord, type LicenceRecord } from '../lib/hub.mts';
 import { notifyCrashSpike, notifyIntegrityModified, notifySharedLicence } from '../lib/notify.mts';
 
 const DAY = 24 * 3600 * 1000;
@@ -77,7 +77,7 @@ export default async (req: Request, context: { ip?: string }) => {
   }
   // Many servers behind one connection are fine; a flood from one is not.
   const ip = clientIp(req, context);
-  if (!(await countOnce(store, `limits/${today}/weekly/ip-${ip || 'unknown'}`, 50))) return json({ error: 'limit' }, 429);
+  if (!(await countOnce(store, `limits/${today}/weekly/ip-${ipHash(ip || 'unknown')}`, 50))) return json({ error: 'limit' }, 429);
 
   const keys = await licenceKeys(store);
   const licence = checkLicence(body.licence ?? null, today, keys);

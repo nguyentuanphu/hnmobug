@@ -361,7 +361,7 @@ test('owner console exposes the snapshot and rejects stale dismissal', async (t)
   });
   const device = 'folder-test-browser';
   await store.setJSON(`devices/${device}`, { id: device, name: 'Fixture', added: '', lastSeen: '' });
-  const cookie = 'hnmo_session=' + sign({ exp: Date.now() + DAY, d: device });
+  const cookie = 'hnmo_session=' + sign({ exp: Date.now() + DAY, d: device }) + '; hnmo_device=' + sign({ exp: Date.now() + DAY, d: device });
   const call = (action: string, body?: unknown, authenticated = true) => consoleFn(new Request(`https://hub.example/c/${slug}/api/${action}`, {
     method: body === undefined ? 'GET' : 'POST',
     headers: { ...(authenticated ? { Cookie: cookie } : {}), 'Content-Type': 'application/json', 'X-Console': '1' },

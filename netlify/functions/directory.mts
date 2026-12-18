@@ -14,7 +14,7 @@ import {
   type DirectoryEntry,
 } from '../lib/directory.mts';
 import { evaluateHostFeatures, isFeatureDisabledInSet, isKillSwitchActive, readFeaturePolicy, type FeaturePolicyConfig } from '../lib/features.mts';
-import { authenticRequest, clientIp, hub, json } from '../lib/hub.mts';
+import { authenticRequest, clientIp, hub, ipHash, json } from '../lib/hub.mts';
 import { notFoundPage } from '../lib/console-page.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { cleanMachine } from '../lib/report.mts';
@@ -84,7 +84,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   const now = new Date();
   const origin = hubSiteOrigin(req);
   const ip = clientIp(req, context);
-  const ipKey = ip || 'unknown';
+  const ipKey = ipHash(ip || 'unknown');
   const featurePolicy = await readFeaturePolicy(store);
   const directoryKilled = isKillSwitchActive(featurePolicy, 'directory');
 

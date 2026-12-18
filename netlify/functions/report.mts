@@ -8,7 +8,7 @@ import { activeMachineLicenceFeatures, buildSignedFeaturePolicy, verifiedLegacyM
 import { checkLicence } from '../lib/license.mts';
 import { cleanMachine, cleanRequest, REQUESTS_PER_DAY } from '../lib/report.mts';
 import { sydneyDay } from '../lib/day.mts';
-import { authenticRequest, clientIp, countOnce, hub, json, licenceKeys, tokenHash, type LicenceRecord, type RequestRecord } from '../lib/hub.mts';
+import { authenticRequest, clientIp, countOnce, hub, ipHash, json, licenceKeys, tokenHash, type LicenceRecord, type RequestRecord } from '../lib/hub.mts';
 import { deliverPending, newAutoErrorKey, pollInfo } from '../lib/shop.mts';
 
 export default async (req: Request, context: { ip?: string }) => {
@@ -58,7 +58,7 @@ export default async (req: Request, context: { ip?: string }) => {
   const request = cleanRequest(body);
   if (!request) return json({ error: 'not a request' }, 400);
   const today = sydneyDay();
-  for (const who of [`m-${machine}`, `ip-${clientIp(req, context) || 'unknown'}`]) {
+  for (const who of [`m-${machine}`, `ip-${ipHash(clientIp(req, context) || 'unknown')}`]) {
     if (!(await countOnce(store, `limits/${today}/request/${who}`, REQUESTS_PER_DAY))) {
       return json({ error: 'limit', message: `This computer asked ${REQUESTS_PER_DAY} times today; more tomorrow (Sydney time).` }, 429);
     }

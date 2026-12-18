@@ -319,7 +319,7 @@ export async function upsertVerifiedAccount(
       const methods = current.verifiedMethods.includes(input.method)
         ? current.verifiedMethods
         : [...current.verifiedMethods, input.method];
-      const history = [historyEntry, ...(Array.isArray(current.signInHistory) ? current.signInHistory : [])].slice(0, 20);
+      const history = [historyEntry, ...(Array.isArray(current.signInHistory) ? current.signInHistory : [])];
       const next: AccountRecord = {
         ...current,
         emailSealed: current.emailSealed ?? sealAccountText(normalized, env),

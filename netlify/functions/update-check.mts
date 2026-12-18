@@ -9,7 +9,7 @@ import { effectiveMacosMetadata, normalizeLatest } from '../lib/latest-state.mts
 import { readLimits } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { sydneyDay } from '../lib/day.mts';
-import { clientIp, countOnce, hub, json, licenceKeys, signUpdateToken, type LicenceRecord, type UpdateCheckRecord } from '../lib/hub.mts';
+import { clientIp, countOnce, hub, ipHash, json, licenceKeys, signUpdateToken, type LicenceRecord, type UpdateCheckRecord } from '../lib/hub.mts';
 import { cleanOsTarget, releaseStorage, resolveManifest } from '../lib/updates.mts';
 import type { LatestRelease } from './latest.mts';
 
@@ -85,7 +85,7 @@ export default async (req: Request, context: { ip?: string }) => {
   const now = new Date(Date.now());
   const today = sydneyDay(now);
   const ip = clientIp(req, context);
-  if (!(await countOnce(store, `limits/${today}/update-check/ip-${ip || 'unknown'}`, 120))) {
+  if (!(await countOnce(store, `limits/${today}/update-check/ip-${ipHash(ip || 'unknown')}`, 120))) {
     return json({ error: 'limit' }, 429);
   }
 

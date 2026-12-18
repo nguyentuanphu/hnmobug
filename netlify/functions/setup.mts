@@ -8,7 +8,7 @@ import { checkLicence } from '../lib/license.mts';
 import { cleanMachine, cleanSetup, SETUPS_PER_DAY } from '../lib/report.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { cleanFolder, folderEntitlement, noteFolder, readLimits } from '../lib/limits.mts';
-import { clientIp, countOnce, hub, json, licenceKeys, noteCloneSighting, type LicenceRecord, type SetupRecord } from '../lib/hub.mts';
+import { clientIp, countOnce, hub, ipHash, json, licenceKeys, noteCloneSighting, type LicenceRecord, type SetupRecord } from '../lib/hub.mts';
 import { firstAutoErrorKey } from '../lib/shop.mts';
 import { readReportSettings } from '../lib/report-settings.mts';
 import { notifyNewHost } from '../lib/notify.mts';
@@ -34,7 +34,7 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
   const receivedAt = new Date();
   const today = sydneyDay(receivedAt);
   const ip = clientIp(req, context);
-  for (const who of [`m-${machine}`, `ip-${ip || 'unknown'}`]) {
+  for (const who of [`m-${machine}`, `ip-${ipHash(ip || 'unknown')}`]) {
     if (!(await countOnce(store, `limits/${today}/setup/${who}`, who.startsWith('m-') ? SETUPS_PER_DAY : 20))) return json({ error: 'limit' }, 429);
   }
   const legacy = cleanMachine(body.legacyMachine);

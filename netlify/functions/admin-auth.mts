@@ -26,7 +26,7 @@ import {
   type AdminRelayCodeRecord,
 } from '../lib/admin-auth.mts';
 import { cookies } from '../lib/auth.mts';
-import { clientIp, hub, json } from '../lib/hub.mts';
+import { clientIp, hub, ipHash, json } from '../lib/hub.mts';
 import { openText, sealText } from '../lib/keys.mts';
 import { mutate } from '../lib/ledger.mts';
 import { cleanFolder } from '../lib/limits.mts';
@@ -74,7 +74,7 @@ export async function handleAdminAuth(
   const now = new Date();
   const origin = hubSiteOrigin(req);
   const ip = clientIp(req, context);
-  const ipKey = ip || 'unknown';
+  const ipKey = ipHash(ip || 'unknown');
 
   // Public metadata for the dedicated admin-auth verification key (never exposes any private key).
   if (path === '/api/admin-auth/public-key') {
@@ -163,7 +163,7 @@ export async function handleAdminAuth(
   // 2. GET /api/admin-auth/relay (and /auth/admin-relay via Netlify rewrite)
   if (path === '/api/admin-auth/relay' || path === '/auth/admin-relay') {
     if (req.method !== 'GET') return json({ error: 'GET only' }, 405, NO_STORE_HEADERS);
-    const rate = await consumeRateLimit(store, `admin-auth-relay/ip-${ip || 'unknown'}`, 30, 15 * 60_000, now);
+    const rate = await consumeRateLimit(store, `admin-auth-relay/ip-${ipKey}`, 30, 15 * 60_000, now);
     if (!rate.allowed) return json({ error: 'limit' }, 429, { ...NO_STORE_HEADERS, 'Retry-After': String(rate.retryAfterSeconds) });
 
     const txId = (url.searchParams.get('tx') || '').trim();

@@ -7,7 +7,7 @@
 // (a manual downgrade or unpublish freezes this endpoint until the owner resumes it). The write is a compare-and-set
 // (lib/latest-state.mts). The request is signed with RELEASE_PUBLISH_KEY: HMAC-SHA256 over "publish-release\n<tag>\n<unix seconds>".
 import { createHmac, timingSafeEqual, createHash } from 'node:crypto';
-import { clientIp, json, type Store } from './hub.mts';
+import { clientIp, ipHash, json, type Store } from './hub.mts';
 import {
   COMMIT_SHA,
   compareTags,
@@ -177,7 +177,7 @@ export async function publishRelease(req: Request, context: { ip?: string }, sto
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
   const secret = (process.env.RELEASE_PUBLISH_KEY || '').trim();
   const nowSeconds = Math.floor(now.getTime() / 1000);
-  const who = clientIp(req, context) || 'unknown';
+  const who = ipHash(clientIp(req, context) || 'unknown');
   const lockKey = `limits/publish/${Math.floor(nowSeconds / LOCKOUT_SECONDS)}/${who}`;
   if (Number((await store.get(lockKey)) ?? 0) >= MAX_BAD) return json({ error: 'refused' }, 429, { 'Retry-After': String(LOCKOUT_SECONDS) });
   const bad = async (): Promise<Response> => {

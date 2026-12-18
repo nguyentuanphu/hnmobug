@@ -109,7 +109,7 @@ test('Layer 4 passively flags two unrelated fingerprints/IPs in the hub with no 
   const code = totpCode(process.env.CONSOLE_TOTP_SECRET!, Math.floor(Date.now() / 30_000));
   const loginRes = await consoleFn(post(`${base}/api/login`, { password: 'correct horse battery', code }, { 'X-Console': '1' }), { ip: '203.0.113.20' });
   const jar = loginRes.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
-  const state = await (await consoleFn(new Request(`https://hub.example${base}/api/state`, { headers: { cookie: jar } }), { ip: '203.0.113.20' })).json() as {
+  const state = await (await consoleFn(new Request(`https://hub.example${base}/api/state`, { headers: { cookie: jar, 'X-Console': '1' } }), { ip: '203.0.113.20' })).json() as {
     clones: CloneRecord[];
     licences: { id: string; revoked: string | null; clone: CloneRecord | null }[];
   };
@@ -117,4 +117,55 @@ test('Layer 4 passively flags two unrelated fingerprints/IPs in the hub with no 
   assert.equal(state.clones[0].licenceId, licenceId);
   assert.equal(state.licences[0].revoked, null);
   assert.equal(state.licences[0].clone?.flagged, true);
+});
+
+test('Layer 4 does not flag an IP change alone, and flags different machines or running in two places at once', async (t) => {
+  const store = memoryStore();
+  useStoreForTests(store);
+  t.after(() => useStoreForTests(null));
+
+  const key = makeLicenceKey();
+  await store.setJSON('keys/licence', key);
+  const licId = 'L-2026-12-18-roam';
+  const file = signLicence({ licensee: 'RoamHost', maxPlayers: 30, expires: null, machine: null, issued: '2026-12-01T00:00:00Z', id: licId }, privatePem(key));
+  await store.setJSON(`licences/${licId}`, { id: licId, licensee: 'RoamHost', maxPlayers: 30, expires: null, machine: null, issued: '2026-12-01T00:00:00Z', requestId: null, revoked: null, file });
+
+  const machine = '5555666677778888';
+  // Same machine moves across completely different networks (ISP / datacenter IP change alone)
+  await setupFn(post('/api/setup', {
+    machine,
+    licence: file,
+    fingerprint: 'fp_single_server_box',
+    system: { os: 'Linux', arch: 'X64', cpu: 'EPYC', cores: 8, ramGb: 16, dotnet: '10.0' },
+    game: { name: 'RoamServer', servers: [0], seasons: ['s6'], publicAddress: '', language: 'en-US' },
+  }), { ip: '203.0.113.10' });
+
+  await weeklyFn(post('/api/weekly', {
+    machine,
+    licence: file,
+    fingerprint: 'fp_single_server_box',
+    os: 'Linux',
+    version: '1.0.8',
+    players: { peak: 10, limit: 30 },
+  }), { ip: '198.51.100.77' });
+
+  let clone = JSON.parse(store.data.get(`clones/${licId}`)!) as CloneRecord;
+  assert.equal(clone.flagged, false, 'IP network change alone on same machine must never flag');
+
+  // If that previous IP later pings AGAIN after moving away within the active window, two places are running at once
+  const host = JSON.parse(store.data.get(`hosts/${machine}`)!) as { lastSeen: string };
+  host.lastSeen = new Date(Date.now() - 8 * 86400_000).toISOString();
+  store.data.set(`hosts/${machine}`, JSON.stringify(host));
+  await weeklyFn(post('/api/weekly', {
+    machine,
+    licence: file,
+    fingerprint: 'fp_single_server_box',
+    os: 'Linux',
+    version: '1.0.8',
+    players: { peak: 12, limit: 30 },
+  }), { ip: '203.0.113.10' });
+
+  clone = JSON.parse(store.data.get(`clones/${licId}`)!) as CloneRecord;
+  assert.equal(clone.flagged, true, 'running simultaneously in two places must flag');
+  assert.match(clone.reason ?? '', /two places at once/);
 });

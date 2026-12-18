@@ -213,7 +213,7 @@ test('2. Google OAuth + PKCE + nonce + negative controls (NC-2a state tampering,
   assert.equal(me.account.trialEligible, true);
 
   // NC-2c: hnmo_account cookie cannot authorize owner console /c/<slug>/api/state
-  const consoleRes = await consoleFn(new Request(`https://hnmo.au/c/${process.env.CONSOLE_SLUG}/api/state`, { headers: { Cookie: accountCookieHeader } }), CTX);
+  const consoleRes = await consoleFn(new Request(`https://hnmo.au/c/${process.env.CONSOLE_SLUG}/api/state`, { headers: { Cookie: accountCookieHeader, 'X-Console': '1' } }), CTX);
   assert.equal(consoleRes.status, 401);
   // Conversely, console cookie is not valid for /api/account/me
   const fakeAdminCookie = 'hnmo_session=' + signConsoleCookie({ d: 'dev', exp: Date.now() + 60_000 });

@@ -13,6 +13,7 @@ import {
   consoleCredentials,
   countOnce,
   hub,
+  ipHash,
   json,
   licenceKey,
   listIpViewAuditSafe,
@@ -37,7 +38,7 @@ import { compareTags, computeNextMacosState, executePurgesWithPending, normalize
 import { resolveLegacyPriorMacos, verifyRelease } from '../lib/release-check.mts';
 import { publicHvrReleaseKey, purgeHvrLatest, readHvrLatest, resolveHvrSigningKey, updateHvrLatest, verifyHvrRelease, type HvrManifestDoc } from '../lib/hvr-latest.mts';
 import { hvrStorage, releaseStorage, type LatestRelease } from '../lib/updates.mts';
-import { deleteLicence, listLimitFlags, readLimits, saveLimits, setFlagAside, wipeMachineIps } from '../lib/limits.mts';
+import { deleteLicence, deleteMachine, listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
 import { cleanShortCode, type DirectoryEntry } from '../lib/directory.mts';
 import { evaluateHostFeatures, FEATURE_CATALOG, readFeaturePolicy, saveFeaturePolicy } from '../lib/features.mts';
 import { cleanMachine } from '../lib/report.mts';
@@ -149,7 +150,7 @@ self.addEventListener('notificationclick', (event) => {
   const store = hub();
   if (req.method === 'POST' && req.headers.get('x-console') !== '1') return json({ error: 'header' }, 403);
 
-  const who = clientIp(req, context) || 'unknown';
+  const who = ipHash(clientIp(req, context) || 'unknown');
   const failKey = `auth/fail/${who}/${new Date().toISOString().slice(0, 13)}`;
   const tooMany = async () => Number((await store.get(failKey)) ?? 0) >= 10;
   const fail = async () => {
@@ -214,6 +215,8 @@ self.addEventListener('notificationclick', (event) => {
 
   // The folder limits, remote feature switch / emergency kill-switch, download policy, and public server directory.
   if (req.method === 'GET' && action === 'limits') {
+    if (req.headers.get('x-console') !== '1') return json({ error: 'header' }, 403);
+    if (!(await trustedDevice(req, store))) return json({ error: 'device' }, 403);
     const flags = await listLimitFlags(store);
     await appendIpViewAudit(store, { timestamp: new Date().toISOString(), deviceId: session.d, action: 'limits', count: flags.length });
     return json({ ...(await readLimits(store)), flags });
@@ -270,6 +273,8 @@ self.addEventListener('notificationclick', (event) => {
   }
 
   if (action === 'state' && req.method === 'GET') {
+    if (req.headers.get('x-console') !== '1') return json({ error: 'header' }, 403);
+    if (!(await trustedDevice(req, store))) return json({ error: 'device' }, 403);
     // The session is renewed while the console is in use (the page asks for this every few minutes).
     const renewal: Record<string, string> = session.exp - Date.now() < (SESSION_DAYS - 1) * 86400_000
       ? { 'Set-Cookie': cookie('hnmo_session', sign({ exp: Date.now() + SESSION_DAYS * 86400_000, d: session.d }), base, SESSION_DAYS * 86400) }
@@ -736,10 +741,20 @@ self.addEventListener('notificationclick', (event) => {
   }
 
   if (action === 'delete-licence') {
+    if (!(await trustedDevice(req, store))) return json({ error: 'device' }, 403);
     const id = cleanText(body.licence, 80);
     if (!id) return json({ error: 'licence' }, 400);
     const removed = await deleteLicence(store, id);
     return removed ? json({ ok: true, deleted: id }) : json({ error: 'unknown licence' }, 404);
+  }
+
+  if (action === 'delete-machine') {
+    if (!(await trustedDevice(req, store))) return json({ error: 'device' }, 403);
+    const id = cleanText(body.machine, 80);
+    if (!/^[0-9a-f]{8,32}$/i.test(id)) return json({ error: 'machine' }, 400);
+    const machine = id.toLowerCase();
+    await deleteMachine(store, machine);
+    return json({ ok: true, deleted: machine });
   }
 
   // Removes an entry the owner no longer wants. Money records stay: only orders that were never paid can go, and a
@@ -749,8 +764,7 @@ self.addEventListener('notificationclick', (event) => {
     if (body.kind === 'machine') {
       if (!/^[0-9a-f]{8,32}$/i.test(id)) return json({ error: 'machine' }, 400);
       const machine = id.toLowerCase();
-      for (const key of [`hosts/${machine}`, `setups/${machine}`, `marks/${machine}`, `limit-folders/${machine}`]) await store.delete(key);
-      await wipeMachineIps(store, machine);
+      await deleteMachine(store, machine);
       return json({ ok: true });
     }
     if (body.kind === 'request') {

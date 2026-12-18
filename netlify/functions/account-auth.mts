@@ -28,7 +28,7 @@ import {
   type OAuthStateRecord,
 } from '../lib/accounts.mts';
 import { clientAuthPage, mobileReturnPage } from '../lib/account-pages.mts';
-import { clientIp, hub, json } from '../lib/hub.mts';
+import { clientIp, hub, ipHash, json } from '../lib/hub.mts';
 import { mutate } from '../lib/ledger.mts';
 import { cleanFolder } from '../lib/limits.mts';
 import { checkPollCadence, consumeRateLimit } from '../lib/rate-limit.mts';
@@ -129,7 +129,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   const origin = hubSiteOrigin(req);
   const hostname = new URL(origin).hostname;
   const ip = clientIp(req, context);
-  const ipKey = ip || 'unknown';
+  const ipKey = ipHash(ip || 'unknown');
   const googleClientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
   const googleClientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
 
@@ -252,7 +252,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
   // 4. Google OAuth Callback
   if (path === '/api/auth/google/callback' && req.method === 'GET') {
-    const rate = await consumeRateLimit(store, `auth-google-cb/ip-${ip || 'unknown'}`, 20, 15 * 60_000, now);
+    const rate = await consumeRateLimit(store, `auth-google-cb/ip-${ipKey}`, 20, 15 * 60_000, now);
     if (!rate.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(rate.retryAfterSeconds) });
 
     if (url.searchParams.get('error')) {

@@ -52,9 +52,12 @@ const signed = (tag: string, kind: string, bytes: Buffer, stamp = NOW, key = KEY
 const send = (body: unknown, ip = ctx.ip): Promise<Response> =>
   signFn(new Request('https://hub.example/api/release-sign', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) }), { ip });
 
-const cookie = () => 'hnmo_session=' + signCookie({ exp: Date.now() + 86400_000, d: 'mine' });
+const cookie = () => {
+  const tok = signCookie({ exp: Date.now() + 86400_000, d: 'mine' });
+  return `hnmo_session=${tok}; hnmo_device=${tok}`;
+};
 const consoleCall = (action: string, body?: unknown) => consoleFn(new Request(`https://hub.example/c/${process.env.CONSOLE_SLUG}/api/${action}`, body === undefined
-  ? { headers: { Cookie: cookie() } }
+  ? { headers: { Cookie: cookie(), 'X-Console': '1' } }
   : { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie(), 'X-Console': '1' }, body: JSON.stringify(body) }), ctx);
 
 test('the request signature is HMAC-SHA256 over "release-sign\\n<tag>\\n<kind>\\n<sha256>\\n<timestamp>" (fixed vector)', () => {

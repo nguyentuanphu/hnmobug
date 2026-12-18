@@ -15,7 +15,7 @@ import {
 } from '../lib/accounts.mts';
 import { accountPortalPage, claimServerPage } from '../lib/account-pages.mts';
 import { clientIp, hub, json, type LicenceRecord, type RequestRecord } from '../lib/hub.mts';
-import { cleanFolder } from '../lib/limits.mts';
+import { cleanFolder, wipeAccountHostIps } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { turnstileSiteKey, verifyTurnstile } from '../lib/turnstile.mts';
 
@@ -169,6 +169,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     }
 
     const { account } = auth;
+    await wipeAccountHostIps(store, account.id);
     await store.delete(`accounts-by-email/${account.emailHash}`);
     if (account.googleSubHash) await store.delete(`accounts-by-google/${account.googleSubHash}`);
 

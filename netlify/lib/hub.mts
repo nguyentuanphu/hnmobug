@@ -120,7 +120,7 @@ export async function noteLicenceUse(store: Store, licenceId: string, machine: s
   const others = record.computers.filter((c) => !same.includes(c));
   const oldId = legacy ?? same.map((c) => (c.machine !== machine ? c.machine : c.legacy)).find((x): x is string => !!x) ?? null;
   const first = same.reduce((min, c) => (c.first < min ? c.first : min), at);
-  record.computers = [...others, { machine, legacy: oldId, first, last: at }].slice(-20);
+  record.computers = [...others, { machine, legacy: oldId, first, last: at }];
   await store.setJSON(key, record);
   const since = now.getTime() - SEEN_DAYS * 24 * 3600 * 1000;
   return record.computers.filter((c) => Date.parse(c.last) >= since);
@@ -470,25 +470,41 @@ export async function noteCloneSighting(
     return false;
   };
 
-  const matched = existing.sightings.find((s) => s.fingerprint === fp && sameNetwork(s));
+  const matchedIdx = existing.sightings.findIndex((s) => s.fingerprint === fp && sameNetwork(s));
+  const matched = matchedIdx >= 0 ? existing.sightings[matchedIdx] : null;
   const sightings = matched
-    ? existing.sightings.map((s) => (s === matched ? { ...s, ...(normIp && !s.ip ? { ip: normIp } : {}), lastSeen: at } : s))
-    : [...existing.sightings, { fingerprint: fp, machine: info.machine, legacyMachine: legacy, ip: normIp, firstSeen: at, lastSeen: at }].slice(-20);
+    ? existing.sightings.map((s, idx) => (idx === matchedIdx ? { ...s, ...(normIp && !s.ip ? { ip: normIp } : {}), lastSeen: at } : s))
+    : [...existing.sightings, { fingerprint: fp, machine: info.machine, legacyMachine: legacy, ip: normIp, firstSeen: at, lastSeen: at }];
 
   let flagged = existing.flagged;
   let flaggedAt = existing.flaggedAt;
   let reason = existing.reason;
 
+  const CONCURRENT_CLONE_MS = 7 * 24 * 3600_000;
   const unrelatedFingerprint = !sameHardwareOrLegacy(existing.firstRun);
-  const unrelatedIp = !sameNetwork(existing.firstRun);
-  if (!flagged && (unrelatedFingerprint || unrelatedIp)) {
+  // Two places at once on the same machine/VM: an earlier network sighting receives a new ping after a
+  // newer unrelated-network sighting was active within the concurrency window (or their active spans overlap).
+  const nowMs = now.getTime();
+  const interleavedAfterMove = matchedIdx >= 0 && existing.sightings.slice(matchedIdx + 1).some((later) =>
+    !sameNetwork(later) && nowMs - Date.parse(later.lastSeen) <= CONCURRENT_CLONE_MS,
+  );
+  const overlappingSpans = sightings.some((a, i) => sightings.slice(i + 1).some((b) => {
+    if (!a.ip || !b.ip) return false;
+    const aNorm = normalizeIp(a.ip);
+    const bNorm = normalizeIp(b.ip);
+    if (!aNorm || !bNorm || aNorm === bNorm || ipPrefix(aNorm) === ipPrefix(bNorm)) return false;
+    const aStart = Date.parse(a.firstSeen), aEnd = Date.parse(a.lastSeen);
+    const bStart = Date.parse(b.firstSeen), bEnd = Date.parse(b.lastSeen);
+    return aStart < bEnd && bStart < aEnd && nowMs - Math.max(aEnd, bEnd) <= CONCURRENT_CLONE_MS;
+  }));
+  const twoPlacesAtOnce = !unrelatedFingerprint && (interleavedAfterMove || overlappingSpans);
+
+  if (!flagged && (unrelatedFingerprint || twoPlacesAtOnce)) {
     flagged = true;
     flaggedAt = at;
-    reason = unrelatedFingerprint && unrelatedIp
-      ? 'unrelated fingerprint and IP network'
-      : unrelatedFingerprint
-        ? 'unrelated host fingerprint'
-        : 'unrelated IP network';
+    reason = unrelatedFingerprint
+      ? 'unrelated host fingerprint'
+      : 'unrelated IP network — running in two places at once';
   }
 
   const updated: CloneRecord = { ...existing, sightings, flagged, flaggedAt, reason };

@@ -6,7 +6,7 @@ import { consumeAccountClaim, readAuthenticatedAccount } from '../lib/accounts.m
 import { CDN_HEADERS } from '../lib/cdn.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { readFeaturePolicy } from '../lib/features.mts';
-import { authenticRequest, clientIp, countOnce, hub, json } from '../lib/hub.mts';
+import { authenticRequest, clientIp, countOnce, hub, ipHash, json } from '../lib/hub.mts';
 import { TransientError } from '../lib/ledger.mts';
 import { cleanFolder } from '../lib/limits.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
@@ -53,7 +53,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   try {
     if (path === '/api/licence-trial') {
       const ip = clientIp(req, context);
-      const dayBucket = `trial-${sydneyDay()}/ip-${ip || 'unknown'}`;
+      const dayBucket = `trial-${sydneyDay()}/ip-${ipHash(ip || 'unknown')}`;
       const limited = await consumeRateLimit(store, dayBucket, 5, 24 * 3600_000);
       if (!limited.allowed) {
         return json({ error: 'limit' }, 429, { 'Retry-After': String(limited.retryAfterSeconds) });
