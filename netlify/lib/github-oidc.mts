@@ -144,16 +144,19 @@ function matchesTargetPolicy(target: GithubOidcTarget, claims: GithubOidcClaims)
 
   const expectedWorkflowRef = `${spec.repository}/${spec.workflowFile}@${ref}`;
   if (claims.workflow_ref !== expectedWorkflowRef) return false;
-  if (claims.job_workflow_ref !== undefined && claims.job_workflow_ref !== expectedWorkflowRef) return false;
+  if (typeof claims.job_workflow_ref !== 'string' || claims.job_workflow_ref !== expectedWorkflowRef) return false;
   return true;
 }
 
-const ALLOWED_ALGS: Record<string, string | null> = {
+const ALLOWED_ALGS: Record<string, string> = {
   RS256: 'RSA-SHA256',
-  RS384: 'RSA-SHA384',
-  RS512: 'RSA-SHA512',
-  ES256: 'sha256',
 };
+
+const isMatchingRsaSigJwk = (k: GithubJwk, kid: string): boolean =>
+  k.kid === kid &&
+  k.kty === 'RSA' &&
+  (k.alg === undefined || k.alg === 'RS256') &&
+  (!k.use || k.use === 'sig');
 
 async function loadGithubJwks(send: typeof fetch, forceRefresh: boolean, nowMs: number): Promise<GithubJwk[]> {
   if (!forceRefresh && cachedJwks && nowMs - cachedJwks.fetchedAt < JWKS_TTL_MS) {
@@ -291,8 +294,8 @@ export async function verifyGithubOidcToken(
   if (!header) return { ok: false, reason: 'bad-header' };
   if (header.typ !== undefined && header.typ !== 'JWT') return { ok: false, reason: 'bad-typ' };
   const alg = typeof header.alg === 'string' ? header.alg : '';
-  const digestAlg = alg in ALLOWED_ALGS ? ALLOWED_ALGS[alg] : undefined;
-  if (digestAlg === undefined) return { ok: false, reason: 'bad-alg' };
+  const digestAlg = Object.prototype.hasOwnProperty.call(ALLOWED_ALGS, alg) ? ALLOWED_ALGS[alg] : undefined;
+  if (!digestAlg) return { ok: false, reason: 'bad-alg' };
   const kid = typeof header.kid === 'string' ? header.kid.trim() : '';
   if (!kid || kid.length > 128) return { ok: false, reason: 'missing-kid' };
 
@@ -336,11 +339,11 @@ export async function verifyGithubOidcToken(
   } catch {
     return { ok: false, reason: 'jwks-unavailable' };
   }
-  let jwk = keys.find((k) => k.kid === kid && (!k.use || k.use === 'sig'));
+  let jwk = keys.find((k) => isMatchingRsaSigJwk(k, kid));
   if (!jwk) {
     try {
       keys = await loadGithubJwks(send, true, now.getTime());
-      jwk = keys.find((k) => k.kid === kid && (!k.use || k.use === 'sig'));
+      jwk = keys.find((k) => isMatchingRsaSigJwk(k, kid));
     } catch {
       return { ok: false, reason: 'jwks-unavailable' };
     }

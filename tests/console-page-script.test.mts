@@ -93,6 +93,17 @@ test('the console page script parses and keeps valid regex escapes and feature U
         status: 'external',
         leakSteps: { en: 'Revoke R2 API token in Cloudflare.', vi: 'Thu hồi R2 token trong Cloudflare.' },
       },
+      {
+        id: 'env-hub-salt',
+        name: 'HUB_SALT',
+        where: 'netlify',
+        purpose: { en: 'Anonymizes server IPs.', vi: 'Ẩn danh hoá IP server.' },
+        dateKind: 'derived',
+        timestamp: null,
+        status: 'ok',
+        statusDetail: { en: 'Derived (HKDF-SHA256 from LICENCE_KEY_SECRET)', vi: 'Tự suy xuất (Derived, HKDF-SHA256)' },
+        leakSteps: { en: 'Set HUB_SALT override in Netlify.', vi: 'Đặt HUB_SALT ghi đè trên Netlify.' },
+      },
     ],
     migration: { hnmoOidcSeenAt: '2026-12-18T00:00:00Z', hmacRetired: false },
     audit: [{ timestamp: '2026-12-18T00:05:00Z', deviceId: 'dev-1', purpose: 'keys-secrets', action: 'view-secrets' }],
@@ -322,6 +333,7 @@ test('the console page script parses and keeps valid regex escapes and feature U
     assert.match(keysText, /HVR Ed25519 signing key/);
     assert.match(keysText, /RELEASE_PUBLISH_KEY/);
     assert.match(keysText, /Cloudflare R2 API tokens/);
+    assert.match(keysText, /Derived \(HKDF-SHA256/);
     assert.match(keysText, /Retire old publish key/);
     assert.match(keysText, /If this leaks, do this:/);
 
@@ -391,5 +403,17 @@ test('the console page script parses and keeps valid regex escapes and feature U
     assert.match(hostsViText, /Miễn phí, tất cả season \(đã liên kết\)/);
     assert.match(hostsViText, /Vô hiệu hóa tài khoản/);
     assert.match(hostsViText, /Xóa tài khoản/);
+
+    // Verify Re-enable account button renders when disabledAt is set and calls action: 'enable'.
+    vm.runInContext(`lang = 'en';`, ctx);
+    const disabledCard = vm.runInContext(
+      `machineCard({ machine: 'aa11bb22cc33dd44', host: null, setup: null, test: false }, { owner: { kind: 'google', accountId: 'acc-g1', email: 'g@example.com', disabledAt: '2026-12-18T00:00:00Z', authMethods: ['google'], signInHistory: [], otherServers: [] }, plan: { kind: 'free-1-season' } })`,
+      ctx,
+    ) as FakeEl;
+    assert.match(disabledCard.textTree(), /Re-enable account/);
+    const enableBtn = disabledCard.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Re-enable account')[0];
+    assert.ok(enableBtn);
+    await Promise.resolve((enableBtn.listeners.click ?? [])[0]?.({ preventDefault: () => {} }));
+    assert.ok(apiCalls.some((c) => c.action === 'host-account-action' && (c.body as { action?: string })?.action === 'enable'));
   });
 });

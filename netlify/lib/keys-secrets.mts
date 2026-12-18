@@ -18,7 +18,7 @@ import { hvrUpdatesUrl, updatesUrl } from './updates.mts';
 
 export type SecretWhere = 'netlify' | 'hub-store' | 'github-hnmo' | 'github-dktx' | 'cloudflare';
 export type SecretStatus = 'ok' | 'missing' | 'to-retire' | 'retired' | 'pending' | 'external';
-export type SecretDateKind = 'created' | 'rotated' | 'last-used' | 'presence-only' | 'external';
+export type SecretDateKind = 'created' | 'rotated' | 'last-used' | 'presence-only' | 'derived' | 'external';
 
 export interface BilingualCopy {
   en: string;
@@ -83,6 +83,18 @@ export async function buildKeysAndSecretsInventory(
     store.get('vapid/keys', { type: 'json' }).catch(() => null),
     store.get('config/payos', { type: 'json' }).catch(() => null),
   ]);
+
+  const hasLicenceMaster = minLen(env, 'LICENCE_KEY_SECRET', 32);
+  const hasHubSaltOverride = minLen(env, 'HUB_SALT', 1);
+  const hasUpdateTokenSecret = minLen(env, 'UPDATE_TOKEN_SECRET', 20);
+  const hasAllAccountEnvs =
+    minLen(env, 'ACCOUNT_SESSION_SECRET', 32) &&
+    minLen(env, 'ACCOUNT_PII_SECRET', 32) &&
+    minLen(env, 'ACCOUNT_HASH_SALT', 16);
+  const hasAnyAccountEnv =
+    minLen(env, 'ACCOUNT_SESSION_SECRET', 32) ||
+    minLen(env, 'ACCOUNT_PII_SECRET', 32) ||
+    minLen(env, 'ACCOUNT_HASH_SALT', 16);
 
   const relPublic = rel ? publicReleaseKey(rel) : null;
   const stripe = stripeSettings(env);
@@ -290,12 +302,12 @@ export async function buildKeysAndSecretsInventory(
       name: 'LICENCE_KEY_SECRET',
       where: 'netlify',
       purpose: {
-        en: 'Master HKDF-SHA256 & AES-256-GCM wrapping key for keys/hvr, keys/admin-auth, keys/hub-link, keys/licence, keys/release, and PayOS.',
-        vi: 'Khoá gốc HKDF-SHA256 & AES-256-GCM để bọc keys/hvr, keys/admin-auth, keys/hub-link, keys/licence, keys/release và PayOS.',
+        en: 'Master HKDF-SHA256 & AES-256-GCM key: wraps keys/hvr, keys/admin-auth, keys/hub-link, keys/licence, keys/release, PayOS, and derives HUB_SALT & ACCOUNT_* secrets when env overrides are unset.',
+        vi: 'Khoá gốc HKDF-SHA256 & AES-256-GCM: bọc keys/hvr, keys/admin-auth, keys/hub-link, keys/licence, keys/release, PayOS và tự suy xuất HUB_SALT cùng ACCOUNT_* khi chưa đặt biến ghi đè.',
       },
       dateKind: 'presence-only',
       timestamp: null,
-      status: minLen(env, 'LICENCE_KEY_SECRET', 32) ? 'ok' : 'missing',
+      status: hasLicenceMaster ? 'ok' : 'missing',
       leakSteps: {
         en: 'Rotate LICENCE_KEY_SECRET in Netlify env immediately, then rotate/re-wrap HVR, admin-auth, hub-link, release, licence, and PayOS secrets.',
         vi: 'Đổi LICENCE_KEY_SECRET trên Netlify ngay, rồi đổi/bọc lại khoá HVR, admin-auth, hub-link, release, licence và PayOS.',
@@ -351,18 +363,40 @@ export async function buildKeysAndSecretsInventory(
     },
     {
       id: 'env-hub-salt',
-      name: 'HUB_SALT & UPDATE_TOKEN_SECRET',
+      name: 'HUB_SALT',
       where: 'netlify',
       purpose: {
-        en: 'HUB_SALT anonymizes server IPs in reports; UPDATE_TOKEN_SECRET signs short-lived /api/update-file tokens.',
-        vi: 'HUB_SALT ẩn danh hoá IP server khi báo cáo; UPDATE_TOKEN_SECRET ký token tải bản cập nhật /api/update-file.',
+        en: 'Anonymizes server & rate-limit IPs in reports. Derived from LICENCE_KEY_SECRET via HKDF-SHA256 unless overridden by HUB_SALT env.',
+        vi: 'Ẩn danh hoá IP server & giới hạn tần suất bằng mã băm có muối. Tự suy xuất từ LICENCE_KEY_SECRET (HKDF-SHA256) trừ khi đặt biến HUB_SALT ghi đè.',
+      },
+      dateKind: hasHubSaltOverride ? 'presence-only' : hasLicenceMaster ? 'derived' : 'presence-only',
+      timestamp: null,
+      status: hasHubSaltOverride || hasLicenceMaster ? 'ok' : 'missing',
+      statusDetail: hasHubSaltOverride
+        ? { en: 'Env override', vi: 'Ghi đè bằng biến môi trường (Env override)' }
+        : hasLicenceMaster
+          ? { en: 'Derived (HKDF-SHA256 from LICENCE_KEY_SECRET)', vi: 'Tự suy xuất (Derived, HKDF-SHA256 từ LICENCE_KEY_SECRET)' }
+          : undefined,
+      leakSteps: {
+        en: 'Set or rotate HUB_SALT env override in Netlify (or rotate LICENCE_KEY_SECRET if derived); rate-limit & display IP hashes reset cleanly.',
+        vi: 'Đặt hoặc đổi biến ghi đè HUB_SALT trên Netlify (hoặc đổi LICENCE_KEY_SECRET nếu đang tự suy xuất); hash IP hiển thị và giới hạn tốc độ sẽ tự làm mới.',
+      },
+    },
+    {
+      id: 'env-update-token-secret',
+      name: 'UPDATE_TOKEN_SECRET',
+      where: 'netlify',
+      purpose: {
+        en: 'Dedicated HMAC secret signing short-lived /api/update-file download tokens.',
+        vi: 'Khoá HMAC riêng ký token tải tệp cập nhật ngắn hạn /api/update-file.',
       },
       dateKind: 'presence-only',
       timestamp: null,
-      status: minLen(env, 'HUB_SALT', 1) && minLen(env, 'UPDATE_TOKEN_SECRET', 16) ? 'ok' : 'missing',
+      status: hasUpdateTokenSecret ? 'ok' : 'missing',
+      statusDetail: hasUpdateTokenSecret ? { en: 'Env override', vi: 'Biến môi trường Netlify' } : undefined,
       leakSteps: {
-        en: 'Rotate HUB_SALT and UPDATE_TOKEN_SECRET in Netlify env immediately; existing update download tokens invalidate immediately.',
-        vi: 'Đổi HUB_SALT và UPDATE_TOKEN_SECRET trên Netlify ngay; mọi token tải cập nhật đang lưu đều mất hiệu lực ngay.',
+        en: 'Rotate UPDATE_TOKEN_SECRET in Netlify env immediately; existing short-lived update download tokens invalidate immediately.',
+        vi: 'Đổi UPDATE_TOKEN_SECRET trên Netlify ngay; mọi token tải cập nhật ngắn hạn đều mất hiệu lực ngay.',
       },
     },
     {
@@ -370,20 +404,22 @@ export async function buildKeysAndSecretsInventory(
       name: 'ACCOUNT_SESSION_SECRET / ACCOUNT_PII_SECRET / ACCOUNT_HASH_SALT',
       where: 'netlify',
       purpose: {
-        en: 'Host portal (/account) cookie HMAC, AES-256-GCM encryption of account emails/names, and salted lookup/IP hashes.',
-        vi: 'Ký cookie cổng chủ server (/account), mã hoá AES-256-GCM email/tên tài khoản và băm tra cứu / IP.',
+        en: 'Host portal (/account) cookie HMAC, AES-256-GCM encryption of account emails/names, and salted lookup/IP hashes (HKDF-derived from LICENCE_KEY_SECRET when env vars are unset).',
+        vi: 'Ký cookie cổng chủ server (/account), mã hoá AES-256-GCM email/tên tài khoản và băm tra cứu / IP có muối (tự suy xuất từ LICENCE_KEY_SECRET khi chưa đặt biến env).',
       },
-      dateKind: 'presence-only',
+      dateKind: hasAllAccountEnvs ? 'presence-only' : hasLicenceMaster ? 'derived' : 'presence-only',
       timestamp: null,
-      status:
-        minLen(env, 'ACCOUNT_SESSION_SECRET', 32) &&
-        minLen(env, 'ACCOUNT_PII_SECRET', 32) &&
-        minLen(env, 'ACCOUNT_HASH_SALT', 16)
-          ? 'ok'
-          : 'missing',
+      status: hasAllAccountEnvs || hasLicenceMaster ? 'ok' : 'missing',
+      statusDetail: hasAllAccountEnvs
+        ? { en: 'Env override', vi: 'Ghi đè bằng biến môi trường (Env override)' }
+        : hasLicenceMaster && hasAnyAccountEnv
+          ? { en: 'Derived / Env override mix (HKDF-SHA256 + Netlify env)', vi: 'Tự suy xuất / Ghi đè kết hợp (HKDF-SHA256 + biến Netlify)' }
+          : hasLicenceMaster
+            ? { en: 'Derived (HKDF-SHA256 from LICENCE_KEY_SECRET)', vi: 'Tự suy xuất (Derived, HKDF-SHA256 từ LICENCE_KEY_SECRET)' }
+            : undefined,
       leakSteps: {
-        en: 'Rotate leaked secret in Netlify env. Note: changing ACCOUNT_PII_SECRET or ACCOUNT_HASH_SALT invalidates encrypted emails / salted lookup indexes unless migrated.',
-        vi: 'Đổi biến bị lộ trên Netlify env. Lưu ý: đổi ACCOUNT_PII_SECRET hoặc ACCOUNT_HASH_SALT sẽ làm mất giải mã / chỉ mục cũ nếu chưa chuyển đổi.',
+        en: 'Set/rotate the affected Netlify env override or LICENCE_KEY_SECRET (note: changing effective PII or hash keys requires migrating encrypted emails & salted lookup indexes).',
+        vi: 'Đổi biến ghi đè trên Netlify hoặc LICENCE_KEY_SECRET (lưu ý: đổi khoá mã hoá email hoặc muối băm cần chuyển đổi dữ liệu đã lưu).',
       },
     },
     {

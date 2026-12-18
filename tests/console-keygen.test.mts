@@ -49,7 +49,7 @@ import {
   type ManagedKeyAuditEntry,
 } from '../netlify/lib/hub-keys.mts';
 import { HVR_ASSETS, HVR_SIGN_DOMAIN, verifyHvrRelease } from '../netlify/lib/hvr-latest.mts';
-import { type KeysAndSecretsPayload } from '../netlify/lib/keys-secrets.mts';
+import { buildKeysAndSecretsInventory, type KeysAndSecretsPayload } from '../netlify/lib/keys-secrets.mts';
 import { keyIdOf, makeLicenceKey } from '../netlify/lib/keys.mts';
 import { buildKey } from '../netlify/lib/license.mts';
 import { publishSignature } from '../netlify/lib/publish-release.mts';
@@ -708,7 +708,38 @@ test('Auth guards enforce 401/403, X-Console: 1 on sensitive GETs & Keys/secrets
   for (const loc of ['netlify', 'hub-store', 'github-hnmo', 'github-dktx', 'cloudflare'] as const) {
     assert.equal(wheres.has(loc), true, `keys-secrets must include location ${loc}`);
   }
+  const accEnvRow = ksJson.inventory.find((r) => r.id === 'env-account-secrets');
+  assert.equal(accEnvRow?.status, 'ok');
+  assert.equal(accEnvRow?.dateKind, 'presence-only');
+  assert.equal(accEnvRow?.statusDetail?.en, 'Env override');
   assert.ok(ksJson.audit.some((a) => a.action === 'view-secrets' && a.purpose === 'keys-secrets'));
+
+  // When HUB_SALT and ACCOUNT_* envs are unset while LICENCE_KEY_SECRET is set, Keys & secrets reports Derived + OK (never missing).
+  const derivedInv = await buildKeysAndSecretsInventory(store, {
+    LICENCE_KEY_SECRET: BASE_LICENCE_SECRET,
+    UPDATE_TOKEN_SECRET: 'u'.repeat(32),
+  });
+  const hubSaltDerived = derivedInv.inventory.find((r) => r.id === 'env-hub-salt');
+  const accDerived = derivedInv.inventory.find((r) => r.id === 'env-account-secrets');
+  const updateTokRow = derivedInv.inventory.find((r) => r.id === 'env-update-token-secret');
+  assert.equal(hubSaltDerived?.status, 'ok');
+  assert.equal(hubSaltDerived?.dateKind, 'derived');
+  assert.match(hubSaltDerived?.statusDetail?.en ?? '', /^Derived/);
+  assert.equal(accDerived?.status, 'ok');
+  assert.equal(accDerived?.dateKind, 'derived');
+  assert.match(accDerived?.statusDetail?.en ?? '', /^Derived/);
+  assert.equal(updateTokRow?.status, 'ok');
+
+  // When HUB_SALT env IS set, it honestly reports Env override.
+  const overrideInv = await buildKeysAndSecretsInventory(store, {
+    LICENCE_KEY_SECRET: BASE_LICENCE_SECRET,
+    HUB_SALT: 'custom-hub-salt-value',
+    UPDATE_TOKEN_SECRET: 'u'.repeat(32),
+  });
+  const hubSaltOverride = overrideInv.inventory.find((r) => r.id === 'env-hub-salt');
+  assert.equal(hubSaltOverride?.status, 'ok');
+  assert.equal(hubSaltOverride?.dateKind, 'presence-only');
+  assert.equal(hubSaltOverride?.statusDetail?.en, 'Env override');
 
   // GET state redacts setup IP address cleanly!
   const stText = await (await consoleApi('state', { cookie: bothCookies })).text();
@@ -1017,7 +1048,7 @@ test('Google relay signs hostLink with hub-link key, protects link-check with pr
     purpose: 'admin',
   });
 
-  // Disable Alice's account -> link revoked, Hosts shows 'free-1-season', AND disabled Alice CANNOT relink via relay OR account-auth!
+  // Owner Disable -> blocks relink & attacker hijack until owner explicitly re-enables; Re-enable -> fresh relay re-links!
   assert.equal((await consoleApi('host-account-action', { cookie: bothCookies, body: { accountId: hlClaims.accountId, action: 'disable' } })).status, 200);
   const hostsData = (await (await consoleApi('hosts', { cookie: bothCookies })).json()) as {
     summary: ConsoleHostsSummary;
@@ -1055,18 +1086,83 @@ test('Google relay signs hostLink with hub-link key, protects link-check with pr
   assert.equal(setupAfterDis.hostLinkActive, false);
   assert.equal(setupAfterDis.hostLinkRevoked, true);
 
-  // Path 1: Console Delete wipes encrypted PII + signInHistory + marks host-links deleted.
+  // Explicit owner re-enable lifts lock so Alice (and ONLY Alice) can re-link via fresh relay sign-in!
+  assert.equal((await consoleApi('host-account-action', { cookie: bothCookies, body: { accountId: hlClaims.accountId, action: 'enable' } })).status, 200);
+  // Attacker STILL cannot take over Alice's re-enabled machine.
+  googleSub = 'sub-attacker-99';
+  googleEmail = 'attacker@example.com';
+  assert.equal((await runAdminRelay(MACHINE)).status, 403);
+  // Stale pre-disable receipt stays revoked until Alice completes a fresh relay sign-in.
+  const staleBeforeReRelay = (await (await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/link-check', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ machine: MACHINE, receipt: exJson.hostLink }),
+  }), CTX)).json()) as { active: boolean; revoked: boolean };
+  assert.equal(staleBeforeReRelay.active, false);
+  assert.equal(staleBeforeReRelay.revoked, true);
+
+  googleSub = 'sub-host-admin-01';
+  googleEmail = 'admin-host-owner@example.com';
+  const reEnabledRelayRes = await runAdminRelay(MACHINE);
+  assert.equal(reEnabledRelayRes.status, 200);
+  const reEnabledJson = (await reEnabledRelayRes.json()) as { hostLink: { payload: string; signature: string; keyId: string } };
+  const checkAfterReRelay = (await (await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/link-check', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ machine: MACHINE, receipt: reEnabledJson.hostLink }),
+  }), CTX)).json()) as { active: boolean; revoked: boolean };
+  assert.equal(checkAfterReRelay.active, true);
+  assert.equal(checkAfterReRelay.revoked, false);
+
+  // Path 1: Console Delete wipes PII/signInHistory, REMOVES host-links/<m>, clears hosts/<m>.accountId & host-link-folders/ accountId so a fresh relay CAN re-link!
   assert.equal((await consoleApi('host-account-action', { cookie: bothCookies, body: { accountId: hlClaims.accountId, action: 'delete' } })).status, 200);
   const storedAcc = (await store.get(`accounts/${hlClaims.accountId}`, { type: 'json' })) as { emailSealed: unknown; displayName: unknown; signInHistory: unknown[]; deletedAt: string };
   assert.equal(storedAcc.emailSealed, null);
   assert.equal(storedAcc.displayName, null);
   assert.deepEqual(storedAcc.signInHistory, []);
   assert.ok(storedAcc.deletedAt);
-  const storedLink = (await store.get(`${HOST_LINK_PREFIX}${MACHINE}`, { type: 'json' })) as { active: boolean; deleted?: boolean };
-  assert.equal(storedLink.active, false);
-  assert.equal(storedLink.deleted, true);
+  assert.equal(await store.get(`${HOST_LINK_PREFIX}${MACHINE}`, { type: 'json' }), null, 'deleted account must remove host-links/<m>');
+  const hostAfterDel = (await store.get(`hosts/${MACHINE}`, { type: 'json' })) as { accountId?: unknown } | null;
+  assert.equal(hostAfterDel?.accountId, undefined, 'deleted account must unown hosts/<m>');
+  const folderAfterDel = (await store.get(`host-link-folders/${MACHINE}/0123456789abcdef`, { type: 'json' })) as { accountId: unknown } | null;
+  assert.equal(folderAfterDel?.accountId, null, 'deleted account must clear accountId in host-link-folders/');
 
-  // Path 2: Self-service DELETE /api/account/me also wipes signInHistory AND revokes all owned host-links!
+  // Deleted account's old receipt still reads revoked on link-check.
+  const checkDeletedOldReceipt = (await (await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/link-check', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ machine: MACHINE, receipt: reEnabledJson.hostLink }),
+  }), CTX)).json()) as { active: boolean; revoked: boolean; reason?: string };
+  assert.equal(checkDeletedOldReceipt.active, false);
+  assert.equal(checkDeletedOldReceipt.revoked, true);
+  assert.equal(checkDeletedOldReceipt.reason, 'account-deleted');
+
+  // Fresh relay sign-in (new account after delete) CAN re-link MACHINE cleanly!
+  googleSub = 'sub-new-owner-after-delete';
+  googleEmail = 'new-owner-after-delete@example.com';
+  const relinkAfterDeleteRes = await runAdminRelay(MACHINE);
+  assert.equal(relinkAfterDeleteRes.status, 200);
+  const relinkAfterDelete = (await relinkAfterDeleteRes.json()) as { hostLink: { payload: string; signature: string; keyId: string } };
+  const newLinkClaims = JSON.parse(Buffer.from(relinkAfterDelete.hostLink.payload, 'base64').toString('utf8')) as { accountId: string };
+  assert.notEqual(newLinkClaims.accountId, hlClaims.accountId);
+  const folderRelinked = (await store.get(`host-link-folders/${MACHINE}/0123456789abcdef`, { type: 'json' })) as { accountId: string };
+  assert.equal(folderRelinked.accountId, newLinkClaims.accountId);
+  // Old deleted account's receipt stays rejected even now that a new owner linked MACHINE at rev=1!
+  const staleDeletedAgainstNewOwner = (await (await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/link-check', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ machine: MACHINE, receipt: reEnabledJson.hostLink }),
+  }), CTX)).json()) as { active: boolean; revoked: boolean; reason?: string };
+  assert.equal(staleDeletedAgainstNewOwner.active, false);
+  assert.equal(staleDeletedAgainstNewOwner.revoked, true);
+
+  // Path 2: Self-service DELETE /api/account/me also wipes signInHistory, deletes host-links/<m>, clears host-link-folders/ accountId, and allows fresh re-link!
+  await store.setJSON(`host-link-folders/${MACHINE_EMAIL}/1111222233334444`, {
+    machine: MACHINE_EMAIL,
+    folder: '1111222233334444',
+    accountId: emailAcct.id,
+    updatedAt: new Date().toISOString(),
+  });
   const { cookieValue: selfCookie } = await createSession(store, emailAcct.id, 'web', '203.0.113.42');
   const selfDelRes = await accountPortalFn(new Request('https://hnmo.au/api/account/me', {
     method: 'DELETE',
@@ -1077,10 +1173,16 @@ test('Google relay signs hostLink with hub-link key, protects link-check with pr
   const storedEmailAcct = (await store.get(`accounts/${emailAcct.id}`, { type: 'json' })) as { emailSealed: unknown; signInHistory: unknown[]; deletedAt: string };
   assert.equal(storedEmailAcct.emailSealed, null);
   assert.deepEqual(storedEmailAcct.signInHistory, []);
-  const storedEmailLink = (await store.get(`${HOST_LINK_PREFIX}${MACHINE_EMAIL}`, { type: 'json' })) as { active: boolean; deleted?: boolean };
-  assert.equal(storedEmailLink.active, false);
-  assert.equal(storedEmailLink.deleted, true);
+  assert.equal(await store.get(`${HOST_LINK_PREFIX}${MACHINE_EMAIL}`, { type: 'json' }), null, 'self-delete must remove host-links/<m>');
+  const emailFolderAfterDel = (await store.get(`host-link-folders/${MACHINE_EMAIL}/1111222233334444`, { type: 'json' })) as { accountId: unknown };
+  assert.equal(emailFolderAfterDel.accountId, null, 'self-delete must clear accountId in host-link-folders/');
+
+  googleSub = 'sub-relink-after-self-delete';
+  googleEmail = 'relink-after-self@example.com';
+  assert.equal((await runAdminRelay(MACHINE_EMAIL)).status, 200);
 
   const rawAudit = (await store.get(HOST_ACCOUNT_AUDIT_KEY, { type: 'json' })) as HostAccountAuditEntry[];
+  assert.ok(rawAudit.some((e) => e.action === 'disable'));
+  assert.ok(rawAudit.some((e) => e.action === 'enable'));
   assert.ok(rawAudit.some((e) => e.action === 'delete'));
 });

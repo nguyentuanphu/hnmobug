@@ -115,10 +115,18 @@ export async function handleAdminAuth(
     }
 
     const status = await readHostLinkStatus(store, machine);
+    const missingForReceipt = receiptProof.valid && !status.exists;
+    const wrongAccountForReceipt =
+      receiptProof.valid &&
+      status.exists &&
+      Boolean(status.accountId) &&
+      receiptProof.claims.accountId !== status.accountId;
     const staleRev = receiptProof.valid && status.rev !== null && receiptProof.claims.rev < status.rev;
-    const active = status.active && !staleRev;
-    const revoked = status.revoked || staleRev;
-    const reason = status.reason ?? (staleRev ? 'superseded' : undefined);
+    const active = status.active && !staleRev && !wrongAccountForReceipt && !missingForReceipt;
+    const revoked = status.revoked || staleRev || wrongAccountForReceipt || missingForReceipt;
+    const reason =
+      status.reason ??
+      (missingForReceipt || wrongAccountForReceipt ? 'account-deleted' : staleRev ? 'superseded' : undefined);
     return json({
       active,
       revoked,

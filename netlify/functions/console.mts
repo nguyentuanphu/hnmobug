@@ -54,6 +54,7 @@ import {
   buildConsoleHostsEnrichment,
   deleteHostAccount,
   disableHostAccount,
+  enableHostAccount,
   listHostAccountAuditSafe,
 } from '../lib/host-links.mts';
 import { hvrStorage, releaseStorage, type LatestRelease } from '../lib/updates.mts';
@@ -635,17 +636,19 @@ self.addEventListener('notificationclick', (event) => {
     return json({ ok: true, ...(await buildKeysAndSecretsInventory(store)), audit: outcome.audit.slice(0, 30) });
   }
 
-  // Owner-only Host Accounts actions: disable (revokes link receipts/host-links) or delete (same PII cleanup as /api/account/me).
+  // Owner-only Host Accounts actions: disable (revokes link receipts/host-links), enable, or delete (same PII cleanup as /api/account/me).
   if (action === 'host-account-action') {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
     const accountId = cleanText(body.accountId, 80);
     const acctAction = body.action;
     if (!/^[A-Za-z0-9_-]{8,80}$/.test(accountId)) return json({ error: 'accountId' }, 400);
-    if (acctAction !== 'disable' && acctAction !== 'delete') return json({ error: 'action' }, 400);
+    if (acctAction !== 'disable' && acctAction !== 'enable' && acctAction !== 'delete') return json({ error: 'action' }, 400);
     const outcome = acctAction === 'disable'
       ? await disableHostAccount(store, accountId, trusted)
-      : await deleteHostAccount(store, accountId, trusted);
+      : acctAction === 'enable'
+        ? await enableHostAccount(store, accountId, trusted)
+        : await deleteHostAccount(store, accountId, trusted);
     if (!outcome.ok) return json({ error: 'not-found' }, outcome.status);
     const { ok: _ok, ...rest } = outcome;
     return json({ ok: true, action: acctAction, accountId, ...rest });

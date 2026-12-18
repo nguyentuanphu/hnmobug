@@ -94,7 +94,7 @@ const T = {
     keys:'Keys & secrets', keysAndSecrets:'Keys & secrets', footerNote:'Hub console', keysTitle:'Keys & secrets inventory', keysHint:'Owner-only view of every Hub, GitHub, and Cloudflare credential. Secret values are never displayed or returned by the server.', keysWhereNetlify:'Netlify', keysWhereStore:'Hub store', keysWhereHnmo:'GitHub HNMO', keysWhereDktx:'GitHub dktx', keysWhereCloudflare:'Cloudflare',
     keysColName:'Name', keysColWhere:'Where it lives', keysColPurpose:'Purpose', keysColDate:'Created / Rotated / Last used', keysColStatus:'Status', keysColActions:'Actions & leak response',
     keysStOk:'OK', keysStMissing:'Missing', keysStToRetire:'To retire', keysStRetired:'Retired', keysStPending:'Pending', keysStExternal:'External',
-    keysDatePresence:'Present (Netlify env)', keysDateNever:'Not yet recorded', keysLeakTitle:'If this leaks, do this:',
+    keysDatePresence:'Present (Netlify env)', keysDateDerived:'Derived', keysDateNever:'Not yet recorded', keysLeakTitle:'If this leaks, do this:',
     keysRetireBtn:'Retire old publish key', keysRetireAsk:'Permanently retire RELEASE_PUBLISH_KEY HMAC auth? After confirming, only GitHub OIDC from nguyentuanphu/HNMO (main) will be accepted.', keysRetireDone:'Old RELEASE_PUBLISH_KEY retired in Hub. Now delete RELEASE_PUBLISH_KEY from GitHub nguyentuanphu/HNMO Actions secrets and Netlify env.',
     hostsSummary:'{total} servers: {google} Google, {email} email code, {offline} offline',
     hostsReportsOffNote:'Note: servers that turned Hub reporting off do not appear here.',
@@ -104,8 +104,9 @@ const T = {
     hostsPlanFree1:'Free, 1 season', hostsPlanFreeAll:'Free, all seasons (linked)', hostsPlanTrial:'Trial ({days} days left)', hostsPlanPaid:'Paid',
     hostsDrawerTitle:'Owner & sign-in details', hostsOwnerAccount:'Owner account', hostsOwnerName:'Display name', hostsOwnerMethods:'Sign-in methods', hostsOwnerCreated:'Created', hostsOwnerLastSignIn:'Last sign-in', hostsOwnerOtherServers:'Other servers of this owner', hostsOwnerNoOtherServers:'None', hostsOwnerHistory:'Sign-in history (times & method, IP hash only)', hostsOwnerNoHistory:'No sign-in events recorded yet.', hostsOwnerIpHash:'IP hash', hostsMethodGoogle:'Google', hostsMethodEmail:'Email code',
     hostsDisableAccount:'Disable account', hostsDisableAsk:'Disable this host account? Its link receipts and host links will be revoked so servers fall back to 1 season on next check (running games stay running).',
-    hostsDeleteAccount:'Delete account', hostsDeleteAsk:'Permanently delete this host account? Encrypted email, display name, Google index, and sessions will be erased immediately.',
-    hostsAuditTitle:'Hosts view & owner action audit log', hostsAuditEmpty:'No views or owner actions recorded yet.', hostsAuditViewed:'viewed hosts ({n} servers)', hostsAuditDisabled:'disabled account', hostsAuditDeleted:'deleted account' },
+    hostsEnableAccount:'Re-enable account', hostsEnableAsk:'Re-enable this host account so its owner can link servers again on next sign-in?',
+    hostsDeleteAccount:'Delete account', hostsDeleteAsk:'Permanently delete this host account? Encrypted email, display name, Google index, and links will be erased immediately so machines become unowned.',
+    hostsAuditTitle:'Hosts view & owner action audit log', hostsAuditEmpty:'No views or owner actions recorded yet.', hostsAuditViewed:'viewed hosts ({n} servers)', hostsAuditDisabled:'disabled account', hostsAuditEnabled:'re-enabled account', hostsAuditDeleted:'deleted account' },
   vi: { console:'Quản lý HNMO', pendingRequests:'Yêu cầu giấy phép đang chờ', pendingReports:'Báo lỗi đang chờ', menu:'Các mục', trustHint:'Mỗi lần đăng nhập, trình duyệt được tin cậy thêm 365 ngày. Xóa một trình duyệt để hủy tin cậy và đăng xuất trình duyệt đó.', active:'Đang hoạt động', expired:'Đã hết hạn', unbound:'Bất kỳ máy nào', noExpiry:'Không hết hạn', setupTitle:'Lần đầu: đặt cách đăng nhập', setupHint:'Dán khoá hub (HUB_KEY trong cài đặt site) để chứng minh là anh, rồi chọn mật khẩu khu quản lý. Chỉ hỏi một lần.', hubKey:'Khoá hub (HUB_KEY)', newPassword:'Mật khẩu mới (12 ký tự trở lên)', again:'Nhập lại mật khẩu', setupSave:'Lưu', differ:'Hai mật khẩu khác nhau hoặc ngắn hơn 12 ký tự.', appTitle:'Thêm khu quản lý vào app xác thực', appHint:'Trong Google Authenticator hoặc Microsoft Authenticator: thêm tài khoản, chọn "Nhập khoá thiết lập", đặt tên HNMO console, gõ khoá bên dưới (theo thời gian). Rồi gõ mã 6 số app hiện ra.', appKey:'Khoá:', appLink:'hoặc mở link này trên điện thoại', password:'Mật khẩu', code:'Mã 6 số từ app xác thực (trình duyệt mới)', signIn:'Đăng nhập', wrong:'Sai mật khẩu hoặc mã.', wait:'Thử quá nhiều lần; đợi một giờ.', signOut:'Đăng xuất',
     kindPlan:'Gói', kindAddon:'Mua thêm', kindTrial:'Dùng thử miễn phí', bMonth:'Theo tháng', bYear:'Theo năm', bLifetime:'Mua một lần, vĩnh viễn', bOnce:'Mua một lần', aPlayers:'Thêm người chơi', aUpgrade:'Nâng lên gói khác', aMove:'Chuyển sang máy khác', aSecond:'Máy thứ hai', aFeature:'Gói tính năng', pkgFeatures:'Mã tính năng (phân cách dấu phẩy)', pkgId:'Mã (chữ, số, gạch ngang)', pkgKind:'Loại', pkgName:'Tên', pkgDesc:'Mô tả', pkgPlayers:'Người chơi cùng lúc', pkgBilling:'Cách trả tiền', pkgOrder:'Thứ tự (nhỏ trước)', seasonsLabel:'Season:', 'season-s6':'Season 6.3', 'season-s9':'Season 9', 'season-classic':'Classic 0.97d', 'season-arena':'Arena', pkgActive:'Đang bán', pkgHighlight:'Nổi bật', addonKind:'Mua thêm để', addPlayers:'Số người chơi thêm', upgradeTo:'Nâng lên gói', priceVnd:'VND (số đồng)', priceAud:'AUD (đô la, vd 19.90)', priceUsd:'USD (đô la, vd 12.50)', addPackage:'Thêm gói', removePackage:'Xoá gói này', removePackageAsk:'Xoá gói này? Gói sẽ mất khi anh bấm Lưu.', stripeLive:'Thanh toán thẻ: sẵn sàng (đã có khoá thật).', stripeTest:'Thanh toán thẻ: đang dùng khoá thử (không mất tiền thật).', stripeOff:'Thanh toán thẻ: chưa có khoá Stripe (đặt STRIPE_SECRET_KEY và STRIPE_WEBHOOK_SECRET trong cài đặt site rồi deploy).', webhookIs:'Địa chỉ webhook:', stripeMin:'Stripe không nhận thanh toán thẻ dưới khoảng 0,50 AUD hoặc USD, nên thử bằng tiền thật không thể chỉ 1-2 cent.', payosOn:'Đã lưu khoá PayOS', payosOff:'PayOS: chưa có khoá, nút PayOS đang ẩn', payosSite:'Khoá PayOS đang đặt trong cài đặt site', payosHint:'Dán ba khoá từ kênh PayOS của anh (Client ID, API Key, Checksum Key) rồi lưu. Khoá được lưu mã hoá và không hiện lại. Điền địa chỉ webhook bên dưới vào PayOS.', invalidPayos:'Không lưu được khoá PayOS. Kiểm tra lại ba giá trị.', pickBank:'Chọn ngân hàng',
     pkgIdAuto:'(tự đặt theo tên nếu để trống)', aFolders:'Thêm folder server', addFolders:'Số folder thêm', playersShort:'người chơi', daysShort:'ngày', stFree:'Miễn phí', stOff:'Tắt', stOn:'Đang bán', stNoPrice:'Chưa có giá', stHidden:'Đang ẩn (cổng tính năng/ngắt khẩn)', newPackage:'Gói mới', pricesTitle:'Giá', pricesHint:'Điền giá ở tiền tệ nào cũng được; để trống là không bán bằng tiền tệ đó. Stripe nhận thẻ từ khoảng 0,50 AUD hoặc USD. VND dành cho chuyển khoản (PayOS, VietQR).', advanced:'Nâng cao (mã, thứ tự)', copyPackage:'Nhân bản', statsLine:'{on} đang bán · {none} chưa có giá · {off} đang tắt', previewTitle:'Người mua thấy gì', previewHint:'Trang Gói máy chủ (/server-plan) của mọi server hiện đúng danh sách này sau khi anh bấm Lưu.', previewPlans:'Gói', previewExtras:'Mua thêm', previewNone:'Chưa gói nào được bán: hãy đặt giá cho một gói.', unsaved:'Có thay đổi chưa lưu', 'tpl-month':'Gói theo tháng', 'tpl-year':'Gói theo năm', 'tpl-lifetime':'Gói vĩnh viễn', 'tpl-players':'Thêm người chơi', 'tpl-folders':'Thêm folder server', 'tpl-second':'Máy thứ hai', 'tpl-upgrade':'Nâng cấp gói', 'tpl-move':'Chuyển sang máy khác', 'tpl-feature':'Mua thêm gói tính năng', createFromTemplate:'Tạo', newPackageTitle:'Tạo gói mới từ mẫu:', ready:'sẵn sàng', notReady:'chưa cài', paymentTitle:'Cách thanh toán',
@@ -135,7 +136,7 @@ const T = {
     keys:'Khoá & bí mật', keysAndSecrets:'Khoá & bí mật', footerNote:'Bảng điều khiển Hub', keysTitle:'Danh sách Khoá & bí mật', keysHint:'Trang chỉ dành cho chủ Hub liệt kê mọi khoá & bí mật trên Hub, GitHub và Cloudflare. Giá trị bí mật không bao giờ được hiển thị hay trả về.', keysWhereNetlify:'Netlify', keysWhereStore:'Hub store', keysWhereHnmo:'GitHub HNMO', keysWhereDktx:'GitHub dktx', keysWhereCloudflare:'Cloudflare',
     keysColName:'Tên', keysColWhere:'Nơi lưu', keysColPurpose:'Mục đích', keysColDate:'Ngày tạo / Đổi / Dùng cuối', keysColStatus:'Trạng thái', keysColActions:'Thao tác & xử lý nếu lộ',
     keysStOk:'OK', keysStMissing:'Thiếu', keysStToRetire:'Cần ngừng dùng', keysStRetired:'Đã ngừng', keysStPending:'Chờ chạy', keysStExternal:'Quản lý ngoài Hub',
-    keysDatePresence:'Đã đặt (Netlify env)', keysDateNever:'Chưa ghi nhận', keysLeakTitle:'Nếu bị lộ, hãy làm:',
+    keysDatePresence:'Đã đặt (Netlify env)', keysDateDerived:'Tự suy xuất', keysDateNever:'Chưa ghi nhận', keysLeakTitle:'Nếu bị lộ, hãy làm:',
     keysRetireBtn:'Ngừng dùng khoá phát hành cũ', keysRetireAsk:'Ngừng vĩnh viễn RELEASE_PUBLISH_KEY HMAC? Sau khi xác nhận, Hub chỉ nhận GitHub OIDC từ nguyentuanphu/HNMO (main).', keysRetireDone:'Đã ngừng dùng RELEASE_PUBLISH_KEY trong Hub. Hãy xoá RELEASE_PUBLISH_KEY khỏi GitHub Actions secrets của nguyentuanphu/HNMO và Netlify env.',
     hostsSummary:'{total} máy chủ: {google} Google, {email} mã email, {offline} offline',
     hostsReportsOffNote:'Lưu ý: các máy chủ tắt báo cáo sẽ không hiện ở đây.',
@@ -145,8 +146,9 @@ const T = {
     hostsPlanFree1:'Miễn phí, 1 season', hostsPlanFreeAll:'Miễn phí, tất cả season (đã liên kết)', hostsPlanTrial:'Dùng thử (còn {days} ngày)', hostsPlanPaid:'Trả phí',
     hostsDrawerTitle:'Chi tiết chủ sở hữu & đăng nhập', hostsOwnerAccount:'Tài khoản chủ sở hữu', hostsOwnerName:'Tên hiển thị', hostsOwnerMethods:'Cách đăng nhập', hostsOwnerCreated:'Ngày tạo', hostsOwnerLastSignIn:'Đăng nhập gần nhất', hostsOwnerOtherServers:'Các máy chủ khác của cùng chủ', hostsOwnerNoOtherServers:'Không có', hostsOwnerHistory:'Lịch sử đăng nhập (thời gian & cách, chỉ hash IP)', hostsOwnerNoHistory:'Chưa có lịch sử đăng nhập.', hostsOwnerIpHash:'Hash IP', hostsMethodGoogle:'Google', hostsMethodEmail:'Mã email',
     hostsDisableAccount:'Vô hiệu hóa tài khoản', hostsDisableAsk:'Vô hiệu hóa tài khoản chủ server này? Mọi biên nhận/liên kết máy chủ sẽ bị thu hồi để lần kiểm tra kế tiếp quay về 1 season (game đang chạy vẫn tiếp tục).',
-    hostsDeleteAccount:'Xóa tài khoản', hostsDeleteAsk:'Xóa vĩnh viễn tài khoản chủ server này? Email mã hóa, tên hiển thị, chỉ mục Google và các phiên sẽ bị xóa ngay.',
-    hostsAuditTitle:'Nhật ký xem email & thao tác tài khoản', hostsAuditEmpty:'Chưa có lượt xem hay thay đổi nào.', hostsAuditViewed:'đã xem danh sách máy chủ ({n} máy)', hostsAuditDisabled:'đã vô hiệu hóa tài khoản', hostsAuditDeleted:'đã xóa tài khoản' },
+    hostsEnableAccount:'Mở lại tài khoản', hostsEnableAsk:'Mở lại tài khoản chủ server này để có thể liên kết máy chủ khi đăng nhập lại?',
+    hostsDeleteAccount:'Xóa tài khoản', hostsDeleteAsk:'Xóa vĩnh viễn tài khoản chủ server này? Email mã hóa, tên hiển thị, chỉ mục Google và liên kết máy chủ sẽ bị xóa ngay.',
+    hostsAuditTitle:'Nhật ký xem email & thao tác tài khoản', hostsAuditEmpty:'Chưa có lượt xem hay thay đổi nào.', hostsAuditViewed:'đã xem danh sách máy chủ ({n} máy)', hostsAuditDisabled:'đã vô hiệu hóa tài khoản', hostsAuditEnabled:'đã mở lại tài khoản', hostsAuditDeleted:'đã xóa tài khoản' },
 };
 let lang = (() => { try { return localStorage.getItem('hnmo-console-lang') === 'en' ? 'en' : 'vi'; } catch { return 'vi'; } })();
 const t = (k) => T[lang][k] ?? T.en[k] ?? k;
@@ -1162,6 +1164,7 @@ const VIEWS = {
     };
     const dateText = (row) => {
       if (row.timestamp) return when(row.timestamp);
+      if (row.dateKind === 'derived') return t('keysDateDerived');
       if (row.dateKind === 'presence-only') return row.status === 'ok' ? t('keysDatePresence') : t('keysStMissing');
       if (row.dateKind === 'external') return t('keysStExternal');
       return t('keysDateNever');
@@ -1448,7 +1451,22 @@ function machineCard(m, enriched, onOwnerChanged) {
       : [el('div', { class:'muted', text: t('hostsOwnerNoHistory') })];
     const ownerMsg = el('span', { class:'muted', role:'status' });
     const ownerBtns = el('div', { class:'row', style:'margin-top:8px' });
-    if (!owner.disabledAt) {
+    if (owner.disabledAt) {
+      ownerBtns.append(el('button', {
+        type:'button',
+        class:'primary',
+        text: t('hostsEnableAccount'),
+        on:{
+          click: async () => {
+            if (!confirm(t('hostsEnableAsk'))) return;
+            try {
+              await api('host-account-action', { accountId: owner.accountId, action: 'enable' });
+              if (onOwnerChanged) await onOwnerChanged(); else await load();
+            } catch (err) { ownerMsg.textContent = String(err.message || err); }
+          },
+        },
+      }));
+    } else {
       ownerBtns.append(el('button', {
         type:'button',
         text: t('hostsDisableAccount'),
@@ -1544,9 +1562,11 @@ function unifiedHostsView() {
       for (const a of rows) {
         const txt = a.action === 'disable'
           ? (t('hostsAuditDisabled') + (a.accountId ? ' (' + a.accountId + ')' : ''))
-          : a.action === 'delete'
-            ? (t('hostsAuditDeleted') + (a.accountId ? ' (' + a.accountId + ')' : ''))
-            : t('hostsAuditViewed').replace('{n}', String(a.serversViewed ?? 0));
+          : a.action === 'enable'
+            ? (t('hostsAuditEnabled') + (a.accountId ? ' (' + a.accountId + ')' : ''))
+            : a.action === 'delete'
+              ? (t('hostsAuditDeleted') + (a.accountId ? ' (' + a.accountId + ')' : ''))
+              : t('hostsAuditViewed').replace('{n}', String(a.serversViewed ?? 0));
         kids.push(el('p', { class:'muted', text: when(a.timestamp) + ' · ' + txt + ' · ' + t('managedKeyAuditDevice') + ': ' + a.deviceId }));
       }
     }
