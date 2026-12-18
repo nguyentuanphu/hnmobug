@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
-import { publishSignature, MAX_BAD, WINDOW_SECONDS } from '../netlify/lib/publish-release.mts';
+import { createHash, createHmac } from 'node:crypto';
+import { publishMessage, publishSignature, MAX_BAD, WINDOW_SECONDS } from '../netlify/lib/publish-release.mts';
 import { BASE, KEY, NOW, ctx, latest, manifestOf, publish, send, setup, sha, signed, signManifestBytes } from './release-fixtures.mts';
 
 test('the signature is HMAC-SHA256 over "publish-release\\n<tag>\\n<timestamp>" (fixed vector the workflow also checks)', () => {
@@ -14,8 +14,8 @@ test('a valid request on a complete release sets the latest record (with its gua
   const s = setup(t);
   const res = await publish(s, '1.0.1');
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { ok: true, tag: '1.0.1', changed: true });
   const stored = (await latest(s))!;
+  assert.deepEqual(await res.json(), { ok: true, tag: '1.0.1', changed: true, manifestSha256: stored.manifestSha256 });
   assert.deepEqual(Object.keys(stored).sort(), ['highWaterTag', 'macosHistory', 'macosTag', 'manifestSha256', 'notes', 'published', 'revision', 'tag', 'url']);
   assert.equal(stored.tag, '1.0.1');
   assert.equal(stored.highWaterTag, '1.0.1');
@@ -279,7 +279,7 @@ test('the same tag with the same artifacts twice is idempotent: ok, no write, no
   const calls = s.calls.length;
   const second = await send(signed('1.0.1', NOW + 5));
   assert.equal(second.status, 200);
-  assert.deepEqual(await second.json(), { ok: true, tag: '1.0.1', changed: false });
+  assert.deepEqual(await second.json(), { ok: true, tag: '1.0.1', changed: false, manifestSha256: first!.manifestSha256 });
   assert.deepEqual(await latest(s), first);
   assert.equal(s.purged.length, 1);
   assert.equal(s.calls.length, calls);
@@ -324,7 +324,13 @@ test('a purge that fails is a warning in the answer; the release is still publis
   s.failPurge = true;
   const res = await publish(s, '1.0.1');
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { ok: true, tag: '1.0.1', changed: true, warnings: ['cdn-purge-failed'] });
+  assert.deepEqual(await res.json(), {
+    ok: true,
+    tag: '1.0.1',
+    changed: true,
+    manifestSha256: (await latest(s))!.manifestSha256,
+    warnings: ['cdn-purge-failed'],
+  });
   assert.equal((await latest(s))!.tag, '1.0.1');
 });
 
@@ -475,11 +481,14 @@ test('deferred macOS release: partial/incomplete macOS NEVER blocks Windows/Linu
   // 2. Partial/incomplete macOS upload on 1.0.8 (parallel macOS CI still uploading) MUST STILL publish Windows/Linux (200)
   // while keeping macosTag='1.0.7' and never setting macosTag='1.0.8' until the entire macOS asset set is valid!
   const man8 = manifestOf('1.0.8');
+  const man8Body = JSON.stringify(man8);
+  const man8Sha = createHash('sha256').update(man8Body).digest('hex');
   const macExtraSha = sha(99);
   const man8MacWithExtraBody = JSON.stringify({
     version: '1.0.8',
     files: [...man8.files, { path: 'server/libmac.dylib', sha256: macExtraSha, size: 77 }],
   });
+  const man8MacSha = createHash('sha256').update(man8MacWithExtraBody).digest('hex');
   s.stageSignedPerOs('1.0.8', relKey, { includeMacos: false });
   // 2a. manifest-macos.json uploaded before HNMO-macos.zip arrives -> publishes 1.0.8 with macosTag='1.0.7'!
   s.objects.set(`${BASE}/releases/1.0.8/manifest-macos.json`, { length: man8MacWithExtraBody.length, body: man8MacWithExtraBody });
@@ -487,7 +496,7 @@ test('deferred macOS release: partial/incomplete macOS NEVER blocks Windows/Linu
   s.purged.length = 0;
   const pPartial = await send(signed('1.0.8', NOW + 1));
   assert.equal(pPartial.status, 200);
-  assert.deepEqual(await pPartial.json(), { ok: true, tag: '1.0.8', changed: true });
+  assert.deepEqual(await pPartial.json(), { ok: true, tag: '1.0.8', changed: true, manifestSha256: man8Sha });
   const storedPartial = (await latest(s))!;
   assert.equal(storedPartial.tag, '1.0.8');
   assert.equal(storedPartial.macosTag, '1.0.7');
@@ -499,7 +508,7 @@ test('deferred macOS release: partial/incomplete macOS NEVER blocks Windows/Linu
   s.purged.length = 0;
   const pMissingMacFile = await send(signed('1.0.8', NOW + 2));
   assert.equal(pMissingMacFile.status, 200);
-  assert.deepEqual(await pMissingMacFile.json(), { ok: true, tag: '1.0.8', changed: false });
+  assert.deepEqual(await pMissingMacFile.json(), { ok: true, tag: '1.0.8', changed: false, manifestSha256: man8Sha });
   assert.equal((await latest(s))!.macosTag, '1.0.7');
   assert.deepEqual(s.purged, []);
 
@@ -508,7 +517,7 @@ test('deferred macOS release: partial/incomplete macOS NEVER blocks Windows/Linu
   s.objects.set(`${BASE}/releases/1.0.8/manifest-macos.json.sig`, { length: 8, body: '{bad' });
   const pBadSig = await send(signed('1.0.8', NOW + 3));
   assert.equal(pBadSig.status, 200);
-  assert.deepEqual(await pBadSig.json(), { ok: true, tag: '1.0.8', changed: false });
+  assert.deepEqual(await pBadSig.json(), { ok: true, tag: '1.0.8', changed: false, manifestSha256: man8Sha });
   assert.equal((await latest(s))!.macosTag, '1.0.7');
 
   // 3. Complete the 1.0.8 macOS upload (valid Ed25519 sig + archive + manifest + all files) and re-publish 1.0.8 -> macosTag flips to 1.0.8 and purges both tags!
@@ -519,9 +528,218 @@ test('deferred macOS release: partial/incomplete macOS NEVER blocks Windows/Linu
   s.purged.length = 0;
   const p8Mac = await send(signed('1.0.8', NOW + 4));
   assert.equal(p8Mac.status, 200);
-  assert.deepEqual(await p8Mac.json(), { ok: true, tag: '1.0.8', changed: true });
+  assert.deepEqual(await p8Mac.json(), {
+    ok: true,
+    tag: '1.0.8',
+    changed: true,
+    manifestSha256: man8Sha,
+    macosManifestSha256: man8MacSha,
+  });
   const stored8Mac = (await latest(s))!;
   assert.equal(stored8Mac.tag, '1.0.8');
   assert.equal(stored8Mac.macosTag, '1.0.8');
   assert.deepEqual(s.purged, [['latest'], ['download-policy']]);
+});
+
+test('synchronized macOS digest & commitSha binding: same build echoes digests, second build fails 409, tampering fails 403, legacy callers stay compatible', async (t) => {
+  // Canonical signing message preserves legacy 3-line form when omitted, and 5-line form when either optional field is present.
+  assert.equal(publishMessage('1.0.8', '1800000000'), 'publish-release\n1.0.8\n1800000000');
+  const macHex = 'a'.repeat(64);
+  const commitHex = '1234567890abcdef1234567890abcdef12345678';
+  assert.equal(
+    publishMessage('1.0.8', '1800000000', { macosManifestSha256: macHex.toUpperCase(), commitSha: commitHex.toUpperCase() }),
+    `publish-release\n1.0.8\n1800000000\n${macHex}\n${commitHex}`,
+  );
+  assert.equal(
+    publishMessage('1.0.8', '1800000000', { macosManifestSha256: macHex }),
+    `publish-release\n1.0.8\n1800000000\n${macHex}\n`,
+  );
+  assert.equal(
+    publishMessage('1.0.8', '1800000000', { commitSha: commitHex }),
+    `publish-release\n1.0.8\n1800000000\n\n${commitHex}`,
+  );
+
+  // Setup: 1.0.8 published first by Win/Linux (no macOS) -> manifestSha256 echoed, NO macosManifestSha256 yet.
+  const s = setup(t);
+  const relKey = await s.seedReleaseKey();
+  s.stageSignedPerOs('1.0.7', relKey, { includeMacos: true });
+  const man7Sha = createHash('sha256').update(s.objects.get(`${BASE}/releases/1.0.7/manifest.json`)!.body!).digest('hex');
+  const mac7Sha = createHash('sha256').update(s.objects.get(`${BASE}/releases/1.0.7/manifest-macos.json`)!.body!).digest('hex');
+  const commit7 = 'a'.repeat(40);
+  const p7 = await send(signed('1.0.7', NOW, KEY, { macosManifestSha256: mac7Sha.toUpperCase(), commitSha: commit7.toUpperCase() }));
+  assert.equal(p7.status, 200);
+  assert.deepEqual(await p7.json(), {
+    ok: true,
+    tag: '1.0.7',
+    changed: true,
+    manifestSha256: man7Sha,
+    macosManifestSha256: mac7Sha,
+    commitSha: commit7,
+  });
+  assert.equal((await latest(s))!.macosCommitSha, commit7);
+
+  s.stageSignedPerOs('1.0.8', relKey, { includeMacos: false });
+  const man8Sha = createHash('sha256').update(s.objects.get(`${BASE}/releases/1.0.8/manifest.json`)!.body!).digest('hex');
+  const p8Win = await send(signed('1.0.8', NOW + 1));
+  assert.equal(p8Win.status, 200);
+  assert.deepEqual(await p8Win.json(), {
+    ok: true,
+    tag: '1.0.8',
+    changed: true,
+    manifestSha256: man8Sha,
+  });
+  // Prior 1.0.7 macosCommitSha stays bound while macosTag is 1.0.7.
+  assert.equal((await latest(s))!.macosCommitSha, commit7);
+
+  // macOS caller asserting macosManifestSha256 while macOS archive is missing -> 409 not-uploaded (never 200 changed:false!).
+  const mac8ShaBuild1 = createHash('sha256').update(JSON.stringify({ version: '1.0.8', files: manifestOf('1.0.8').files })).digest('hex');
+  const commit8Build1 = 'b'.repeat(40);
+  const pMissingMac = await send(signed('1.0.8', NOW + 2, KEY, { macosManifestSha256: mac8ShaBuild1, commitSha: commit8Build1 }));
+  assert.equal(pMissingMac.status, 409);
+  assert.deepEqual(await pMissingMac.json(), { error: 'not-uploaded', reason: 'archive-missing' });
+  assert.equal((await latest(s))!.macosTag, '1.0.7');
+
+  // Stage 1.0.8 build 1 macOS, then refuse caller with a DIFFERENT macosManifestSha256 -> 409 manifest-mismatch.
+  s.stageSignedPerOs('1.0.8', relKey, { includeMacos: true });
+  const actualMac8Sha = createHash('sha256').update(s.objects.get(`${BASE}/releases/1.0.8/manifest-macos.json`)!.body!).digest('hex');
+  assert.equal(actualMac8Sha, mac8ShaBuild1);
+  const pWrongReqDigest = await send(signed('1.0.8', NOW + 3, KEY, { macosManifestSha256: 'c'.repeat(64), commitSha: commit8Build1 }));
+  assert.equal(pWrongReqDigest.status, 409);
+  assert.deepEqual(await pWrongReqDigest.json(), { error: 'not-uploaded', reason: 'manifest-mismatch' });
+  assert.equal((await latest(s))!.macosTag, '1.0.7');
+
+  // Valid 1.0.8 macOS publish with matching macosManifestSha256 + commitSha -> 200 changed:true echoing all digests & commitSha.
+  const p8Mac = await send(signed('1.0.8', NOW + 4, KEY, { macosManifestSha256: mac8ShaBuild1.toUpperCase(), commitSha: commit8Build1.toUpperCase() }));
+  assert.equal(p8Mac.status, 200);
+  assert.deepEqual(await p8Mac.json(), {
+    ok: true,
+    tag: '1.0.8',
+    changed: true,
+    manifestSha256: man8Sha,
+    macosManifestSha256: mac8ShaBuild1,
+    commitSha: commit8Build1,
+  });
+  const stored8 = (await latest(s))!;
+  assert.equal(stored8.macosManifestSha256, mac8ShaBuild1);
+  assert.equal(stored8.macosCommitSha, commit8Build1);
+
+  // (a) Same build re-run (changed:false) with matching macosManifestSha256 + commitSha -> 200 echoing macosManifestSha256, manifestSha256, commitSha.
+  const callsBeforeRerun = s.calls.length;
+  const pSame = await send(signed('1.0.8', NOW + 5, KEY, { macosManifestSha256: mac8ShaBuild1, commitSha: commit8Build1 }));
+  assert.equal(pSame.status, 200);
+  assert.deepEqual(await pSame.json(), {
+    ok: true,
+    tag: '1.0.8',
+    changed: false,
+    manifestSha256: man8Sha,
+    macosManifestSha256: mac8ShaBuild1,
+    commitSha: commit8Build1,
+  });
+  assert.equal(s.calls.length, callsBeforeRerun);
+
+  // (b) Second build of same tag: different macosManifestSha256 OR different commitSha -> 409 not-uploaded manifest-mismatch.
+  const pSecondManifest = await send(signed('1.0.8', NOW + 6, KEY, { macosManifestSha256: 'd'.repeat(64), commitSha: commit8Build1 }));
+  assert.equal(pSecondManifest.status, 409);
+  assert.deepEqual(await pSecondManifest.json(), { error: 'not-uploaded', reason: 'manifest-mismatch' });
+
+  const pSecondCommit = await send(signed('1.0.8', NOW + 7, KEY, { macosManifestSha256: mac8ShaBuild1, commitSha: 'e'.repeat(40) }));
+  assert.equal(pSecondCommit.status, 409);
+  assert.deepEqual(await pSecondCommit.json(), { error: 'not-uploaded', reason: 'manifest-mismatch' });
+
+  // (d) Legacy Win/Linux caller (no macosManifestSha256/commitSha) still passes idempotently & echoes committed digests.
+  const pLegacyCall = await send(signed('1.0.8', NOW + 8));
+  assert.equal(pLegacyCall.status, 200);
+  assert.deepEqual(await pLegacyCall.json(), {
+    ok: true,
+    tag: '1.0.8',
+    changed: false,
+    manifestSha256: man8Sha,
+    macosManifestSha256: mac8ShaBuild1,
+    commitSha: commit8Build1,
+  });
+
+  // (c) Tampering / malformed fields / mismatched canonical signatures -> 403 refused (use fresh IP per case before lockout).
+  const badBodies: unknown[] = [
+    // Re-using 3-line signature while injecting macosManifestSha256 or commitSha.
+    { ...signed('1.0.8', NOW + 9), macosManifestSha256: mac8ShaBuild1 },
+    { ...signed('1.0.8', NOW + 10), commitSha: commit8Build1 },
+    // Tampering signed fields after signing.
+    { ...signed('1.0.8', NOW + 11, KEY, { macosManifestSha256: mac8ShaBuild1, commitSha: commit8Build1 }), macosManifestSha256: 'f'.repeat(64) },
+    { ...signed('1.0.8', NOW + 12, KEY, { macosManifestSha256: mac8ShaBuild1, commitSha: commit8Build1 }), commitSha: '1'.repeat(40) },
+    // Malformed field formats.
+    signed('1.0.8', NOW + 13, KEY, { macosManifestSha256: 'not-hex', commitSha: commit8Build1 }),
+    signed('1.0.8', NOW + 14, KEY, { macosManifestSha256: ` ${mac8ShaBuild1}`, commitSha: commit8Build1 }),
+    signed('1.0.8', NOW + 15, KEY, { macosManifestSha256: mac8ShaBuild1, commitSha: 'abc123' }),
+    { ...signed('1.0.8', NOW + 16), macosManifestSha256: null },
+    null,
+  ];
+  for (const [idx, body] of badBodies.entries()) {
+    const badRes = await send(body, `198.51.100.${50 + idx}`);
+    assert.equal(badRes.status, 403, `tamper case ${idx}`);
+    assert.deepEqual(await badRes.json(), { error: 'refused' });
+  }
+
+  // Legacy record missing stored macosManifestSha256 -> fails closed (409 manifest-mismatch) when caller asserts macosManifestSha256;
+  // legacy record WITH matching macosManifestSha256 but missing macosCommitSha -> succeeds (does not break matching digest).
+  const sLeg = setup(t);
+  await sLeg.store.setJSON('config/latest', {
+    tag: '1.0.7',
+    url: '',
+    notes: '',
+    published: '2026-12-16T00:00:00Z',
+    highWaterTag: '1.0.7',
+    revision: 1,
+  });
+  const legMissingDigest = await send(signed('1.0.7', NOW, KEY, { macosManifestSha256: mac7Sha, commitSha: commit7 }));
+  assert.equal(legMissingDigest.status, 409);
+  assert.deepEqual(await legMissingDigest.json(), { error: 'not-uploaded', reason: 'manifest-mismatch' });
+
+  await sLeg.store.setJSON('config/latest', {
+    tag: '1.0.8',
+    url: '',
+    notes: '',
+    published: '2026-12-17T00:00:00Z',
+    highWaterTag: '1.0.8',
+    revision: 2,
+    manifestSha256: man8Sha,
+    macosTag: '1.0.8',
+    macosManifestSha256: mac8ShaBuild1,
+  });
+  const legNoCommit = await send(signed('1.0.8', NOW + 1, KEY, { macosManifestSha256: mac8ShaBuild1, commitSha: commit8Build1 }));
+  assert.equal(legNoCommit.status, 200);
+  assert.deepEqual(await legNoCommit.json(), {
+    ok: true,
+    tag: '1.0.8',
+    changed: false,
+    manifestSha256: man8Sha,
+    macosManifestSha256: mac8ShaBuild1,
+  });
+
+  // Concurrent CAS race during deferred promotion: another build commits 1.0.8 macOS first -> mismatched request returns 409 manifest-mismatch.
+  const sRace = setup(t);
+  const rkRace = await sRace.seedReleaseKey();
+  sRace.stageSignedPerOs('1.0.8', rkRace, { includeMacos: false });
+  assert.equal((await send(signed('1.0.8', NOW))).status, 200);
+  sRace.stageSignedPerOs('1.0.8', rkRace, { includeMacos: true });
+  const macRaceSha = createHash('sha256').update(sRace.objects.get(`${BASE}/releases/1.0.8/manifest-macos.json`)!.body!).digest('hex');
+  let gateOpen!: () => void;
+  const raceGate = new Promise<void>((resolve) => { gateOpen = resolve; });
+  let paused!: () => void;
+  const atMac = new Promise<void>((resolve) => { paused = resolve; });
+  sRace.hold = (url) => (url === `${BASE}/releases/1.0.8/manifest-macos.json` ? (paused(), raceGate) : undefined);
+  const inFlight = send(signed('1.0.8', NOW + 1, KEY, { macosManifestSha256: macRaceSha, commitSha: '1111111' }));
+  await atMac;
+  // Concurrent build commits with different commitSha while inFlight was verifying R2.
+  const prevLatest = (await latest(sRace))!;
+  await sRace.store.setJSON('config/latest', {
+    ...prevLatest,
+    revision: (prevLatest.revision ?? 0) + 1,
+    macosTag: '1.0.8',
+    macosManifestSha256: macRaceSha,
+    macosCommitSha: '2222222',
+  });
+  gateOpen();
+  const raceRes = await inFlight;
+  assert.equal(raceRes.status, 409);
+  assert.deepEqual(await raceRes.json(), { error: 'not-uploaded', reason: 'manifest-mismatch' });
 });

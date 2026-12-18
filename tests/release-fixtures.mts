@@ -171,7 +171,18 @@ export function setup(t: { after: (fn: () => void) => void }, key: string | unde
 
 export const send = (body: unknown, ip = ctx.ip): Promise<Response> =>
   publishFn(new Request('https://hub.example/api/publish-release', { method: 'POST', body: JSON.stringify(body) }), { ip });
-export const signed = (tag: string, stamp = NOW, key = KEY) => ({ tag, timestamp: stamp, signature: publishSignature(key, tag, String(stamp)) });
+export const signed = (
+  tag: string,
+  stamp = NOW,
+  key = KEY,
+  options?: { macosManifestSha256?: string; commitSha?: string },
+) => ({
+  tag,
+  timestamp: stamp,
+  ...(options?.macosManifestSha256 !== undefined ? { macosManifestSha256: options.macosManifestSha256 } : {}),
+  ...(options?.commitSha !== undefined ? { commitSha: options.commitSha } : {}),
+  signature: publishSignature(key, tag, String(stamp), options),
+});
 export type LatestState = {
   tag: string;
   url: string;
@@ -184,6 +195,7 @@ export type LatestState = {
   macosTag?: string;
   macosPublished?: string;
   macosManifestSha256?: string;
+  macosCommitSha?: string;
   macosHistory?: MacosHistoryEntry[];
   targetManifestSha256?: Record<string, string>;
 };

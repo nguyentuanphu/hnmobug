@@ -615,6 +615,7 @@ self.addEventListener('notificationclick', (event) => {
             ...(current.macosTag !== undefined ? { macosTag: current.macosTag } : {}),
             ...(current.macosPublished ? { macosPublished: current.macosPublished } : {}),
             ...(current.macosManifestSha256 ? { macosManifestSha256: current.macosManifestSha256 } : {}),
+            ...(current.macosCommitSha ? { macosCommitSha: current.macosCommitSha } : {}),
             ...(current.macosHistory?.length ? { macosHistory: current.macosHistory } : {}),
             ...(current.targetManifestSha256 ? { targetManifestSha256: current.targetManifestSha256 } : {}),
           },

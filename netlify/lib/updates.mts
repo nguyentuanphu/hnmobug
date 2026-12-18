@@ -55,6 +55,7 @@ export interface MacosHistoryEntry {
   tag: string;
   published: string;
   manifestSha256?: string;
+  commitSha?: string;
 }
 
 /**
@@ -79,6 +80,8 @@ export interface LatestRelease {
   macosPublished?: string;
   /** SHA-256 of the verified `manifest-macos.json` for `macosTag` when per-OS macOS manifest is active. */
   macosManifestSha256?: string;
+  /** Source git commit SHA bound to `macosTag` when supplied by the release publisher. */
+  macosCommitSha?: string;
   /** Verified macOS tags ordered ascending so rollbacks clamp macosTag <= target without losing prior verified tags. */
   macosHistory?: MacosHistoryEntry[];
   /** Verified SHA-256 digests of non-macOS per-OS manifests for `tag`. */
