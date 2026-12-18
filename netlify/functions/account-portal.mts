@@ -15,7 +15,13 @@ import {
 } from '../lib/accounts.mts';
 import { accountPortalPage, claimServerPage } from '../lib/account-pages.mts';
 import { clientIp, hub, json, type LicenceRecord, type RequestRecord } from '../lib/hub.mts';
-import { revokeLinksForAccount } from '../lib/host-links.mts';
+import {
+  issueAccountHostLinkReceipt,
+  readHostLink,
+  refreshHostLinkReceipt,
+  revokeLinksForAccount,
+  unlinkHostLink,
+} from '../lib/host-links.mts';
 import { cleanFolder, wipeAccountHostIps } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { turnstileSiteKey, verifyTurnstile } from '../lib/turnstile.mts';
@@ -96,6 +102,71 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     });
   }
 
+  if (path === '/api/account/host-link' && req.method === 'GET') {
+    const auth = await readAuthenticatedAccount(req, store, now);
+    if (!auth) return json({ error: 'sign-in-required' }, 401);
+    const machine = cleanMachine(url.searchParams.get('machine'));
+    if (!machine) return json({ error: 'machine-required' }, 400);
+    const rec = await readHostLink(store, machine);
+    const linked = Boolean(rec && rec.active && !rec.disabled && !rec.deleted && rec.accountId === auth.account.id);
+    return json({
+      linked,
+      machine,
+      rev: rec?.rev ?? 0,
+      ...(linked ? { accountId: rec!.accountId, linkedAt: rec!.createdAt, updatedAt: rec!.updatedAt } : {}),
+    });
+  }
+
+  if (path === '/api/account/host-link/refresh' && req.method === 'POST') {
+    if (!passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
+    const auth = await readAuthenticatedAccount(req, store, now);
+    if (!auth) return json({ error: 'sign-in-required' }, 401);
+    const raw = await req.text();
+    if (raw.length > 8192) return json({ error: 'too-big' }, 413);
+    let body: Record<string, unknown>;
+    try {
+      body = (raw ? JSON.parse(raw) : {}) as Record<string, unknown>;
+    } catch {
+      return json({ error: 'invalid-json' }, 400);
+    }
+    const machine = cleanMachine(body.machine);
+    if (!machine) return json({ error: 'machine-required' }, 400);
+    const legacyMachine = body.legacyMachine !== undefined ? cleanMachine(body.legacyMachine) : undefined;
+    const folder = body.folder !== undefined ? (cleanFolder(body.folder) || null) : undefined;
+    const nonce = typeof body.nonce === 'string' && /^[A-Za-z0-9._~-]{8,128}$/.test(body.nonce) ? body.nonce : undefined;
+    const refreshed = await refreshHostLinkReceipt(store, { account: auth.account, machine, legacyMachine, folder, nonce, now });
+    if (refreshed.status === 'key-unavailable') {
+      return json({ error: 'host-link-unavailable' }, 503);
+    }
+    if (refreshed.status === 'disabled') {
+      return json({ error: 'account-disabled', linked: false, rev: refreshed.rev }, 403);
+    }
+    if (refreshed.status !== 'ok') {
+      return json({ error: 'not-linked', linked: false, rev: refreshed.rev }, 409);
+    }
+    return json({ ok: true, hostLink: refreshed.hostLink });
+  }
+
+  if (path === '/api/account/unlink-server' && req.method === 'POST') {
+    if (!passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
+    const auth = await readAuthenticatedAccount(req, store, now);
+    if (!auth) return json({ error: 'sign-in-required' }, 401);
+    const raw = await req.text();
+    if (raw.length > 8192) return json({ error: 'too-big' }, 413);
+    let body: Record<string, unknown>;
+    try {
+      body = (raw ? JSON.parse(raw) : {}) as Record<string, unknown>;
+    } catch {
+      return json({ error: 'invalid-json' }, 400);
+    }
+    const machine = cleanMachine(body.machine);
+    if (!machine) return json({ error: 'machine-required' }, 400);
+    const outcome = await unlinkHostLink(store, auth.account.id, machine, now);
+    if (outcome.forbidden) return json({ error: 'forbidden' }, 403);
+    if (outcome.disabled) return json({ error: 'account-disabled' }, 403);
+    return json({ ok: true, unlinked: outcome.unlinked, rev: outcome.rev });
+  }
+
   if ((path === '/api/account/link-server' || path === '/api/account/trial-claim') && req.method === 'POST') {
     if (!passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
     const auth = await readAuthenticatedAccount(req, store, now);
@@ -129,6 +200,21 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     }
 
     const accountClaim = await issueAccountClaimToken(store, auth.account, machine, folder, requestId, now);
+    if (path === '/api/account/link-server') {
+      const legacyMachine = cleanMachine(body.legacyMachine);
+      const issued = await issueAccountHostLinkReceipt(store, { account: auth.account, machine, legacyMachine, folder, now });
+      if (!issued.ok) {
+        if (issued.reason === 'account-disabled') return json({ error: 'account-disabled' }, 403);
+        if (issued.reason === 'machine-owned' && body.requireHostLink === true) {
+          return json({ error: 'machine-owned' }, 403);
+        }
+        if (issued.reason === 'key-unavailable' && body.requireHostLink === true) {
+          return json({ error: 'host-link-unavailable' }, 503);
+        }
+        return json({ ok: true, accountClaim });
+      }
+      return json({ ok: true, accountClaim, hostLink: issued.hostLink });
+    }
     return json({ ok: true, accountClaim });
   }
 

@@ -98,6 +98,7 @@ export interface ClientAuthRecord {
   pollSecretHash: string;
   codeChallenge: string;
   clientState: string;
+  nonce?: string;
   redirectKind: 'loopback' | 'custom-scheme' | 'universal-link';
   loopbackPort?: number;
   status: 'pending' | 'ready' | 'consumed';
@@ -245,10 +246,17 @@ export function hubSiteOrigin(req: Request, env: NodeJS.ProcessEnv = process.env
   return 'https://hnmo.au';
 }
 
-/** Verifies browser same-origin CSRF boundary or Bearer + X-HNMO-Account on mutating endpoints. */
+function parseBearerHeader(req: Request): { present: boolean; token: string } {
+  const raw = (req.headers.get('authorization') || '').trim();
+  const match = /^Bearer(?:\s+([\s\S]*))?$/i.exec(raw);
+  if (!match) return { present: false, token: '' };
+  return { present: true, token: (match[1] ?? '').trim() };
+}
+
+/** Verifies browser same-origin CSRF boundary or non-empty Bearer + X-HNMO-Account on mutating endpoints. */
 export function passesAccountCsrf(req: Request, env: NodeJS.ProcessEnv = process.env): boolean {
-  const authHeader = req.headers.get('authorization') || '';
-  if (authHeader.startsWith('Bearer ') && req.headers.get('x-hnmo-account') === '1') {
+  const { token } = parseBearerHeader(req);
+  if (token && req.headers.get('x-hnmo-account') === '1') {
     return true;
   }
   const expected = hubSiteOrigin(req, env);
@@ -290,9 +298,8 @@ export async function readAuthenticatedAccount(
   now = new Date(),
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<{ account: AccountRecord; session: AccountSession } | null> {
-  const auth = req.headers.get('authorization') || '';
-  const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : undefined;
-  const rawToken = bearer || cookies(req)[ACCOUNT_COOKIE];
+  const { present, token } = parseBearerHeader(req);
+  const rawToken = present ? token : cookies(req)[ACCOUNT_COOKIE];
   const parsed = unsignAccountValue<{ sid?: string; aid?: string; exp?: number }>(rawToken, env);
   if (!parsed?.sid || !parsed.aid || typeof parsed.exp !== 'number' || parsed.exp <= now.getTime()) return null;
 

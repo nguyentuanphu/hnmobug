@@ -380,9 +380,10 @@ export function clientAuthPage(opts: { turnstileSiteKey: string; googleEnabled: 
 <body>
 ${headerHtml(false)}
   <main id="main" class="shell section">
-    <p class="eyebrow" data-vi="Đăng nhập từ ứng dụng">External app sign-in</p>
+    <p class="eyebrow" data-vi="Liên kết máy chủ &amp; tài khoản">Link server &amp; account sign-in</p>
     <h1 data-vi="Tiếp tục với tài khoản HNMO.">Sign in with your HNMO account.</h1>
-    <p class="section-lead" data-vi="Hoàn tất đăng nhập trong trình duyệt hệ thống, sau đó quay lại ứng dụng HNMO.">Complete sign-in in your system browser, then return to HNMO.</p>
+    <p class="section-lead" data-vi="Đăng nhập bằng Google hoặc email để liên kết máy chủ HNMO này với tài khoản Hub của bạn, mở khóa miễn phí toàn bộ Season, rồi quay lại HNMO.">Sign in with Google or email to link this HNMO server to your Hub account for free unlimited seasons, then return to HNMO.</p>
+    <p style="color:var(--muted);margin:-.5rem 0 1.25rem;max-width:44rem" data-vi="Máy chủ của bạn nhận biên nhận liên kết đã ký từ Hub để mở khóa Season 6, Season 9, Classic 0.97d và Arena miễn phí không cần nâng cấp trả phí.">Your server receives a signed Hub link receipt unlocking Season 6, Season 9, Classic 0.97d, and Arena free without a paid upgrade.</p>
     ${authCardHtml(opts)}
     ${privacyNoticeHtml()}
   </main>

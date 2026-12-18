@@ -14,6 +14,7 @@ export const ADMIN_TX_TTL_MS = 5 * 60_000;
 export const ADMIN_CODE_TTL_MS = 2 * 60_000;
 export const ADMIN_ASSERTION_TTL_SEC = 120;
 export const ADMIN_AUTH_ASSERTION_TYP = 'hnmo-admin-oidc-v1';
+export const ADMIN_AUTH_SIGN_DOMAIN = 'HNMO-ADMIN-AUTH-V1\n';
 export const ADMIN_AUTH_PURPOSE = ADMIN_AUTH_KEY_PURPOSE;
 
 const CALLBACK_PATH_RE = /^(?:\/(?:[A-Za-z0-9][A-Za-z0-9_-]{2,39}(?:\/(?:s9|arena|classic))?|(?:s9|arena|classic)))?\/auth\/google\/callback$/;

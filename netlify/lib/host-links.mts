@@ -1,5 +1,6 @@
-// Host-link receipts (signed by the dedicated hub-link Ed25519 key for purpose "admin") and owner-only
-// Console host account inspection, disabling (revoking link receipts -> 1 season on next check), re-enabling, and deletion.
+// Host-link receipts (signed by the dedicated hub-link Ed25519 key for both purpose "admin" and "account")
+// and owner-only Console host account inspection, disabling (revoking link receipts -> 1 season on next check),
+// re-enabling, account linking/refresh/unlinking, and deletion.
 // Strict privacy: decrypted host emails are NEVER logged and are only returned over owner-only Console APIs.
 import { createPublicKey, verify as edVerify } from 'node:crypto';
 import {
@@ -12,12 +13,16 @@ import {
   type SignInHistoryEntry,
 } from './accounts.mts';
 import { listJson, type HostRecord, type SetupRecord, type Store } from './hub.mts';
-import { resolveHubLinkKey } from './hub-keys.mts';
+import { HUB_LINK_KEY_PURPOSE, resolveHubLinkKey } from './hub-keys.mts';
 import { signPayload, type Ed25519SigningKey } from './keys.mts';
 import { mutate, readVersioned } from './ledger.mts';
 import { wipeAccountHostIps } from './limits.mts';
 
 export const HOST_LINK_DOMAIN = 'HNMO-HOST-LINK-V1\n';
+export const HOST_LINK_SIGN_DOMAIN = HOST_LINK_DOMAIN;
+export const HOST_LINK_KEY_PURPOSE = HUB_LINK_KEY_PURPOSE;
+export const HOST_LINK_TTL_DAYS = 30;
+const HOST_LINK_TTL_MS = HOST_LINK_TTL_DAYS * 24 * 3600_000;
 export const HOST_LINK_PREFIX = 'host-links/';
 export const ACCOUNT_HOST_LINKS_PREFIX = 'account-host-links/';
 export const HOST_ACCOUNT_AUDIT_KEY = 'audit/host-accounts';
@@ -38,14 +43,15 @@ export interface HostLinkRecord {
   keyId: string;
   createdAt: string;
   updatedAt: string;
+  unlinkedAt?: string | null;
   revokedAt?: string;
 }
 
 export interface HostLinkClaims {
   v: 1;
   iss: 'hnmo-hub';
-  authMethod: 'google-relay';
-  purpose: 'admin';
+  authMethod: 'google-relay' | 'account';
+  purpose: 'admin' | 'account';
   accountId: string;
   maskedEmail: string;
   authMethods: AuthMethod[];
@@ -54,6 +60,8 @@ export interface HostLinkClaims {
   folder: string | null;
   rev: number;
   issuedAtUtc: string;
+  expiresAtUtc: string;
+  nonce?: string;
   unlimitedSeasons: true;
 }
 
@@ -134,6 +142,55 @@ export function signAdminHostLinkReceipt(
   };
 }
 
+function checkHostOrSetupOwner(
+  curHost: HostRecord | null,
+  curSetup: SetupRecord | null,
+  accountId: string,
+): 'machine-owned' | null {
+  if (
+    (curHost?.accountId && curHost.accountId !== accountId) ||
+    (curSetup?.accountId && curSetup.accountId !== accountId)
+  ) {
+    return 'machine-owned';
+  }
+  return null;
+}
+
+function checkHostLinkRecordAvailability(
+  current: HostLinkRecord | null,
+  accountId: string,
+): 'account-disabled' | 'machine-owned' | null {
+  if (current?.disabled) {
+    return current.accountId && current.accountId !== accountId ? 'machine-owned' : 'account-disabled';
+  }
+  const existingOwner = current?.deleted ? null : current?.accountId;
+  if (existingOwner && existingOwner !== accountId) {
+    return 'machine-owned';
+  }
+  return null;
+}
+
+/** Pre-flight eligibility check so PKCE exchange does not burn authCode on disabled/owned machines. */
+export async function checkAccountHostLinkAvailability(
+  store: Store,
+  account: Pick<AccountRecord, 'id' | 'disabledAt' | 'deletedAt'>,
+  machine: string,
+): Promise<{ ok: true } | { ok: false; reason: 'account-disabled' | 'machine-owned' }> {
+  if (account.disabledAt || account.deletedAt) {
+    return { ok: false, reason: 'account-disabled' };
+  }
+  const [curHost, curSetup, curLink] = await Promise.all([
+    store.get(`hosts/${machine}`, { type: 'json' }) as Promise<HostRecord | null>,
+    store.get(`setups/${machine}`, { type: 'json' }) as Promise<SetupRecord | null>,
+    store.get(`${HOST_LINK_PREFIX}${machine}`, { type: 'json' }) as Promise<HostLinkRecord | null>,
+  ]);
+  const hostConflict = checkHostOrSetupOwner(curHost, curSetup, account.id);
+  if (hostConflict) return { ok: false, reason: hostConflict };
+  const linkConflict = checkHostLinkRecordAvailability(curLink, account.id);
+  if (linkConflict) return { ok: false, reason: linkConflict };
+  return { ok: true };
+}
+
 /**
  * Attaches `accountId` to `hosts/<machine>` / `setups/<machine>` and updates `host-links/<machine>` whenever
  * a link receipt or relay sign-in arrives carrying `machine` (+ optional `folder`), joining servers to owners automatically.
@@ -159,10 +216,7 @@ export async function recordMachineAccountLink(
     store.get(`hosts/${input.machine}`, { type: 'json' }) as Promise<HostRecord | null>,
     store.get(`setups/${input.machine}`, { type: 'json' }) as Promise<SetupRecord | null>,
   ]);
-  if (
-    (curHost?.accountId && curHost.accountId !== input.accountId) ||
-    (curSetup?.accountId && curSetup.accountId !== input.accountId)
-  ) {
+  if (checkHostOrSetupOwner(curHost, curSetup, input.accountId)) {
     return { allowed: false, reason: 'machine-owned' };
   }
 
@@ -170,17 +224,9 @@ export async function recordMachineAccountLink(
     store,
     `${HOST_LINK_PREFIX}${input.machine}`,
     async (current) => {
-      if (current?.disabled) {
-        return {
-          keep: {
-            allowed: false,
-            reason: current.accountId && current.accountId !== input.accountId ? 'machine-owned' : 'account-disabled',
-          },
-        };
-      }
-      const existingOwner = current?.deleted ? null : current?.accountId;
-      if (existingOwner && existingOwner !== input.accountId) {
-        return { keep: { allowed: false, reason: 'machine-owned' } };
+      const blockedReason = checkHostLinkRecordAvailability(current, input.accountId);
+      if (blockedReason) {
+        return { keep: { allowed: false, reason: blockedReason } };
       }
       const nextRev = (current?.rev ?? 0) + 1;
       const folderSet = new Set<string>(!current?.deleted && Array.isArray(current?.folders) ? current.folders : []);
@@ -297,6 +343,7 @@ export async function issueAdminHostLinkOnExchange(
     return { ok: false, reason: linkOutcome.reason ?? 'account-disabled' };
   }
 
+  const expiresAtUtc = new Date(now.getTime() + HOST_LINK_TTL_MS).toISOString();
   const claims: HostLinkClaims = {
     v: 1,
     iss: 'hnmo-hub',
@@ -310,6 +357,7 @@ export async function issueAdminHostLinkOnExchange(
     folder: input.folder || null,
     rev: linkOutcome.record.rev,
     issuedAtUtc: at,
+    expiresAtUtc,
     unlimitedSeasons: true,
   };
 
@@ -320,11 +368,243 @@ export async function issueAdminHostLinkOnExchange(
   };
 }
 
+export async function readHostLink(store: Store, machine: string): Promise<HostLinkRecord | null> {
+  return (await store.get(`${HOST_LINK_PREFIX}${machine}`, { type: 'json' })) as HostLinkRecord | null;
+}
+
+export type IssueAccountHostLinkResult =
+  | { ok: true; hostLink: HostLinkReceiptEnvelope; record: HostLinkRecord }
+  | { ok: false; reason: 'key-unavailable' | 'account-disabled' | 'machine-owned' };
+
+/**
+ * Binds `machine` to `account` with an atomically incremented monotonic `rev` in `host-links/<machine>`
+ * using the unified Console/env `hub-link` Ed25519 key (`resolveHubLinkKey`). Honors disabled/deleted and
+ * cross-account ownership guards identically to Model A relay linking.
+ */
+export async function issueAccountHostLinkReceipt(
+  store: Store,
+  opts: {
+    account: AccountRecord;
+    machine: string;
+    legacyMachine?: string | null;
+    folder?: string | null;
+    nonce?: string | null;
+    now?: Date;
+    signingKey?: Ed25519SigningKey | null;
+    env?: NodeJS.ProcessEnv;
+  },
+): Promise<IssueAccountHostLinkResult> {
+  const { account, machine, legacyMachine = null, folder = null, nonce = null, now = new Date(), env = process.env } = opts;
+  if (account.disabledAt || account.deletedAt) {
+    return { ok: false, reason: 'account-disabled' };
+  }
+  const signingKey = opts.signingKey !== undefined ? opts.signingKey : await resolveHubLinkKey(store, env);
+  if (!signingKey) return { ok: false, reason: 'key-unavailable' };
+
+  const primaryMethod: AuthMethod = account.verifiedMethods.includes('google') ? 'google' : 'email';
+  const linkOutcome = await recordMachineAccountLink(
+    store,
+    {
+      machine,
+      legacyMachine,
+      folder,
+      accountId: account.id,
+      method: primaryMethod,
+      purpose: 'account',
+      keyId: signingKey.keyId,
+    },
+    now,
+  );
+  if (!linkOutcome.allowed || !linkOutcome.record) {
+    return { ok: false, reason: linkOutcome.reason ?? 'account-disabled' };
+  }
+
+  const at = now.toISOString();
+  const expiresAtUtc = new Date(now.getTime() + HOST_LINK_TTL_MS).toISOString();
+  const emailText = account.emailSealed ? openAccountText(account.emailSealed, env) : '';
+  const claims: HostLinkClaims = {
+    v: 1,
+    iss: 'hnmo-hub',
+    authMethod: 'account',
+    purpose: 'account',
+    accountId: account.id,
+    maskedEmail: emailText ? maskEmail(emailText) : '***',
+    authMethods: [...account.verifiedMethods],
+    machine: linkOutcome.record.machine,
+    legacyMachine: linkOutcome.record.legacyMachine,
+    folder: linkOutcome.record.folder,
+    rev: linkOutcome.record.rev,
+    issuedAtUtc: at,
+    expiresAtUtc,
+    ...(nonce ? { nonce } : {}),
+    unlimitedSeasons: true,
+  };
+  return { ok: true, hostLink: signAdminHostLinkReceipt(signingKey, claims), record: linkOutcome.record };
+}
+
+/** Refreshes a signed host-link receipt only while `machine` is actively bound to non-disabled `account.id`. */
+export async function refreshHostLinkReceipt(
+  store: Store,
+  opts: {
+    account: AccountRecord;
+    machine: string;
+    legacyMachine?: string | null;
+    folder?: string | null;
+    nonce?: string | null;
+    now?: Date;
+    signingKey?: Ed25519SigningKey | null;
+    env?: NodeJS.ProcessEnv;
+  },
+): Promise<
+  | { status: 'ok'; hostLink: HostLinkReceiptEnvelope }
+  | { status: 'not-linked' | 'disabled'; rev: number }
+  | { status: 'key-unavailable' }
+> {
+  const { account, machine, legacyMachine = null, folder = null, nonce = null, now = new Date(), env = process.env } = opts;
+  if (account.disabledAt || account.deletedAt) {
+    const cur = await readHostLink(store, machine);
+    return { status: 'disabled', rev: cur?.rev ?? 0 };
+  }
+  const signingKey = opts.signingKey !== undefined ? opts.signingKey : await resolveHubLinkKey(store, env);
+  if (!signingKey) return { status: 'key-unavailable' };
+
+  const at = now.toISOString();
+  const folderClean = folder?.trim() || null;
+  const refreshed = await mutate<
+    HostLinkRecord | null,
+    { status: 'ok'; record: HostLinkRecord } | { status: 'not-linked' | 'disabled'; rev: number }
+  >(
+    store,
+    `${HOST_LINK_PREFIX}${machine}`,
+    async (current) => {
+      if (!current || current.deleted) {
+        return { keep: { status: 'not-linked', rev: current?.rev ?? 0 } };
+      }
+      if (current.disabled) {
+        return { keep: { status: 'disabled', rev: current.rev ?? 0 } };
+      }
+      if (!current.active || current.accountId !== account.id) {
+        return { keep: { status: 'not-linked', rev: current.rev ?? 0 } };
+      }
+      const nextRev = (typeof current.rev === 'number' && Number.isInteger(current.rev) && current.rev >= 0 ? current.rev : 0) + 1;
+      const folderSet = new Set<string>(Array.isArray(current.folders) ? current.folders : []);
+      if (current.folder) folderSet.add(current.folder);
+      if (folderClean) folderSet.add(folderClean);
+      const next: HostLinkRecord = {
+        ...current,
+        legacyMachine: legacyMachine ?? current.legacyMachine,
+        folder: folderClean ?? current.folder,
+        ...(folderSet.size > 0 ? { folders: [...folderSet] } : {}),
+        rev: nextRev,
+        keyId: signingKey.keyId,
+        updatedAt: at,
+      };
+      return { next, result: { status: 'ok', record: next } };
+    },
+  );
+
+  if (refreshed.status !== 'ok') return refreshed;
+  const expiresAtUtc = new Date(now.getTime() + HOST_LINK_TTL_MS).toISOString();
+  const emailText = account.emailSealed ? openAccountText(account.emailSealed, env) : '';
+  const claims: HostLinkClaims = {
+    v: 1,
+    iss: 'hnmo-hub',
+    authMethod: 'account',
+    purpose: 'account',
+    accountId: account.id,
+    maskedEmail: emailText ? maskEmail(emailText) : '***',
+    authMethods: [...account.verifiedMethods],
+    machine: refreshed.record.machine,
+    legacyMachine: refreshed.record.legacyMachine,
+    folder: refreshed.record.folder,
+    rev: refreshed.record.rev,
+    issuedAtUtc: at,
+    expiresAtUtc,
+    ...(nonce ? { nonce } : {}),
+    unlimitedSeasons: true,
+  };
+  return { status: 'ok', hostLink: signAdminHostLinkReceipt(signingKey, claims) };
+}
+
+/**
+ * Unlinks `machine` for owning `accountId`, atomically bumping monotonic `rev` while clearing active binding
+ * (`hosts/`, `setups/`, `host-link-folders/`, and `account-host-links/`) so Console shows Offline and stale receipts invalidate.
+ */
+export async function unlinkHostLink(
+  store: Store,
+  accountId: string,
+  machine: string,
+  now = new Date(),
+): Promise<{ unlinked: boolean; hadBinding: boolean; rev: number; forbidden?: boolean; disabled?: boolean }> {
+  const nowIso = now.toISOString();
+  const outcome = await mutate<
+    HostLinkRecord | null,
+    { unlinked: boolean; hadBinding: boolean; rev: number; forbidden?: boolean; disabled?: boolean }
+  >(
+    store,
+    `${HOST_LINK_PREFIX}${machine}`,
+    async (current) => {
+      if (!current) {
+        return { keep: { unlinked: false, hadBinding: false, rev: 0 } };
+      }
+      if (!current.deleted && current.accountId && current.accountId !== accountId) {
+        return { keep: { unlinked: false, hadBinding: true, rev: current.rev ?? 0, forbidden: true } };
+      }
+      if (current.disabled) {
+        return { keep: { unlinked: false, hadBinding: true, rev: current.rev ?? 0, disabled: true } };
+      }
+      if (current.deleted || !current.active || !current.accountId) {
+        return { keep: { unlinked: false, hadBinding: false, rev: current.rev ?? 0 } };
+      }
+      const nextRev = (typeof current.rev === 'number' && Number.isInteger(current.rev) && current.rev >= 0 ? current.rev : 0) + 1;
+      const next: HostLinkRecord = {
+        ...current,
+        accountId: null,
+        active: false,
+        rev: nextRev,
+        unlinkedAt: nowIso,
+        revokedAt: nowIso,
+        updatedAt: nowIso,
+      };
+      return { next, result: { unlinked: true, hadBinding: true, rev: nextRev } };
+    },
+  );
+
+  if (outcome.unlinked) {
+    await mutate<HostRecord | null, void>(store, `hosts/${machine}`, async (cur) => {
+      if (!cur || cur.accountId !== accountId) return { keep: undefined };
+      const { accountId: _dropped, ...rest } = cur;
+      return { next: rest, result: undefined };
+    });
+    await mutate<SetupRecord | null, void>(store, `setups/${machine}`, async (cur) => {
+      if (!cur || cur.accountId !== accountId) return { keep: undefined };
+      const { accountId: _dropped, ...rest } = cur;
+      return { next: rest, result: undefined };
+    });
+    await mutate<{ machines: string[] } | null, void>(store, `${ACCOUNT_HOST_LINKS_PREFIX}${accountId}`, async (cur) => {
+      if (!cur || !Array.isArray(cur.machines)) return { keep: undefined };
+      const filtered = cur.machines.filter((m) => m !== machine);
+      return { next: { machines: filtered }, result: undefined };
+    });
+    const folderBlobs = (await store.list({ prefix: `host-link-folders/${machine}/` })).blobs;
+    for (const blob of folderBlobs) {
+      await mutate<Record<string, unknown> | null, void>(store, blob.key, async (cur) => {
+        if (!cur || cur.accountId !== accountId) return { keep: undefined };
+        return { next: { ...cur, accountId: null, updatedAt: nowIso }, result: undefined };
+      });
+    }
+  }
+  return outcome;
+}
+
+const STRICT_ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
+
 /** Verifies a signed `HostLinkReceiptEnvelope` against the dedicated `hub-link` public key for `machine`. */
 export async function verifyHostLinkReceiptProof(
   store: Store,
   machine: string,
   receiptRaw: unknown,
+  now = new Date(),
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<{ valid: true; claims: { rev: number; accountId: string } } | { valid: false }> {
   if (!receiptRaw || typeof receiptRaw !== 'object' || Array.isArray(receiptRaw)) return { valid: false };
@@ -341,6 +621,10 @@ export async function verifyHostLinkReceiptProof(
     if (!edVerify(null, msg, createPublicKey(key.publicPem), sigBytes)) return { valid: false };
     const claims = JSON.parse(payloadBytes.toString('utf8')) as Record<string, unknown>;
     if (claims.v !== 1 || claims.iss !== 'hnmo-hub' || claims.machine !== machine) return { valid: false };
+    const expiresRaw = typeof claims.expiresAtUtc === 'string' ? claims.expiresAtUtc.trim() : '';
+    if (!STRICT_ISO_UTC_RE.test(expiresRaw)) return { valid: false };
+    const expiresMs = Date.parse(expiresRaw);
+    if (!Number.isFinite(expiresMs) || now.getTime() >= expiresMs) return { valid: false };
     const rev = typeof claims.rev === 'number' && Number.isInteger(claims.rev) ? claims.rev : 0;
     const accountId = typeof claims.accountId === 'string' ? claims.accountId : '';
     return { valid: true, claims: { rev, accountId } };
@@ -357,7 +641,8 @@ export async function readHostLinkStatus(
   const link = (await store.get(`${HOST_LINK_PREFIX}${machine}`, { type: 'json' })) as HostLinkRecord | null;
   if (!link) return { exists: false, active: false, revoked: false, rev: null, accountId: null };
   if (link.deleted) return { exists: true, active: false, revoked: true, rev: link.rev, accountId: null, reason: 'account-deleted' };
-  if (link.disabled || !link.active) return { exists: true, active: false, revoked: true, rev: link.rev, accountId: link.accountId, reason: 'account-disabled' };
+  if (link.disabled) return { exists: true, active: false, revoked: true, rev: link.rev, accountId: link.accountId, reason: 'account-disabled' };
+  if (!link.active || !link.accountId) return { exists: true, active: false, revoked: true, rev: link.rev, accountId: null, reason: 'unlinked' };
   if (link.accountId) {
     const account = (await store.get(`accounts/${link.accountId}`, { type: 'json' })) as AccountRecord | null;
     if (!account || account.deletedAt) return { exists: true, active: false, revoked: true, rev: link.rev, accountId: null, reason: 'account-deleted' };

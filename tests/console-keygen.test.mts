@@ -8,6 +8,7 @@ import { createHash, createHmac, createPublicKey, createSign, generateKeyPairSyn
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sign as signSession } from '../netlify/lib/auth.mts';
+import { ADMIN_AUTH_SIGN_DOMAIN } from '../netlify/lib/admin-auth.mts';
 import {
   ACCOUNT_COOKIE,
   accountHash,
@@ -925,13 +926,15 @@ test('Google relay signs hostLink with hub-link key, protects link-check with pr
     hostLink: { payload: string; signature: string; keyId: string };
   };
 
-  // Assertion is signed by admin-auth key (`purpose: 'admin'`), while hostLink is signed by SEPARATE hub-link key (`/api/hub-link/key`)!
+  // Assertion is signed by admin-auth key with `HNMO-ADMIN-AUTH-V1\n` (`purpose: 'admin'`), while hostLink is signed by SEPARATE hub-link key (`/api/hub-link/key`)!
   const admPub = (await (await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/public-key'), CTX)).json()) as { keyId: string; publicPem: string };
   const hlPub = (await (await hubLinkKeyFn(new Request('https://hnmo.au/api/hub-link/key'))).json()) as { keyId: string; publicPem: string };
   assert.notEqual(admPub.keyId, hlPub.keyId);
   assert.equal(exJson.keyId, admPub.keyId);
   assert.equal(exJson.purpose, 'admin');
-  assert.equal(verify(null, Buffer.from(exJson.payload, 'base64'), createPublicKey(admPub.publicPem), Buffer.from(exJson.signature, 'base64')), true);
+  const admPayloadBytes = Buffer.from(exJson.payload, 'base64');
+  assert.equal(verify(null, Buffer.concat([Buffer.from(ADMIN_AUTH_SIGN_DOMAIN, 'utf8'), admPayloadBytes]), createPublicKey(admPub.publicPem), Buffer.from(exJson.signature, 'base64')), true);
+  assert.equal(verify(null, admPayloadBytes, createPublicKey(admPub.publicPem), Buffer.from(exJson.signature, 'base64')), false);
 
   assert.equal(exJson.hostLink.keyId, hlPub.keyId);
   const hlPayloadBytes = Buffer.from(exJson.hostLink.payload, 'base64');
@@ -944,7 +947,8 @@ test('Google relay signs hostLink with hub-link key, protects link-check with pr
     false,
     'admin-auth public key must NOT verify hub-link receipts',
   );
-  const hlClaims = JSON.parse(hlPayloadBytes.toString('utf8')) as { accountId: string; machine: string; rev: number };
+  const hlClaims = JSON.parse(hlPayloadBytes.toString('utf8')) as { accountId: string; machine: string; rev: number; issuedAtUtc: string; expiresAtUtc: string };
+  assert.equal(Date.parse(hlClaims.expiresAtUtc) - Date.parse(hlClaims.issuedAtUtc), 30 * 86_400_000);
 
   // /api/admin-auth/link-check requires proof (signed receipt OR valid autoErrorKey), and rejects unauthenticated probes 401!
   const probeRes = await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/link-check', {
@@ -981,12 +985,13 @@ test('Google relay signs hostLink with hub-link key, protects link-check with pr
   const afterAttemptLink = (await store.get(`${HOST_LINK_PREFIX}${MACHINE}`, { type: 'json' })) as { accountId: string };
   assert.equal(afterAttemptLink.accountId, hlClaims.accountId);
 
-  // Account-auth PKCE exchange NEVER creates or modifies host links!
+  // Account-auth PKCE exchange refuses 403 machine-owned when attacker attempts to claim MACHINE owned by Alice!
   const attackerAcct = await upsertVerifiedAccount(store, { email: 'attacker@example.com', method: 'email', ip: '198.51.100.88' });
   const clientCode = 'client_auth_code_12345678';
   const clientVerifier = 'c'.repeat(48);
   await store.setJSON('client-auth/poll-x', {
-    id: 'poll-x',
+    pollId: 'poll-x',
+    pollSecretHash: accountHash('poll-secret', 'poll_sec'),
     status: 'ready',
     accountId: attackerAcct.id,
     clientType: 'desktop',
@@ -1001,9 +1006,12 @@ test('Google relay signs hostLink with hub-link key, protects link-check with pr
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ authCode: clientCode, code_verifier: clientVerifier, pollId: 'poll-x', machine: MACHINE }),
   }), CTX);
-  assert.equal(accEx.status, 200);
-  const accExJson = (await accEx.json()) as { hostLink?: unknown };
+  assert.equal(accEx.status, 403);
+  const accExJson = (await accEx.json()) as { error?: string; hostLink?: unknown };
+  assert.equal(accExJson.error, 'machine-owned');
   assert.equal(accExJson.hostLink, undefined);
+  assert.equal(((await store.get(`${HOST_LINK_PREFIX}${MACHINE}`, { type: 'json' })) as { accountId: string }).accountId, hlClaims.accountId);
+  assert.equal(((await store.get('client-auth/poll-x', { type: 'json' })) as { status: string }).status, 'ready');
 
   // Check link-check rate-limiting (429) on a separate machine so MACHINE stays un-throttled for disable assertions below.
   const rateMachine = 'deadbeefcafe0001';
