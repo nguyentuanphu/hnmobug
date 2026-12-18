@@ -201,7 +201,17 @@ function setupEnv(t: { after(fn: () => void): void }) {
     return { pollId, pollSecret, clientState, authCode, verifier, startUrl, startPageHtml };
   }
 
-  return { store, linkPair, adminPair, hvrPair, hvrRetiredPair, pkgPair, completeGooglePkce };
+  return {
+    store,
+    linkPair,
+    adminPair,
+    hvrPair,
+    hvrRetiredPair,
+    pkgPair,
+    completeGooglePkce,
+    setGoogleNonce: (nonce: string) => { nextNonce = nonce; },
+    setGoogleIdentity: (email: string, sub: string) => { googleEmail = email; googleSub = sub; },
+  };
 }
 
 test('GET /api/hub-link/key and PKCE /exchange sign hostLink with shared hub-link key, bind nonce & 30d expiresAtUtc, and omit when machine unset', async (t) => {
@@ -867,4 +877,217 @@ test('security guards: CSRF rejects empty Bearer + cookie, receipt proof rejects
   assert.deepEqual(await disReject.json(), { error: 'account-disabled' });
   const clientRecAfterDis = (await store.get(`client-auth/${disFlow.pollId}`, { type: 'json' })) as { status: string; authCodeHash?: string };
   assert.equal(clientRecAfterDis.status, 'ready', 'account-disabled must NOT consume authCode');
+});
+
+test('concurrent Promise.all double-exchange race: single-use CAS allows exactly one exchange across client & admin-auth', async (t) => {
+  const { store, completeGooglePkce, setGoogleNonce, setGoogleIdentity } = setupEnv(t);
+
+  // 1. Concurrent /api/auth/client/exchange with pollId + machine + nonce: exactly one 200 and one 403 invalid-auth-code.
+  const flow1 = await completeGooglePkce({
+    email: 'race1@example.com',
+    sub: 'google-sub-race-1',
+    port: 55201,
+    nonce: 'race-nonce-123456',
+    tag: 'race1',
+  });
+  const reqBody1 = {
+    pollId: flow1.pollId,
+    authCode: flow1.authCode,
+    code_verifier: flow1.verifier,
+    machine: MACHINE_A,
+    folder: FOLDER_A,
+    nonce: 'race-nonce-123456',
+  };
+  const [res1A, res1B] = await Promise.all([
+    authFn(postJson('/api/auth/client/exchange', reqBody1), CTX),
+    authFn(postJson('/api/auth/client/exchange', reqBody1), CTX),
+  ]);
+  const pair1 = [res1A, res1B].sort((a, b) => a.status - b.status);
+  assert.deepEqual(pair1.map((r) => r.status), [200, 403], 'only one concurrent PKCE exchange may succeed');
+
+  const win1 = (await pair1[0].json()) as {
+    accountToken: string;
+    account: { id: string };
+    hostLink: { payload: string; signature: string; keyId: string };
+  };
+  assert.ok(win1.accountToken);
+  assert.ok(win1.hostLink);
+  const win1Claims = JSON.parse(Buffer.from(win1.hostLink.payload, 'base64').toString('utf8')) as { rev: number; nonce?: string };
+  assert.equal(win1Claims.rev, 1);
+  assert.equal(win1Claims.nonce, 'race-nonce-123456');
+  assert.deepEqual(await pair1[1].json(), { error: 'invalid-auth-code' });
+
+  const link1 = await readHostLink(store, MACHINE_A);
+  assert.equal(link1?.active, true);
+  assert.equal(link1?.rev, 1, 'host-links rev must increment exactly once under concurrent exchange');
+  const consumedRec1 = (await store.get(`client-auth/${flow1.pollId}`, { type: 'json' })) as {
+    status: string; authCodeHash?: string; authCodePending?: string;
+  };
+  assert.equal(consumedRec1.status, 'consumed');
+  assert.equal(consumedRec1.authCodeHash, undefined);
+  assert.equal(consumedRec1.authCodePending, undefined);
+  assert.equal((await store.list({ prefix: 'account-sessions/' })).blobs.length, 1);
+
+  const replay1 = await authFn(postJson('/api/auth/client/exchange', reqBody1), CTX);
+  assert.equal(replay1.status, 403);
+  assert.deepEqual(await replay1.json(), { error: 'invalid-auth-code' });
+
+  // 2. Concurrent /api/auth/client/exchange WITHOUT pollId (authCodeHash scan path): still strictly single-use.
+  const MACHINE_RACE_B = '445566778899aabb';
+  const flow2 = await completeGooglePkce({
+    email: 'race2@example.com',
+    sub: 'google-sub-race-2',
+    port: 55202,
+    tag: 'race2',
+  });
+  const reqBody2 = {
+    authCode: flow2.authCode,
+    code_verifier: flow2.verifier,
+    machine: MACHINE_RACE_B,
+    folder: FOLDER_A,
+  };
+  const [res2A, res2B] = await Promise.all([
+    authFn(postJson('/api/auth/client/exchange', reqBody2), CTX),
+    authFn(postJson('/api/auth/client/exchange', reqBody2), CTX),
+  ]);
+  const pair2 = [res2A, res2B].sort((a, b) => a.status - b.status);
+  assert.deepEqual(pair2.map((r) => r.status), [200, 403], 'pollId-omitted concurrent exchange allows only one winner');
+  assert.deepEqual(await pair2[1].json(), { error: 'invalid-auth-code' });
+  const win2 = (await pair2[0].json()) as { hostLink: { payload: string } };
+  const win2Claims = JSON.parse(Buffer.from(win2.hostLink.payload, 'base64').toString('utf8')) as { rev: number };
+  assert.equal(win2Claims.rev, 1);
+  assert.equal((await readHostLink(store, MACHINE_RACE_B))?.rev, 1);
+  assert.equal((await store.list({ prefix: 'account-sessions/' })).blobs.length, 2);
+
+  // 3. Concurrent Model A /api/admin-auth/exchange: exactly one 200 and one 403 invalid-exchange, rev=1, no portal session.
+  const MACHINE_RACE_ADMIN = '5566778899aabbcc';
+  const adminVerifier = 'w'.repeat(48);
+  const adminChallenge = createHash('sha256').update(adminVerifier, 'ascii').digest('base64url');
+  const adminNonceHash = createHash('sha256').update('n'.repeat(48), 'ascii').digest('base64url');
+  const callbackUrl = 'http://127.0.0.1:8095/auth/google/callback';
+  const startRes = await adminAuthFn(postJson('/api/admin-auth/start', {
+    challenge: adminChallenge,
+    nonceHash: adminNonceHash,
+    callbackUrl,
+    state: 'st_' + 'r'.repeat(40),
+    machine: MACHINE_RACE_ADMIN,
+    folder: FOLDER_A,
+  }), CTX);
+  assert.equal(startRes.status, 200);
+  const { relayStartUrl } = (await startRes.json()) as { relayStartUrl: string };
+  const relayRes = await adminAuthFn(new Request(relayStartUrl), CTX);
+  assert.equal(relayRes.status, 302);
+  const relayCookie = relayRes.headers.get('set-cookie')!.split(';')[0];
+  const gUrl = new URL(relayRes.headers.get('location')!);
+  setGoogleIdentity('admin.race@example.com', 'google-sub-admin-race');
+  setGoogleNonce(gUrl.searchParams.get('nonce')!);
+  const cbRes = await adminAuthFn(new Request(
+    `https://hnmo.au/api/admin-auth/callback?code=g_race&state=${encodeURIComponent(gUrl.searchParams.get('state')!)}`,
+    { headers: { Cookie: relayCookie } },
+  ), CTX);
+  assert.equal(cbRes.status, 302);
+  const relayCode = new URL(cbRes.headers.get('location')!).searchParams.get('code')!;
+
+  const adminExBody = { code: relayCode, code_verifier: adminVerifier, callbackUrl };
+  const [admA, admB] = await Promise.all([
+    adminAuthFn(postJson('/api/admin-auth/exchange', adminExBody), CTX),
+    adminAuthFn(postJson('/api/admin-auth/exchange', adminExBody), CTX),
+  ]);
+  const admPair = [admA, admB].sort((a, b) => a.status - b.status);
+  assert.deepEqual(admPair.map((r) => r.status), [200, 403], 'only one concurrent admin-auth exchange may succeed');
+  assert.deepEqual(await admPair[1].json(), { error: 'invalid-exchange' });
+  const admWin = (await admPair[0].json()) as { hostLink: { payload: string } };
+  const admHlClaims = JSON.parse(Buffer.from(admWin.hostLink.payload, 'base64').toString('utf8')) as { rev: number };
+  assert.equal(admHlClaims.rev, 1);
+  assert.equal((await readHostLink(store, MACHINE_RACE_ADMIN))?.rev, 1);
+  assert.equal((await store.list({ prefix: 'account-sessions/' })).blobs.length, 2, 'admin-auth never adds portal sessions');
+});
+
+test('exact now == expiresAtUtc boundary: valid at expiresMs - 1, expired at exact boundary now == expiresAtUtc and expiresMs + 1', async (t) => {
+  const { store, completeGooglePkce } = setupEnv(t);
+  const signingKey = await resolveHubLinkKey(store);
+  assert.ok(signingKey);
+
+  const flow = await completeGooglePkce({
+    email: 'boundary@example.com',
+    sub: 'google-sub-boundary',
+    port: 55210,
+    tag: 'bnd1',
+  });
+  const exRes = await authFn(postJson('/api/auth/client/exchange', {
+    pollId: flow.pollId,
+    authCode: flow.authCode,
+    code_verifier: flow.verifier,
+    machine: MACHINE_A,
+    folder: FOLDER_A,
+  }), CTX);
+  assert.equal(exRes.status, 200);
+  const exBody = (await exRes.json()) as {
+    account: { id: string };
+    hostLink: { payload: string; signature: string; keyId: string };
+  };
+  const claims = JSON.parse(Buffer.from(exBody.hostLink.payload, 'base64').toString('utf8')) as {
+    expiresAtUtc: string; rev: number; accountId: string;
+  };
+  const expiresMs = Date.parse(claims.expiresAtUtc);
+  assert.ok(Number.isFinite(expiresMs));
+
+  // Direct verifyHostLinkReceiptProof boundary check (`now < expiresAtUtc` valid, `now >= expiresAtUtc` expired):
+  const before = await verifyHostLinkReceiptProof(store, MACHINE_A, exBody.hostLink, new Date(expiresMs - 1));
+  assert.deepEqual(before, { valid: true, claims: { rev: 1, accountId: exBody.account.id } });
+  const atBoundary = await verifyHostLinkReceiptProof(store, MACHINE_A, exBody.hostLink, new Date(expiresMs));
+  assert.deepEqual(atBoundary, { valid: false }, 'exact now == expiresAtUtc must be rejected as expired');
+  const after = await verifyHostLinkReceiptProof(store, MACHINE_A, exBody.hostLink, new Date(expiresMs + 1));
+  assert.deepEqual(after, { valid: false });
+
+  // Offset ISO-8601 timestamp (+11:00) representing the same exact UTC millisecond boundary:
+  const offsetExpires = '2027-02-01T11:00:00.000+11:00';
+  const offsetExpiresMs = Date.parse('2027-02-01T00:00:00.000Z');
+  assert.equal(Date.parse(offsetExpires), offsetExpiresMs);
+  const offsetReceipt = signAdminHostLinkReceipt(signingKey, {
+    v: 1,
+    iss: 'hnmo-hub',
+    authMethod: 'account',
+    purpose: 'account',
+    accountId: exBody.account.id,
+    maskedEmail: 'b***@example.com',
+    authMethods: ['google'],
+    machine: MACHINE_A,
+    legacyMachine: null,
+    folder: FOLDER_A,
+    rev: 1,
+    issuedAtUtc: '2027-01-02T00:00:00.000Z',
+    expiresAtUtc: offsetExpires,
+    unlimitedSeasons: true,
+  });
+  assert.equal((await verifyHostLinkReceiptProof(store, MACHINE_A, offsetReceipt, new Date(offsetExpiresMs - 1))).valid, true);
+  assert.equal((await verifyHostLinkReceiptProof(store, MACHINE_A, offsetReceipt, new Date(offsetExpiresMs))).valid, false);
+  assert.equal((await verifyHostLinkReceiptProof(store, MACHINE_A, offsetReceipt, new Date(offsetExpiresMs + 1))).valid, false);
+
+  // End-to-end /api/admin-auth/link-check boundary check with mocked Date clock at expiresMs - 1 -> expiresMs:
+  t.mock.timers.enable({ apis: ['Date'], now: expiresMs - 1 });
+  try {
+    const resValid = await adminAuthFn(postJson('/api/admin-auth/link-check', {
+      machine: MACHINE_A,
+      receipt: exBody.hostLink,
+    }), CTX);
+    assert.equal(resValid.status, 200, 'link-check must accept receipt 1ms before expiresAtUtc');
+    assert.deepEqual(await resValid.json(), {
+      active: true,
+      revoked: false,
+      rev: 1,
+      purpose: 'admin',
+    });
+
+    t.mock.timers.tick(1);
+    assert.equal(Date.now(), expiresMs);
+    const resAtExactBoundary = await adminAuthFn(postJson('/api/admin-auth/link-check', {
+      machine: MACHINE_A,
+      receipt: exBody.hostLink,
+    }), CTX);
+    assert.equal(resAtExactBoundary.status, 401, 'link-check must reject receipt at exact now == expiresAtUtc');
+    assert.deepEqual(await resAtExactBoundary.json(), { error: 'proof-required' });
+  } finally {
+    t.mock.timers.reset();
+  }
 });
