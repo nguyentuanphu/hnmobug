@@ -920,7 +920,7 @@ test('F6: legacy record with matching macosManifestSha256 and missing/empty maco
       { tag: '1.0.8', published: '2026-12-17T00:00:00Z', manifestSha256: mac8, commitSha: commitA },
     ]);
     assert.deepEqual(s.calls, []);
-    assert.deepEqual(s.purged, []);
+    assert.deepEqual(s.purged, [['latest']]);
 
     // Different commitSha with the same macosManifestSha256 fails closed with 409 not-uploaded.
     const mismatch = await send(signed('1.0.8', NOW + idx * 10 + 2, KEY, {
@@ -932,7 +932,8 @@ test('F6: legacy record with matching macosManifestSha256 and missing/empty maco
     assert.equal((await latest(s))!.macosCommitSha, commitA);
     assert.equal((await latest(s))!.revision, 5);
 
-    // Same commitSha retry succeeds idempotently (changed: false) and echoes commitSha.
+    // Same commitSha retry succeeds idempotently (changed: false), echoes commitSha, and does not re-purge.
+    s.purged.length = 0;
     const retrySame = await send(signed('1.0.8', NOW + idx * 10 + 3, KEY, {
       macosManifestSha256: mac8,
       commitSha: commitA.toUpperCase(),
@@ -947,6 +948,7 @@ test('F6: legacy record with matching macosManifestSha256 and missing/empty maco
       commitSha: commitA,
     });
     assert.equal((await latest(s))!.revision, 5);
+    assert.deepEqual(s.purged, []);
   }
 
   // 2. Legacy <= 1.0.7 record (missing macosTag, has macosManifestSha256, no macosCommitSha) backfills cleanly and survives console save + deferred 1.0.8.
@@ -982,8 +984,10 @@ test('F6: legacy record with matching macosManifestSha256 and missing/empty maco
     assert.equal(st7.macosCommitSha, commitA);
     assert.equal(st7.revision, 2);
     assert.deepEqual(s.calls, []);
+    assert.deepEqual(s.purged, [['latest']]);
 
     assert.equal((await send(signed('1.0.7', NOW + 1, KEY, { macosManifestSha256: mac7, commitSha: commitB }))).status, 409);
+    s.purged.length = 0;
     const p7Retry = await send(signed('1.0.7', NOW + 2, KEY, { macosManifestSha256: mac7, commitSha: commitA }));
     assert.equal(p7Retry.status, 200);
     assert.deepEqual(await p7Retry.json(), {
@@ -994,6 +998,7 @@ test('F6: legacy record with matching macosManifestSha256 and missing/empty maco
       macosManifestSha256: mac7,
       commitSha: commitA,
     });
+    assert.deepEqual(s.purged, []);
 
     // Console edit on 1.0.7 with matching staged manifest-macos.json preserves backfilled macosCommitSha.
     s.stageSignedPerOs('1.0.7', relKey, { includeMacos: true });
@@ -1116,5 +1121,50 @@ test('F6: legacy record with matching macosManifestSha256 and missing/empty maco
     });
     assert.equal((await latest(s))!.macosCommitSha, commitA);
     assert.equal((await send(signed('1.0.8', NOW + 3, KEY, { macosManifestSha256: actualMac8, commitSha: commitB }))).status, 409);
+  }
+
+  // 6. Failed CDN purge during commit backfill records pending latest purge and reconciles on retry.
+  {
+    const s = setup(t);
+    await s.store.setJSON('config/latest', {
+      tag: '1.0.8',
+      url: '',
+      notes: '',
+      published: '2026-12-17T00:00:00Z',
+      highWaterTag: '1.0.8',
+      revision: 2,
+      manifestSha256: portable8,
+      macosTag: '1.0.8',
+      macosManifestSha256: mac8,
+    });
+
+    s.failPurgeTags.add('latest');
+    const firstFail = await send(signed('1.0.8', NOW, KEY, { macosManifestSha256: mac8, commitSha: commitA }));
+    assert.equal(firstFail.status, 200);
+    assert.deepEqual(await firstFail.json(), {
+      ok: true,
+      tag: '1.0.8',
+      changed: true,
+      manifestSha256: portable8,
+      macosManifestSha256: mac8,
+      commitSha: commitA,
+      warnings: ['cdn-purge-failed'],
+    });
+    assert.deepEqual(s.purged, []);
+    assert.deepEqual(await s.store.get(PURGE_PENDING_KEY, { type: 'json' }), { tags: ['latest'] });
+
+    s.failPurgeTags.clear();
+    const retryRecover = await send(signed('1.0.8', NOW + 1, KEY, { macosManifestSha256: mac8, commitSha: commitA }));
+    assert.equal(retryRecover.status, 200);
+    assert.deepEqual(await retryRecover.json(), {
+      ok: true,
+      tag: '1.0.8',
+      changed: false,
+      manifestSha256: portable8,
+      macosManifestSha256: mac8,
+      commitSha: commitA,
+    });
+    assert.deepEqual(s.purged, [['latest']]);
+    assert.equal(await s.store.get(PURGE_PENDING_KEY, { type: 'json' }), null);
   }
 });
