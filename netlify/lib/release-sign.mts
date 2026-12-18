@@ -9,11 +9,23 @@
 // signed without a prefix would pass the server's integrity check as an empty list); the client manifest and the latest
 // file are signed with their own prefix (CLIENT_SIGN_DOMAIN, LATEST_SIGN_DOMAIN), so no signature crosses kinds.
 // Trade-off the owner chose: whoever takes over the hub (its settings and store) could sign releases too.
-import { createHash, createHmac, randomBytes, sign as edSign, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, sign as edSign, timingSafeEqual } from 'node:crypto';
+import { createHmac } from 'node:crypto';
+import {
+  extractBearerJwt,
+  readOidcMigrationStateSafe,
+  recordHnmoHmacUse,
+  verifyGithubOidcToken,
+} from './github-oidc.mts';
 import { clientIp, ipHash, json, type Store } from './hub.mts';
 import { keyIdOf, makeLicenceKey, privatePem, type StoredKey } from './keys.mts';
 import { readLatest, TAG } from './latest-state.mts';
-import { LOCKOUT_SECONDS, MAX_BAD, WINDOW_SECONDS } from './publish-release.mts';
+
+/** A request is good for this long before and after its timestamp; a signature is remembered as long. */
+export const WINDOW_SECONDS = 300;
+/** Bad requests one address may send in one lockout period before it is refused outright. */
+export const MAX_BAD = 5;
+export const LOCKOUT_SECONDS = 900;
 
 export const RELEASE_KEY = 'keys/release';
 export const SIGN_LOG = 'release-sign-log/';
@@ -188,53 +200,143 @@ function filesProblem(files: unknown): string | null {
   return null;
 }
 
-export async function releaseSign(req: Request, context: { ip?: string }, store: Store, now = new Date(Date.now())): Promise<Response> {
-  if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
-  const secret = (process.env.RELEASE_PUBLISH_KEY || '').trim();
+export async function authorizeHnmoReleaseRequest(opts: {
+  req: Request;
+  context: { ip?: string };
+  store: Store;
+  now: Date;
+  actionLabel: string;
+  lockPrefix: string;
+  ipScope: string;
+  usedPrefix: string;
+  maxBodyChars: number;
+  validateHmacBody: (
+    body: Record<string, unknown>,
+    secret: string,
+  ) => { ok: true; signature: string; stamp: string; expectedHex: string } | { ok: false };
+}): Promise<{ ok: true; ip: string; body: Record<string, unknown>; via: 'oidc' | 'hmac' } | { ok: false; response: Response }> {
+  const { req, context, store, now, actionLabel, lockPrefix, ipScope, usedPrefix, maxBodyChars, validateHmacBody } = opts;
+  if (req.method !== 'POST') return { ok: false, response: json({ error: 'POST only' }, 405) };
+
   const nowSeconds = Math.floor(now.getTime() / 1000);
   const ip = clientIp(req, context);
-  const lockKey = `limits/release-sign/${Math.floor(nowSeconds / LOCKOUT_SECONDS)}/${ipHash(ip || 'unknown')}`;
-  if (Number((await store.get(lockKey)) ?? 0) >= MAX_BAD) return json({ error: 'refused' }, 429, { 'Retry-After': String(LOCKOUT_SECONDS) });
-  const bad = async (): Promise<Response> => {
+  const lockKey = `${lockPrefix}${Math.floor(nowSeconds / LOCKOUT_SECONDS)}/${ipHash(`${ipScope}|${ip}`)}`;
+  if (Number((await store.get(lockKey)) ?? 0) >= MAX_BAD) {
+    return { ok: false, response: json({ error: 'refused' }, 429, { 'Retry-After': String(LOCKOUT_SECONDS) }) };
+  }
+  const bad = async (): Promise<{ ok: false; response: Response }> => {
     await store.set(lockKey, String(Number((await store.get(lockKey)) ?? 0) + 1));
-    return json({ error: 'refused' }, 403);
+    return { ok: false, response: json({ error: 'refused' }, 403) };
   };
 
+  const bearer = extractBearerJwt(req);
+  if (bearer.present) {
+    if (!bearer.token) return await bad();
+    const verified = await verifyGithubOidcToken(bearer.token, store, 'hnmo', actionLabel, { now });
+    if (!verified.ok) return await bad();
+
+    let body: Record<string, unknown> | null = null;
+    try {
+      const text = await req.text();
+      if (text.length > maxBodyChars) return { ok: false, response: json({ error: 'too-large' }, 413) };
+      const parsed = JSON.parse(text) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) body = parsed as Record<string, unknown>;
+    } catch {
+      body = null;
+    }
+    if (!body) return { ok: false, response: json({ error: 'invalid-request' }, 400) };
+    return { ok: true, ip, body, via: 'oidc' };
+  }
+
+  const migration = await readOidcMigrationStateSafe(store);
+  if (migration.hmacRetired) return await bad();
+
+  const secret = (process.env.RELEASE_PUBLISH_KEY || '').trim();
   let body: Record<string, unknown> = {};
   try {
     const text = await req.text();
-    if (text.length > Math.ceil(MAX_PAYLOAD / 3) * 4 + 2000) return await bad();
-    body = JSON.parse(text) as Record<string, unknown>;
+    if (text.length > maxBodyChars) return await bad();
+    const parsed = JSON.parse(text) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return await bad();
+    body = parsed as Record<string, unknown>;
   } catch {
     return await bad();
   }
-  if (!body || typeof body !== 'object') return await bad();
-  const tag = typeof body.tag === 'string' ? body.tag : '';
-  const kind = typeof body.kind === 'string' ? body.kind : '';
-  const payload = typeof body.payload === 'string' ? body.payload : '';
-  const stamp = typeof body.timestamp === 'number' || typeof body.timestamp === 'string' ? String(body.timestamp) : '';
-  const signature = typeof body.signature === 'string' ? body.signature.toLowerCase() : '';
-  if (secret.length < MIN_KEY_LENGTH || !TAG.test(tag) || tag.length > 40 || !(KINDS as readonly string[]).includes(kind)
-    || !payload || !isBase64(payload) || !/^\d{1,12}$/.test(stamp) || !/^[0-9a-f]{64}$/.test(signature)) return await bad();
 
-  const bytes = Buffer.from(payload, 'base64');
-  const payloadSha256 = createHash('sha256').update(bytes).digest('hex');
-  const expected = Buffer.from(signRequestSignature(secret, tag, kind, payloadSha256, stamp), 'hex');
-  if (!timingSafeEqual(expected, Buffer.from(signature, 'hex'))) return await bad();
+  if (secret.length < MIN_KEY_LENGTH) return await bad();
+  const check = validateHmacBody(body, secret);
+  if (!check.ok) return await bad();
+  if (!timingSafeEqual(Buffer.from(check.expectedHex, 'hex'), Buffer.from(check.signature, 'hex'))) return await bad();
 
   // Signed correctly from here on: a timestamp outside the window or a signature already used is still refused.
-  if (Math.abs(nowSeconds - Number(stamp)) > WINDOW_SECONDS) return await bad();
-  const used = `${USED}${createHash('sha256').update(signature).digest('hex').slice(0, 32)}`;
+  if (Math.abs(nowSeconds - Number(check.stamp)) > WINDOW_SECONDS) return await bad();
+  const used = `${usedPrefix}${createHash('sha256').update(check.signature).digest('hex').slice(0, 32)}`;
   const seen = (await store.get(used, { type: 'json' })) as { until: number } | null;
   if (seen && seen.until > nowSeconds) return await bad();
   const claim = { until: nowSeconds + 2 * WINDOW_SECONDS };
   if (seen) await store.setJSON(used, claim);
   else if (!(await store.setJSON(used, claim, { onlyIfNew: true })).modified) return await bad();
-  for (const blob of (await store.list({ prefix: USED })).blobs) {
+  // Markers older than their window are dropped (one small list, only on a valid request).
+  for (const blob of (await store.list({ prefix: usedPrefix })).blobs) {
     if (blob.key === used) continue;
     const old = (await store.get(blob.key, { type: 'json' })) as { until: number } | null;
     if (!old || old.until <= nowSeconds) await store.delete(blob.key);
   }
+
+  await recordHnmoHmacUse(store, now);
+  return { ok: true, ip, body, via: 'hmac' };
+}
+
+export async function releaseSign(req: Request, context: { ip?: string }, store: Store, now = new Date(Date.now())): Promise<Response> {
+  const auth = await authorizeHnmoReleaseRequest({
+    req,
+    context,
+    store,
+    now,
+    actionLabel: 'release-sign',
+    lockPrefix: 'limits/release-sign/',
+    ipScope: 'release-sign',
+    usedPrefix: USED,
+    maxBodyChars: Math.ceil(MAX_PAYLOAD / 3) * 4 + 2000,
+    validateHmacBody: (body, secret) => {
+      const tag = typeof body.tag === 'string' ? body.tag : '';
+      const kind = typeof body.kind === 'string' ? body.kind : '';
+      const payload = typeof body.payload === 'string' ? body.payload : '';
+      const stamp = typeof body.timestamp === 'number' || typeof body.timestamp === 'string' ? String(body.timestamp) : '';
+      const signature = typeof body.signature === 'string' ? body.signature.toLowerCase() : '';
+      if (
+        !TAG.test(tag) ||
+        tag.length > 40 ||
+        !(KINDS as readonly string[]).includes(kind) ||
+        !payload ||
+        !isBase64(payload) ||
+        !/^\d{1,12}$/.test(stamp) ||
+        !/^[0-9a-f]{64}$/.test(signature)
+      ) {
+        return { ok: false };
+      }
+      const bytes = Buffer.from(payload, 'base64');
+      const payloadSha256 = createHash('sha256').update(bytes).digest('hex');
+      return {
+        ok: true,
+        signature,
+        stamp,
+        expectedHex: signRequestSignature(secret, tag, kind, payloadSha256, stamp),
+      };
+    },
+  });
+  if (!auth.ok) return auth.response;
+
+  const { ip, body } = auth;
+  const tag = typeof body.tag === 'string' ? body.tag : '';
+  const kind = typeof body.kind === 'string' ? body.kind : '';
+  const payload = typeof body.payload === 'string' ? body.payload : '';
+  if (!TAG.test(tag) || tag.length > 40 || !(KINDS as readonly string[]).includes(kind) || !payload || !isBase64(payload)) {
+    return json({ error: 'invalid-request' }, 400);
+  }
+
+  const bytes = Buffer.from(payload, 'base64');
+  const payloadSha256 = createHash('sha256').update(bytes).digest('hex');
 
   if ((await readLatest(store))?.frozen) return json({ error: 'held' }, 409);
   if (bytes.length > MAX_PAYLOAD) return json({ error: 'too-large' }, 413);

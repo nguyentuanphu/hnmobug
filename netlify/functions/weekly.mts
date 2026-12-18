@@ -11,6 +11,7 @@ import { lastSentKey, readReportSettings } from '../lib/report-settings.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { checkAutoErrorKey } from '../lib/shop.mts';
 import { cleanFolder, folderEntitlement, noteFolder, readLimits } from '../lib/limits.mts';
+import { HOST_LINK_PREFIX, readHostLinkStatus, type HostLinkRecord } from '../lib/host-links.mts';
 import { clientIp, countOnce, hub, ipHash, json, licenceKeys, noteCloneSighting, noteLicenceUse, withdrawIfShared, type HostRecord, type LicenceRecord } from '../lib/hub.mts';
 import { notifyCrashSpike, notifyIntegrityModified, notifySharedLicence } from '../lib/notify.mts';
 
@@ -103,11 +104,14 @@ export default async (req: Request, context: { ip?: string }) => {
   const uptimeDelta = previous
     ? (latest.uptimeHours >= prevLatestUptime ? latest.uptimeHours - prevLatestUptime : latest.uptimeHours)
     : latest.uptimeHours;
+  const linkedRec = (await store.get(`${HOST_LINK_PREFIX}${machine}`, { type: 'json' })) as HostLinkRecord | null;
+  const linkedAccountId = linkedRec ? (!linkedRec.deleted ? linkedRec.accountId : null) : (previous?.accountId ?? null);
   const record: HostRecord = {
     machine,
     firstSeen: previous?.firstSeen ?? now.toISOString(),
     lastSeen: now.toISOString(),
     ...(ip ? { lastIp: ip } : previous?.lastIp ? { lastIp: previous.lastIp } : {}),
+    ...(linkedAccountId ? { accountId: linkedAccountId } : {}),
     licensee: licence.valid ? licence.licensee : null,
     licenceId: licence.valid ? licence.id : null,
     licenceExpires: licence.valid ? licence.expires : null,
@@ -163,7 +167,18 @@ export default async (req: Request, context: { ip?: string }) => {
     undefined,
     { grant: authenticatedLegacy, restrict: legacy },
   );
-  return json({ ok: true, bugs: bugs.length, autoAccepted: [...autoAccepted], revoked, limits: await readLimits(store), featurePolicy, reports, next: new Date(now.getTime() + reports.weeklyMinDays * DAY).toISOString() });
+  const hostLink = await readHostLinkStatus(store, machine);
+  return json({
+    ok: true,
+    bugs: bugs.length,
+    autoAccepted: [...autoAccepted],
+    revoked,
+    limits: await readLimits(store),
+    featurePolicy,
+    reports,
+    next: new Date(now.getTime() + reports.weeklyMinDays * DAY).toISOString(),
+    ...(hostLink.exists ? { hostLinkActive: hostLink.active, hostLinkRevoked: hostLink.revoked, hostLinkRev: hostLink.rev } : {}),
+  });
 };
 
 export const config = { path: '/api/weekly' };

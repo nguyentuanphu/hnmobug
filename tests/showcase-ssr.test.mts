@@ -157,6 +157,10 @@ function matchesSelector(el: FakeElement, selector: string): boolean {
   if (selector === '[data-download-notice]') return 'data-download-notice' in el.attrs;
   if (selector === 'a[aria-disabled="true"]') return el.tag === 'a' && el.attrs['aria-disabled'] === 'true';
   if (selector === 'option[value=""]') return el.tag === 'option' && (el.attrs.value ?? '') === '';
+  if (selector === '.site-footer') return el.classList?.classes.has('site-footer') ?? false;
+  if (selector === 'a[href="/login"]') return el.tag === 'a' && el.attrs.href === '/login';
+  if (selector === 'a[href="/privacy/"]') return el.tag === 'a' && el.attrs.href === '/privacy/';
+  if (['li', 'p', 'h2'].includes(selector)) return el.tag === selector;
   return false;
 }
 
@@ -508,4 +512,75 @@ test('/downloads/ and /setup.html disable turned-off OS downloads and show "macO
   const setupMacNotice = setupNotices.find(n => n.dataset.downloadNotice === 'macos')!;
   assert.equal(setupMacNotice.hidden, false);
   assert.match(setupMacNotice.textContent, /macOS version coming soon/);
+});
+
+test('every public page footer (static + SSR) includes unobtrusive /login link in EN and VI and keeps header My account link', () => {
+  const staticPages = [
+    'index.html',
+    'game/index.html',
+    'panel/index.html',
+    'downloads/index.html',
+    'setup.html',
+    'support/index.html',
+    'packages.html',
+    'directory/index.html',
+    'privacy/index.html',
+    'terms/index.html',
+  ];
+  const ssrPages = [
+    { name: 'accountPortalPage', html: accountPortalPage({ turnstileSiteKey: '', googleEnabled: true }) },
+    { name: 'claimServerPage', html: claimServerPage({ machine: 'abc', folder: 'def', requestId: 'r1', signedIn: false }) },
+    { name: 'clientAuthPage', html: clientAuthPage({ turnstileSiteKey: '', googleEnabled: true, pollId: 'p1', clientState: 's1', challenge: 'c1' }) },
+  ];
+
+  const allPages = [
+    ...staticPages.map(file => ({ name: file, html: readFileSync(join(PUBLIC_ROOT, file), 'utf8') })),
+    ...ssrPages,
+  ];
+
+  for (const page of allPages) {
+    assert.doesNotMatch(page.html, /<header class="site-header">[\s\S]*?href="\/login"[\s\S]*?<\/header>/, `${page.name} header must not contain /login`);
+    assert.match(page.html, /<header class="site-header">[\s\S]*?href="\/account"[\s\S]*?<\/header>/, `${page.name} header keeps My account (/account)`);
+    const env = runScriptsInHtml(page.html, [SHOWCASE_JS], { navigatorLang: 'en-US' });
+    const footer = env.document.querySelector('.site-footer');
+    assert.ok(footer, `${page.name} has .site-footer`);
+    const footerLogin = footer.querySelectorAll('a[href="/login"]')[0];
+    assert.ok(footerLogin, `${page.name} footer has relative href="/login"`);
+    assert.equal(footerLogin.textContent, 'Console');
+    assert.equal(footerLogin.classList?.classes.has('button') ?? false, false);
+    const footerPrivacy = footer.querySelectorAll('a[href="/privacy/"]')[0];
+    assert.ok(footerPrivacy, `${page.name} footer links to /privacy/`);
+
+    // Language switch toggles footer link to Vietnamese and back cleanly.
+    const langBtn = env.document.querySelector('[data-language]');
+    assert.ok(langBtn, `${page.name} has language toggle`);
+    langBtn.click();
+    assert.equal(footerLogin.textContent, 'Bảng điều khiển');
+    langBtn.click();
+    assert.equal(footerLogin.textContent, 'Console');
+  }
+
+  // Verify /privacy page explains every stored field, why it is kept, Server reports/directory, and how to delete account in EN & VI.
+  const privacyHtml = readFileSync(join(PUBLIC_ROOT, 'privacy', 'index.html'), 'utf8');
+  const privacyEnv = runScriptsInHtml(privacyHtml, [SHOWCASE_JS], { navigatorLang: 'en-US' });
+  const privacyTextEn = privacyEnv.document.querySelectorAll('li, p, h2').map(n => n.textContent).join(' ');
+  assert.match(privacyTextEn, /Your email address \(encrypted at rest\)/);
+  assert.match(privacyTextEn, /non-reversible Google account identifier/);
+  assert.match(privacyTextEn, /One-way cryptographic hashes/);
+  assert.match(privacyTextEn, /real IP address of your Hub account sign-ins/);
+  assert.match(privacyTextEn, /sign-in history \(times and method\)/);
+  assert.match(privacyTextEn, /Server reports, updates, and optional public directory/);
+  assert.match(privacyTextEn, /Full IP addresses are visible only in the owner-only Console \(with audit logging\)/);
+  assert.match(privacyTextEn, /Free hosts’ stored IP addresses are kept until that machine is erased in the console/);
+  assert.match(privacyTextEn, /permanently delete your Hub account/i);
+  assert.doesNotMatch(privacyTextEn, /hashed IP|salted IP/i);
+  privacyEnv.document.querySelector('[data-language]')!.click();
+  const privacyTextVi = privacyEnv.document.querySelectorAll('li, p, h2').map(n => n.textContent).join(' ');
+  assert.match(privacyTextVi, /Địa chỉ email của bạn \(được mã hóa khi lưu trữ\)/);
+  assert.match(privacyTextVi, /địa chỉ IP thật của các lần đăng nhập tài khoản Hub/);
+  assert.match(privacyTextVi, /Báo cáo máy chủ, cập nhật và thư mục công khai/);
+  assert.match(privacyTextVi, /Chỉ bảng điều khiển riêng của chủ sở hữu/);
+  assert.match(privacyTextVi, /Địa chỉ IP đã lưu của các máy chủ miễn phí được giữ cho đến khi máy đó bị xóa khỏi bảng điều khiển/);
+  assert.match(privacyTextVi, /xóa tài khoản Hub/);
+  assert.doesNotMatch(privacyTextVi, /mã băm IP|băm IP/i);
 });

@@ -53,10 +53,72 @@ test('the console page script parses and keeps valid regex escapes and feature U
   }
 
   const byId = new Map<string, FakeEl>();
-  for (const id of ['lang', 'logout', 'login', 'setup', 'setup-done', 'menu', 'tabs', 'view-title', 'view', 'queue-actions', 'reload', 'app', 'password', 'code', 'code-row']) {
+  for (const id of ['lang', 'logout', 'login', 'setup', 'setup-done', 'menu', 'tabs', 'view-title', 'view', 'queue-actions', 'reload', 'app', 'password', 'code', 'code-row', 'footer-keys-link', 'console-footer']) {
     byId.set(id, new FakeEl('div'));
   }
-  const apiCalls: Array<{ action: string; body: unknown }> = [];
+  const apiCalls: Array<{ action: string; body: unknown; headers: Record<string, string> }> = [];
+  const sampleInventory = {
+    generatedAt: '2026-12-18T00:00:00Z',
+    inventory: [
+      {
+        id: 'key-hvr',
+        name: 'HVR Ed25519 signing key (keys/hvr)',
+        where: 'hub-store',
+        purpose: { en: 'Signs HVR manifests.', vi: 'Ký manifest HVR.' },
+        dateKind: 'rotated',
+        timestamp: '2026-12-18T00:00:00Z',
+        status: 'ok',
+        keyId: '1111222233334444',
+        rotatePurpose: 'hvr',
+        leakSteps: { en: 'Click Rotate here.', vi: 'Bấm Đổi khoá tại đây.' },
+      },
+      {
+        id: 'hmac-release-publish',
+        name: 'RELEASE_PUBLISH_KEY (legacy HNMO HMAC)',
+        where: 'github-hnmo',
+        purpose: { en: 'Legacy HMAC secret.', vi: 'Khoá HMAC cũ.' },
+        dateKind: 'last-used',
+        timestamp: '2026-12-18T00:00:00Z',
+        status: 'to-retire',
+        canRetire: true,
+        leakSteps: { en: 'Click Retire old publish key.', vi: 'Bấm Ngừng dùng khoá phát hành cũ.' },
+      },
+      {
+        id: 'cf-r2-and-edge',
+        name: 'Cloudflare R2 API tokens & Edge/DNS credentials',
+        where: 'cloudflare',
+        purpose: { en: 'Uploads release bundles to R2.', vi: 'Tải gói lên R2.' },
+        dateKind: 'external',
+        timestamp: null,
+        status: 'external',
+        leakSteps: { en: 'Revoke R2 API token in Cloudflare.', vi: 'Thu hồi R2 token trong Cloudflare.' },
+      },
+      {
+        id: 'env-hub-salt',
+        name: 'HUB_SALT',
+        where: 'netlify',
+        purpose: { en: 'Optional legacy salt override.', vi: 'Muối băm tuỳ chọn.' },
+        dateKind: 'presence-only',
+        timestamp: null,
+        status: 'ok',
+        statusDetail: { en: 'Built-in legacy default', vi: 'Mặc định có sẵn (Built-in legacy default)' },
+        leakSteps: { en: 'Set HUB_SALT override in Netlify.', vi: 'Đặt HUB_SALT ghi đè trên Netlify.' },
+      },
+      {
+        id: 'env-account-secrets',
+        name: 'ACCOUNT_SESSION_SECRET / ACCOUNT_PII_SECRET / ACCOUNT_HASH_SALT',
+        where: 'netlify',
+        purpose: { en: 'Host portal secrets.', vi: 'Khoá cổng chủ server.' },
+        dateKind: 'derived',
+        timestamp: null,
+        status: 'ok',
+        statusDetail: { en: 'Derived (HKDF-SHA256 from LICENCE_KEY_SECRET)', vi: 'Tự suy xuất (Derived, HKDF-SHA256 từ LICENCE_KEY_SECRET)' },
+        leakSteps: { en: 'Set ACCOUNT_* overrides in Netlify.', vi: 'Đặt biến ACCOUNT_* trên Netlify.' },
+      },
+    ],
+    migration: { hnmoOidcSeenAt: '2026-12-18T00:00:00Z', hmacRetired: false },
+    audit: [{ timestamp: '2026-12-18T00:05:00Z', deviceId: 'dev-1', purpose: 'keys-secrets', action: 'view-secrets' }],
+  };
   const ctx: Record<string, unknown> = {
     document: {
       documentElement: { lang: 'en' },
@@ -70,13 +132,73 @@ test('the console page script parses and keeps valid regex escapes and feature U
     navigator: {},
     localStorage: { getItem: () => 'en', setItem: () => {} },
     location: { hash: '', origin: 'https://hnmo.au' },
-    fetch: async (url: string, init?: { body?: string }) => {
+    fetch: async (url: string, init?: { body?: string; headers?: Record<string, string> }) => {
       const action = String(url).split('/api/')[1];
       const body = init?.body ? JSON.parse(init.body) : undefined;
-      apiCalls.push({ action, body });
+      apiCalls.push({ action, body, headers: (init?.headers ?? {}) as Record<string, string> });
       if (action === 'status') return { ok: true, status: 200, json: async () => ({ configured: true }) };
       if (action === 'state') return { ok: true, status: 200, json: async () => ({ today: '2026-12-16', hosts: [], requests: [], licences: [], setups: [], devices: [], pendingBugs: 0 }) };
       if (action === 'download-policy') return { ok: true, status: 200, json: async () => ({ ok: true, client: true, server: true, windows: true, macos: true, linux: true, autoUpdates: true, updatedAt: null, ...(body ?? {}) }) };
+      if (action === 'keys-secrets' || action === 'retire-release-publish-key') {
+        return { ok: true, status: 200, json: async () => sampleInventory };
+      }
+      if (action === 'hosts') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            summary: { total: 3, google: 1, email: 1, offline: 1, test: 1 },
+            byMachine: {
+              'aa11bb22cc33dd44': {
+                machine: 'aa11bb22cc33dd44',
+                owner: {
+                  kind: 'google',
+                  accountId: 'acc-g1',
+                  email: 'google.host@example.com',
+                  displayName: 'Google Host <script>x</script>',
+                  authMethods: ['google'],
+                  createdAt: '2026-12-01T00:00:00Z',
+                  lastLoginAt: '2026-12-18T00:00:00Z',
+                  disabledAt: null,
+                  signInHistory: [{ at: '2026-12-18T00:00:00Z', method: 'google', ip: '198.51.100.10' }],
+                  otherServers: [{ machine: '9988776655443322', serverName: 'MU Beta', version: '1.0.8', test: false }],
+                  linkActive: true,
+                  linkRev: 1,
+                  trialClaimed: false,
+                  trialClaimedAt: null,
+                },
+                plan: { kind: 'free-all-seasons' },
+              },
+              'bb22cc33dd44ee55': {
+                machine: 'bb22cc33dd44ee55',
+                owner: {
+                  kind: 'email',
+                  accountId: 'acc-e1',
+                  email: 'code.host@example.com',
+                  displayName: null,
+                  authMethods: ['email'],
+                  createdAt: '2026-12-02T00:00:00Z',
+                  lastLoginAt: '2026-12-17T00:00:00Z',
+                  disabledAt: null,
+                  signInHistory: [{ at: '2026-12-17T00:00:00Z', method: 'email', ip: '198.51.100.20' }],
+                  otherServers: [],
+                  linkActive: true,
+                  linkRev: 1,
+                  trialClaimed: true,
+                  trialClaimedAt: '2026-12-03T00:00:00Z',
+                },
+                plan: { kind: 'trial', trialDaysLeft: 10 },
+              },
+              'cc33dd44ee55ff66': {
+                machine: 'cc33dd44ee55ff66',
+                owner: { kind: 'offline', accountId: null, email: null, displayName: null, authMethods: [], createdAt: null, lastLoginAt: null, disabledAt: null, signInHistory: [], otherServers: [], linkActive: false, linkRev: 0, trialClaimed: false, trialClaimedAt: null },
+                plan: { kind: 'free-1-season' },
+              },
+            },
+            audit: [{ timestamp: '2026-12-18T00:01:00Z', deviceId: 'dev-1', action: 'view', serversViewed: 3 }],
+          }),
+        };
+      }
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     },
     Intl,
@@ -122,8 +244,10 @@ test('the console page script parses and keeps valid regex escapes and feature U
     };
   `, ctx);
 
-  const card = vm.runInContext(`machineCard({ machine: 'aa11bb22cc33dd44', host: null, setup: null, test: false })`, ctx) as FakeEl;
+  const card = vm.runInContext(`machineCard({ machine: 'aa11bb22cc33dd44', host: null, setup: { ip: '198.51.100.99', country: 'AU', system: { os:'Windows', arch:'x64', cpu:'x', cores:4, ramGb:16, freeDiskGb:50, dotnet:'8' }, game: { seasons:['s6'], servers:['main'], name:'G', address:'g.example', language:'en' }, host: { name:'Alice', contact:'' }, firstAt:'2026-12-16T00:00:00Z', times:1, version:'1.0.8' }, test: false })`, ctx) as FakeEl;
   const cardText = card.textTree();
+  assert.match(cardText, /198\.51\.100\.99/, 'Hosts card exposes normalized real IP to authenticated owner');
+  assert.match(cardText, /AU/);
   assert.match(cardText, /Licensed features: payments-vip, studio-content/);
   assert.match(cardText, /Effective enabled: payments-vip, scale-bots/);
   assert.match(cardText, /Blocked features: studio-content/);
@@ -177,5 +301,129 @@ test('the console page script parses and keeps valid regex escapes and feature U
     assert.match(pendingText, /<img src=x onerror=alert\(1\)>/);
     assert.equal(macPendingView.findAll((n) => n.tagName === 'IMG').length, 0);
     assert.equal(macPendingView.findAll((n) => n.tagName === 'BUTTON').length, 6);
+
+    // Exercise Security view auto-created managed keys (Rotate-only, zero Create or HVR_PUBLISH_KEY) and XSS-safe audit.
+    vm.runInContext(
+      `state.managedKeys = {
+        hvr: { purpose:'hvr', configured:false, source:null, keyId:null, publicPem:null, made:null, envVar:'HUB_HVR_SIGNING_PRIVATE_KEY_PEM', envOverridden:false, blobConfigured:false, blobKeyId:null, blobMade:null, retiredCount:0 },
+        'admin-auth': { purpose:'admin-auth', configured:true, source:'blob', keyId:'1111222233334444', publicPem:'-----BEGIN PUBLIC KEY-----\\nAAA\\n-----END PUBLIC KEY-----', made:'2026-12-18T00:00:00Z', envVar:'HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM', envOverridden:false, blobConfigured:true, blobKeyId:'1111222233334444', blobMade:'2026-12-18T00:00:00Z' },
+        'hub-link': { purpose:'hub-link', configured:true, source:'env', keyId:'5555666677778888', publicPem:'-----BEGIN PUBLIC KEY-----\\nBBB\\n-----END PUBLIC KEY-----', made:null, envVar:'HUB_LINK_SIGNING_PRIVATE_KEY_PEM', envOverridden:true, blobConfigured:false, blobKeyId:null, blobMade:null }
+      };
+      state.managedKeyAudit = [{ timestamp:'2026-12-18T00:00:00Z', deviceId:'<script>alert(1)</script>', purpose:'admin-auth', action:'auto-create', keyId:'1111222233334444' }];`,
+      ctx,
+    );
+    const secView = vm.runInContext(`VIEWS.security()`, ctx) as FakeEl;
+    const secText = secView.textTree();
+    assert.match(secText, /Hub Signing Keys/);
+    assert.match(secText, /HVR signing key/);
+    assert.match(secText, /Admin-auth assertion key/);
+    assert.match(secText, /Hub-link receipt key/);
+    assert.doesNotMatch(secText, /HVR_PUBLISH_KEY/);
+    assert.doesNotMatch(secText, /\bCreate key\b/);
+    assert.match(secText, /\bRotate key\b/);
+    assert.match(secText, /Netlify env override is currently active/);
+    assert.match(secText, /<script>alert\(1\)<\/script>/);
+    assert.equal(secView.findAll((n) => n.tagName === 'SCRIPT').length, 0);
+
+    // Also confirm Vietnamese dictionary translates Security & HVR without HVR_PUBLISH_KEY.
+    vm.runInContext(`lang = 'vi';`, ctx);
+    const viSecText = (vm.runInContext(`VIEWS.security()`, ctx) as FakeEl).textTree();
+    assert.match(viSecText, /Khoá ký của Hub/);
+    assert.doesNotMatch(viSecText, /HVR_PUBLISH_KEY/);
+
+    // Exercise Keys & secrets view, Hosts header link + footer link navigation, X-Console: 1 on GETs, and EN/VI toggle.
+    vm.runInContext(`lang = 'en';`, ctx);
+    const keysView = vm.runInContext(`VIEWS.keys()`, ctx) as FakeEl;
+    await new Promise((r) => setImmediate(r));
+    const keysGetCall = apiCalls.find((c) => c.action === 'keys-secrets' && c.body === undefined);
+    assert.ok(keysGetCall);
+    assert.equal(keysGetCall.headers['X-Console'], '1');
+    const keysText = keysView.textTree();
+    assert.match(keysText, /Keys & secrets inventory/);
+    assert.match(keysText, /HVR Ed25519 signing key/);
+    assert.match(keysText, /RELEASE_PUBLISH_KEY/);
+    assert.match(keysText, /Cloudflare R2 API tokens/);
+    assert.match(keysText, /Derived \(HKDF-SHA256/);
+    assert.match(keysText, /Retire old publish key/);
+    assert.match(keysText, /If this leaks, do this:/);
+
+    vm.runInContext(`lang = 'vi';`, ctx);
+    const keysViView = vm.runInContext(`VIEWS.keys()`, ctx) as FakeEl;
+    await new Promise((r) => setImmediate(r));
+    assert.match(keysViView.textTree(), /Danh sách Khoá & bí mật/);
+    assert.match(keysViView.textTree(), /Ngừng dùng khoá phát hành cũ/);
+
+    // Exercise unified Hosts tab (no separate Host accounts tab) with filter chips, summary, columns, drawer, and VI toggle.
+    vm.runInContext(`
+      lang = 'en';
+      hostFilter = 'all';
+      state.hosts = [
+        { machine: 'aa11bb22cc33dd44', firstSeen: '2026-12-01T00:00:00Z', lastSeen: '2026-12-18T00:00:00Z', licensee: null, licenceExpires: null, licenceProblem: null, bugsSent: 0, test: false, latest: { version: '1.0.8', os: 'Windows', uptimeHours: 12, players: { peak: 5, limit: 10, accounts: 10, characters: 12 }, health: { crashes: 0, errors: 0, integrity: 'ok' }, features: { season9: true, classic: false, arena: false, expRate: 10, dropRate: 20, plugins: [] }, game: { name: 'MU Alpha', seasons: ['s6', 's9'] }, host: { name: 'Alice', contact: '' } } },
+        { machine: 'bb22cc33dd44ee55', firstSeen: '2026-12-02T00:00:00Z', lastSeen: '2026-12-17T00:00:00Z', licensee: null, licenceExpires: null, licenceProblem: null, bugsSent: 0, test: false, latest: { version: '1.0.8', os: 'Linux', uptimeHours: 5, players: { peak: 8, limit: 100, accounts: 15, characters: 18 }, health: { crashes: 0, errors: 0, integrity: 'ok' }, features: { season9: false, classic: false, arena: false, expRate: 5, dropRate: 10, plugins: [] }, game: { name: 'MU EmailServer', seasons: ['s6'] }, host: { name: 'Bob', contact: '' } } },
+        { machine: 'cc33dd44ee55ff66', firstSeen: '2026-12-03T00:00:00Z', lastSeen: '2026-12-16T00:00:00Z', licensee: null, licenceExpires: null, licenceProblem: null, bugsSent: 0, test: true, latest: { version: '1.0.8', os: 'Windows', uptimeHours: 1, players: { peak: 1, limit: 10, accounts: 2, characters: 2 }, health: { crashes: 0, errors: 0, integrity: 'ok' }, features: { season9: false, classic: false, arena: false, expRate: 1, dropRate: 1, plugins: [] }, game: { name: 'MU OfflineTest', seasons: ['s6'] }, host: { name: '', contact: '' } } }
+      ];
+    `, ctx);
+    assert.equal(vm.runInContext(`tabButtons.has('hostAccounts')`, ctx), false, 'must NOT have separate hostAccounts tab');
+    assert.equal(vm.runInContext(`tabButtons.has('hosts')`, ctx), true, 'must have single Hosts tab');
+
+    const hostsView = vm.runInContext(`VIEWS.hosts()`, ctx) as FakeEl;
+    await new Promise((r) => setImmediate(r));
+    const hostsGetCall = apiCalls.find((c) => c.action === 'hosts' && c.body === undefined);
+    assert.ok(hostsGetCall);
+    assert.equal(hostsGetCall.headers['X-Console'], '1');
+    const hostsKeysBtn = hostsView.findAll((n) => n.attrs.id === 'hosts-keys-link')[0];
+    assert.ok(hostsKeysBtn, 'Hosts tab header has link to Keys & secrets');
+    const footerKeysBtn = byId.get('footer-keys-link');
+    assert.ok(footerKeysBtn && (footerKeysBtn.listeners.click ?? []).length > 0, 'Console footer has Keys & secrets click handler');
+    const hostsText = hostsView.textTree();
+    assert.match(hostsText, /3 servers: 1 Google, 1 email code, 1 offline/);
+    assert.match(hostsText, /servers that turned Hub reporting off do not appear here/);
+    assert.match(hostsText, /google\.host@example\.com/);
+    assert.match(hostsText, /code\.host@example\.com/);
+    assert.match(hostsText, /Offline \(no Hub account\)/);
+    assert.match(hostsText, /Free, all seasons \(linked\)/);
+    assert.match(hostsText, /Trial \(10 days left\)/);
+    assert.match(hostsText, /Free, 1 season/);
+    assert.match(hostsText, /MU Beta/);
+    assert.match(hostsText, /IP: 198\.51\.100\.10/);
+    assert.match(hostsText, /Disable account/);
+    assert.match(hostsText, /Delete account/);
+    assert.equal(hostsView.findAll((n) => n.tagName === 'SCRIPT').length, 0);
+
+    // Filter chips work: Google chip hides Email/Offline, Test machines chip shows only cc33dd44ee55ff66.
+    const googleChip = hostsView.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Google')[0];
+    assert.ok(googleChip);
+    (googleChip.listeners.click ?? [])[0]?.({ preventDefault: () => {} });
+    const googleOnlyText = hostsView.textTree();
+    assert.match(googleOnlyText, /google\.host@example\.com/);
+    assert.doesNotMatch(googleOnlyText, /code\.host@example\.com/);
+
+    const testChip = hostsView.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Test machines')[0];
+    assert.ok(testChip);
+    (testChip.listeners.click ?? [])[0]?.({ preventDefault: () => {} });
+    const testOnlyText = hostsView.textTree();
+    assert.match(testOnlyText, /MU OfflineTest/);
+    assert.doesNotMatch(testOnlyText, /MU Alpha/);
+
+    vm.runInContext(`lang = 'vi'; hostFilter = 'all';`, ctx);
+    const hostsViView = vm.runInContext(`VIEWS.hosts()`, ctx) as FakeEl;
+    await new Promise((r) => setImmediate(r));
+    const hostsViText = hostsViView.textTree();
+    assert.match(hostsViText, /3 máy chủ: 1 Google, 1 mã email, 1 offline/);
+    assert.match(hostsViText, /Miễn phí, tất cả season \(đã liên kết\)/);
+    assert.match(hostsViText, /Vô hiệu hóa tài khoản/);
+    assert.match(hostsViText, /Xóa tài khoản/);
+
+    // Verify Re-enable account button renders when disabledAt is set and calls action: 'enable'.
+    vm.runInContext(`lang = 'en';`, ctx);
+    const disabledCard = vm.runInContext(
+      `machineCard({ machine: 'aa11bb22cc33dd44', host: null, setup: null, test: false }, { owner: { kind: 'google', accountId: 'acc-g1', email: 'g@example.com', disabledAt: '2026-12-18T00:00:00Z', authMethods: ['google'], signInHistory: [], otherServers: [] }, plan: { kind: 'free-1-season' } })`,
+      ctx,
+    ) as FakeEl;
+    assert.match(disabledCard.textTree(), /Re-enable account/);
+    const enableBtn = disabledCard.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Re-enable account')[0];
+    assert.ok(enableBtn);
+    await Promise.resolve((enableBtn.listeners.click ?? [])[0]?.({ preventDefault: () => {} }));
+    assert.ok(apiCalls.some((c) => c.action === 'host-account-action' && (c.body as { action?: string })?.action === 'enable'));
   });
 });

@@ -5,7 +5,7 @@
 //   GET  /api/admin-auth/callback  -> verifies Google OAuth + ID token JWKS, issues single-use relayCode, 302 to AdminPanel
 //   POST /api/admin-auth/exchange  -> single-use PKCE/callback check, returns raw Ed25519-signed hnmo-admin-oidc-v1 assertion
 import { createHash, randomBytes, randomUUID, sign as edSign } from 'node:crypto';
-import { hubSiteOrigin, verifyGoogleIdTokenWithMatcher } from '../lib/accounts.mts';
+import { canonicalHubOrigin, hubSiteOrigin, verifyGoogleIdTokenWithMatcher } from '../lib/accounts.mts';
 import {
   ADMIN_ASSERTION_TTL_SEC,
   ADMIN_AUTH_ASSERTION_TYP,
@@ -13,7 +13,7 @@ import {
   ADMIN_CODE_TTL_MS,
   ADMIN_RELAY_COOKIE,
   ADMIN_TX_TTL_MS,
-  adminAuthSettings,
+  adminAuthBaseSettings,
   adminDigest,
   adminRelayCookieHeader,
   resolveAdminAuthSigningKey,
@@ -27,11 +27,14 @@ import {
 } from '../lib/admin-auth.mts';
 import { cookies } from '../lib/auth.mts';
 import { clientIp, hub, ipHash, json } from '../lib/hub.mts';
+import { issueAdminHostLinkOnExchange, readHostLinkStatus, verifyHostLinkReceiptProof } from '../lib/host-links.mts';
+import { resolveHubLinkKey } from '../lib/hub-keys.mts';
 import { openText, sealText } from '../lib/keys.mts';
 import { mutate } from '../lib/ledger.mts';
 import { cleanFolder } from '../lib/limits.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { cleanMachine } from '../lib/report.mts';
+import { checkAutoErrorKey } from '../lib/shop.mts';
 
 const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
 const NONCE_HASH_RE = /^[A-Za-z0-9_-]{16,128}$/;
@@ -89,11 +92,56 @@ export async function handleAdminAuth(
     }, 200, NO_STORE_HEADERS);
   }
 
-  const settings = adminAuthSettings();
-  const signingKey = settings ? await resolveAdminAuthSigningKey(store) : null;
-  if (!settings || !signingKey) {
+  if (path === '/api/admin-auth/link-check') {
+    if (req.method !== 'POST') return json({ error: 'POST only' }, 405, NO_STORE_HEADERS);
+    const ipRate = await consumeRateLimit(store, `admin-auth-linkcheck/ip-${ipKey}`, 60, 60_000, now);
+    if (!ipRate.allowed) {
+      return json({ error: 'limit' }, 429, { ...NO_STORE_HEADERS, 'Retry-After': String(ipRate.retryAfterSeconds) });
+    }
+    const body = await parseJson(req);
+    const machine = cleanMachine(body?.machine);
+    if (!machine) return json({ error: 'invalid-machine' }, 400, NO_STORE_HEADERS);
+
+    const machRate = await consumeRateLimit(store, `admin-auth-linkcheck/m-${machine}`, 30, 60_000, now);
+    if (!machRate.allowed) {
+      return json({ error: 'limit' }, 429, { ...NO_STORE_HEADERS, 'Retry-After': String(machRate.retryAfterSeconds) });
+    }
+
+    // Require caller proof: host autoErrorKey OR a validly signed hostLink receipt matching `machine`.
+    const receiptProof = await verifyHostLinkReceiptProof(store, machine, body?.receipt);
+    const hasAutoKeyProof = receiptProof.valid ? false : await checkAutoErrorKey(store, machine, body?.autoErrorKey);
+    if (!receiptProof.valid && !hasAutoKeyProof) {
+      return json({ error: 'proof-required' }, 401, NO_STORE_HEADERS);
+    }
+
+    const status = await readHostLinkStatus(store, machine);
+    const missingForReceipt = receiptProof.valid && !status.exists;
+    const wrongAccountForReceipt =
+      receiptProof.valid &&
+      status.exists &&
+      Boolean(status.accountId) &&
+      receiptProof.claims.accountId !== status.accountId;
+    const staleRev = receiptProof.valid && status.rev !== null && receiptProof.claims.rev < status.rev;
+    const active = status.active && !staleRev && !wrongAccountForReceipt && !missingForReceipt;
+    const revoked = status.revoked || staleRev || wrongAccountForReceipt || missingForReceipt;
+    const reason =
+      status.reason ??
+      (missingForReceipt || wrongAccountForReceipt ? 'account-deleted' : staleRev ? 'superseded' : undefined);
+    return json({
+      active,
+      revoked,
+      rev: status.rev,
+      purpose: ADMIN_AUTH_PURPOSE,
+      ...(reason ? { reason } : {}),
+    }, 200, NO_STORE_HEADERS);
+  }
+
+  const baseSettings = adminAuthBaseSettings();
+  const signingKey = baseSettings ? await resolveAdminAuthSigningKey(store) : null;
+  if (!baseSettings || !signingKey) {
     return json({ error: 'admin-auth-unavailable' }, 503, NO_STORE_HEADERS);
   }
+  const settings = { ...baseSettings, signingKey };
 
   // 1. POST /api/admin-auth/start
   if (path === '/api/admin-auth/start') {
@@ -321,6 +369,7 @@ export async function handleAdminAuth(
       legacyFolder: tx.legacyFolder,
       sub: verified.sub,
       email: verified.email,
+      displayName: verified.name ?? null,
       emailVerified: true,
       createdAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + ADMIN_CODE_TTL_MS).toISOString(),
@@ -350,6 +399,11 @@ export async function handleAdminAuth(
       return json({ error: 'invalid-exchange' }, 403, NO_STORE_HEADERS);
     }
 
+    const hubLinkKey = await resolveHubLinkKey(store);
+    if (!hubLinkKey) {
+      return json({ error: 'hub-link-unavailable' }, 503, NO_STORE_HEADERS);
+    }
+
     const codeHash = adminDigest('relay-code', relayCode);
     const computedChallenge = pkceS256(codeVerifier);
 
@@ -372,11 +426,30 @@ export async function handleAdminAuth(
     }
 
     const rec = outcome.record;
+    const linkOutcome = await issueAdminHostLinkOnExchange(
+      store,
+      hubLinkKey,
+      {
+        origin,
+        email: rec.email,
+        displayName: rec.displayName ?? null,
+        googleSub: rec.sub,
+        machine: rec.machine,
+        legacyMachine: rec.legacyMachine,
+        folder: rec.folder,
+        ip,
+      },
+      now,
+    );
+    if (!linkOutcome.ok) {
+      return json({ error: linkOutcome.reason }, 403, NO_STORE_HEADERS);
+    }
+
     const iat = Math.floor(now.getTime() / 1000);
     const payloadObj = {
       typ: ADMIN_AUTH_ASSERTION_TYP,
       purpose: ADMIN_AUTH_PURPOSE,
-      iss: origin,
+      iss: canonicalHubOrigin(),
       aud: rec.callbackUrl,
       keyId: signingKey.keyId,
       jti: randomUUID(),
@@ -402,6 +475,7 @@ export async function handleAdminAuth(
       signature: signature.toString('base64'),
       keyId: signingKey.keyId,
       purpose: ADMIN_AUTH_PURPOSE,
+      hostLink: linkOutcome.hostLink,
     }, 200, NO_STORE_HEADERS);
   }
 

@@ -37,6 +37,26 @@ import { DOWNLOAD_POLICY_FIELDS, purgeDownloadPolicy, readDownloadPolicyAuditSaf
 import { compareTags, computeNextMacosState, executePurgesWithPending, normalizeLatest, purgeLatest, shouldPurgeDownloadPolicy, updateLatest } from '../lib/latest-state.mts';
 import { resolveLegacyPriorMacos, verifyRelease } from '../lib/release-check.mts';
 import { publicHvrReleaseKey, purgeHvrLatest, readHvrLatest, resolveHvrSigningKey, updateHvrLatest, verifyHvrRelease, type HvrManifestDoc } from '../lib/hvr-latest.mts';
+import { retireHnmoHmacKey } from '../lib/github-oidc.mts';
+import {
+  appendManagedKeyAudit,
+  isManagedPurpose,
+  listManagedKeyAuditSafe,
+  listManagedKeysStatus,
+  ManagedKeyError,
+  publicHubLinkKey,
+  resolveHubLinkKey,
+  rotateManagedEd25519Key,
+} from '../lib/hub-keys.mts';
+import { buildKeysAndSecretsInventory } from '../lib/keys-secrets.mts';
+import {
+  appendHostAccountAudit,
+  buildConsoleHostsEnrichment,
+  deleteHostAccount,
+  disableHostAccount,
+  enableHostAccount,
+  listHostAccountAuditSafe,
+} from '../lib/host-links.mts';
 import { hvrStorage, releaseStorage, type LatestRelease } from '../lib/updates.mts';
 import { deleteLicence, deleteMachine, listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
 import { cleanShortCode, type DirectoryEntry } from '../lib/directory.mts';
@@ -66,7 +86,16 @@ async function trustedDevice(req: Request, store: Store): Promise<string | null>
   return (await store.get(`devices/${trust.d}`)) ? trust.d : null;
 }
 
+async function requireTrustedDevice(req: Request, store: Store, session: Session): Promise<string | Response> {
+  const trusted = await trustedDevice(req, store);
+  if (!trusted || trusted !== session.d) return json({ error: 'untrusted-device' }, 403);
+  return trusted;
+}
+
 const cleanText = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+
+const requireConsoleHeader = (req: Request): Response | null =>
+  req.headers.get('x-console') === '1' ? null : json({ error: 'header' }, 403);
 
 async function consoleDownloadPolicy(
   store: Store,
@@ -232,6 +261,65 @@ self.addEventListener('notificationclick', (event) => {
     const entries = (await listJson<DirectoryEntry>(store, 'directory-codes/')).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     return json({ entries });
   }
+  if (req.method === 'GET' && action === 'managed-keys') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const [keys, audit] = await Promise.all([
+      listManagedKeysStatus(store),
+      listManagedKeyAuditSafe(store, 20),
+    ]);
+    return json({ keys, audit });
+  }
+  if (req.method === 'GET' && action === 'keys-secrets') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    await appendManagedKeyAudit(store, {
+      timestamp: new Date().toISOString(),
+      deviceId: trusted,
+      purpose: 'keys-secrets',
+      action: 'view-secrets',
+    });
+    return json(await buildKeysAndSecretsInventory(store));
+  }
+  if (req.method === 'GET' && action === 'hosts') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const today = sydneyDay();
+    const nowIso = new Date().toISOString();
+    const enriched = await buildConsoleHostsEnrichment(store, today);
+    const [audit] = await Promise.all([
+      appendHostAccountAudit(store, {
+        timestamp: nowIso,
+        deviceId: trusted,
+        action: 'view',
+        serversViewed: enriched.summary.total,
+      }),
+      appendIpViewAudit(store, {
+        timestamp: nowIso,
+        deviceId: trusted,
+        action: 'hosts',
+        count: enriched.summary.total,
+      }),
+    ]);
+    return json({
+      summary: enriched.summary,
+      byMachine: enriched.byMachine,
+      audit: audit.slice(0, 30),
+    });
+  }
+  if (req.method === 'GET' && action === 'host-accounts-audit') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    return json({ audit: await listHostAccountAuditSafe(store, 30) });
+  }
   if (req.method === 'GET' && action === 'reports') return json(await readReportSettings(store));
   if (req.method === 'GET' && action === 'stats') return json(await computeHubStats(store));
   if (req.method === 'GET' && action === 'push-status') {
@@ -280,7 +368,14 @@ self.addEventListener('notificationclick', (event) => {
       ? { 'Set-Cookie': cookie('hnmo_session', sign({ exp: Date.now() + SESSION_DAYS * 86400_000, d: session.d }), base, SESSION_DAYS * 86400) }
       : {};
     const key = await licenceKey(store);
-    const [relKey, releaseSigns, hvrKey] = await Promise.all([releaseKey(store), signNotes(store, 20), resolveHvrSigningKey(store)]);
+    const [relKey, releaseSigns, hvrKey, hubLinkKey, managedKeys, managedKeyAudit] = await Promise.all([
+      releaseKey(store),
+      signNotes(store, 20),
+      resolveHvrSigningKey(store),
+      resolveHubLinkKey(store),
+      listManagedKeysStatus(store),
+      listManagedKeyAuditSafe(store, 20),
+    ]);
     const [hosts, requests, licences, devices, setups, seen, marks, clones, featurePolicy, downloadPolicyRes] = await Promise.all([
       listJson<HostRecord>(store, 'hosts/'),
       listJson<RequestRecord>(store, 'requests/'),
@@ -357,7 +452,11 @@ self.addEventListener('notificationclick', (event) => {
       requests: requests.map(({ tokenHash: _hidden, ...r }) => r).sort((a, b) => b.at.localeCompare(a.at)),
       licences: licences.sort((a, b) => b.issued.localeCompare(a.issued)).map(({ file, ...l }) => ({ ...l, file, computers: seen.find((s) => s.licenceId === l.id)?.computers ?? [], clone: clones.find((c) => c.licenceId === l.id) ?? null })),
       clones: clones.filter((c) => c.flagged),
-      setups: setups.sort((a, b) => b.at.localeCompare(a.at)).map((s) => ({ ...s, test: isTestMachine(s.test, markOf(s.machine)), marked: !!markOf(s.machine) })),
+      setups: setups.sort((a, b) => b.at.localeCompare(a.at)).map((s) => ({
+        ...s,
+        test: isTestMachine(s.test, markOf(s.machine)),
+        marked: !!markOf(s.machine),
+      })),
       devices: devices.map((d) => ({ ...d, current: d.id === session.d })),
       pendingBugs: blobs.length,
       issuesUrl: process.env.ISSUES_URL || '',
@@ -365,6 +464,9 @@ self.addEventListener('notificationclick', (event) => {
       downloadPolicy,
       hvrLatest: await readHvrLatest(store),
       hvrReleaseKey: hvrKey ? publicHvrReleaseKey(hvrKey) : null,
+      hubLinkKey: hubLinkKey ? publicHubLinkKey(hubLinkKey) : null,
+      managedKeys,
+      managedKeyAudit,
       hvrStorageUrl: hvrStorage(),
       featurePolicy,
       featureCatalog: FEATURE_CATALOG,
@@ -500,6 +602,64 @@ self.addEventListener('notificationclick', (event) => {
     if (!outcome.made) return json({ error: 'exists', ...outcome.key }, 409);
     await purge('release-key');
     return json(outcome.key);
+  }
+
+  // Console-managed signing keys ('hvr', 'admin-auth', 'hub-link'): auto-generated on first use, rotated on demand.
+  if (action === 'managed-key') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const purpose = body.purpose;
+    const keyAction = body.action;
+    if (!isManagedPurpose(purpose)) return json({ error: 'purpose' }, 400);
+    if (keyAction !== 'rotate') return json({ error: 'action' }, 400);
+    try {
+      const out = await rotateManagedEd25519Key(store, purpose, trusted);
+      const [keys, purged] = await Promise.all([
+        listManagedKeysStatus(store),
+        purpose === 'hvr' ? purgeHvrLatest() : Promise.resolve(true),
+      ]);
+      return json({
+        ok: true,
+        purpose,
+        action: keyAction,
+        key: out.key,
+        keys,
+        audit: out.audit.slice(0, 20),
+        ...(purged ? {} : { warnings: ['cdn-purge-failed'] }),
+      });
+    } catch (error) {
+      if (error instanceof ManagedKeyError) {
+        return json({ error: error.code, message: error.message }, error.status);
+      }
+      throw error;
+    }
+  }
+
+  // Permanently retires legacy HNMO RELEASE_PUBLISH_KEY HMAC once GitHub OIDC on main has succeeded at least once.
+  if (action === 'retire-release-publish-key') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const outcome = await retireHnmoHmacKey(store, trusted);
+    if (!outcome.ok) return json({ error: outcome.reason }, outcome.status);
+    return json({ ok: true, ...(await buildKeysAndSecretsInventory(store)), audit: outcome.audit.slice(0, 30) });
+  }
+
+  // Owner-only Host Accounts actions: disable (revokes link receipts/host-links), enable, or delete (same PII cleanup as /api/account/me).
+  if (action === 'host-account-action') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const accountId = cleanText(body.accountId, 80);
+    const acctAction = body.action;
+    if (!/^[A-Za-z0-9_-]{8,80}$/.test(accountId)) return json({ error: 'accountId' }, 400);
+    if (acctAction !== 'disable' && acctAction !== 'enable' && acctAction !== 'delete') return json({ error: 'action' }, 400);
+    const outcome = acctAction === 'disable'
+      ? await disableHostAccount(store, accountId, trusted)
+      : acctAction === 'enable'
+        ? await enableHostAccount(store, accountId, trusted)
+        : await deleteHostAccount(store, accountId, trusted);
+    if (!outcome.ok) return json({ error: 'not-found' }, outcome.status);
+    const { ok: _ok, ...rest } = outcome;
+    return json({ ok: true, action: acctAction, accountId, ...rest });
   }
 
   if (action === 'issue') {

@@ -1,12 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, createHmac, generateKeyPairSync, sign as edSign, verify } from 'node:crypto';
+import { createHash, createHmac, createSign, generateKeyPairSync, sign as edSign, verify } from 'node:crypto';
 import { sign as signSession } from '../netlify/lib/auth.mts';
 import { usePurgerForTests } from '../netlify/lib/cdn.mts';
+import { clearGithubJwksCacheForTests, GITHUB_OIDC_JWKS_URL, GITHUB_OIDC_TARGETS, useGithubJwksFetcherForTests } from '../netlify/lib/github-oidc.mts';
 import { useStoreForTests } from '../netlify/lib/hub.mts';
 import { HVR_ASSETS, HVR_SIGN_DOMAIN, readHvrLatest, verifyHvrRelease } from '../netlify/lib/hvr-latest.mts';
-import { hvrPublishSignature } from '../netlify/lib/hvr-publish.mts';
-import { hvrSignMessage, hvrSignRequestSignature } from '../netlify/lib/hvr-release-sign.mts';
 import { keyIdOf, makeLicenceKey } from '../netlify/lib/keys.mts';
 import { updateLatest } from '../netlify/lib/latest-state.mts';
 import { buildKey } from '../netlify/lib/license.mts';
@@ -31,6 +30,69 @@ const HNMO_BASE = 'https://cdn.example/hnmo';
 const LOCKFILE_SHA = 'd'.repeat(64);
 
 const sha256Hex = (buf: Buffer | string) => createHash('sha256').update(buf).digest('hex');
+
+const oidcRsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const oidcJwk = {
+  ...(oidcRsa.publicKey.export({ format: 'jwk' }) as Record<string, unknown>),
+  kid: 'dktx-jwks-1',
+  alg: 'RS256',
+  use: 'sig',
+};
+let oidcSeq = 0;
+
+function makeDktxOidcJwt(overrides: Record<string, unknown> = {}, nowSec = NOW): string {
+  const tagRef = typeof overrides.ref === 'string' ? overrides.ref : 'refs/tags/v0.2.0';
+  const spec = GITHUB_OIDC_TARGETS.dktx;
+  const payload = {
+    iss: 'https://token.actions.githubusercontent.com',
+    aud: 'https://hnmo.au',
+    repository: spec.repository,
+    repository_id: spec.repositoryId,
+    repository_owner: spec.repositoryOwner,
+    repository_owner_id: spec.repositoryOwnerId,
+    environment: spec.environment,
+    event_name: 'push',
+    ref: tagRef,
+    workflow_ref: `${spec.repository}/${spec.workflowFile}@${tagRef}`,
+    job_workflow_ref: `${spec.repository}/${spec.workflowFile}@${tagRef}`,
+    iat: nowSec - 10,
+    exp: nowSec + 120,
+    jti: `dktx-jti-${++oidcSeq}-${nowSec}`,
+    ...overrides,
+  };
+  const h = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: 'dktx-jwks-1' })).toString('base64url');
+  const p = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const s = createSign('RSA-SHA256').update(`${h}.${p}`, 'utf8').sign(oidcRsa.privateKey).toString('base64url');
+  return `${h}.${p}.${s}`;
+}
+
+function makeHnmoOidcJwt(nowSec = NOW): string {
+  const spec = GITHUB_OIDC_TARGETS.hnmo;
+  const payload = {
+    iss: 'https://token.actions.githubusercontent.com',
+    aud: 'https://hnmo.au',
+    repository: spec.repository,
+    repository_id: spec.repositoryId,
+    repository_owner: spec.repositoryOwner,
+    repository_owner_id: spec.repositoryOwnerId,
+    environment: spec.environment,
+    event_name: 'push',
+    ref: 'refs/heads/main',
+    workflow_ref: `${spec.repository}/${spec.workflowFile}@refs/heads/main`,
+    iat: nowSec - 10,
+    exp: nowSec + 120,
+    jti: `hnmo-jti-${++oidcSeq}-${nowSec}`,
+  };
+  const h = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: 'dktx-jwks-1' })).toString('base64url');
+  const p = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const s = createSign('RSA-SHA256').update(`${h}.${p}`, 'utf8').sign(oidcRsa.privateKey).toString('base64url');
+  return `${h}.${p}.${s}`;
+}
+
+const dktxAuthHeaders = (token = makeDktxOidcJwt()) => ({
+  'Content-Type': 'application/json',
+  'Authorization': `Bearer ${token}`,
+});
 
 const makeEdPemPair = () => {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
@@ -71,6 +133,13 @@ function setupHvr(
 
   useStoreForTests(store);
   usePurgerForTests(async (tags) => { purged.push(tags); });
+  useGithubJwksFetcherForTests(async (url) => {
+    if (String(url) === GITHUB_OIDC_JWKS_URL) {
+      return new Response(JSON.stringify({ keys: [oidcJwk] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response(null, { status: 404 });
+  });
+  clearGithubJwksCacheForTests();
 
   const savedEnv = { ...process.env };
   const savedFetch = globalThis.fetch;
@@ -81,8 +150,9 @@ function setupHvr(
     else process.env[name] = val;
   };
 
-  setOrDel('HVR_PUBLISH_KEY', 'hvrHmacKey' in opts ? opts.hvrHmacKey : HVR_HMAC_KEY);
+  setOrDel('HVR_PUBLISH_KEY', 'hvrHmacKey' in opts ? opts.hvrHmacKey : undefined);
   setOrDel('RELEASE_PUBLISH_KEY', 'hnmoHmacKey' in opts ? opts.hnmoHmacKey : HNMO_HMAC_KEY);
+  setOrDel('LICENCE_KEY_SECRET', 'k'.repeat(40));
   setOrDel('HVR_UPDATES_URL', 'hvrUpdatesUrl' in opts ? opts.hvrUpdatesUrl : `${HVR_BASE}/`);
   setOrDel('UPDATES_URL', 'hnmoUpdatesUrl' in opts ? opts.hnmoUpdatesUrl : `${HNMO_BASE}/`);
   setOrDel('HUB_HVR_SIGNING_PRIVATE_KEY_PEM', 'hvrPrivPem' in opts ? opts.hvrPrivPem : hvrPair.privatePem);
@@ -105,6 +175,8 @@ function setupHvr(
   t.after(() => {
     useStoreForTests(null);
     usePurgerForTests(null);
+    useGithubJwksFetcherForTests(null);
+    clearGithubJwksCacheForTests();
     globalThis.fetch = savedFetch;
     Date.now = savedNow;
     for (const k of Object.keys(process.env)) if (!(k in savedEnv)) delete process.env[k];
@@ -149,18 +221,15 @@ async function seedSignedHvrRelease(
   const manBytes = Buffer.from(JSON.stringify(manifestDoc, null, 2), 'utf8');
   const signInput = Buffer.concat([Buffer.from(HVR_SIGN_DOMAIN, 'utf8'), manBytes]);
   const stamp = opts.stamp ?? NOW;
-  const signReqSig = hvrSignRequestSignature(HVR_HMAC_KEY, tag, 'hvr-manifest', sha256Hex(signInput), String(stamp));
 
   const signRes = await hvrReleaseSignFn(
     new Request('https://hub.example/api/hvr/release-sign', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: dktxAuthHeaders(makeDktxOidcJwt({ ref: `refs/tags/v${tag}` }, stamp)),
       body: JSON.stringify({
         tag,
         kind: 'hvr-manifest',
         payload: signInput.toString('base64'),
-        timestamp: stamp,
-        signature: signReqSig,
       }),
     }),
     CTX,
@@ -188,22 +257,20 @@ async function seedSignedHvrRelease(
   return { key, manifestDoc, manBytes };
 }
 
-test('HVR request signature uses dktx exact vector: "hvr-sign\\n<tag>\\nhvr-manifest\\n<sha256>\\n<timestamp>"', () => {
-  const digest = sha256Hex(Buffer.from('{}'));
-  assert.equal(
-    hvrSignMessage('0.2.15', 'hvr-manifest', digest, '1800000000'),
-    `hvr-sign\n0.2.15\nhvr-manifest\n${digest}\n1800000000`,
-  );
-  assert.equal(
-    hvrSignRequestSignature('k'.repeat(32), '0.2.15', 'hvr-manifest', digest, '1800000000'),
-    createHmac('sha256', 'k'.repeat(32)).update(`hvr-sign\n0.2.15\nhvr-manifest\n${digest}\n1800000000`).digest('hex'),
-  );
-});
-
-test('GET /api/hvr/release-key returns dedicated HVR Ed25519 public key and fails closed on missing/invalid/reused keys', async (t) => {
+test('GET /api/hvr/release-key auto-creates with LICENCE_KEY_SECRET and fails closed on missing/invalid/reused keys', async (t) => {
   const s = setupHvr(t, { hvrPrivPem: undefined });
+  // Without env PEM AND without LICENCE_KEY_SECRET -> fails closed 404 (cannot auto-create).
+  delete process.env.LICENCE_KEY_SECRET;
   assert.equal((await hvrReleaseKeyFn(new Request('https://hub.example/api/hvr/release-key'))).status, 404);
   assert.equal((await hvrReleaseKeyFn(new Request('https://hub.example/api/hvr/release-key', { method: 'POST' }))).status, 405);
+
+  // With valid LICENCE_KEY_SECRET and no env PEM -> auto-creates HVR key on first use cleanly (200).
+  process.env.LICENCE_KEY_SECRET = 'k'.repeat(40);
+  const autoRes = await hvrReleaseKeyFn(new Request('https://hub.example/api/hvr/release-key'));
+  assert.equal(autoRes.status, 200);
+  const autoBody = (await autoRes.json()) as { keyId: string; publicPem: string };
+  assert.equal(autoBody.keyId, keyIdOf(autoBody.publicPem));
+  assert.notEqual(await s.store.get('keys/hvr'), null);
 
   // Refuse reuse of HNMO releaseKey, licenceKey, admin-auth key, package key, buildKey, RSA key, public PEM, or mismatched public PEM.
   const { key: hnmoRel } = await makeReleaseKey(s.store, false);
@@ -247,8 +314,8 @@ test('GET /api/hvr/release-key returns dedicated HVR Ed25519 public key and fail
   assert.equal(body.purpose, 'hnmo-hvr-release');
 });
 
-test('HVR signing and publishing reject RELEASE_PUBLISH_KEY, isolate keys from HNMO, and read solely from HVR bucket hnmo-hvr', async (t) => {
-  const s = setupHvr(t);
+test('HVR OIDC auth rejects legacy HVR_PUBLISH_KEY HMAC & HNMO OIDC tokens, isolates keys from HNMO, and reads solely from HVR bucket hnmo-hvr', async (t) => {
+  const s = setupHvr(t, { hvrHmacKey: HVR_HMAC_KEY });
   const { key: hnmoRelKey } = await makeReleaseKey(s.store, false);
 
   // Even when HNMO game releases are frozen/held, HVR signing and publishing continue independently.
@@ -261,64 +328,76 @@ test('HVR signing and publishing reject RELEASE_PUBLISH_KEY, isolate keys from H
   assert.equal(beforeLatest.status, 404);
   assert.equal(beforeLatest.headers.get('Netlify-Cache-Tag'), 'hvr-latest');
 
-  // Verify /api/hvr/release-sign rejects RELEASE_PUBLISH_KEY even if HMAC is computed with RELEASE_PUBLISH_KEY.
+  // Verify /api/hvr/release-sign rejects legacy HVR_PUBLISH_KEY HMAC requests (even with HVR_PUBLISH_KEY set in env) AND rejects HNMO OIDC tokens!
   const exeBytes = Buffer.from('exe-0.2.0');
   const zipBytes = Buffer.from('zip-0.2.0');
   const tarBytes = Buffer.from('tar-0.2.0');
   const manBytes = Buffer.from(JSON.stringify(buildHvrManifestDoc('0.2.0', s.hvrPair.keyId, exeBytes, zipBytes, tarBytes)));
   const signInput = Buffer.concat([Buffer.from(HVR_SIGN_DOMAIN, 'utf8'), manBytes]);
-  const wrongKeySig = hvrSignRequestSignature(HNMO_HMAC_KEY, '0.2.0', 'hvr-manifest', sha256Hex(signInput), String(NOW));
-  const wrongKeyRes = await hvrReleaseSignFn(
+  const legacyHmacSig = createHmac('sha256', HVR_HMAC_KEY)
+    .update(`hvr-sign\n0.2.0\nhvr-manifest\n${sha256Hex(signInput)}\n${NOW}`)
+    .digest('hex');
+  const legacySignRes = await hvrReleaseSignFn(
     new Request('https://hub.example/api/hvr/release-sign', {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         tag: '0.2.0',
         kind: 'hvr-manifest',
         payload: signInput.toString('base64'),
         timestamp: NOW,
-        signature: wrongKeySig,
+        signature: legacyHmacSig,
       }),
     }),
     CTX,
   );
-  assert.equal(wrongKeyRes.status, 403);
-  assert.deepEqual(await wrongKeyRes.json(), { error: 'refused' });
+  assert.equal(legacySignRes.status, 403);
+  assert.deepEqual(await legacySignRes.json(), { error: 'refused' });
 
-  // Non-hvr-manifest kinds on /api/hvr/release-sign are refused 403.
-  const wrongKindSig = hvrSignRequestSignature(HVR_HMAC_KEY, '0.2.0', 'manifest', sha256Hex(signInput), String(NOW));
+  const hnmoTokenSignRes = await hvrReleaseSignFn(
+    new Request('https://hub.example/api/hvr/release-sign', {
+      method: 'POST',
+      headers: dktxAuthHeaders(makeHnmoOidcJwt()),
+      body: JSON.stringify({ tag: '0.2.0', kind: 'hvr-manifest', payload: signInput.toString('base64') }),
+    }),
+    CTX,
+  );
+  assert.equal(hnmoTokenSignRes.status, 403);
+
+  // Non-hvr-manifest kinds on /api/hvr/release-sign are refused 400.
   const wrongKindRes = await hvrReleaseSignFn(
     new Request('https://hub.example/api/hvr/release-sign', {
       method: 'POST',
+      headers: dktxAuthHeaders(makeDktxOidcJwt({ ref: 'refs/tags/v0.2.0' })),
       body: JSON.stringify({
         tag: '0.2.0',
         kind: 'manifest',
         payload: signInput.toString('base64'),
-        timestamp: NOW,
-        signature: wrongKindSig,
       }),
     }),
     CTX,
   );
-  assert.equal(wrongKindRes.status, 403);
+  assert.equal(wrongKindRes.status, 400);
 
   await seedSignedHvrRelease(s, '0.2.0');
 
-  // /api/hvr/publish rejects RELEASE_PUBLISH_KEY and bad signatures.
-  const hnmoPubSig = hvrPublishSignature(HNMO_HMAC_KEY, '0.2.0', String(NOW + 1));
+  // /api/hvr/publish rejects HNMO OIDC tokens and legacy HMAC requests.
   const badPub = await hvrPublishFn(
     new Request('https://hub.example/api/hvr/publish', {
       method: 'POST',
-      body: JSON.stringify({ tag: '0.2.0', timestamp: NOW + 1, signature: hnmoPubSig }),
+      headers: dktxAuthHeaders(makeHnmoOidcJwt()),
+      body: JSON.stringify({ tag: '0.2.0' }),
     }),
     CTX,
   );
   assert.equal(badPub.status, 403);
 
-  const pubSig = hvrPublishSignature(HVR_HMAC_KEY, '0.2.0', String(NOW + 2));
+  const pubToken = makeDktxOidcJwt({ ref: 'refs/tags/v0.2.0' }, NOW);
   const okPub = await hvrPublishFn(
     new Request('https://hub.example/api/hvr/publish', {
       method: 'POST',
-      body: JSON.stringify({ tag: '0.2.0', timestamp: NOW + 2, signature: pubSig }),
+      headers: dktxAuthHeaders(pubToken),
+      body: JSON.stringify({ tag: '0.2.0' }),
     }),
     CTX,
   );
@@ -327,16 +406,18 @@ test('HVR signing and publishing reject RELEASE_PUBLISH_KEY, isolate keys from H
   assert.deepEqual({ ok: pubData.ok, tag: pubData.tag, changed: pubData.changed }, { ok: true, tag: '0.2.0', changed: true });
   assert.deepEqual(s.purged, [['hvr-latest']]);
 
-  // Verify zero fetches touched HNMO's bucket; all fetches read from HVR_BASE (hnmo-hvr).
-  assert.ok(s.calls.length > 0);
-  assert.ok(s.calls.every((c) => c.url.startsWith(`${HVR_BASE}/hvr/releases/`)));
-  assert.ok(!s.calls.some((c) => c.url.startsWith(`${HNMO_BASE}/`)));
+  // Verify zero fetches touched HNMO's bucket (ignoring JWKS fetch); all R2 fetches read from HVR_BASE (hnmo-hvr).
+  const r2Calls = s.calls.filter((c) => !c.url.startsWith('https://token.actions.githubusercontent.com/'));
+  assert.ok(r2Calls.length > 0);
+  assert.ok(r2Calls.every((c) => c.url.startsWith(`${HVR_BASE}/hvr/releases/`)));
+  assert.ok(!r2Calls.some((c) => c.url.startsWith(`${HNMO_BASE}/`)));
 
-  // Replay protection inside the 5-minute window refuses the reused signature.
+  // Single-use `jti` replay protection refuses the reused OIDC JWT.
   const replayPub = await hvrPublishFn(
     new Request('https://hub.example/api/hvr/publish', {
       method: 'POST',
-      body: JSON.stringify({ tag: '0.2.0', timestamp: NOW + 2, signature: pubSig }),
+      headers: dktxAuthHeaders(pubToken),
+      body: JSON.stringify({ tag: '0.2.0' }),
     }),
     CTX,
   );
@@ -373,8 +454,8 @@ test('HVR signing and publishing reject RELEASE_PUBLISH_KEY, isolate keys from H
   }
 });
 
-test('HVR refuses HVR_PUBLISH_KEY === RELEASE_PUBLISH_KEY, refuses HNMO release-key signatures, and refuses HNMO updates bucket fallback', async (t) => {
-  // 1. Refuse identical HMAC secrets (HVR_PUBLISH_KEY === RELEASE_PUBLISH_KEY).
+test('HVR refuses legacy HMAC secrets even when matching HNMO, refuses HNMO release-key signatures, and refuses HNMO updates bucket fallback', async (t) => {
+  // 1. Refuse legacy HMAC-only requests even when HVR_PUBLISH_KEY === RELEASE_PUBLISH_KEY.
   const sameSecret = setupHvr(t, { hvrHmacKey: HNMO_HMAC_KEY, hnmoHmacKey: HNMO_HMAC_KEY });
   const exe = Buffer.from('exe');
   const zip = Buffer.from('zip');
@@ -389,7 +470,7 @@ test('HVR refuses HVR_PUBLISH_KEY === RELEASE_PUBLISH_KEY, refuses HNMO release-
         kind: 'hvr-manifest',
         payload: input.toString('base64'),
         timestamp: NOW,
-        signature: hvrSignRequestSignature(HNMO_HMAC_KEY, '0.2.1', 'hvr-manifest', sha256Hex(input), String(NOW)),
+        signature: createHmac('sha256', HNMO_HMAC_KEY).update(`hvr-sign\n0.2.1\nhvr-manifest\n${sha256Hex(input)}\n${NOW}`).digest('hex'),
       }),
     }),
     CTX,
@@ -401,7 +482,7 @@ test('HVR refuses HVR_PUBLISH_KEY === RELEASE_PUBLISH_KEY, refuses HNMO release-
       body: JSON.stringify({
         tag: '0.2.1',
         timestamp: NOW,
-        signature: hvrPublishSignature(HNMO_HMAC_KEY, '0.2.1', String(NOW)),
+        signature: createHmac('sha256', HNMO_HMAC_KEY).update(`publish-hvr\n0.2.1\n${NOW}`).digest('hex'),
       }),
     }),
     CTX,
@@ -431,11 +512,8 @@ test('HVR refuses HVR_PUBLISH_KEY === RELEASE_PUBLISH_KEY, refuses HNMO release-
   const roguePub = await hvrPublishFn(
     new Request('https://hub.example/api/hvr/publish', {
       method: 'POST',
-      body: JSON.stringify({
-        tag: '0.2.5',
-        timestamp: NOW,
-        signature: hvrPublishSignature(HVR_HMAC_KEY, '0.2.5', String(NOW)),
-      }),
+      headers: dktxAuthHeaders(makeDktxOidcJwt({ ref: 'refs/tags/v0.2.5' })),
+      body: JSON.stringify({ tag: '0.2.5' }),
     }),
     CTX,
   );
@@ -448,11 +526,8 @@ test('HVR refuses HVR_PUBLISH_KEY === RELEASE_PUBLISH_KEY, refuses HNMO release-
   const noBucketPub = await hvrPublishFn(
     new Request('https://hub.example/api/hvr/publish', {
       method: 'POST',
-      body: JSON.stringify({
-        tag: '0.2.6',
-        timestamp: NOW + 1,
-        signature: hvrPublishSignature(HVR_HMAC_KEY, '0.2.6', String(NOW + 1)),
-      }),
+      headers: dktxAuthHeaders(makeDktxOidcJwt({ ref: 'refs/tags/v0.2.6' })),
+      body: JSON.stringify({ tag: '0.2.6' }),
     }),
     CTX,
   );
@@ -468,11 +543,8 @@ test('HVR refuses HVR_PUBLISH_KEY === RELEASE_PUBLISH_KEY, refuses HNMO release-
   const sameBucketPub = await hvrPublishFn(
     new Request('https://hub.example/api/hvr/publish', {
       method: 'POST',
-      body: JSON.stringify({
-        tag: '0.2.7',
-        timestamp: NOW + 2,
-        signature: hvrPublishSignature(HVR_HMAC_KEY, '0.2.7', String(NOW + 2)),
-      }),
+      headers: dktxAuthHeaders(makeDktxOidcJwt({ ref: 'refs/tags/v0.2.7' })),
+      body: JSON.stringify({ tag: '0.2.7' }),
     }),
     CTX,
   );
@@ -489,11 +561,8 @@ test('HVR publish rejects tampered Ed25519 signature or missing assets, and cons
   const badSigPub = await hvrPublishFn(
     new Request('https://hub.example/api/hvr/publish', {
       method: 'POST',
-      body: JSON.stringify({
-        tag: '0.2.0',
-        timestamp: NOW + 2,
-        signature: hvrPublishSignature(HVR_HMAC_KEY, '0.2.0', String(NOW + 2)),
-      }),
+      headers: dktxAuthHeaders(makeDktxOidcJwt({ ref: 'refs/tags/v0.2.0' })),
+      body: JSON.stringify({ tag: '0.2.0' }),
     }),
     CTX,
   );
@@ -534,12 +603,11 @@ test('HVR publish rejects tampered Ed25519 signature or missing assets, and cons
   const heldSignRes = await hvrReleaseSignFn(
     new Request('https://hub.example/api/hvr/release-sign', {
       method: 'POST',
+      headers: dktxAuthHeaders(makeDktxOidcJwt({ ref: 'refs/tags/v0.4.1' })),
       body: JSON.stringify({
         tag: '0.4.1',
         kind: 'hvr-manifest',
         payload: heldSignInput.toString('base64'),
-        timestamp: NOW + 13,
-        signature: hvrSignRequestSignature(HVR_HMAC_KEY, '0.4.1', 'hvr-manifest', sha256Hex(heldSignInput), String(NOW + 13)),
       }),
     }),
     CTX,
@@ -550,11 +618,8 @@ test('HVR publish rejects tampered Ed25519 signature or missing assets, and cons
   const heldPub = await hvrPublishFn(
     new Request('https://hub.example/api/hvr/publish', {
       method: 'POST',
-      body: JSON.stringify({
-        tag: '0.4.0',
-        timestamp: NOW + 3,
-        signature: hvrPublishSignature(HVR_HMAC_KEY, '0.4.0', String(NOW + 3)),
-      }),
+      headers: dktxAuthHeaders(makeDktxOidcJwt({ ref: 'refs/tags/v0.4.0' })),
+      body: JSON.stringify({ tag: '0.4.0' }),
     }),
     CTX,
   );
@@ -580,7 +645,7 @@ test('HVR publish rejects tampered Ed25519 signature or missing assets, and cons
   assert.equal(buildKey().includes('BEGIN PUBLIC KEY'), true);
 });
 
-test('POST /api/hvr/release-sign enforces replay protection, lockout (429), 503 missing key, and strict manifest validation', async (t) => {
+test('POST /api/hvr/release-sign enforces jti replay protection, lockout (429), 503 missing key, and strict manifest validation', async (t) => {
   const s = setupHvr(t);
   const exe = Buffer.from('exe');
   const zip = Buffer.from('zip');
@@ -588,11 +653,11 @@ test('POST /api/hvr/release-sign enforces replay protection, lockout (429), 503 
   const goodDoc = buildHvrManifestDoc('0.2.8', s.hvrPair.keyId, exe, zip, tar);
   const goodInput = Buffer.concat([Buffer.from(HVR_SIGN_DOMAIN, 'utf8'), Buffer.from(JSON.stringify(goodDoc))]);
 
-  const postSign = (body: unknown, ip = CTX.ip) =>
+  const postSign = (body: unknown, token?: string, ip = CTX.ip) =>
     hvrReleaseSignFn(
       new Request('https://hub.example/api/hvr/release-sign', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: token ? { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` } : { 'Content-Type': 'application/json' },
         body: typeof body === 'string' ? body : JSON.stringify(body),
       }),
       { ip },
@@ -601,28 +666,24 @@ test('POST /api/hvr/release-sign enforces replay protection, lockout (429), 503 
   // GET -> 405
   assert.equal((await hvrReleaseSignFn(new Request('https://hub.example/api/hvr/release-sign'), CTX)).status, 405);
 
-  // Valid request signs and logs under hvr-release-sign-log/, then replay is refused 403.
-  const stamp0 = NOW;
+  // Valid request signs and logs under hvr-release-sign-log/, then replaying the same JWT jti is refused 403.
   const validBody = {
     tag: '0.2.8',
     kind: 'hvr-manifest',
     payload: goodInput.toString('base64'),
-    timestamp: stamp0,
-    signature: hvrSignRequestSignature(HVR_HMAC_KEY, '0.2.8', 'hvr-manifest', sha256Hex(goodInput), String(stamp0)),
   };
-  assert.equal((await postSign(validBody)).status, 200);
-  assert.equal((await postSign(validBody)).status, 403);
+  const firstJwt = makeDktxOidcJwt({ ref: 'refs/tags/v0.2.8' });
+  assert.equal((await postSign(validBody, firstJwt)).status, 200);
+  assert.equal((await postSign(validBody, firstJwt)).status, 403);
 
-  // Missing HVR key -> 503 no_hvr_release_key.
+  // Missing HVR key AND missing LICENCE_KEY_SECRET -> 503 no_hvr_release_key.
   delete process.env.HUB_HVR_SIGNING_PRIVATE_KEY_PEM;
-  const noKeyRes = await postSign({
-    ...validBody,
-    timestamp: NOW + 1,
-    signature: hvrSignRequestSignature(HVR_HMAC_KEY, '0.2.8', 'hvr-manifest', sha256Hex(goodInput), String(NOW + 1)),
-  });
+  delete process.env.LICENCE_KEY_SECRET;
+  const noKeyRes = await postSign(validBody, makeDktxOidcJwt({ ref: 'refs/tags/v0.2.8' }));
   assert.equal(noKeyRes.status, 503);
   assert.deepEqual(await noKeyRes.json(), { error: 'no_hvr_release_key' });
   process.env.HUB_HVR_SIGNING_PRIVATE_KEY_PEM = s.hvrPair.privatePem;
+  process.env.LICENCE_KEY_SECRET = 'k'.repeat(40);
 
   // Payload validation errors -> 400 invalid-payload.
   const badPayloads: [Buffer, string][] = [
@@ -634,30 +695,22 @@ test('POST /api/hvr/release-sign enforces replay protection, lockout (429), 503 
     [Buffer.concat([Buffer.from(HVR_SIGN_DOMAIN), Buffer.from(JSON.stringify({ ...goodDoc, extra: 1 }))]), 'unexpected-field'],
     [Buffer.concat([Buffer.from(HVR_SIGN_DOMAIN), Buffer.from(JSON.stringify({ ...goodDoc, keyId: '0123456789abcdef' }))]), 'key-mismatch'],
   ];
-  let stamp = NOW + 10;
   for (const [bytes, reason] of badPayloads) {
-    stamp++;
     const res = await postSign({
       tag: '0.2.8',
       kind: 'hvr-manifest',
       payload: bytes.toString('base64'),
-      timestamp: stamp,
-      signature: hvrSignRequestSignature(HVR_HMAC_KEY, '0.2.8', 'hvr-manifest', sha256Hex(bytes), String(stamp)),
-    });
+    }, makeDktxOidcJwt({ ref: 'refs/tags/v0.2.8' }));
     assert.equal(res.status, 400, reason);
     assert.deepEqual(await res.json(), { error: 'invalid-payload', reason }, reason);
   }
 
-  // Repeated bad requests trigger IP lockout (429).
+  // Repeated bad auth requests trigger IP lockout (429).
   const spamIp = '198.51.100.44';
   for (let i = 0; i < 5; i++) {
-    assert.equal((await postSign({ ...validBody, signature: 'f'.repeat(64) }, spamIp)).status, 403);
+    assert.equal((await postSign(validBody, 'bad.jwt.token', spamIp)).status, 403);
   }
-  const locked = await postSign({
-    ...validBody,
-    timestamp: NOW + 30,
-    signature: hvrSignRequestSignature(HVR_HMAC_KEY, '0.2.8', 'hvr-manifest', sha256Hex(goodInput), String(NOW + 30)),
-  }, spamIp);
+  const locked = await postSign(validBody, makeDktxOidcJwt({ ref: 'refs/tags/v0.2.8' }), spamIp);
   assert.equal(locked.status, 429);
 });
 
@@ -671,11 +724,8 @@ test('HVR key rotation: stored release key_id always matches public_pem via HUB_
   const pubRes = await hvrPublishFn(
     new Request('https://hub.example/api/hvr/publish', {
       method: 'POST',
-      body: JSON.stringify({
-        tag: '0.2.0',
-        timestamp: NOW + 1,
-        signature: hvrPublishSignature(HVR_HMAC_KEY, '0.2.0', String(NOW + 1)),
-      }),
+      headers: dktxAuthHeaders(makeDktxOidcJwt({ ref: 'refs/tags/v0.2.0' })),
+      body: JSON.stringify({ tag: '0.2.0' }),
     }),
     CTX,
   );
@@ -747,11 +797,8 @@ test('HVR key rotation: stored release key_id always matches public_pem via HUB_
   const retiredPublishRes = await hvrPublishFn(
     new Request('https://hub.example/api/hvr/publish', {
       method: 'POST',
-      body: JSON.stringify({
-        tag: '0.4.0',
-        timestamp: NOW + 3,
-        signature: hvrPublishSignature(HVR_HMAC_KEY, '0.4.0', String(NOW + 3)),
-      }),
+      headers: dktxAuthHeaders(makeDktxOidcJwt({ ref: 'refs/tags/v0.4.0' })),
+      body: JSON.stringify({ tag: '0.4.0' }),
     }),
     CTX,
   );
@@ -768,11 +815,8 @@ test('HVR key rotation: stored release key_id always matches public_pem via HUB_
   const pubNew = await hvrPublishFn(
     new Request('https://hub.example/api/hvr/publish', {
       method: 'POST',
-      body: JSON.stringify({
-        tag: '0.3.0',
-        timestamp: NOW + 6,
-        signature: hvrPublishSignature(HVR_HMAC_KEY, '0.3.0', String(NOW + 6)),
-      }),
+      headers: dktxAuthHeaders(makeDktxOidcJwt({ ref: 'refs/tags/v0.3.0' })),
+      body: JSON.stringify({ tag: '0.3.0' }),
     }),
     CTX,
   );

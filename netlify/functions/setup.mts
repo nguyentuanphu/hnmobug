@@ -8,6 +8,7 @@ import { checkLicence } from '../lib/license.mts';
 import { cleanMachine, cleanSetup, SETUPS_PER_DAY } from '../lib/report.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { cleanFolder, folderEntitlement, noteFolder, readLimits } from '../lib/limits.mts';
+import { HOST_LINK_PREFIX, readHostLinkStatus, type HostLinkRecord } from '../lib/host-links.mts';
 import { clientIp, countOnce, hub, ipHash, json, licenceKeys, noteCloneSighting, type LicenceRecord, type SetupRecord } from '../lib/hub.mts';
 import { firstAutoErrorKey } from '../lib/shop.mts';
 import { readReportSettings } from '../lib/report-settings.mts';
@@ -49,10 +50,13 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
     || (!licence.valid && licence.reason === 'none' && Boolean(legacyClean && previous?.legacyMachineVerified && previous?.legacyMachine === legacyClean));
   const now = receivedAt.toISOString();
   const country = context.geo?.country?.code ? `${context.geo.country.code}${context.geo.country.name ? ' · ' + context.geo.country.name : ''}` : (req.headers.get('x-country') ?? '').slice(0, 40);
+  const linkedRec = (await store.get(`${HOST_LINK_PREFIX}${machine}`, { type: 'json' })) as HostLinkRecord | null;
+  const linkedAccountId = linkedRec ? (!linkedRec.deleted ? linkedRec.accountId : null) : (previous?.accountId ?? null);
   const record: SetupRecord = {
     machine,
     legacyMachine: legacyClean,
     ...(legacyClean ? { legacyMachineVerified } : {}),
+    ...(linkedAccountId ? { accountId: linkedAccountId } : {}),
     at: now,
     firstAt: previous?.firstAt ?? now,
     times: (previous?.times ?? 0) + 1,
@@ -96,7 +100,15 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
     undefined,
     { grant: authenticatedLegacy, restrict: legacyClean },
   );
-  return json({ ok: true, limits: await readLimits(store), featurePolicy, reports: await readReportSettings(store), ...(autoErrorKey ? { autoErrorKey } : {}) });
+  const hostLink = await readHostLinkStatus(store, machine);
+  return json({
+    ok: true,
+    limits: await readLimits(store),
+    featurePolicy,
+    reports: await readReportSettings(store),
+    ...(autoErrorKey ? { autoErrorKey } : {}),
+    ...(hostLink.exists ? { hostLinkActive: hostLink.active, hostLinkRevoked: hostLink.revoked, hostLinkRev: hostLink.rev } : {}),
+  });
 };
 
 export const config = { path: '/api/setup' };

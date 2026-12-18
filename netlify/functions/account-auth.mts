@@ -304,6 +304,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       { email: verified.email, displayName: verified.name, method: 'google', googleSub: verified.sub, ip },
       now,
     );
+    if (account.disabledAt) return json({ error: 'account-disabled' }, 403);
 
     if (state.clientFlow) {
       const authCode = randomBytes(24).toString('base64url');
@@ -451,6 +452,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
     const verifiedEmail = openAccountText(outcome.record.emailSealed);
     const account = await upsertVerifiedAccount(store, { email: verifiedEmail, method: 'email', ip }, now);
+    if (account.disabledAt) return json({ error: 'account-disabled' }, 403);
 
     const pollId = outcome.record.clientAuthPollId || (typeof body.pollId === 'string' ? body.pollId.trim() : '');
     const expectedState = outcome.record.clientAuthState ?? (typeof body.state === 'string' ? body.state : '');
@@ -554,6 +556,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
     const account = (await store.get(`accounts/${exchanged.accountId}`, { type: 'json' })) as Awaited<ReturnType<typeof upsertVerifiedAccount>> | null;
     if (!account || account.deletedAt) return json({ error: 'account-gone' }, 403);
+    if (account.disabledAt) return json({ error: 'account-disabled' }, 403);
 
     const { bearerToken } = await createSession(store, account.id, exchanged.clientType, ip, now);
     const trialUsed = Boolean(await store.get(`trials-accounts/${account.id}`));

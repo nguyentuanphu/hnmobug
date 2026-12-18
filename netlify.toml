@@ -15,7 +15,8 @@
 # sent there with a permanent 301. The API is NOT redirected: HNMO 1.0.5 and older call hnmobug.netlify.app/api/..., and
 # the server sends its automatic error reports with redirects turned off (the error key must not follow a redirect), so
 # a redirect there would make its weekly report fail. The first rule serves /api/* at the old address as it is.
-# Deploy previews (deploy-preview-N--hnmobug.netlify.app) are other host names and are not redirected.
+# Netlify branch deploy URLs (<branch>--hnmobug.netlify.app) and deploy previews (deploy-preview-N--hnmobug.netlify.app)
+# are other host names and are NEVER redirected to hnmo.au so Console login & management stay reachable there too.
 [[redirects]]
   from = "https://hnmobug.netlify.app/api/*"
   to = "/api/:splat"
@@ -43,6 +44,36 @@
     Referrer-Policy = "strict-origin-when-cross-origin"
     Strict-Transport-Security = "max-age=31536000; includeSubDomains"
     Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://accounts.google.com"
+
+[[headers]]
+  for = "/showcase.css"
+  [headers.values]
+    Cache-Control = "public, max-age=300, stale-while-revalidate=86400"
+
+[[headers]]
+  for = "/console.css"
+  [headers.values]
+    Cache-Control = "public, max-age=300, stale-while-revalidate=86400"
+
+[[headers]]
+  for = "/style.css"
+  [headers.values]
+    Cache-Control = "public, max-age=300, stale-while-revalidate=86400"
+
+[[headers]]
+  for = "/showcase.js"
+  [headers.values]
+    Cache-Control = "public, max-age=300, stale-while-revalidate=86400"
+
+[[headers]]
+  for = "/directory.js"
+  [headers.values]
+    Cache-Control = "public, max-age=300, stale-while-revalidate=86400"
+
+[[headers]]
+  for = "/licence-packages.js"
+  [headers.values]
+    Cache-Control = "public, max-age=300, stale-while-revalidate=86400"
 
 [[headers]]
   for = "/"
@@ -95,6 +126,11 @@
     Cache-Control = "no-store"
 
 [[headers]]
+  for = "/privacy"
+  [headers.values]
+    Cache-Control = "no-store"
+
+[[headers]]
   for = "/privacy/*"
   [headers.values]
     Cache-Control = "no-store"
@@ -113,3 +149,26 @@
   for = "/auth/admin-relay"
   [headers.values]
     Cache-Control = "no-store"
+
+[[headers]]
+  for = "/api/hub-link/*"
+  [headers.values]
+    Cache-Control = "no-store"
+
+[[headers]]
+  for = "/c/*"
+  [headers.values]
+    Cache-Control = "no-store"
+    X-Robots-Tag = "noindex"
+
+[[headers]]
+  for = "/login"
+  [headers.values]
+    Cache-Control = "no-store"
+    X-Robots-Tag = "noindex"
+
+[[headers]]
+  for = "/admin"
+  [headers.values]
+    Cache-Control = "no-store"
+    X-Robots-Tag = "noindex"

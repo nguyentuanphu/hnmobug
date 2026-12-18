@@ -35,6 +35,7 @@ export interface HostRecord {
   firstSeen: string;
   lastSeen: string;
   lastIp?: string;
+  accountId?: string | null;
   licensee: string | null;
   licenceId: string | null;
   licenceExpires: string | null;
@@ -86,6 +87,7 @@ export interface SetupRecord {
   machine: string;
   legacyMachine: string | null;
   legacyMachineVerified?: boolean;
+  accountId?: string | null;
   at: string;
   firstAt: string;
   times: number;
@@ -602,7 +604,7 @@ const MAX_IP_VIEW_AUDIT = 100;
 export interface IpViewAuditEntry {
   timestamp: string;
   deviceId: string;
-  action: 'state' | 'limits' | 'ip-audit';
+  action: 'state' | 'limits' | 'ip-audit' | 'hosts';
   count?: number;
 }
 
@@ -626,7 +628,7 @@ export async function listIpViewAuditSafe(store: Store, limit = 50): Promise<IpV
       if (
         typeof r.timestamp !== 'string' ||
         typeof r.deviceId !== 'string' ||
-        (r.action !== 'state' && r.action !== 'limits' && r.action !== 'ip-audit')
+        (r.action !== 'state' && r.action !== 'limits' && r.action !== 'ip-audit' && r.action !== 'hosts')
       ) {
         continue;
       }
