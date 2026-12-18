@@ -9,11 +9,13 @@ import {
   type AccountRecord,
   type AccountSession,
   type AuthMethod,
+  type SignInHistoryEntry,
 } from './accounts.mts';
 import { listJson, type HostRecord, type SetupRecord, type Store } from './hub.mts';
 import { resolveHubLinkKey } from './hub-keys.mts';
 import { signPayload, type Ed25519SigningKey } from './keys.mts';
 import { mutate, readVersioned } from './ledger.mts';
+import { wipeAccountHostIps } from './limits.mts';
 
 export const HOST_LINK_DOMAIN = 'HNMO-HOST-LINK-V1\n';
 export const HOST_LINK_PREFIX = 'host-links/';
@@ -90,7 +92,7 @@ export interface ConsoleHostOwnerDetail {
   createdAt: string | null;
   lastLoginAt: string | null;
   disabledAt: string | null;
-  signInHistory: Array<{ at: string; method: AuthMethod; ipHash: string }>;
+  signInHistory: SignInHistoryEntry[];
   otherServers: ConsoleHostOtherServer[];
   linkActive: boolean;
   linkRev: number;
@@ -254,7 +256,7 @@ export async function issueAdminHostLinkOnExchange(
     machine: string;
     legacyMachine: string | null;
     folder: string;
-    ipHash?: string;
+    ip?: string;
   },
   now = new Date(),
   env: NodeJS.ProcessEnv = process.env,
@@ -267,7 +269,7 @@ export async function issueAdminHostLinkOnExchange(
       displayName: input.displayName ?? null,
       method: 'google',
       googleSub: input.googleSub,
-      ipHash: input.ipHash,
+      ip: input.ip,
     },
     now,
     env,
@@ -750,6 +752,7 @@ export async function deleteHostAccount(
   if (!account || account.deletedAt) return { ok: false, status: 404 };
 
   const at = now.toISOString();
+  await wipeAccountHostIps(store, account.id);
   await store.delete(`accounts-by-email/${account.emailHash}`);
   if (account.googleSubHash) await store.delete(`accounts-by-google/${account.googleSubHash}`);
 

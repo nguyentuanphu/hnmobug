@@ -102,7 +102,7 @@ const T = {
     hostsColServer:'Server', hostsColOwner:'Owner', hostsColPlan:'Plan', hostsColRealTest:'Real/test',
     hostsOwnerGoogle:'Google', hostsOwnerEmail:'Email code', hostsOwnerOffline:'Offline', hostsOwnerOfflineNote:'no Hub account', hostsOwnerDisabled:'Disabled',
     hostsPlanFree1:'Free, 1 season', hostsPlanFreeAll:'Free, all seasons (linked)', hostsPlanTrial:'Trial ({days} days left)', hostsPlanPaid:'Paid',
-    hostsDrawerTitle:'Owner & sign-in details', hostsOwnerAccount:'Owner account', hostsOwnerName:'Display name', hostsOwnerMethods:'Sign-in methods', hostsOwnerCreated:'Created', hostsOwnerLastSignIn:'Last sign-in', hostsOwnerOtherServers:'Other servers of this owner', hostsOwnerNoOtherServers:'None', hostsOwnerHistory:'Sign-in history (times & method, IP hash only)', hostsOwnerNoHistory:'No sign-in events recorded yet.', hostsOwnerIpHash:'IP hash', hostsMethodGoogle:'Google', hostsMethodEmail:'Email code',
+    hostsDrawerTitle:'Owner & sign-in details', hostsOwnerAccount:'Owner account', hostsOwnerName:'Display name', hostsOwnerMethods:'Sign-in methods', hostsOwnerCreated:'Created', hostsOwnerLastSignIn:'Last sign-in', hostsOwnerOtherServers:'Other servers of this owner', hostsOwnerNoOtherServers:'None', hostsOwnerHistory:'Sign-in history (times, method & IP)', hostsOwnerNoHistory:'No sign-in events recorded yet.', hostsOwnerIpHash:'IP', hostsMethodGoogle:'Google', hostsMethodEmail:'Email code',
     hostsDisableAccount:'Disable account', hostsDisableAsk:'Disable this host account? Its link receipts and host links will be revoked so servers fall back to 1 season on next check (running games stay running).',
     hostsEnableAccount:'Re-enable account', hostsEnableAsk:'Re-enable this host account so its owner can link servers again on next sign-in?',
     hostsDeleteAccount:'Delete account', hostsDeleteAsk:'Permanently delete this host account? Encrypted email, display name, Google index, and links will be erased immediately so machines become unowned.',
@@ -144,7 +144,7 @@ const T = {
     hostsColServer:'Máy chủ', hostsColOwner:'Chủ sở hữu', hostsColPlan:'Gói', hostsColRealTest:'Thật/test',
     hostsOwnerGoogle:'Google', hostsOwnerEmail:'Mã email', hostsOwnerOffline:'Offline', hostsOwnerOfflineNote:'không có tài khoản Hub', hostsOwnerDisabled:'Đã vô hiệu hóa',
     hostsPlanFree1:'Miễn phí, 1 season', hostsPlanFreeAll:'Miễn phí, tất cả season (đã liên kết)', hostsPlanTrial:'Dùng thử (còn {days} ngày)', hostsPlanPaid:'Trả phí',
-    hostsDrawerTitle:'Chi tiết chủ sở hữu & đăng nhập', hostsOwnerAccount:'Tài khoản chủ sở hữu', hostsOwnerName:'Tên hiển thị', hostsOwnerMethods:'Cách đăng nhập', hostsOwnerCreated:'Ngày tạo', hostsOwnerLastSignIn:'Đăng nhập gần nhất', hostsOwnerOtherServers:'Các máy chủ khác của cùng chủ', hostsOwnerNoOtherServers:'Không có', hostsOwnerHistory:'Lịch sử đăng nhập (thời gian & cách, chỉ hash IP)', hostsOwnerNoHistory:'Chưa có lịch sử đăng nhập.', hostsOwnerIpHash:'Hash IP', hostsMethodGoogle:'Google', hostsMethodEmail:'Mã email',
+    hostsDrawerTitle:'Chi tiết chủ sở hữu & đăng nhập', hostsOwnerAccount:'Tài khoản chủ sở hữu', hostsOwnerName:'Tên hiển thị', hostsOwnerMethods:'Cách đăng nhập', hostsOwnerCreated:'Ngày tạo', hostsOwnerLastSignIn:'Đăng nhập gần nhất', hostsOwnerOtherServers:'Các máy chủ khác của cùng chủ', hostsOwnerNoOtherServers:'Không có', hostsOwnerHistory:'Lịch sử đăng nhập (thời gian, phương thức & IP)', hostsOwnerNoHistory:'Chưa có lịch sử đăng nhập.', hostsOwnerIpHash:'IP', hostsMethodGoogle:'Google', hostsMethodEmail:'Mã email',
     hostsDisableAccount:'Vô hiệu hóa tài khoản', hostsDisableAsk:'Vô hiệu hóa tài khoản chủ server này? Mọi biên nhận/liên kết máy chủ sẽ bị thu hồi để lần kiểm tra kế tiếp quay về 1 season (game đang chạy vẫn tiếp tục).',
     hostsEnableAccount:'Mở lại tài khoản', hostsEnableAsk:'Mở lại tài khoản chủ server này để có thể liên kết máy chủ khi đăng nhập lại?',
     hostsDeleteAccount:'Xóa tài khoản', hostsDeleteAsk:'Xóa vĩnh viễn tài khoản chủ server này? Email mã hóa, tên hiển thị, chỉ mục Google và liên kết máy chủ sẽ bị xóa ngay.',
@@ -1447,7 +1447,7 @@ function machineCard(m, enriched, onOwnerChanged) {
       ? owner.otherServers.map((o) => el('div', { class:'muted', text: (o.serverName || t('noMuName')) + ' (' + o.machine + ')' + (o.version ? (' · v' + o.version) : '') }))
       : [el('div', { class:'muted', text: t('hostsOwnerNoOtherServers') })];
     const histEls = (owner.signInHistory || []).length
-      ? owner.signInHistory.map((e) => el('div', { class:'muted', text: when(e.at) + ' · ' + fmtM(e.method) + (e.ipHash ? (' · ' + t('hostsOwnerIpHash') + ': ' + e.ipHash) : '') }))
+      ? owner.signInHistory.map((e) => el('div', { class:'muted', text: when(e.at) + ' · ' + fmtM(e.method) + ((e.ip || e.ipHash) ? (' · ' + t('hostsOwnerIpHash') + ': ' + (e.ip || e.ipHash)) : '') }))
       : [el('div', { class:'muted', text: t('hostsOwnerNoHistory') })];
     const ownerMsg = el('span', { class:'muted', role:'status' });
     const ownerBtns = el('div', { class:'row', style:'margin-top:8px' });

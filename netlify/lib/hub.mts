@@ -604,7 +604,7 @@ const MAX_IP_VIEW_AUDIT = 100;
 export interface IpViewAuditEntry {
   timestamp: string;
   deviceId: string;
-  action: 'state' | 'limits' | 'ip-audit';
+  action: 'state' | 'limits' | 'ip-audit' | 'hosts';
   count?: number;
 }
 
@@ -628,7 +628,7 @@ export async function listIpViewAuditSafe(store: Store, limit = 50): Promise<IpV
       if (
         typeof r.timestamp !== 'string' ||
         typeof r.deviceId !== 'string' ||
-        (r.action !== 'state' && r.action !== 'limits' && r.action !== 'ip-audit')
+        (r.action !== 'state' && r.action !== 'limits' && r.action !== 'ip-audit' && r.action !== 'hosts')
       ) {
         continue;
       }

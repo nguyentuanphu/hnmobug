@@ -583,7 +583,8 @@ test('delete-licence, delete-machine, and DELETE /api/account/me erase all IP st
     assert.match(pageHtml, /Delete licence/);
     assert.match(pageHtml, /Delete machine/);
     assert.match(pageHtml, /delete-machine/);
-    assert.match(pageHtml, /credentials:'same-origin',\s*headers:\{\s*'X-Console':'1'\s*\}/);
+    assert.match(pageHtml, /const headers = \{\s*'X-Console':'1'\s*\}/);
+    assert.match(pageHtml, /credentials:'same-origin',\s*headers/);
 
     // Console delete-licence erases IPs (clone, update-checks, host.lastIp, setup.ip, limit-addresses, tied signInHistory IP)
     // while keeping licences/<id>, revocation/seen/account-licences, and linked sessions intact!

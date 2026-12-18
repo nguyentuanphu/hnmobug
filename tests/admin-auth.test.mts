@@ -195,7 +195,7 @@ test('1. validateAdminCallbackUrl enforces HTTPS, loopback-only HTTP, callback p
   }
 });
 
-test('2. Full Model A Hub Relay happy path: start -> relay -> callback -> exchange -> raw Ed25519 verify & zero Hub accounts', async (t) => {
+test('2. Full Model A Hub Relay happy path: start -> relay -> callback -> exchange -> raw Ed25519 verify, HKDF host account join & zero browser sessions', async (t) => {
   const { store, tokenCalls, setClaims } = setupEnv(t);
   await store.setJSON('keys/licence', {
     publicPem: makeEdPemPair().publicPem,
@@ -321,10 +321,10 @@ test('2. Full Model A Hub Relay happy path: start -> relay -> callback -> exchan
     callbackUrl: startBody.callbackUrl,
   }), CTX)).status, 403);
 
-  // Isolation: ZERO Hub accounts or account sessions created!
-  for (const prefix of ['accounts/', 'accounts-by-google/', 'accounts-by-email/', 'account-sessions/']) {
-    assert.equal((await store.list({ prefix })).blobs.length, 0, `${prefix} must stay untouched`);
-  }
+  // Session isolation: ZERO browser portal sessions created, while Console Hosts account + host-link join works via HKDF without ACCOUNT_* env vars!
+  assert.equal((await store.list({ prefix: 'account-sessions/' })).blobs.length, 0, 'account-sessions/ must stay untouched');
+  assert.equal((await store.list({ prefix: 'accounts/' })).blobs.length, 1);
+  assert.equal((await store.list({ prefix: 'host-links/' })).blobs.length, 1);
 });
 
 test('3. Security negative controls: bad PKCE, mismatched callbackUrl, cookie CSRF, email_verified=false, cancel, 503 config & /auth/admin-relay alias', async (t) => {

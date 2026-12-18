@@ -291,13 +291,22 @@ self.addEventListener('notificationclick', (event) => {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
     const today = sydneyDay();
+    const nowIso = new Date().toISOString();
     const enriched = await buildConsoleHostsEnrichment(store, today);
-    const audit = await appendHostAccountAudit(store, {
-      timestamp: new Date().toISOString(),
-      deviceId: trusted,
-      action: 'view',
-      serversViewed: enriched.summary.total,
-    });
+    const [audit] = await Promise.all([
+      appendHostAccountAudit(store, {
+        timestamp: nowIso,
+        deviceId: trusted,
+        action: 'view',
+        serversViewed: enriched.summary.total,
+      }),
+      appendIpViewAudit(store, {
+        timestamp: nowIso,
+        deviceId: trusted,
+        action: 'hosts',
+        count: enriched.summary.total,
+      }),
+    ]);
     return json({
       summary: enriched.summary,
       byMachine: enriched.byMachine,
@@ -443,9 +452,8 @@ self.addEventListener('notificationclick', (event) => {
       requests: requests.map(({ tokenHash: _hidden, ...r }) => r).sort((a, b) => b.at.localeCompare(a.at)),
       licences: licences.sort((a, b) => b.issued.localeCompare(a.issued)).map(({ file, ...l }) => ({ ...l, file, computers: seen.find((s) => s.licenceId === l.id)?.computers ?? [], clone: clones.find((c) => c.licenceId === l.id) ?? null })),
       clones: clones.filter((c) => c.flagged),
-      setups: setups.sort((a, b) => b.at.localeCompare(a.at)).map(({ ip: setupIp, ...s }) => ({
+      setups: setups.sort((a, b) => b.at.localeCompare(a.at)).map((s) => ({
         ...s,
-        ...(setupIp ? { ipHash: ipHash(setupIp).slice(0, 12) } : {}),
         test: isTestMachine(s.test, markOf(s.machine)),
         marked: !!markOf(s.machine),
       })),

@@ -97,12 +97,23 @@ test('the console page script parses and keeps valid regex escapes and feature U
         id: 'env-hub-salt',
         name: 'HUB_SALT',
         where: 'netlify',
-        purpose: { en: 'Anonymizes server IPs.', vi: 'Ẩn danh hoá IP server.' },
+        purpose: { en: 'Optional legacy salt override.', vi: 'Muối băm tuỳ chọn.' },
+        dateKind: 'presence-only',
+        timestamp: null,
+        status: 'ok',
+        statusDetail: { en: 'Built-in legacy default', vi: 'Mặc định có sẵn (Built-in legacy default)' },
+        leakSteps: { en: 'Set HUB_SALT override in Netlify.', vi: 'Đặt HUB_SALT ghi đè trên Netlify.' },
+      },
+      {
+        id: 'env-account-secrets',
+        name: 'ACCOUNT_SESSION_SECRET / ACCOUNT_PII_SECRET / ACCOUNT_HASH_SALT',
+        where: 'netlify',
+        purpose: { en: 'Host portal secrets.', vi: 'Khoá cổng chủ server.' },
         dateKind: 'derived',
         timestamp: null,
         status: 'ok',
-        statusDetail: { en: 'Derived (HKDF-SHA256 from LICENCE_KEY_SECRET)', vi: 'Tự suy xuất (Derived, HKDF-SHA256)' },
-        leakSteps: { en: 'Set HUB_SALT override in Netlify.', vi: 'Đặt HUB_SALT ghi đè trên Netlify.' },
+        statusDetail: { en: 'Derived (HKDF-SHA256 from LICENCE_KEY_SECRET)', vi: 'Tự suy xuất (Derived, HKDF-SHA256 từ LICENCE_KEY_SECRET)' },
+        leakSteps: { en: 'Set ACCOUNT_* overrides in Netlify.', vi: 'Đặt biến ACCOUNT_* trên Netlify.' },
       },
     ],
     migration: { hnmoOidcSeenAt: '2026-12-18T00:00:00Z', hmacRetired: false },
@@ -149,7 +160,7 @@ test('the console page script parses and keeps valid regex escapes and feature U
                   createdAt: '2026-12-01T00:00:00Z',
                   lastLoginAt: '2026-12-18T00:00:00Z',
                   disabledAt: null,
-                  signInHistory: [{ at: '2026-12-18T00:00:00Z', method: 'google', ipHash: 'a1b2c3d4e5f6' }],
+                  signInHistory: [{ at: '2026-12-18T00:00:00Z', method: 'google', ip: '198.51.100.10' }],
                   otherServers: [{ machine: '9988776655443322', serverName: 'MU Beta', version: '1.0.8', test: false }],
                   linkActive: true,
                   linkRev: 1,
@@ -169,7 +180,7 @@ test('the console page script parses and keeps valid regex escapes and feature U
                   createdAt: '2026-12-02T00:00:00Z',
                   lastLoginAt: '2026-12-17T00:00:00Z',
                   disabledAt: null,
-                  signInHistory: [{ at: '2026-12-17T00:00:00Z', method: 'email', ipHash: 'f6e5d4c3b2a1' }],
+                  signInHistory: [{ at: '2026-12-17T00:00:00Z', method: 'email', ip: '198.51.100.20' }],
                   otherServers: [],
                   linkActive: true,
                   linkRev: 1,
@@ -233,11 +244,10 @@ test('the console page script parses and keeps valid regex escapes and feature U
     };
   `, ctx);
 
-  const card = vm.runInContext(`machineCard({ machine: 'aa11bb22cc33dd44', host: null, setup: { ip: '198.51.100.99', ipHash: 'a1b2c3d4e5f6', country: 'AU', system: { os:'Windows', arch:'x64', cpu:'x', cores:4, ramGb:16, freeDiskGb:50, dotnet:'8' }, game: { seasons:['s6'], servers:['main'], name:'G', address:'g.example', language:'en' }, host: { name:'Alice', contact:'' }, firstAt:'2026-12-16T00:00:00Z', times:1, version:'1.0.8' }, test: false })`, ctx) as FakeEl;
+  const card = vm.runInContext(`machineCard({ machine: 'aa11bb22cc33dd44', host: null, setup: { ip: '198.51.100.99', country: 'AU', system: { os:'Windows', arch:'x64', cpu:'x', cores:4, ramGb:16, freeDiskGb:50, dotnet:'8' }, game: { seasons:['s6'], servers:['main'], name:'G', address:'g.example', language:'en' }, host: { name:'Alice', contact:'' }, firstAt:'2026-12-16T00:00:00Z', times:1, version:'1.0.8' }, test: false })`, ctx) as FakeEl;
   const cardText = card.textTree();
-  assert.doesNotMatch(cardText, /198\.51\.100\.99/, 'Hosts card must NEVER expose raw IP address');
+  assert.match(cardText, /198\.51\.100\.99/, 'Hosts card exposes normalized real IP to authenticated owner');
   assert.match(cardText, /AU/);
-  assert.match(cardText, /#a1b2c3d4e5f6/);
   assert.match(cardText, /Licensed features: payments-vip, studio-content/);
   assert.match(cardText, /Effective enabled: payments-vip, scale-bots/);
   assert.match(cardText, /Blocked features: studio-content/);
@@ -375,7 +385,7 @@ test('the console page script parses and keeps valid regex escapes and feature U
     assert.match(hostsText, /Trial \(10 days left\)/);
     assert.match(hostsText, /Free, 1 season/);
     assert.match(hostsText, /MU Beta/);
-    assert.match(hostsText, /IP hash: a1b2c3d4e5f6/);
+    assert.match(hostsText, /IP: 198\.51\.100\.10/);
     assert.match(hostsText, /Disable account/);
     assert.match(hostsText, /Delete account/);
     assert.equal(hostsView.findAll((n) => n.tagName === 'SCRIPT').length, 0);

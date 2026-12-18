@@ -25,7 +25,7 @@ import {
   readOidcMigrationStateSafe,
   useGithubJwksFetcherForTests,
 } from '../netlify/lib/github-oidc.mts';
-import { ipHash, useStoreForTests } from '../netlify/lib/hub.mts';
+import { useStoreForTests } from '../netlify/lib/hub.mts';
 import {
   HOST_LINK_DOMAIN,
   HOST_LINK_PREFIX,
@@ -638,7 +638,7 @@ test('GitHub OIDC enforces pinned IDs/workflow/env/aud/time/JWKS rotation/jti re
   assert.equal(hmacAfterRetirePub.status, 403);
 });
 
-test('Auth guards enforce 401/403, X-Console: 1 on sensitive GETs & Keys/secrets omits secrets + GET state redacts setup IP', async (t) => {
+test('Auth guards enforce 401/403, X-Console: 1 on sensitive GETs & Keys/secrets omits secrets + owner GET state exposes setup IP', async (t) => {
   const { store } = setupEnv(t, {
     HUB_KEY: 'super-secret-hub-key-0123456789',
     RELEASE_PUBLISH_KEY: HNMO_HMAC,
@@ -653,7 +653,7 @@ test('Auth guards enforce 401/403, X-Console: 1 on sensitive GETs & Keys/secrets
   const otherDeviceExp = Date.now() + 86400_000;
   const mismatchedDevice = `hnmo_device=${encodeURIComponent(signSession({ exp: otherDeviceExp, d: 'other-device' }))}`;
 
-  // Seed a setup record carrying a raw IP to prove GET state never echoes raw IP.
+  // Seed a setup record carrying a real IP to verify owner-only audited GET state (X-Console + hnmo_device) returns it.
   await store.setJSON('setups/0011223344556677', {
     machine: '0011223344556677',
     ip: '198.51.100.199',
@@ -723,11 +723,11 @@ test('Auth guards enforce 401/403, X-Console: 1 on sensitive GETs & Keys/secrets
   const accDerived = derivedInv.inventory.find((r) => r.id === 'env-account-secrets');
   const updateTokRow = derivedInv.inventory.find((r) => r.id === 'env-update-token-secret');
   assert.equal(hubSaltDerived?.status, 'ok');
-  assert.equal(hubSaltDerived?.dateKind, 'derived');
-  assert.match(hubSaltDerived?.statusDetail?.en ?? '', /^Derived/);
+  assert.equal(hubSaltDerived?.dateKind, 'presence-only');
+  assert.equal(hubSaltDerived?.statusDetail?.en, 'Built-in legacy default');
   assert.equal(accDerived?.status, 'ok');
   assert.equal(accDerived?.dateKind, 'derived');
-  assert.match(accDerived?.statusDetail?.en ?? '', /^Derived/);
+  assert.match(accDerived?.statusDetail?.en ?? '', /^Derived \(HKDF-SHA256 from LICENCE_KEY_SECRET\)/);
   assert.equal(updateTokRow?.status, 'ok');
 
   // When HUB_SALT env IS set, it honestly reports Env override.
@@ -741,10 +741,12 @@ test('Auth guards enforce 401/403, X-Console: 1 on sensitive GETs & Keys/secrets
   assert.equal(hubSaltOverride?.dateKind, 'presence-only');
   assert.equal(hubSaltOverride?.statusDetail?.en, 'Env override');
 
-  // GET state redacts setup IP address cleanly!
-  const stText = await (await consoleApi('state', { cookie: bothCookies })).text();
-  assert.equal(stText.includes('198.51.100.199'), false, 'GET state must never return raw setup IP');
-  assert.match(stText, new RegExp(ipHash('198.51.100.199').slice(0, 12)));
+  // GET state returns real setup IP ONLY to owner with X-Console: 1 + trusted device and records ip-audit.
+  const stRes = await consoleApi('state', { cookie: bothCookies });
+  assert.equal(stRes.status, 200);
+  const stText = await stRes.text();
+  assert.equal(stText.includes('198.51.100.199'), true, 'owner GET state exposes real setup IP');
+  assert.equal(stText.includes('"ipAudit"'), true);
 
   // Deleting device revokes access immediately (401).
   await store.delete('devices/dev-owner-auth');
@@ -980,7 +982,7 @@ test('Google relay signs hostLink with hub-link key, protects link-check with pr
   assert.equal(afterAttemptLink.accountId, hlClaims.accountId);
 
   // Account-auth PKCE exchange NEVER creates or modifies host links!
-  const attackerAcct = await upsertVerifiedAccount(store, { email: 'attacker@example.com', method: 'email', ipHash: 'hh' });
+  const attackerAcct = await upsertVerifiedAccount(store, { email: 'attacker@example.com', method: 'email', ip: '198.51.100.88' });
   const clientCode = 'client_auth_code_12345678';
   const clientVerifier = 'c'.repeat(48);
   await store.setJSON('client-auth/poll-x', {
@@ -1038,7 +1040,7 @@ test('Google relay signs hostLink with hub-link key, protects link-check with pr
     email: 'email-code-host@example.com',
     displayName: 'Email Host Bob',
     method: 'email',
-    ipHash: accountIpHash('198.51.100.77'),
+    ip: '198.51.100.77',
   });
   await recordMachineAccountLink(store, {
     machine: MACHINE_EMAIL,

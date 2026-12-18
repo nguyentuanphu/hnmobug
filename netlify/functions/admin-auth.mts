@@ -94,7 +94,7 @@ export async function handleAdminAuth(
 
   if (path === '/api/admin-auth/link-check') {
     if (req.method !== 'POST') return json({ error: 'POST only' }, 405, NO_STORE_HEADERS);
-    const ipRate = await consumeRateLimit(store, `admin-auth-linkcheck/ip-${ipH}`, 60, 60_000, now);
+    const ipRate = await consumeRateLimit(store, `admin-auth-linkcheck/ip-${ipKey}`, 60, 60_000, now);
     if (!ipRate.allowed) {
       return json({ error: 'limit' }, 429, { ...NO_STORE_HEADERS, 'Retry-After': String(ipRate.retryAfterSeconds) });
     }
@@ -437,7 +437,7 @@ export async function handleAdminAuth(
         machine: rec.machine,
         legacyMachine: rec.legacyMachine,
         folder: rec.folder,
-        ipHash: ipH,
+        ip,
       },
       now,
     );

@@ -28,7 +28,7 @@ import {
   type OAuthStateRecord,
 } from '../lib/accounts.mts';
 import { clientAuthPage, mobileReturnPage } from '../lib/account-pages.mts';
-import { clientIp, hub, json } from '../lib/hub.mts';
+import { clientIp, hub, ipHash, json } from '../lib/hub.mts';
 import { mutate } from '../lib/ledger.mts';
 import { cleanFolder } from '../lib/limits.mts';
 import { checkPollCadence, consumeRateLimit } from '../lib/rate-limit.mts';

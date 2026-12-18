@@ -302,8 +302,8 @@ export async function buildKeysAndSecretsInventory(
       name: 'LICENCE_KEY_SECRET',
       where: 'netlify',
       purpose: {
-        en: 'Master HKDF-SHA256 & AES-256-GCM key: wraps keys/hvr, keys/admin-auth, keys/hub-link, keys/licence, keys/release, PayOS, and derives HUB_SALT & ACCOUNT_* secrets when env overrides are unset.',
-        vi: 'Khoá gốc HKDF-SHA256 & AES-256-GCM: bọc keys/hvr, keys/admin-auth, keys/hub-link, keys/licence, keys/release, PayOS và tự suy xuất HUB_SALT cùng ACCOUNT_* khi chưa đặt biến ghi đè.',
+        en: 'Master HKDF-SHA256 & AES-256-GCM key: wraps keys/hvr, keys/admin-auth, keys/hub-link, keys/licence, keys/release, PayOS, and derives ACCOUNT_* secrets when env overrides are unset.',
+        vi: 'Khoá gốc HKDF-SHA256 & AES-256-GCM: bọc keys/hvr, keys/admin-auth, keys/hub-link, keys/licence, keys/release, PayOS và tự suy xuất ACCOUNT_* khi chưa đặt biến ghi đè.',
       },
       dateKind: 'presence-only',
       timestamp: null,
@@ -366,20 +366,18 @@ export async function buildKeysAndSecretsInventory(
       name: 'HUB_SALT',
       where: 'netlify',
       purpose: {
-        en: 'Anonymizes server & rate-limit IPs in reports. Derived from LICENCE_KEY_SECRET via HKDF-SHA256 unless overridden by HUB_SALT env.',
-        vi: 'Ẩn danh hoá IP server & giới hạn tần suất bằng mã băm có muối. Tự suy xuất từ LICENCE_KEY_SECRET (HKDF-SHA256) trừ khi đặt biến HUB_SALT ghi đè.',
+        en: 'Optional salt override for ephemeral daily/rate-limit keys and pre-migration legacy IP/network comparisons (uses built-in default when unset; persisted records store normalized real IPs).',
+        vi: 'Muối băm tuỳ chọn cho khoá đếm/giới hạn tạm theo ngày và đối chiếu bản ghi IP cũ trước nâng cấp (dùng giá trị mặc định nếu không đặt; bản ghi lưu giữ IP thật chuẩn hoá).',
       },
-      dateKind: hasHubSaltOverride ? 'presence-only' : hasLicenceMaster ? 'derived' : 'presence-only',
+      dateKind: 'presence-only',
       timestamp: null,
-      status: hasHubSaltOverride || hasLicenceMaster ? 'ok' : 'missing',
+      status: 'ok',
       statusDetail: hasHubSaltOverride
         ? { en: 'Env override', vi: 'Ghi đè bằng biến môi trường (Env override)' }
-        : hasLicenceMaster
-          ? { en: 'Derived (HKDF-SHA256 from LICENCE_KEY_SECRET)', vi: 'Tự suy xuất (Derived, HKDF-SHA256 từ LICENCE_KEY_SECRET)' }
-          : undefined,
+        : { en: 'Built-in legacy default', vi: 'Mặc định có sẵn (Built-in legacy default)' },
       leakSteps: {
-        en: 'Set or rotate HUB_SALT env override in Netlify (or rotate LICENCE_KEY_SECRET if derived); rate-limit & display IP hashes reset cleanly.',
-        vi: 'Đặt hoặc đổi biến ghi đè HUB_SALT trên Netlify (hoặc đổi LICENCE_KEY_SECRET nếu đang tự suy xuất); hash IP hiển thị và giới hạn tốc độ sẽ tự làm mới.',
+        en: 'Set or rotate HUB_SALT env override in Netlify; ephemeral daily & rate-limit bucket keys reset cleanly without affecting stored real IPs.',
+        vi: 'Đặt hoặc đổi biến ghi đè HUB_SALT trên Netlify; khoá đếm tạm theo ngày và giới hạn tốc độ sẽ làm mới mà không ảnh hưởng IP thật đã lưu.',
       },
     },
     {
@@ -404,8 +402,8 @@ export async function buildKeysAndSecretsInventory(
       name: 'ACCOUNT_SESSION_SECRET / ACCOUNT_PII_SECRET / ACCOUNT_HASH_SALT',
       where: 'netlify',
       purpose: {
-        en: 'Host portal (/account) cookie HMAC, AES-256-GCM encryption of account emails/names, and salted lookup/IP hashes (HKDF-derived from LICENCE_KEY_SECRET when env vars are unset).',
-        vi: 'Ký cookie cổng chủ server (/account), mã hoá AES-256-GCM email/tên tài khoản và băm tra cứu / IP có muối (tự suy xuất từ LICENCE_KEY_SECRET khi chưa đặt biến env).',
+        en: 'Host portal (/account) cookie HMAC, AES-256-GCM encryption of account emails/names, and salted account, email, folder, and Google lookup hashes (HKDF-derived from LICENCE_KEY_SECRET when env vars are unset).',
+        vi: 'Ký cookie cổng chủ server (/account), mã hoá AES-256-GCM email/tên tài khoản và băm tra cứu tài khoản/email/thư mục/Google có muối (tự suy xuất từ LICENCE_KEY_SECRET khi chưa đặt biến env).',
       },
       dateKind: hasAllAccountEnvs ? 'presence-only' : hasLicenceMaster ? 'derived' : 'presence-only',
       timestamp: null,
