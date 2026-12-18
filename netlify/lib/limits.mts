@@ -514,15 +514,20 @@ export async function deleteLicence(store: Store, licenceId: string): Promise<bo
  * `machine-licences/`, `account-licences/`, and non-IP trial tombstones.
  */
 export async function wipeAccountHostIps(store: Store, accountId: string): Promise<void> {
-  const [linked, allLicences, allRequests, allOrders] = await Promise.all([
+  const [linked, hostLinked, allLicences, allRequests, allOrders, allHostLinks, allSetups] = await Promise.all([
     store.get(`account-licences/${accountId}`, { type: 'json' }) as Promise<{ licenceIds?: string[] } | null>,
+    store.get(`account-host-links/${accountId}`, { type: 'json' }) as Promise<{ machines?: string[] } | null>,
     listJson<LicenceRecord>(store, 'licences/'),
     listJson<RequestRecord>(store, 'requests/'),
     listJson<ShopOrderLite>(store, 'shop-orders/'),
+    listJson<{ machine?: string; legacyMachine?: string | null; accountId?: string | null }>(store, 'host-links/'),
+    listJson<SetupRecord>(store, 'setups/'),
   ]);
 
   const licenceIds = new Set<string>(linked?.licenceIds ?? []);
-  const machines = new Set<string>();
+  const machines = new Set<string>(
+    Array.isArray(hostLinked?.machines) ? hostLinked.machines.map((m) => String(m).toLowerCase()) : [],
+  );
   for (const lic of allLicences) {
     if (lic.accountId === accountId || licenceIds.has(lic.id)) {
       licenceIds.add(lic.id);
@@ -541,10 +546,26 @@ export async function wipeAccountHostIps(store: Store, accountId: string): Promi
       if (order.toMachine) machines.add(order.toMachine.toLowerCase());
     }
   }
+  for (const link of allHostLinks) {
+    if (link.accountId === accountId) {
+      if (link.machine) machines.add(link.machine.toLowerCase());
+      if (link.legacyMachine) machines.add(link.legacyMachine.toLowerCase());
+    }
+  }
+  for (const setup of allSetups) {
+    if (setup.accountId === accountId && setup.machine) {
+      machines.add(setup.machine.toLowerCase());
+    }
+  }
 
   const hosts = await listJson<HostRecord>(store, 'hosts/');
   for (const host of hosts) {
-    if (host.licenceId && licenceIds.has(host.licenceId)) machines.add(host.machine.toLowerCase());
+    if (
+      host.accountId === accountId ||
+      (host.licenceId && licenceIds.has(host.licenceId))
+    ) {
+      machines.add(host.machine.toLowerCase());
+    }
   }
 
   for (const licId of licenceIds) {

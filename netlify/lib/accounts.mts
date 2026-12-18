@@ -98,6 +98,7 @@ export interface ClientAuthRecord {
   pollSecretHash: string;
   codeChallenge: string;
   clientState: string;
+  nonce?: string;
   redirectKind: 'loopback' | 'custom-scheme' | 'universal-link';
   loopbackPort?: number;
   status: 'pending' | 'ready' | 'consumed';

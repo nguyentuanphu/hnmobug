@@ -10,6 +10,7 @@ import {
   ADMIN_ASSERTION_TTL_SEC,
   ADMIN_AUTH_ASSERTION_TYP,
   ADMIN_AUTH_PURPOSE,
+  ADMIN_AUTH_SIGN_DOMAIN,
   ADMIN_CODE_TTL_MS,
   ADMIN_RELAY_COOKIE,
   ADMIN_TX_TTL_MS,
@@ -467,8 +468,9 @@ export async function handleAdminAuth(
     };
 
     const payloadBytes = Buffer.from(JSON.stringify(payloadObj), 'utf8');
-    // Raw Ed25519 signature over UTF-8 payloadBytes with the dedicated admin-auth key only (no domain prefix).
-    const signature = edSign(null, payloadBytes, signingKey.privateKey);
+    // Domain-separated Ed25519 signature over `HNMO-ADMIN-AUTH-V1\n` + UTF-8 payloadBytes with dedicated admin-auth key only.
+    const message = Buffer.concat([Buffer.from(ADMIN_AUTH_SIGN_DOMAIN, 'utf8'), payloadBytes]);
+    const signature = edSign(null, message, signingKey.privateKey);
 
     return json({
       payload: payloadBytes.toString('base64'),

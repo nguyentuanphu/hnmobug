@@ -29,6 +29,8 @@ import {
 } from '../lib/accounts.mts';
 import { clientAuthPage, mobileReturnPage } from '../lib/account-pages.mts';
 import { clientIp, hub, ipHash, json } from '../lib/hub.mts';
+import { issueAccountHostLinkReceipt, type HostLinkReceiptEnvelope } from '../lib/host-links.mts';
+import { resolveHubLinkKey } from '../lib/hub-keys.mts';
 import { mutate } from '../lib/ledger.mts';
 import { cleanFolder } from '../lib/limits.mts';
 import { checkPollCadence, consumeRateLimit } from '../lib/rate-limit.mts';
@@ -178,8 +180,10 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       ? (body.loopbackPort as number)
       : undefined;
     const clientType = body.platform === 'mobile' ? 'mobile' : 'desktop';
+    const hasNonceParam = body.nonce !== undefined && body.nonce !== null && body.nonce !== '';
+    const nonce = typeof body.nonce === 'string' && /^[A-Za-z0-9._~-]{8,128}$/.test(body.nonce) ? body.nonce : '';
 
-    if (!isValidPkceString(codeChallenge) || method !== 'S256' || !clientState || !redirectKind || (redirectKind === 'loopback' && !loopbackPort)) {
+    if (!isValidPkceString(codeChallenge) || method !== 'S256' || !clientState || !redirectKind || (redirectKind === 'loopback' && !loopbackPort) || (hasNonceParam && !nonce)) {
       return json({ error: 'invalid-client-params' }, 400);
     }
 
@@ -190,6 +194,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       pollSecretHash: accountHash('poll-secret', pollSecret),
       codeChallenge,
       clientState,
+      ...(nonce ? { nonce } : {}),
       redirectKind,
       ...(loopbackPort ? { loopbackPort } : {}),
       status: 'pending',
@@ -494,7 +499,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     if (!cadence.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(cadence.retryAfterSeconds) });
 
     const givenHash = accountHash('poll-secret', pollSecret);
-    const client = await mutate<ClientAuthRecord, { status: string; authCode?: string } | null>(store, `client-auth/${pollId}`, async cur => {
+    const client = await mutate<ClientAuthRecord, { status: string; authCode?: string; state?: string } | null>(store, `client-auth/${pollId}`, async cur => {
       if (!cur) return { keep: null };
       if (givenHash.length !== cur.pollSecretHash.length || !timingSafeEqual(Buffer.from(givenHash), Buffer.from(cur.pollSecretHash))) {
         return { keep: null };
@@ -503,9 +508,9 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       if (cur.status === 'ready' && cur.authCodePending) {
         const authCode = cur.authCodePending;
         const { authCodePending: _cleared, ...rest } = cur;
-        return { next: rest, result: { status: 'ready', authCode } };
+        return { next: rest, result: { status: 'ready', authCode, state: cur.clientState } };
       }
-      return { keep: { status: cur.status } };
+      return { keep: { status: cur.status, state: cur.clientState } };
     });
     if (!client) return json({ error: 'not-found' }, 404);
     return json(client);
@@ -524,6 +529,18 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const pollId = typeof body.pollId === 'string' ? body.pollId.trim() : '';
     if (!authCode || !isValidPkceString(codeVerifier)) return json({ error: 'invalid-exchange' }, 403);
 
+    const hasMachineParam = body.machine !== undefined && body.machine !== null && body.machine !== '';
+    const machine = hasMachineParam ? cleanMachine(body.machine) : null;
+    if (hasMachineParam && !machine) return json({ error: 'invalid-machine' }, 400);
+    const hasNonceParam = body.nonce !== undefined && body.nonce !== null && body.nonce !== '';
+    const exchangeNonce = typeof body.nonce === 'string' && /^[A-Za-z0-9._~-]{8,128}$/.test(body.nonce) ? body.nonce : '';
+    if (hasNonceParam && !exchangeNonce) return json({ error: 'invalid-nonce' }, 400);
+
+    const legacyMachine = hasMachineParam ? cleanMachine(body.legacyMachine) : null;
+    const folder = hasMachineParam ? (cleanFolder(body.folder) || null) : null;
+    const signingKey = machine ? await resolveHubLinkKey(store) : null;
+    if (machine && !signingKey) return json({ error: 'host-link-unavailable' }, 503);
+
     const codeDigest = accountHash('auth-code', authCode);
     const challengeExpected = pkceS256(codeVerifier);
 
@@ -540,25 +557,48 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     }
     if (!targetKey) return json({ error: 'invalid-auth-code' }, 403);
 
-    const exchanged = await mutate<ClientAuthRecord, ClientAuthRecord | null>(store, targetKey, async cur => {
+    const exchanged = await mutate<ClientAuthRecord, { ok: true; record: ClientAuthRecord } | { ok: false; error: 'invalid-auth-code' | 'invalid-nonce' }>(store, targetKey, async cur => {
       if (!cur || cur.status !== 'ready' || Date.parse(cur.expiresAt) <= now.getTime() || !cur.authCodeHash || !cur.accountId) {
-        return { keep: null };
+        return { keep: { ok: false, error: 'invalid-auth-code' } };
       }
       const sameCode = codeDigest.length === cur.authCodeHash.length
         && timingSafeEqual(Buffer.from(codeDigest, 'hex'), Buffer.from(cur.authCodeHash, 'hex'));
-      if (!sameCode || cur.codeChallenge !== challengeExpected) return { keep: null };
+      if (!sameCode || cur.codeChallenge !== challengeExpected) return { keep: { ok: false, error: 'invalid-auth-code' } };
+      if (exchangeNonce && cur.nonce && exchangeNonce !== cur.nonce) {
+        return { keep: { ok: false, error: 'invalid-nonce' } };
+      }
       return {
         next: { ...cur, status: 'consumed', authCodeHash: undefined, authCodePending: undefined },
-        result: cur,
+        result: { ok: true, record: cur },
       };
     });
-    if (!exchanged?.accountId) return json({ error: 'invalid-auth-code' }, 403);
+    if (!exchanged.ok) return json({ error: exchanged.error }, 403);
+    const exchangedRecord = exchanged.record;
+    if (!exchangedRecord.accountId) return json({ error: 'invalid-auth-code' }, 403);
 
-    const account = (await store.get(`accounts/${exchanged.accountId}`, { type: 'json' })) as Awaited<ReturnType<typeof upsertVerifiedAccount>> | null;
+    const account = (await store.get(`accounts/${exchangedRecord.accountId}`, { type: 'json' })) as Awaited<ReturnType<typeof upsertVerifiedAccount>> | null;
     if (!account || account.deletedAt) return json({ error: 'account-gone' }, 403);
     if (account.disabledAt) return json({ error: 'account-disabled' }, 403);
 
-    const { bearerToken } = await createSession(store, account.id, exchanged.clientType, ip, now);
+    let hostLink: HostLinkReceiptEnvelope | undefined;
+    if (machine) {
+      const boundNonce = exchangeNonce || exchangedRecord.nonce || null;
+      const issued = await issueAccountHostLinkReceipt(store, {
+        account,
+        machine,
+        legacyMachine,
+        folder,
+        nonce: boundNonce,
+        now,
+        signingKey,
+      });
+      if (!issued.ok) {
+        return json({ error: issued.reason === 'key-unavailable' ? 'host-link-unavailable' : issued.reason }, issued.reason === 'key-unavailable' ? 503 : 403);
+      }
+      hostLink = issued.hostLink;
+    }
+
+    const { bearerToken } = await createSession(store, account.id, exchangedRecord.clientType, ip, now);
     const trialUsed = Boolean(await store.get(`trials-accounts/${account.id}`));
     const emailText = account.emailSealed ? openAccountText(account.emailSealed) : '';
     return json({
@@ -570,6 +610,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         authMethods: account.verifiedMethods,
         trialEligible: !trialUsed,
       },
+      ...(hostLink ? { hostLink } : {}),
     });
   }
 
