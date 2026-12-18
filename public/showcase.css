@@ -214,3 +214,8 @@ h3 { margin-bottom: .4rem; line-height: 1.3; }
   .actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; width: 100%; }
   .actions .button { width: 100%; }
 }
+
+a[aria-disabled="true"].button,
+.button.is-disabled { opacity: .52; pointer-events: none; cursor: not-allowed; filter: grayscale(.6); }
+a[aria-disabled="true"]:not(.button) { opacity: .62; pointer-events: none; text-decoration: none; cursor: not-allowed; }
+.download-status-note { color: var(--gold); font-weight: 600; }

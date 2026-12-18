@@ -62,10 +62,15 @@ export function consolePage(base: string): string {
 const BASE = ${JSON.stringify(base)};
 const T = {
   en: { console:'HNMO console', pendingRequests:'Pending licence requests', pendingReports:'Pending bug reports', menu:'Sections', trustHint:'Browser trust renews for 365 days each time you sign in. Remove a browser to end its trust and sign it out.', active:'Active', expired:'Expired', unbound:'Any computer', noExpiry:'No expiry', setupTitle:'First use: set your sign-in', setupHint:'Paste the hub key (HUB_KEY from the site settings) to prove it is you, and choose the console password. This is asked only once.', hubKey:'Hub key (HUB_KEY)', newPassword:'New password (12 characters or more)', again:'The password again', setupSave:'Save', differ:'The two passwords differ or are shorter than 12 characters.', appTitle:'Add the console to your authenticator app', appHint:'In Google Authenticator or Microsoft Authenticator: add an account, choose "Enter a setup key", name it HNMO console, and type the key below (time based). Then type the 6-digit code it shows.', appKey:'Key:', appLink:'or open this link on the phone', password:'Password', code:'6-digit code from your authenticator app (new browser)', signIn:'Sign in', wrong:'Wrong password or code.', wait:'Too many tries; wait an hour.', signOut:'Sign out',
-    kindPlan:'Plan', kindAddon:'Add-on', kindTrial:'Free trial', bMonth:'Monthly', bYear:'Yearly', bLifetime:'One-off, lifetime', bOnce:'One-off', aPlayers:'More players', aUpgrade:'Upgrade to a plan', aMove:'Move to another computer', aSecond:'Second computer', pkgId:'ID (letters, digits, dashes)', pkgKind:'Kind', pkgName:'Name', pkgDesc:'Description', pkgPlayers:'Players at once', pkgBilling:'Payment', pkgOrder:'Order (small first)', seasonsLabel:'Seasons:', 'season-s6':'Season 6.3', 'season-s9':'Season 9', 'season-arena':'Arena', pkgActive:'On sale', pkgHighlight:'Highlighted', addonKind:'Add-on does', addPlayers:'Extra players', upgradeTo:'Upgrades to', priceVnd:'VND (whole đồng)', priceAud:'AUD (dollars, e.g. 19.90)', priceUsd:'USD (dollars, e.g. 12.50)', addPackage:'Add a package', removePackage:'Remove this package', removePackageAsk:'Remove this package? It is gone when you press Save.', stripeLive:'Card payments: ready (live keys found).', stripeTest:'Card payments: test keys found (no real money).', stripeOff:'Card payments: no Stripe keys yet (set STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET in the site settings, then deploy).', webhookIs:'Webhook address:', stripeMin:'Stripe does not take a card payment below about 0.50 AUD or USD, so a test with real money cannot be 1 or 2 cents.', payosOn:'PayOS keys saved', payosOff:'PayOS: no keys yet, the PayOS button stays hidden', payosSite:'PayOS keys are set in the site settings', payosHint:'Paste the three keys from your PayOS channel (Client ID, API Key, Checksum Key) and save. They are stored encrypted and never shown again. Set the webhook address below in PayOS.', invalidPayos:'Could not save the PayOS keys. Check the three values.', pickBank:'Pick the bank',
-    pkgIdAuto:'(made from the name if empty)', aFolders:'More server folders', addFolders:'Extra folders', playersShort:'players', daysShort:'days', stFree:'Free', stOff:'Off', stOn:'On sale', stNoPrice:'No price yet', newPackage:'New package', pricesTitle:'Prices', pricesHint:'Fill in any currency; empty means not sold in it. Stripe takes cards from about 0.50 AUD or USD. VND is for bank transfers (PayOS, VietQR).', advanced:'Advanced (ID, order)', copyPackage:'Duplicate', statsLine:'{on} on sale · {none} without a price · {off} off', previewTitle:'What buyers see', previewHint:'The License page of every server lists exactly this, after you press Save.', previewPlans:'Plans', previewExtras:'Add-ons', previewNone:'Nothing is on sale yet: give a package a price.', unsaved:'Unsaved changes', 'tpl-month':'Monthly plan', 'tpl-year':'Yearly plan', 'tpl-lifetime':'Lifetime plan', 'tpl-players':'More players', 'tpl-folders':'More server folders', 'tpl-second':'Second computer', 'tpl-upgrade':'Plan upgrade', 'tpl-move':'Move to another computer', createFromTemplate:'Create', newPackageTitle:'New package from a template:', ready:'ready', notReady:'not set up', paymentTitle:'Ways to pay', limitsTitle:'One folder per computer', limitsHint:'A licence runs one server folder on one computer; the Extra folders add-on allows more. Free computers sharing one public address are flagged too.', limitsTurnOn:'Turn on', limitsTurnOff:'Turn off', limitsOn:'on', limitsOff:'off', limitsOnNote:'On: a server holds a place per folder on its computer; a second folder gets no players until a place is free.', limitsOffNote:'Off while you test: everyone may run as many folders as they like. The hub still notes and flags them.', flagsTitle:'Flags (for you to judge, nothing is blocked by itself)', flagFolders:'Computer {machine} runs {count} folders, allowed {allowed}', flagAddress:'{count} free computers share the public address {code}', flagAside:'Set aside', noFlags:'No flags.', reportsTitle:'What servers send and when', reportsHint:'Servers send the bug reports their host forwarded on their own, and a weekly report. Every answer tells them these numbers.', bugHours:'Hours between two bug sends (per server folder)', bugsPerDay:'Bug reports a day (per computer)', weeklyMinDays:'Days between two weekly reports (per server folder)', reportsBad:'Use whole numbers: hours 1–168, bugs 1–200, days 1–30.',
+    kindPlan:'Plan', kindAddon:'Add-on', kindTrial:'Free trial', bMonth:'Monthly', bYear:'Yearly', bLifetime:'One-off, lifetime', bOnce:'One-off', aPlayers:'More players', aUpgrade:'Upgrade to a plan', aMove:'Move to another computer', aSecond:'Second computer', aFeature:'Feature pack', pkgFeatures:'Feature IDs (comma-separated)', pkgId:'ID (letters, digits, dashes)', pkgKind:'Kind', pkgName:'Name', pkgDesc:'Description', pkgPlayers:'Players at once', pkgBilling:'Payment', pkgOrder:'Order (small first)', seasonsLabel:'Seasons:', 'season-s6':'Season 6.3', 'season-s9':'Season 9', 'season-classic':'Classic 0.97d', 'season-arena':'Arena', pkgActive:'On sale', pkgHighlight:'Highlighted', addonKind:'Add-on does', addPlayers:'Extra players', upgradeTo:'Upgrades to', priceVnd:'VND (whole đồng)', priceAud:'AUD (dollars, e.g. 19.90)', priceUsd:'USD (dollars, e.g. 12.50)', addPackage:'Add a package', removePackage:'Remove this package', removePackageAsk:'Remove this package? It is gone when you press Save.', stripeLive:'Card payments: ready (live keys found).', stripeTest:'Card payments: test keys found (no real money).', stripeOff:'Card payments: no Stripe keys yet (set STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET in the site settings, then deploy).', webhookIs:'Webhook address:', stripeMin:'Stripe does not take a card payment below about 0.50 AUD or USD, so a test with real money cannot be 1 or 2 cents.', payosOn:'PayOS keys saved', payosOff:'PayOS: no keys yet, the PayOS button stays hidden', payosSite:'PayOS keys are set in the site settings', payosHint:'Paste the three keys from your PayOS channel (Client ID, API Key, Checksum Key) and save. They are stored encrypted and never shown again. Set the webhook address below in PayOS.', invalidPayos:'Could not save the PayOS keys. Check the three values.', pickBank:'Pick the bank',
+    pkgIdAuto:'(made from the name if empty)', aFolders:'More server folders', addFolders:'Extra folders', playersShort:'players', daysShort:'days', stFree:'Free', stOff:'Off', stOn:'On sale', stNoPrice:'No price yet', stHidden:'Hidden (feature gate/kill)', newPackage:'New package', pricesTitle:'Prices', pricesHint:'Fill in any currency; empty means not sold in it. Stripe takes cards from about 0.50 AUD or USD. VND is for bank transfers (PayOS, VietQR).', advanced:'Advanced (ID, order)', copyPackage:'Duplicate', statsLine:'{on} on sale · {none} without a price · {off} off', previewTitle:'What buyers see', previewHint:'The Server plan page (/server-plan) of every server lists exactly this, after you press Save.', previewPlans:'Plans', previewExtras:'Add-ons', previewNone:'Nothing is on sale yet: give a package a price.', unsaved:'Unsaved changes', 'tpl-month':'Monthly plan', 'tpl-year':'Yearly plan', 'tpl-lifetime':'Lifetime plan', 'tpl-players':'More players', 'tpl-folders':'More server folders', 'tpl-second':'Second computer', 'tpl-upgrade':'Plan upgrade', 'tpl-move':'Move to another computer', 'tpl-feature':'Feature pack add-on', createFromTemplate:'Create', newPackageTitle:'New package from a template:', ready:'ready', notReady:'not set up', paymentTitle:'Ways to pay',
+    featuresTitle:'Commercial feature gates', featuresHint:'When OFF (default), all features run freely AND feature pack add-ons stay hidden in the shop. Emergency kill-switches below ALWAYS apply.', featuresTurnOn:'Turn feature gates on', featuresTurnOff:'Turn feature gates off', featuresOn:'gates ON', featuresOff:'gates OFF', featuresOnNote:'ON: commercial packs require a signed add-on claim or per-host enable override.', featuresOffNote:'OFF (default): every feature runs freely and linked feature add-ons are hidden from buyers.', killSwitchTitle:'Emergency global kill-switch (always active)', killSwitchHint:'Tick packs or enter sub-feature IDs to disable across ALL servers immediately and hide any linked shop add-on.', killCustomLabel:'Extra sub-feature IDs to kill (comma-separated, e.g. ultimate-autoplay:boss-alerts)', killSave:'Save kill-switch',
+    hostOverridesTitle:'Per-host feature overrides', hostEnable:'Force ON (comma-separated IDs)', hostDisable:'Force OFF (comma-separated IDs)', hostNote:'Note', hostSave:'Save overrides', hostReset:'Clear overrides',
+    hostLicensedFeatures:'Licensed features', hostEffectiveFeatures:'Effective enabled', hostDisabledFeatures:'Blocked features', issueFeatures:'Commercial features (comma-separated IDs)',
+    directoryTitle:'Public server directory (/j links)', directoryEmpty:'No servers listed yet.', directoryBlock:'Block', directoryUnblock:'Unblock', directoryRemove:'Remove', directoryBlocked:'Blocked',
+    limitsTitle:'One folder per computer', limitsHint:'A licence runs one server folder on one computer; the Extra folders add-on allows more. Free computers sharing one public address are flagged too.', limitsTurnOn:'Turn on', limitsTurnOff:'Turn off', limitsOn:'on', limitsOff:'off', limitsOnNote:'On: a server holds a place per folder on its computer; a second folder gets no players until a place is free.', limitsOffNote:'Off while you test: everyone may run as many folders as they like. The hub still notes and flags them.', flagsTitle:'Flags (for you to judge, nothing is blocked by itself)', flagFolders:'Computer {machine} runs {count} folders, allowed {allowed}', flagAddress:'{count} free computers share the public address {code}', flagAside:'Set aside', noFlags:'No flags.', reportsTitle:'What servers send and when', reportsHint:'Servers send the bug reports their host forwarded on their own, and a weekly report. Every answer tells them these numbers.', bugHours:'Hours between two bug sends (per server folder)', bugsPerDay:'Bug reports a day (per computer)', weeklyMinDays:'Days between two weekly reports (per server folder)', reportsBad:'Use whole numbers: hours 1–168, bugs 1–200, days 1–30.',
     'grp-trial':'Free trial', 'grp-month':'Monthly plans', 'grp-year':'Yearly plans', 'grp-lifetime':'Lifetime plans', 'grp-addon':'Add-ons', pkgCount:'packages', delete:'Delete', swipeHint:'Swipe left (or drag with the mouse) to delete an entry.', askMachine:'Remove this computer from the hub? It shows up again if it reports again.', askRequest:'Delete this licence request? A licence already issued stays.', askOrder:'Delete this unpaid order?', reload:'Refresh',
-    commerce:'Licence packages', orderReview:'Older test orders', commerceHint:'Open a package to edit it. Fill in a price in any currency; a package with no price is not sold, and the trial is free. Saving updates the License page of every server. Licences are signed by themselves once a payment is confirmed.', shopOrders:'Orders', bankTitle:'Bank transfer (VietQR)', bankHint:'Your account for ordinary transfers: the server shows its VietQR code with the amount and the order note. Mark an order paid when the money is on your statement; unpaid ones end after 7 days.', bankBin:'Bank', bankAccount:'Account number', bankName:'Account name', bankPrefix:'Note starts with', bankClear:'Remove', markPaid:'Mark as paid', cancelOrder:'Cancel', confirmPaid:'Did you see this amount with this note on your bank statement?', noShopOrders:'No orders yet.', 'st-pending':'Waiting for payment', 'st-awaiting-transfer':'Waiting for the transfer', 'st-paid':'Paid', 'st-issued':'Licence issued', 'st-refunded':'Refunded · withdrawn', 'st-failed':'Paid · nothing to change', 'st-paid-needs-review':'Money received · needs your decision (refund by hand)', 'st-cancelled':'Cancelled', 'st-expired':'Ended unpaid', invalidBank:'Check the bank: 6-digit BIN, account number, the account name in capitals.', invalidPackages:'Could not save. Review the package fields and make sure each ID is unique.', commerceUnavailable:'Could not load licence packages.', paid:'Test payment verified', review:'Refund or dispute — review required',
+    commerce:'Server plans & shop', orderReview:'Older test orders', commerceHint:'Open a package to edit it. Fill in a price in any currency; a package with no price is not sold, and the trial is free. Saving updates the Server plan page (/server-plan) of every server. Licences are signed by themselves once a payment is confirmed.', shopOrders:'Orders', bankTitle:'Bank transfer (VietQR)', bankHint:'Your account for ordinary transfers: the server shows its VietQR code with the amount and the order note. Mark an order paid when the money is on your statement; unpaid ones end after 7 days.', bankBin:'Bank', bankAccount:'Account number', bankName:'Account name', bankPrefix:'Note starts with', bankClear:'Remove', markPaid:'Mark as paid', cancelOrder:'Cancel', confirmPaid:'Did you see this amount with this note on your bank statement?', noShopOrders:'No orders yet.', 'st-pending':'Waiting for payment', 'st-awaiting-transfer':'Waiting for the transfer', 'st-paid':'Paid', 'st-issued':'Licence issued', 'st-refunded':'Refunded · withdrawn', 'st-failed':'Paid · nothing to change', 'st-paid-needs-review':'Money received · needs your decision (refund by hand)', 'st-cancelled':'Cancelled', 'st-expired':'Ended unpaid', invalidBank:'Check the bank: 6-digit BIN, account number, the account name in capitals.', invalidPackages:'Could not save. Review the package fields and make sure each ID is unique.', commerceUnavailable:'Could not load Server plan shop.', paid:'Test payment verified', review:'Refund or dispute — review required',
     orderStatus:'Status', allOrders:'All statuses', orderFrom:'From date (Sydney)', orderTo:'To date (Sydney)',
     pendingOrder:'Awaiting test payment', filterOrders:'Apply filters', resetOrders:'Clear filters', exportOrders:'Download filtered CSV',
     ordersLoading:'Loading test orders…', ordersUnavailable:'Could not load test orders.', ordersInvalid:'Enter a valid Sydney date range.',
@@ -79,12 +84,18 @@ const T = {
     host:'Host', system:'System', game:'Game', place:'IP and country', autoWithdrawn:'withdrawn by itself', computers:'Computers seen', cloneFlagged:'clone flagged (passive)', manyOk:'more computers allowed', sentTimes:'times sent', oldId:'old id',
     noMuName:'(unnamed server)', noHost:'host not filled in', markTest:'It is a test machine', markReal:'It is a real host', allTest:'Mark every real host here as a test machine', allTestAsk:'Mark all these as your test machines?', details:'Details', firstSetup:'First setup', noReport:'no weekly report yet', latestTitle:'Newest HNMO release', latestHint:'The version HNMO servers are offered (their admin panel shows it with an Update button). Build it first: the package workflow uploads each version to the update storage. Empty version: none offered. The download link may stay empty (the version’s HNMO.zip on the update storage).', latestTag:'Version (1.0.0)', latestHeld:'Held by you: the package workflow cannot publish a release until you resume it. The highest version offered so far is ', latestResume:'Resume automatic publishing', latestResumed:'Resumed.', latestHeldSaved:'Saved. Automatic publishing is held until you resume it.', latestUrl:'Download link of the whole folder (optional)', latestNotes:'Notes', save:'Save', machineId:'Machine id', plugins:'plug-ins', reportsSent:'bug reports', none2:'No test machines.',
     stats:'Statistics', notifications:'Notifications', turnOnPush:'Turn on notifications', sendTestPush:'Send test notification', pushOff:'Push keys (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) are not set on the site.', pushReady:'Push notifications ready.', pushNeedHttps:'Push requires HTTPS and a supported browser.', pushIosHint:'iPhone / iPad: requires iOS 16.4+ and adding this console to your Home Screen from Safari.', pushDevices:'Notification devices', pushNone:'No notification devices yet.', crashThreshold:'Crash spike alert threshold (weekly crashes)', statsActive:'Active hosts', statsSilent:'Silent (14+ days)', statsPeak:'Highest player peak', statsUptime:'Total uptime (hours)', statsCountries:'By country', statsOs:'By OS', statsVersions:'By version', statsSources:'Host sources', statsNewWeek:'New hosts per week', statsDownloads:'Downloads by source', statsHosts:'Host runtimes', statsRunDays:'days',
-    hvr:'HVR', hvrTitle:'HNMO VPS Remote (HVR) — Package Downloads & Auto-Update', hvrHint:'Download HVR builds directly from your Cloudflare R2 storage and manage automatic updates pushed to connected HVR installations.', hvrCurrent:'Current HVR release', hvrNone:'No HVR release has been published yet. Configure R2 and RELEASE_PUBLISH_KEY in your HVR repository Actions secrets, or enter an uploaded tag below.', hvrDownloadExe:'Download HVR.exe (Windows single-file app)', hvrDownloadZip:'Download HVR-Windows-x64.zip (Full bundle: HVR.exe + Control Plane)', hvrDownloadLinux:'Download HVR-linux-control-plane.tar.gz (Linux VPS bundle)', hvrDownloadsTitle:'Packages on Cloudflare R2', hvrEndpointLabel:'Auto-update feed', hvrKeyLabel:'Ed25519 signing key', hvrStorageLabel:'Cloudflare R2 storage (UPDATES_URL /hvr/)', hvrNotConfigured:'UPDATES_URL is not configured on this site yet.', hvrNoRelKey:'Make the Release signing key in Security first so CI can sign HVR auto-updates.', hvrManageTitle:'Manage HVR release', hvrManageHint:'CI updates this automatically on push to main. Leave Version empty and Save to unpublish & hold automatic updates.', hvrTagLabel:'HVR Version (e.g. 0.2.0)', hvrNotesEn:'Release notes (English)', hvrNotesVi:'Release notes (Vietnamese)', hvrHeld:'Held by you: HVR auto-publish cannot move forward until you resume. Highest offered: ', hvrResume:'Resume HVR automatic publishing', hvrChecklist:'Secrets required in the HVR repository (GitHub Settings -> Actions secrets) to push directly to Cloudflare R2:' },
+    downloads:'Downloads', downloadsTitle:'Public Downloads & Auto-Updates', downloadsHint:'Control what visitors and HNMO servers can download or update from hnmo.au.', downloadsCacheNote:'Links copied before turning a switch OFF may still work until cached/expired.', downloadsEdgeNote:'Every change purges Netlify CDN tags (latest, download-policy); public metadata caches expire within 60s. Client manifests and signatures stay enabled.', downloadsOn:'ON', downloadsOff:'OFF', downloadsMasterOff:'OFF (master OFF)', downloadsMacosComingSoon:'OFF · macOS version coming soon', downloadsMacosComingSoonHint:'macOS version coming soon — macOS assets are not yet published for this release; /download?os=macos returns 503 and macOS auto-updates stay on the previous macOS version until macOS files exist.', downloadsTurnOn:'Turn ON', downloadsTurnOff:'Turn OFF', downloadsUpdatedAt:'Last changed', downloadsAuditTitle:'Recent switch changes', downloadsAuditEmpty:'No switch changes recorded yet.', downloadsAuditDevice:'Device', downloadsAuditNoDiff:'No switch values changed', downloadsClientTitle:'Client download (HNMO-client.zip)', downloadsClientHint:'Controls /download?os=client and client_url in /api/latest. Never blocks client-manifest or client-signature.', downloadsServerTitle:'Server & portable packages (HNMO.zip / master)', downloadsServerHint:'Controls /download?os=all (HNMO.zip), html_url in /api/latest, and acts as master switch for all server OS packages below.', downloadsWindowsTitle:'Windows server package', downloadsWindowsHint:'Controls /download?os=windows and default /download.', downloadsMacosTitle:'macOS server package', downloadsMacosHint:'Controls /download?os=macos and /download?os=mac.', downloadsLinuxTitle:'Linux server packages', downloadsLinuxHint:'Controls /download?os=linux, deb, linux-tar, linux-arm64, and linux-arm64-tar.', downloadsAutoUpdatesTitle:'Auto-Updates (/api/update-check & /api/update-file)', downloadsAutoUpdatesHint:'When OFF, POST /api/update-check returns HTTP 200 { available: false, limits, featurePolicy } so servers cleanly clear offers instead of triggering 404 refused, and /api/update-file is blocked.', downloadsStatusUrl:'Public status endpoint', downloadsError:'Could not update download switch.',
+    hvr:'HVR', hvrTitle:'HNMO VPS Remote (HVR) — Package Downloads & Auto-Update', hvrHint:'Download HVR builds directly from your dedicated hnmo-hvr Cloudflare R2 bucket and manage automatic updates pushed to connected HVR installations.', hvrCurrent:'Current HVR release', hvrNone:'No HVR release has been published yet. Configure DKTX_R2_* (bucket hnmo-hvr) and HVR_PUBLISH_KEY in your HVR repository Actions secrets, or enter an uploaded tag below.', hvrDownloadExe:'Download HVR.exe (Windows single-file app)', hvrDownloadZip:'Download HVR-Windows-x64.zip (Full bundle: HVR.exe + Control Plane)', hvrDownloadLinux:'Download HVR-linux-control-plane.tar.gz (Linux VPS bundle)', hvrDownloadsTitle:'Packages on Cloudflare R2', hvrEndpointLabel:'Auto-update feed', hvrKeyLabel:'Dedicated HVR Ed25519 signing key', hvrStorageLabel:'Cloudflare R2 storage (bucket hnmo-hvr via HVR_UPDATES_URL)', hvrNotConfigured:'HVR_UPDATES_URL is not configured on this site yet.', hvrNoRelKey:'Configure HUB_HVR_SIGNING_PRIVATE_KEY_PEM on this site (Netlify env) so CI can sign HVR auto-updates.', hvrManageTitle:'Manage HVR release', hvrManageHint:'CI updates this automatically on release workflow/tag. Leave Version empty and Save to unpublish & hold automatic updates.', hvrTagLabel:'HVR Version (e.g. 0.2.0)', hvrNotesEn:'Release notes (English)', hvrNotesVi:'Release notes (Vietnamese)', hvrHeld:'Held by you: HVR auto-publish cannot move forward until you resume. Highest offered: ', hvrResume:'Resume HVR automatic publishing', hvrChecklist:'Secrets and variables required in the HVR repository (dktx, GitHub Settings -> Actions) to push to bucket hnmo-hvr:' },
   vi: { console:'Quản lý HNMO', pendingRequests:'Yêu cầu giấy phép đang chờ', pendingReports:'Báo lỗi đang chờ', menu:'Các mục', trustHint:'Mỗi lần đăng nhập, trình duyệt được tin cậy thêm 365 ngày. Xóa một trình duyệt để hủy tin cậy và đăng xuất trình duyệt đó.', active:'Đang hoạt động', expired:'Đã hết hạn', unbound:'Bất kỳ máy nào', noExpiry:'Không hết hạn', setupTitle:'Lần đầu: đặt cách đăng nhập', setupHint:'Dán khoá hub (HUB_KEY trong cài đặt site) để chứng minh là anh, rồi chọn mật khẩu khu quản lý. Chỉ hỏi một lần.', hubKey:'Khoá hub (HUB_KEY)', newPassword:'Mật khẩu mới (12 ký tự trở lên)', again:'Nhập lại mật khẩu', setupSave:'Lưu', differ:'Hai mật khẩu khác nhau hoặc ngắn hơn 12 ký tự.', appTitle:'Thêm khu quản lý vào app xác thực', appHint:'Trong Google Authenticator hoặc Microsoft Authenticator: thêm tài khoản, chọn "Nhập khoá thiết lập", đặt tên HNMO console, gõ khoá bên dưới (theo thời gian). Rồi gõ mã 6 số app hiện ra.', appKey:'Khoá:', appLink:'hoặc mở link này trên điện thoại', password:'Mật khẩu', code:'Mã 6 số từ app xác thực (trình duyệt mới)', signIn:'Đăng nhập', wrong:'Sai mật khẩu hoặc mã.', wait:'Thử quá nhiều lần; đợi một giờ.', signOut:'Đăng xuất',
-    kindPlan:'Gói', kindAddon:'Mua thêm', kindTrial:'Dùng thử miễn phí', bMonth:'Theo tháng', bYear:'Theo năm', bLifetime:'Mua một lần, vĩnh viễn', bOnce:'Mua một lần', aPlayers:'Thêm người chơi', aUpgrade:'Nâng lên gói khác', aMove:'Chuyển sang máy khác', aSecond:'Máy thứ hai', pkgId:'Mã (chữ, số, gạch ngang)', pkgKind:'Loại', pkgName:'Tên', pkgDesc:'Mô tả', pkgPlayers:'Người chơi cùng lúc', pkgBilling:'Cách trả tiền', pkgOrder:'Thứ tự (nhỏ trước)', seasonsLabel:'Season:', 'season-s6':'Season 6.3', 'season-s9':'Season 9', 'season-arena':'Arena', pkgActive:'Đang bán', pkgHighlight:'Nổi bật', addonKind:'Mua thêm để', addPlayers:'Số người chơi thêm', upgradeTo:'Nâng lên gói', priceVnd:'VND (số đồng)', priceAud:'AUD (đô la, vd 19.90)', priceUsd:'USD (đô la, vd 12.50)', addPackage:'Thêm gói', removePackage:'Xoá gói này', removePackageAsk:'Xoá gói này? Gói sẽ mất khi anh bấm Lưu.', stripeLive:'Thanh toán thẻ: sẵn sàng (đã có khoá thật).', stripeTest:'Thanh toán thẻ: đang dùng khoá thử (không mất tiền thật).', stripeOff:'Thanh toán thẻ: chưa có khoá Stripe (đặt STRIPE_SECRET_KEY và STRIPE_WEBHOOK_SECRET trong cài đặt site rồi deploy).', webhookIs:'Địa chỉ webhook:', stripeMin:'Stripe không nhận thanh toán thẻ dưới khoảng 0,50 AUD hoặc USD, nên thử bằng tiền thật không thể chỉ 1-2 cent.', payosOn:'Đã lưu khoá PayOS', payosOff:'PayOS: chưa có khoá, nút PayOS đang ẩn', payosSite:'Khoá PayOS đang đặt trong cài đặt site', payosHint:'Dán ba khoá từ kênh PayOS của anh (Client ID, API Key, Checksum Key) rồi lưu. Khoá được lưu mã hoá và không hiện lại. Điền địa chỉ webhook bên dưới vào PayOS.', invalidPayos:'Không lưu được khoá PayOS. Kiểm tra lại ba giá trị.', pickBank:'Chọn ngân hàng',
-    pkgIdAuto:'(tự đặt theo tên nếu để trống)', aFolders:'Thêm folder server', addFolders:'Số folder thêm', playersShort:'người chơi', daysShort:'ngày', stFree:'Miễn phí', stOff:'Tắt', stOn:'Đang bán', stNoPrice:'Chưa có giá', newPackage:'Gói mới', pricesTitle:'Giá', pricesHint:'Điền giá ở tiền tệ nào cũng được; để trống là không bán bằng tiền tệ đó. Stripe nhận thẻ từ khoảng 0,50 AUD hoặc USD. VND dành cho chuyển khoản (PayOS, VietQR).', advanced:'Nâng cao (mã, thứ tự)', copyPackage:'Nhân bản', statsLine:'{on} đang bán · {none} chưa có giá · {off} đang tắt', previewTitle:'Người mua thấy gì', previewHint:'Trang License của mọi server hiện đúng danh sách này sau khi anh bấm Lưu.', previewPlans:'Gói', previewExtras:'Mua thêm', previewNone:'Chưa gói nào được bán: hãy đặt giá cho một gói.', unsaved:'Có thay đổi chưa lưu', 'tpl-month':'Gói theo tháng', 'tpl-year':'Gói theo năm', 'tpl-lifetime':'Gói vĩnh viễn', 'tpl-players':'Thêm người chơi', 'tpl-folders':'Thêm folder server', 'tpl-second':'Máy thứ hai', 'tpl-upgrade':'Nâng cấp gói', 'tpl-move':'Chuyển sang máy khác', createFromTemplate:'Tạo', newPackageTitle:'Tạo gói mới từ mẫu:', ready:'sẵn sàng', notReady:'chưa cài', paymentTitle:'Cách thanh toán', limitsTitle:'Một folder mỗi máy', limitsHint:'Một licence chạy một folder server trên một máy; gói Thêm folder cho phép nhiều hơn. Các máy miễn phí cùng một địa chỉ công cộng cũng bị cắm cờ.', limitsTurnOn:'Bật', limitsTurnOff:'Tắt', limitsOn:'đang bật', limitsOff:'đang tắt', limitsOnNote:'Bật: server giữ một chỗ cho mỗi folder trên máy của nó; folder thứ hai không có người chơi cho tới khi có chỗ trống.', limitsOffNote:'Tắt khi đang test: ai cũng chạy bao nhiêu folder tùy ý. Hub vẫn ghi nhận và cắm cờ.', flagsTitle:'Cờ (để anh xem xét, không có gì bị chặn tự động)', flagFolders:'Máy {machine} chạy {count} folder, được phép {allowed}', flagAddress:'{count} máy miễn phí dùng chung địa chỉ công cộng {code}', flagAside:'Bỏ qua', noFlags:'Không có cờ.', reportsTitle:'Server gửi gì và khi nào', reportsHint:'Server tự gửi các báo lỗi mà host đã chuyển tiếp, và một báo cáo hằng tuần. Mỗi câu trả lời của hub báo cho server các con số này.', bugHours:'Số giờ giữa hai lần gửi báo lỗi (mỗi folder server)', bugsPerDay:'Số báo lỗi mỗi ngày (mỗi máy)', weeklyMinDays:'Số ngày giữa hai báo cáo tuần (mỗi folder server)', reportsBad:'Dùng số nguyên: giờ 1–168, báo lỗi 1–200, ngày 1–30.',
-    'grp-trial':'Dùng thử', 'grp-month':'Gói theo tháng', 'grp-year':'Gói theo năm', 'grp-lifetime':'Gói vĩnh viễn', 'grp-addon':'Mua thêm', pkgCount:'gói', delete:'Xoá', swipeHint:'Vuốt sang trái (hoặc kéo chuột) để xoá một mục.', askMachine:'Xoá máy này khỏi hub? Máy sẽ hiện lại nếu nó báo cáo lần nữa.', askRequest:'Xoá yêu cầu giấy phép này? Giấy phép đã cấp vẫn còn.', askOrder:'Xoá đơn chưa trả tiền này?', reload:'Làm mới',
-    commerce:'Gói giấy phép', orderReview:'Đơn thử nghiệm cũ', commerceHint:'Bấm vào từng gói để sửa. Điền giá ở tiền tệ nào cũng được; gói không có giá thì không bán, gói dùng thử miễn phí. Lưu xong, trang License của mọi server cập nhật theo. Giấy phép tự được ký khi thanh toán được xác nhận.', shopOrders:'Đơn hàng', bankTitle:'Chuyển khoản ngân hàng (VietQR)', bankHint:'Tài khoản nhận chuyển khoản thường: server hiện mã VietQR có sẵn số tiền và nội dung của đơn. Bấm "Đã nhận tiền" khi thấy tiền trong sao kê; đơn chưa trả quá 7 ngày tự hết hạn.', bankBin:'Ngân hàng', bankAccount:'Số tài khoản', bankName:'Tên chủ tài khoản', bankPrefix:'Nội dung bắt đầu bằng', bankClear:'Xoá', markPaid:'Đã nhận tiền', cancelOrder:'Huỷ', confirmPaid:'Anh đã thấy đúng số tiền với nội dung này trong sao kê chưa?', noShopOrders:'Chưa có đơn nào.', 'st-pending':'Chờ thanh toán', 'st-awaiting-transfer':'Chờ chuyển khoản', 'st-paid':'Đã trả tiền', 'st-issued':'Đã cấp giấy phép', 'st-refunded':'Đã hoàn tiền · đã thu hồi', 'st-failed':'Đã trả · không có gì để đổi', 'st-paid-needs-review':'Đã nhận tiền · cần anh quyết (mặc định hoàn tiền thủ công)', 'st-cancelled':'Đã huỷ', 'st-expired':'Hết hạn, chưa trả', invalidBank:'Kiểm tra ngân hàng: mã BIN 6 số, số tài khoản, tên chủ tài khoản viết hoa.', invalidPackages:'Không lưu được. Kiểm tra các trường và đảm bảo mỗi mã gói là duy nhất.', commerceUnavailable:'Không tải được các gói giấy phép.', paid:'Đã xác minh thanh toán thử', review:'Có hoàn tiền hoặc tranh chấp, cần kiểm tra',
+    kindPlan:'Gói', kindAddon:'Mua thêm', kindTrial:'Dùng thử miễn phí', bMonth:'Theo tháng', bYear:'Theo năm', bLifetime:'Mua một lần, vĩnh viễn', bOnce:'Mua một lần', aPlayers:'Thêm người chơi', aUpgrade:'Nâng lên gói khác', aMove:'Chuyển sang máy khác', aSecond:'Máy thứ hai', aFeature:'Gói tính năng', pkgFeatures:'Mã tính năng (phân cách dấu phẩy)', pkgId:'Mã (chữ, số, gạch ngang)', pkgKind:'Loại', pkgName:'Tên', pkgDesc:'Mô tả', pkgPlayers:'Người chơi cùng lúc', pkgBilling:'Cách trả tiền', pkgOrder:'Thứ tự (nhỏ trước)', seasonsLabel:'Season:', 'season-s6':'Season 6.3', 'season-s9':'Season 9', 'season-classic':'Classic 0.97d', 'season-arena':'Arena', pkgActive:'Đang bán', pkgHighlight:'Nổi bật', addonKind:'Mua thêm để', addPlayers:'Số người chơi thêm', upgradeTo:'Nâng lên gói', priceVnd:'VND (số đồng)', priceAud:'AUD (đô la, vd 19.90)', priceUsd:'USD (đô la, vd 12.50)', addPackage:'Thêm gói', removePackage:'Xoá gói này', removePackageAsk:'Xoá gói này? Gói sẽ mất khi anh bấm Lưu.', stripeLive:'Thanh toán thẻ: sẵn sàng (đã có khoá thật).', stripeTest:'Thanh toán thẻ: đang dùng khoá thử (không mất tiền thật).', stripeOff:'Thanh toán thẻ: chưa có khoá Stripe (đặt STRIPE_SECRET_KEY và STRIPE_WEBHOOK_SECRET trong cài đặt site rồi deploy).', webhookIs:'Địa chỉ webhook:', stripeMin:'Stripe không nhận thanh toán thẻ dưới khoảng 0,50 AUD hoặc USD, nên thử bằng tiền thật không thể chỉ 1-2 cent.', payosOn:'Đã lưu khoá PayOS', payosOff:'PayOS: chưa có khoá, nút PayOS đang ẩn', payosSite:'Khoá PayOS đang đặt trong cài đặt site', payosHint:'Dán ba khoá từ kênh PayOS của anh (Client ID, API Key, Checksum Key) rồi lưu. Khoá được lưu mã hoá và không hiện lại. Điền địa chỉ webhook bên dưới vào PayOS.', invalidPayos:'Không lưu được khoá PayOS. Kiểm tra lại ba giá trị.', pickBank:'Chọn ngân hàng',
+    pkgIdAuto:'(tự đặt theo tên nếu để trống)', aFolders:'Thêm folder server', addFolders:'Số folder thêm', playersShort:'người chơi', daysShort:'ngày', stFree:'Miễn phí', stOff:'Tắt', stOn:'Đang bán', stNoPrice:'Chưa có giá', stHidden:'Đang ẩn (cổng tính năng/ngắt khẩn)', newPackage:'Gói mới', pricesTitle:'Giá', pricesHint:'Điền giá ở tiền tệ nào cũng được; để trống là không bán bằng tiền tệ đó. Stripe nhận thẻ từ khoảng 0,50 AUD hoặc USD. VND dành cho chuyển khoản (PayOS, VietQR).', advanced:'Nâng cao (mã, thứ tự)', copyPackage:'Nhân bản', statsLine:'{on} đang bán · {none} chưa có giá · {off} đang tắt', previewTitle:'Người mua thấy gì', previewHint:'Trang Gói máy chủ (/server-plan) của mọi server hiện đúng danh sách này sau khi anh bấm Lưu.', previewPlans:'Gói', previewExtras:'Mua thêm', previewNone:'Chưa gói nào được bán: hãy đặt giá cho một gói.', unsaved:'Có thay đổi chưa lưu', 'tpl-month':'Gói theo tháng', 'tpl-year':'Gói theo năm', 'tpl-lifetime':'Gói vĩnh viễn', 'tpl-players':'Thêm người chơi', 'tpl-folders':'Thêm folder server', 'tpl-second':'Máy thứ hai', 'tpl-upgrade':'Nâng cấp gói', 'tpl-move':'Chuyển sang máy khác', 'tpl-feature':'Mua thêm gói tính năng', createFromTemplate:'Tạo', newPackageTitle:'Tạo gói mới từ mẫu:', ready:'sẵn sàng', notReady:'chưa cài', paymentTitle:'Cách thanh toán',
+    featuresTitle:'Cổng tính năng thương mại', featuresHint:'Khi TẮT (mặc định), mọi tính năng đều mở miễn phí VÀ các gói mua thêm tính năng bị ẩn khỏi cửa hàng. Ngắt khẩn cấp bên dưới LUÔN có hiệu lực.', featuresTurnOn:'Bật cổng tính năng', featuresTurnOff:'Tắt cổng tính năng', featuresOn:'đang BẬT', featuresOff:'đang TẮT', featuresOnNote:'Đang BẬT: gói thương mại cần có gói tính năng đã ký hoặc bật riêng cho từng máy.', featuresOffNote:'Đang TẮT (mặc định): mọi tính năng dùng tự do và gói mua thêm tính năng tự động ẩn với người mua.', killSwitchTitle:'Ngắt khẩn cấp toàn hệ thống (luôn hoạt động)', killSwitchHint:'Tích chọn hoặc nhập mã tính năng phụ để tắt ngay trên TẤT CẢ server và tự ẩn gói mua thêm tương ứng.', killCustomLabel:'Mã tính năng phụ cần tắt thêm (phân cách dấu phẩy, vd ultimate-autoplay:boss-alerts)', killSave:'Lưu ngắt khẩn cấp',
+    hostOverridesTitle:'Bật/tắt tính năng riêng cho máy này', hostEnable:'Ép BẬT (mã cách nhau bởi dấu phẩy)', hostDisable:'Ép TẮT (mã cách nhau bởi dấu phẩy)', hostNote:'Ghi chú', hostSave:'Lưu thiết lập máy', hostReset:'Xoá thiết lập riêng',
+    hostLicensedFeatures:'Tính năng đã cấp', hostEffectiveFeatures:'Đang bật thực tế', hostDisabledFeatures:'Đang chặn', issueFeatures:'Tính năng thương mại (mã cách nhau bởi dấu phẩy)',
+    directoryTitle:'Danh sách server công khai (link /j)', directoryEmpty:'Chưa có server nào đăng ký.', directoryBlock:'Chặn', directoryUnblock:'Bỏ chặn', directoryRemove:'Xoá', directoryBlocked:'Đã chặn',
+    limitsTitle:'Một folder mỗi máy', limitsHint:'Một licence chạy một folder server trên một máy; gói Thêm folder cho phép nhiều hơn. Các máy miễn phí cùng một địa chỉ công cộng cũng bị cắm cờ.', limitsTurnOn:'Bật', limitsTurnOff:'Tắt', limitsOn:'đang bật', limitsOff:'đang tắt', limitsOnNote:'Bật: server giữ một chỗ cho mỗi folder trên máy của nó; folder thứ hai không có người chơi cho tới khi có chỗ trống.', limitsOffNote:'Tắt khi đang test: ai cũng chạy bao nhiêu folder tùy ý. Hub vẫn ghi nhận và cắm cờ.', flagsTitle:'Cờ (để anh xem xét, không có gì bị chặn tự động)', flagFolders:'Máy {machine} chạy {count} folder, được phép {allowed}', flagAddress:'{count} máy miễn phí dùng chung địa chỉ công cộng {code}', flagAside:'Bỏ qua', noFlags:'Không có cờ.', reportsTitle:'Server gửi gì và khi nào', reportsHint:'Server tự gửi các báo lỗi mà host đã chuyển tiếp, và một báo cáo hằng tuần. Mỗi câu trả lời của hub báo cho server các con số này.', bugHours:'Số giờ giữa hai lần gửi báo lỗi (mỗi folder server)', bugsPerDay:'Số báo lỗi mỗi ngày (mỗi máy)', weeklyMinDays:'Số ngày giữa hai báo cáo tuần (mỗi folder server)', reportsBad:'Dùng số nguyên: giờ 1–168, báo lỗi 1–200, ngày 1–30.',
+    'grp-trial':'Dùng thử', 'grp-month':'Gói theo tháng', 'grp-year':'Gói theo năm', 'grp-lifetime':'Gói vĩnh viễn', 'grp-addon':'Mua thêm', pkgCount:'gói', delete:'Xoá', swipeHint:'Vuốt sang trái (hoặc kéo chuột) để xoá một mục.', askMachine:'Xoá máy này khỏi hub? Máy sẽ hiện lại nếu nó báo cáo lần nữa.', askRequest:'Xoá yêu cầu này? Tệp đã cấp vẫn còn.', askOrder:'Xoá đơn chưa trả tiền này?', reload:'Làm mới',
+    commerce:'Gói máy chủ', orderReview:'Đơn thử nghiệm cũ', commerceHint:'Bấm vào từng gói để sửa. Điền giá ở tiền tệ nào cũng được; gói không có giá thì không bán, gói dùng thử miễn phí. Lưu xong, trang Gói máy chủ (/server-plan) của mọi server cập nhật theo. Gói tự được ký khi thanh toán được xác nhận.', shopOrders:'Đơn hàng', bankTitle:'Chuyển khoản ngân hàng (VietQR)', bankHint:'Tài khoản nhận chuyển khoản thường: server hiện mã VietQR có sẵn số tiền và nội dung của đơn. Bấm "Đã nhận tiền" khi thấy tiền trong sao kê; đơn chưa trả quá 7 ngày tự hết hạn.', bankBin:'Ngân hàng', bankAccount:'Số tài khoản', bankName:'Tên chủ tài khoản', bankPrefix:'Nội dung bắt đầu bằng', bankClear:'Xoá', markPaid:'Đã nhận tiền', cancelOrder:'Huỷ', confirmPaid:'Anh đã thấy đúng số tiền với nội dung này trong sao kê chưa?', noShopOrders:'Chưa có đơn nào.', 'st-pending':'Chờ thanh toán', 'st-awaiting-transfer':'Chờ chuyển khoản', 'st-paid':'Đã trả tiền', 'st-issued':'Đã cấp gói', 'st-refunded':'Đã hoàn tiền · đã thu hồi', 'st-failed':'Đã trả · không có gì để đổi', 'st-paid-needs-review':'Đã nhận tiền · cần anh quyết (mặc định hoàn tiền thủ công)', 'st-cancelled':'Đã huỷ', 'st-expired':'Hết hạn, chưa trả', invalidBank:'Kiểm tra ngân hàng: mã BIN 6 số, số tài khoản, tên chủ tài khoản viết hoa.', invalidPackages:'Không lưu được. Kiểm tra các trường và đảm bảo mỗi mã gói là duy nhất.', commerceUnavailable:'Không tải được danh sách Gói máy chủ.', paid:'Đã xác minh thanh toán thử', review:'Có hoàn tiền hoặc tranh chấp, cần kiểm tra',
     orderStatus:'Trạng thái', allOrders:'Mọi trạng thái', orderFrom:'Từ ngày (giờ Sydney)', orderTo:'Đến ngày (giờ Sydney)',
     pendingOrder:'Đang chờ thanh toán thử', filterOrders:'Lọc đơn', resetOrders:'Xóa bộ lọc', exportOrders:'Tải CSV theo bộ lọc',
     ordersLoading:'Đang tải đơn thử nghiệm…', ordersUnavailable:'Không tải được đơn thử nghiệm.', ordersInvalid:'Nhập khoảng ngày hợp lệ theo giờ Sydney.',
@@ -98,10 +109,12 @@ const T = {
     host:'Chủ server', system:'Hệ thống', game:'Game', place:'IP và quốc gia', autoWithdrawn:'tự thu hồi', computers:'Các máy đã thấy', cloneFlagged:'nghi nhân bản (chỉ gắn cờ)', manyOk:'cho phép nhiều máy', sentTimes:'lần gửi', oldId:'mã cũ',
     noMuName:'(server chưa có tên)', noHost:'chưa điền chủ server', markTest:'Đây là máy test', markReal:'Đây là máy thật', allTest:'Đánh dấu tất cả máy ở đây là máy test', allTestAsk:'Đánh dấu tất cả những máy này là máy test của anh?', details:'Chi tiết', firstSetup:'Cài đặt lần đầu', noReport:'chưa có báo cáo tuần', latestTitle:'Bản HNMO mới nhất', latestHint:'Phiên bản được đưa cho các server HNMO (admin panel của họ hiện kèm nút Cập nhật). Build trước: workflow đóng gói tự đưa mỗi phiên bản lên kho cập nhật. Để trống phiên bản: không đưa bản nào. Link tải có thể để trống (dùng HNMO.zip của phiên bản đó trên kho cập nhật).', latestTag:'Phiên bản (1.0.0)', latestHeld:'Đang giữ theo ý anh: workflow đóng gói không thể đưa bản mới lên cho tới khi anh bật lại. Phiên bản cao nhất từng được đưa là ', latestResume:'Bật lại tự đăng bản mới', latestResumed:'Đã bật lại.', latestHeldSaved:'Đã lưu. Tự đăng bản mới đang bị giữ cho tới khi anh bật lại.', latestUrl:'Link tải trọn bộ (không bắt buộc)', latestNotes:'Ghi chú', save:'Lưu', machineId:'Mã máy', plugins:'plug-in', reportsSent:'báo lỗi', none2:'Không có máy test.',
     stats:'Thống kê', notifications:'Thông báo', turnOnPush:'Bật thông báo', sendTestPush:'Gửi thông báo thử', pushOff:'Chưa đặt khoá push (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) trên site.', pushReady:'Thông báo đẩy sẵn sàng.', pushNeedHttps:'Thông báo đẩy cần HTTPS và trình duyệt hỗ trợ.', pushIosHint:'iPhone / iPad: cần iOS 16.4+ và thêm trang quản lý này vào Màn hình chính từ Safari.', pushDevices:'Thiết bị nhận thông báo', pushNone:'Chưa có thiết bị nào.', crashThreshold:'Ngưỡng cảnh báo sập tuần (số lần sập)', statsActive:'Máy đang chạy', statsSilent:'Im lặng (14+ ngày)', statsPeak:'Người chơi cao nhất', statsUptime:'Tổng giờ chạy', statsCountries:'Theo quốc gia', statsOs:'Theo hệ điều hành', statsVersions:'Theo phiên bản', statsSources:'Nguồn biết đến', statsNewWeek:'Máy mới theo tuần', statsDownloads:'Lượt tải theo nguồn', statsHosts:'Thời gian chạy từng máy', statsRunDays:'ngày',
-    hvr:'HVR', hvrTitle:'HNMO VPS Remote (HVR) — Tải gói & Tự động cập nhật', hvrHint:'Tải các gói HVR trực tiếp từ kho Cloudflare R2 của anh và quản lý phiên bản tự động đẩy xuống các máy đang dùng HVR.', hvrCurrent:'Phiên bản HVR hiện tại', hvrNone:'Chưa có bản phát hành HVR nào được đăng. Hãy nạp các secret R2 và RELEASE_PUBLISH_KEY vào GitHub Actions của repo HVR hoặc nhập version đã upload bên dưới.', hvrDownloadExe:'Tải HVR.exe (File đơn Windows chạy ngay)', hvrDownloadZip:'Tải HVR-Windows-x64.zip (Trọn bộ Windows: HVR.exe + Server/Web)', hvrDownloadLinux:'Tải HVR-linux-control-plane.tar.gz (Gói Linux VPS)', hvrDownloadsTitle:'Gói tải trên Cloudflare R2', hvrEndpointLabel:'Link kiểm tra cập nhật tự động', hvrKeyLabel:'Khoá ký Ed25519', hvrStorageLabel:'Kho Cloudflare R2 (UPDATES_URL /hvr/)', hvrNotConfigured:'Site chưa cấu hình biến môi trường UPDATES_URL.', hvrNoRelKey:'Hãy tạo Release signing key ở tab Bảo mật trước để CI có thể ký bản cập nhật HVR.', hvrManageTitle:'Quản lý bản phát hành HVR', hvrManageHint:'CI tự động đẩy và công bố bản mới mỗi khi push lên main. Để trống ô Version và bấm Lưu để gỡ & tạm giữ tự động đăng.', hvrTagLabel:'Phiên bản HVR (vd: 0.2.0)', hvrNotesEn:'Ghi chú phát hành (Tiếng Anh)', hvrNotesVi:'Ghi chú phát hành (Tiếng Việt)', hvrHeld:'Đang giữ theo ý anh: CI không tự nâng bản HVR cho tới khi anh bật lại. Phiên bản cao nhất từng phát: ', hvrResume:'Bật lại tự động phát hành HVR', hvrChecklist:'Các secret cần có trong repo HVR (GitHub Settings -> Actions secrets) để đẩy file lên Cloudflare R2:' },
+    downloads:'Tải xuống', downloadsTitle:'Quản lý Tải xuống & Tự động cập nhật', downloadsHint:'Bật hoặc tắt các gói tải công khai và kiểm tra cập nhật tự động của server trên hnmo.au.', downloadsCacheNote:'Các đường dẫn đã sao chép trước khi tắt công tắc vẫn có thể hoạt động cho đến khi hết hạn cache.', downloadsEdgeNote:'Mỗi thay đổi sẽ xóa cache Netlify CDN ngay lập tức (latest, download-policy); dữ liệu công khai tự hết hạn trong tối đa 60 giây. Manifest và chữ ký client luôn được giữ mở.', downloadsOn:'Đang BẬT', downloadsOff:'Đang TẮT', downloadsMasterOff:'Đang TẮT (công tắc chính TẮT)', downloadsMacosComingSoon:'Đang TẮT · macOS version coming soon', downloadsMacosComingSoonHint:'macOS version coming soon — Phiên bản hiện tại chưa có gói macOS; /download?os=macos trả về 503 và cập nhật tự động macOS vẫn giữ ở bản có macOS trước đó cho đến khi có tệp macOS.', downloadsTurnOn:'Bật', downloadsTurnOff:'Tắt', downloadsUpdatedAt:'Thay đổi gần nhất', downloadsAuditTitle:'Lịch sử bật/tắt gần nhất', downloadsAuditEmpty:'Chưa có thay đổi công tắc nào được ghi nhận.', downloadsAuditDevice:'Thiết bị', downloadsAuditNoDiff:'Không có công tắc nào thay đổi giá trị', downloadsClientTitle:'Tải client game (HNMO-client.zip)', downloadsClientHint:'Điều khiển /download?os=client và client_url trong /api/latest. Không bao giờ chặn client-manifest hoặc client-signature.', downloadsServerTitle:'Gói server & bản đầy đủ (HNMO.zip / công tắc chính)', downloadsServerHint:'Điều khiển /download?os=all (HNMO.zip), html_url trong /api/latest và là công tắc chính cho toàn bộ gói server theo hệ điều hành bên dưới.', downloadsWindowsTitle:'Gói server Windows', downloadsWindowsHint:'Điều khiển /download?os=windows và /download mặc định.', downloadsMacosTitle:'Gói server macOS', downloadsMacosHint:'Điều khiển /download?os=macos và /download?os=mac.', downloadsLinuxTitle:'Các gói server Linux', downloadsLinuxHint:'Điều khiển /download?os=linux, deb, linux-tar, linux-arm64 và linux-arm64-tar.', downloadsAutoUpdatesTitle:'Tự động cập nhật (/api/update-check & /api/update-file)', downloadsAutoUpdatesHint:'Khi TẮT, POST /api/update-check trả HTTP 200 { available: false, limits, featurePolicy } để server tự xoá thông báo cập nhật sạch sẽ thay vì báo lỗi 404/refused, và /api/update-file bị chặn.', downloadsStatusUrl:'Endpoint trạng thái công khai', downloadsError:'Không lưu được công tắc tải xuống.',
+    hvr:'HVR', hvrTitle:'HNMO VPS Remote (HVR) — Tải gói & Tự động cập nhật', hvrHint:'Tải các gói HVR trực tiếp từ bucket Cloudflare R2 riêng (hnmo-hvr) và quản lý phiên bản tự động đẩy xuống các máy đang dùng HVR.', hvrCurrent:'Phiên bản HVR hiện tại', hvrNone:'Chưa có bản phát hành HVR nào được đăng. Hãy nạp các secret DKTX_R2_* (bucket hnmo-hvr) và HVR_PUBLISH_KEY vào GitHub Actions của repo dktx hoặc nhập version đã upload bên dưới.', hvrDownloadExe:'Tải HVR.exe (File đơn Windows chạy ngay)', hvrDownloadZip:'Tải HVR-Windows-x64.zip (Trọn bộ Windows: HVR.exe + Server/Web)', hvrDownloadLinux:'Tải HVR-linux-control-plane.tar.gz (Gói Linux VPS)', hvrDownloadsTitle:'Gói tải trên Cloudflare R2', hvrEndpointLabel:'Link kiểm tra cập nhật tự động', hvrKeyLabel:'Khoá ký Ed25519 riêng cho HVR', hvrStorageLabel:'Kho Cloudflare R2 (bucket hnmo-hvr qua HVR_UPDATES_URL)', hvrNotConfigured:'Site chưa cấu hình biến môi trường HVR_UPDATES_URL.', hvrNoRelKey:'Hãy cấu hình HUB_HVR_SIGNING_PRIVATE_KEY_PEM trên Netlify để CI có thể ký bản cập nhật HVR.', hvrManageTitle:'Quản lý bản phát hành HVR', hvrManageHint:'CI tự động đẩy và công bố bản mới theo workflow/tag phát hành. Để trống ô Version và bấm Lưu để gỡ & tạm giữ tự động đăng.', hvrTagLabel:'Phiên bản HVR (vd: 0.2.0)', hvrNotesEn:'Ghi chú phát hành (Tiếng Anh)', hvrNotesVi:'Ghi chú phát hành (Tiếng Việt)', hvrHeld:'Đang giữ theo ý anh: CI không tự nâng bản HVR cho tới khi anh bật lại. Phiên bản cao nhất từng phát: ', hvrResume:'Bật lại tự động phát hành HVR', hvrChecklist:'Các secret và biến cần có trong repo HVR (dktx, GitHub Settings -> Actions) để đẩy file lên bucket hnmo-hvr:' },
 };
 let lang = (() => { try { return localStorage.getItem('hnmo-console-lang') === 'en' ? 'en' : 'vi'; } catch { return 'vi'; } })();
 const t = (k) => T[lang][k] ?? T.en[k] ?? k;
+const parseCsv = (val) => String(val || '').split(/[\\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
 let state = null, tab = 'real';
 const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'on') for (const [ev, fn] of Object.entries(v)) e.addEventListener(ev, fn); else if (k === 'text') e.textContent = v; else e.setAttribute(k, v); } for (const kid of kids) if (kid != null) e.append(kid); return e; };
 const when = (iso) => iso ? new Intl.DateTimeFormat(lang === 'vi' ? 'vi-VN' : 'en-AU', { timeZone:'Australia/Sydney', dateStyle:'medium', timeStyle:'short' }).format(new Date(iso)) : '';
@@ -180,7 +193,7 @@ menu.addEventListener('click', () => {
   menu.setAttribute('aria-expanded', String(menu.getAttribute('aria-expanded') !== 'true'));
 });
 const tabButtons = new Map();
-for (const id of ['real', 'test', 'stats', 'licences', 'commerce', 'bugs', 'hvr', 'security']) {
+for (const id of ['real', 'test', 'stats', 'licences', 'commerce', 'bugs', 'downloads', 'hvr', 'security']) {
   const button = el('button', { type:'button', on:{ click:() => goTo(id) } });
   tabButtons.set(id, button);
   tabs.append(button);
@@ -312,7 +325,7 @@ const VIEWS = {
   },
   commerce() {
     const panel = el('div', { 'aria-live':'polite' });
-    const SEASONS = ['s6', 's9', 'arena'];
+    const SEASONS = ['s6', 's9', 'classic', 'arena'];
     const BANKS = [['970436','Vietcombank'],['970407','Techcombank'],['970415','VietinBank'],['970418','BIDV'],['970405','Agribank'],['970422','MB Bank'],['970416','ACB'],['970432','VPBank'],['970423','TPBank'],['970403','Sacombank'],['970437','HDBank'],['970441','VIB'],['970443','SHB'],['970431','Eximbank'],['970426','MSB'],['970448','OCB'],['970440','SeABank'],['970449','LPBank'],['970454','Bản Việt (BVBank)'],['970429','SCB'],['970452','KienlongBank'],['970409','Bac A Bank'],['970425','ABBANK'],['970428','Nam A Bank'],['970433','VietBank'],['970427','VietABank'],['970412','PVcomBank'],['970419','NCB'],['970430','PGBank'],['970400','Saigonbank'],['970406','Vikki Bank (DongA Bank)'],['970424','Shinhan Bank'],['970458','UOB'],['970457','Woori Bank'],['963388','Timo'],['546034','CAKE by VPBank'],['546035','Ubank by VPBank']];
     const TEMPLATES = {
       month:    { kind:'plan', billing:'month', durationDays:31, maxPlayers:50, seasons:['s6'], vi:['Gói tháng', 'Tối đa 50 người chơi cùng lúc, nhận mọi bản cập nhật.'], en:['Monthly plan', 'Up to 50 players at once, every update.'] },
@@ -323,6 +336,7 @@ const VIEWS = {
       second:   { kind:'addon', addon:'second-machine', maxPlayers:20, vi:['Máy thứ hai', 'License cho máy thứ hai, tối đa 20 người, hết hạn cùng license chính.'], en:['Second computer', 'A licence for a second computer with up to 20 players.'] },
       upgrade:  { kind:'addon', addon:'upgrade', vi:['Nâng cấp gói', 'Nâng lên gói cao hơn cho thời gian còn lại của license.'], en:['Plan upgrade', 'Move to a higher plan for the rest of your licence.'] },
       move:     { kind:'addon', addon:'move', vi:['Chuyển sang máy khác', 'Chuyển license sang máy mới; máy này về bản miễn phí.'], en:['Move to another computer', 'Moves the licence to a new computer.'] },
+      feature:  { kind:'addon', addon:'feature', features:['payments-vip'], vi:['Gói tính năng thương mại', 'Mở khoá gói tính năng thương mại/độc quyền trên máy chủ của bạn.'], en:['Commercial feature pack', 'Unlocks commercial and exclusive HNMO add-on features.'] },
     };
     const cents = text => { const n = Math.round(parseFloat(String(text).replace(',', '.')) * 100); return Number.isFinite(n) && n > 0 ? n : 0; };
     const dollars = value => value ? (value / 100).toFixed(2) : '';
@@ -342,6 +356,14 @@ const VIEWS = {
     };
     const priced = out => !!(out.prices.vnd || out.prices.aud || out.prices.usd);
 
+    let policyView = { enforceFeatureGates: false, globalDisable: [], catalog: [] };
+    const isFeaturePkgVisible = (o) => {
+      if (o.addon !== 'feature') return true;
+      if (!policyView.enforceFeatureGates) return false;
+      const killed = policyView.globalDisable || [];
+      return (o.features || []).length > 0 && !(o.features || []).some((fid) => killed.includes(fid) || killed.some((k) => fid.startsWith(k + ':')));
+    };
+
     const packageCard = (p, getPlanIds, onRemove, onCopy, onChange) => {
       const f = {
         id: el('input', { maxlength:'40', value:p.id ?? '', placeholder:t('pkgIdAuto') }),
@@ -354,16 +376,17 @@ const VIEWS = {
         aud: el('input', { inputmode:'decimal', placeholder:'0.00', value:dollars(p.prices?.aud) }),
         usd: el('input', { inputmode:'decimal', placeholder:'0.00', value:dollars(p.prices?.usd) }),
         order: el('input', { type:'number', value:String(p.order ?? 0) }),
-        addon: choice([['players', t('aPlayers')], ['folders', t('aFolders')], ['upgrade', t('aUpgrade')], ['move', t('aMove')], ['second-machine', t('aSecond')]], p.addon ?? 'players'),
+        addon: choice([['players', t('aPlayers')], ['folders', t('aFolders')], ['upgrade', t('aUpgrade')], ['move', t('aMove')], ['second-machine', t('aSecond')], ['feature', t('aFeature')]], p.addon ?? 'players'),
         addPlayers: el('input', { type:'number', min:'1', value:String(p.addPlayers ?? 10) }),
         addFolders: el('input', { type:'number', min:'1', max:'50', value:String(p.addFolders ?? 1) }),
         upgradeTo: el('select'),
+        featuresInput: el('input', { maxlength:'250', placeholder:'payments-vip, ultimate-autoplay', value:(p.features ?? []).join(', ') }),
       };
       const fillUpgrade = () => { const keep = f.upgradeTo.value || p.upgradeTo || ''; f.upgradeTo.replaceChildren(...getPlanIds().map(id => el('option', { value:id, text:id }))); f.upgradeTo.value = keep; };
       f.descVi.value = p.description?.vi ?? ''; f.descEn.value = p.description?.en ?? '';
       const seasons = SEASONS.map(s => ({ s, ...check(t('season-' + s), (p.seasons ?? []).includes(s)) }));
       const active = check(t('pkgActive'), p.active !== false), highlight = check(t('pkgHighlight'), p.highlight === true);
-      const addonBox = el('div', { class:'grid' }, field(t('addonKind'), f.addon), field(t('addPlayers'), f.addPlayers), field(t('addFolders'), f.addFolders), field(t('upgradeTo'), f.upgradeTo));
+      const addonBox = el('div', { class:'grid' }, field(t('addonKind'), f.addon), field(t('addPlayers'), f.addPlayers), field(t('addFolders'), f.addFolders), field(t('upgradeTo'), f.upgradeTo), field(t('pkgFeatures'), f.featuresInput));
       const seasonBox = el('div', { class:'row' }, el('strong', { text:t('seasonsLabel') }), ...seasons.map(x => x.node));
       const sync = () => {
         const addon = f.kind.value === 'addon', which = f.addon.value;
@@ -371,6 +394,7 @@ const VIEWS = {
         f.addPlayers.parentElement.hidden = !addon || which !== 'players';
         f.addFolders.parentElement.hidden = !addon || which !== 'folders';
         f.upgradeTo.parentElement.hidden = !addon || which !== 'upgrade';
+        f.featuresInput.parentElement.hidden = !addon || which !== 'feature';
         f.players.parentElement.hidden = addon && which !== 'second-machine';
         seasonBox.hidden = addon;
         f.billing.parentElement.hidden = f.kind.value === 'trial' || addon;
@@ -387,24 +411,26 @@ const VIEWS = {
         out.seasons = kind === 'addon' ? (p.seasons ?? []) : seasons.filter(x => x.i.checked).map(x => x.s);
         out.billing = kind === 'trial' ? 'once' : kind === 'addon' ? 'lifetime' : f.billing.value;
         out.durationDays = out.billing === 'month' ? 31 : out.billing === 'year' ? 366 : (kind === 'trial' ? (p.durationDays ?? 14) : null);
-        delete out.addon; delete out.addPlayers; delete out.addFolders; delete out.upgradeTo; delete out.maxPlayers;
+        delete out.addon; delete out.addPlayers; delete out.addFolders; delete out.upgradeTo; delete out.maxPlayers; delete out.features;
         if (kind === 'addon') {
           out.addon = f.addon.value;
           if (out.addon === 'players') out.addPlayers = Math.round(Number(f.addPlayers.value) || 0);
           if (out.addon === 'folders') out.addFolders = Math.round(Number(f.addFolders.value) || 0);
           if (out.addon === 'second-machine') out.maxPlayers = Math.round(Number(f.players.value) || 0);
           if (out.addon === 'upgrade') out.upgradeTo = f.upgradeTo.value;
+          if (out.addon === 'feature') out.features = parseCsv(f.featuresInput.value);
         } else out.maxPlayers = Math.round(Number(f.players.value) || 0);
         return out;
       };
       const facts = out => {
-        if (out.kind === 'addon') return [t('kindAddon'), { players:'+' + out.addPlayers + ' ' + t('playersShort'), folders:'+' + out.addFolders + ' folder', upgrade:'→ ' + (out.upgradeTo || '?'), move:t('aMove'), 'second-machine':t('aSecond') + ' · ' + out.maxPlayers + ' ' + t('playersShort') }[out.addon] ?? ''];
+        if (out.kind === 'addon') return [t('kindAddon'), { players:'+' + out.addPlayers + ' ' + t('playersShort'), folders:'+' + out.addFolders + ' folder', upgrade:'→ ' + (out.upgradeTo || '?'), move:t('aMove'), 'second-machine':t('aSecond') + ' · ' + out.maxPlayers + ' ' + t('playersShort'), feature:(out.features || []).join(', ') || t('aFeature') }[out.addon] ?? ''];
         const span = out.kind === 'trial' ? (out.durationDays + ' ' + t('daysShort')) : out.billing === 'month' ? t('bMonth') : out.billing === 'year' ? t('bYear') : t('bLifetime');
         return [out.kind === 'trial' ? t('kindTrial') : t('kindPlan'), out.maxPlayers + ' ' + t('playersShort'), out.seasons.map(s => t('season-' + s).replace('Season ', 'S')).join(' + '), span];
       };
       const refresh = () => {
         const out = read();
-        const state = out.kind === 'trial' ? badge(t('stFree'), 'ok') : !out.active ? badge(t('stOff'), 'bad') : priced(out) ? badge(t('stOn'), 'ok') : badge(t('stNoPrice'), 'warn');
+        const hiddenNote = out.addon === 'feature' && !isFeaturePkgVisible(out);
+        const state = out.kind === 'trial' ? badge(t('stFree'), 'ok') : !out.active ? badge(t('stOff'), 'bad') : hiddenNote ? badge(t('stHidden'), 'warn') : priced(out) ? badge(t('stOn'), 'ok') : badge(t('stNoPrice'), 'warn');
         summary.replaceChildren(el('span', { class:'pkg-name', text:(out.name[lang] || out.name.en || t('newPackage')) }),
           el('span', { class:'chips' }, ...money(out, true).map(x => chip(x, 'price'))), state,
           el('span', { class:'facts muted', text:facts(out).filter(Boolean).join(' · ') }));
@@ -449,7 +475,7 @@ const VIEWS = {
           groupBox[g].box.hidden = members.length === 0;
         }
         stats.textContent = t('statsLine').replace('{on}', on).replace('{none}', none).replace('{off}', off);
-        const shown = all.filter(o => o.active && (o.kind === 'trial' || priced(o))).sort((a, b) => a.order - b.order);
+        const shown = all.filter(o => o.active && (o.kind === 'trial' || priced(o)) && isFeaturePkgVisible(o)).sort((a, b) => a.order - b.order);
         const row = o => el('li', {}, el('strong', { text:(o.name[lang] || o.name.en) + ' ' }), el('span', { class:'muted', text:(o.description[lang] || o.description.en) + ' ' }), el('span', { class:'chips' }, ...(o.kind === 'trial' ? [chip(t('stFree'), 'price')] : money(o, true).map(x => chip(x, 'price')))));
         const plans = shown.filter(o => o.kind !== 'addon'), extras = shown.filter(o => o.kind === 'addon');
         preview.replaceChildren(el('h2', { text:t('previewTitle') }), el('p', { class:'muted', text:t('previewHint') }),
@@ -471,7 +497,7 @@ const VIEWS = {
       const create = el('button', { type:'button', class:'primary', text:t('createFromTemplate'), on:{ click:() => {
         const tpl = TEMPLATES[template.value];
         const base = { id:'', kind:tpl.kind, name:{ vi:tpl.vi[0], en:tpl.en[0] }, description:{ vi:tpl.vi[1], en:tpl.en[1] }, seasons:tpl.seasons ?? [], billing:tpl.billing ?? 'once',
-          durationDays:tpl.durationDays ?? null, prices:{}, order:(cards.length + 1) * 10, active:true, addon:tpl.addon, addPlayers:tpl.addPlayers, addFolders:tpl.addFolders, maxPlayers:tpl.maxPlayers };
+          durationDays:tpl.durationDays ?? null, prices:{}, order:(cards.length + 1) * 10, active:true, addon:tpl.addon, addPlayers:tpl.addPlayers, addFolders:tpl.addFolders, maxPlayers:tpl.maxPlayers, features:tpl.features };
         const c = addCard(base, true); editing = true; changed(); c.node.scrollIntoView({ block:'nearest' });
       } } });
       const message = el('p', { role:'status' });
@@ -570,6 +596,42 @@ const VIEWS = {
       };
       api('limits').then(drawLimits).catch(() => {});
 
+      const featuresBox = el('div', { class:'card' }, el('h2', { text:t('featuresTitle') }), el('p', { class:'muted', text:t('featuresHint') }), el('p', { class:'muted', text:'…' }));
+      const drawFeatures = (fp) => {
+        policyView = fp;
+        const catalog = fp.catalog || [];
+        const catalogIds = new Set(catalog.map(c => c.id));
+        const customKilled = (fp.globalDisable || []).filter(id => !catalogIds.has(id));
+        const gateBtn = el('button', { type:'button', class:fp.enforceFeatureGates ? '' : 'primary', text:fp.enforceFeatureGates ? t('featuresTurnOff') : t('featuresTurnOn'), on:{ click:async () => {
+          try { drawFeatures(await api('features-policy', { enforceFeatureGates: !fp.enforceFeatureGates })); } catch {}
+        } } });
+        const killChecks = catalog.map(item => check((item.name[lang] || item.name.en) + ' (' + item.id + ')', (fp.globalDisable || []).includes(item.id)));
+        const customKillInput = el('input', { maxlength:'250', value:customKilled.join(', '), placeholder:'ultimate-autoplay:boss-alerts' });
+        const killStatus = el('span', { class:'muted', role:'status' });
+        const killSaveBtn = el('button', { type:'button', class:'danger', text:t('killSave'), on:{ click:async () => {
+          const picked = catalog.filter((_, idx) => killChecks[idx].i.checked).map(item => item.id);
+          const extra = parseCsv(customKillInput.value);
+          try {
+            drawFeatures(await api('features-policy', { globalDisable: [...picked, ...extra] }));
+            killStatus.textContent = t('saved');
+          } catch { killStatus.textContent = t('invalidPackages'); }
+        } } });
+        featuresBox.replaceChildren(
+          el('h2', {}, t('featuresTitle') + ' ', badge(fp.enforceFeatureGates ? t('featuresOn') : t('featuresOff'), fp.enforceFeatureGates ? 'ok' : 'warn')),
+          el('p', { class:'muted', text:t('featuresHint') }),
+          el('p', { class:'muted', text:fp.enforceFeatureGates ? t('featuresOnNote') : t('featuresOffNote') }),
+          el('p', {}, gateBtn),
+          el('h3', { text:t('killSwitchTitle') }),
+          el('p', { class:'muted', text:t('killSwitchHint') }),
+          el('div', { class:'grid' }, ...killChecks.map(c => c.node)),
+          field(t('killCustomLabel'), customKillInput),
+          el('div', { class:'row', style:'margin-top:8px' }, killSaveBtn, killStatus)
+        );
+        cards.forEach(c => c.refresh());
+        changed();
+      };
+      api('features').then(drawFeatures).catch(() => {});
+
       const list = el('ul', { class:'list' });
       if (!shopOrders.length) list.append(el('li', { class:'muted', text:t('noShopOrders') }));
       for (const o of shopOrders) {
@@ -587,7 +649,7 @@ const VIEWS = {
         const deletable = ['pending', 'awaiting-transfer', 'cancelled', 'expired'].includes(o.status);
         list.append(el('li', {}, deletable ? swipeable(item, t('askOrder'), async () => { await api('forget', { kind:'order', id:o.id }); render(); }) : item));
       }
-      panel.replaceChildren(form, preview, el('h2', { text:t('paymentTitle') }), el('div', { class:'methods' }, stripeBox, payosBox, bankForm), limitsBox, el('h2', { text:t('shopOrders') }), list, el('h2', { text:t('orderReview') }), orderResults({ orders, hasMore }));
+      panel.replaceChildren(form, preview, el('h2', { text:t('paymentTitle') }), el('div', { class:'methods' }, stripeBox, payosBox, bankForm), limitsBox, featuresBox, el('h2', { text:t('shopOrders') }), list, el('h2', { text:t('orderReview') }), orderResults({ orders, hasMore }));
     }).catch((error) => { console.error(error); panel.textContent = t('commerceUnavailable'); });
     return panel;
   },
@@ -600,11 +662,13 @@ const VIEWS = {
       const copy = el('button', { type:'button', text: t('copy'), on:{ click: async () => { await navigator.clipboard.writeText(l.file); copy.textContent = t('copied'); } } });
       const expired = l.expires && l.expires < state.today;
       const status = l.revoked ? (l.revokedReason ? 'autoWithdrawn' : 'withdrawn') : expired ? 'expired' : 'active';
+      const licFeatures = [...new Set([...(l.features || []), ...(l.bonusFeatures || [])])].sort();
       return el('article', { class:'card manage-card' },
         el('div', { class:'host-head' }, el('h3', { text:l.licensee }),
           el('span', { class:'badge ' + (l.revoked ? 'bad' : expired ? 'warn' : 'ok'), text:t(status) })),
         el('div', { class:'stats' }, stat('licence', l.id), stat('maxPlayers', l.maxPlayers),
           stat('expires', l.expires || t('noExpiry')), stat('machine', l.machine || t('unbound'))),
+        licFeatures.length ? el('div', { class:'muted', text:t('features') + ': ' + licFeatures.join(', ') }) : null,
         l.revoked ? el('div', { class:'muted', text:when(l.revoked) }) : null,
         l.revokedReason ? el('div', { class:'bad', text:l.revokedReason }) : null,
         l.clone && l.clone.flagged ? el('div', { class:'warn', text:t('cloneFlagged') + (l.clone.reason ? ': ' + l.clone.reason : '') }) : null,
@@ -729,7 +793,25 @@ const VIEWS = {
       } catch (e) { pushBody.replaceChildren(el('p', { class:'bad', text: String(e.message || e) })); }
     };
     loadPush();
-    wrap.append(keyCard, relCard, latestCard, pushCard, devices);
+    const dirBox = el('div', { class:'card' }, el('h2', { text:t('directoryTitle') }), el('p', { class:'muted', text:'…' }));
+    const loadDir = async () => {
+      try {
+        const res = await api('directory');
+        const entries = res.entries || [];
+        if (!entries.length) { dirBox.replaceChildren(el('h2', { text:t('directoryTitle') }), el('p', { class:'muted', text:t('directoryEmpty') })); return; }
+        dirBox.replaceChildren(el('h2', { text:t('directoryTitle') + ' (' + entries.length + ')' }), ...entries.map(e => {
+          const row = el('div', { class:'row', style:'justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)' },
+            el('span', { text: e.code + ' · ' + e.name + ' (' + e.region + ') · ' + e.connectUrl + (e.blocked ? ' [' + t('directoryBlocked') + ']' : '') }),
+            el('div', { class:'row' },
+              el('button', { type:'button', text: t(e.blocked ? 'directoryUnblock' : 'directoryBlock'), on:{ click: async () => { await api('directory-manage', { code: e.code, blocked: !e.blocked }); await loadDir(); } } }),
+              el('button', { type:'button', class:'danger', text: t('directoryRemove'), on:{ click: async () => { await api('directory-manage', { code: e.code, remove: true }); await loadDir(); } } })
+            ));
+          return row;
+        }));
+      } catch {}
+    };
+    loadDir();
+    wrap.append(keyCard, relCard, latestCard, pushCard, dirBox, devices);
     return wrap;
   },
   stats() {
@@ -756,11 +838,109 @@ const VIEWS = {
     }).catch((e) => wrap.replaceChildren(el('p', { class:'bad', text: String(e.message || e) })));
     return wrap;
   },
+  downloads() {
+    const wrap = el('div');
+    let dp = state.downloadPolicy || { client: true, server: true, windows: true, macos: true, linux: true, autoUpdates: true, updatedAt: null, audit: [] };
+    const statusMsg = el('span', { class:'muted', role:'status' });
+    const updatedLine = el('p', { class:'muted' });
+    const itemsBox = el('div');
+    const auditBox = el('div', { class:'card' });
+    const drawAudit = () => {
+      const entries = Array.isArray(dp.audit) ? dp.audit : [];
+      const kids = [el('h3', { text: t('downloadsAuditTitle') })];
+      if (!entries.length) {
+        kids.push(el('p', { class:'muted', text: t('downloadsAuditEmpty') }));
+      } else {
+        for (const entry of entries.slice(0, 20)) {
+          const changed = Array.isArray(entry.changed) ? entry.changed : [];
+          const diffText = changed.length
+            ? changed.map((k) => {
+                const bv = entry.before && entry.before[k] !== false ? t('downloadsOn') : t('downloadsOff');
+                const av = entry.after && entry.after[k] !== false ? t('downloadsOn') : t('downloadsOff');
+                return k + ': ' + bv + ' -> ' + av;
+              }).join(' · ')
+            : t('downloadsAuditNoDiff');
+          kids.push(el('div', { class:'row' },
+            el('span', { class:'muted', text: (entry.timestamp ? when(entry.timestamp) : '') + ' · ' + t('downloadsAuditDevice') + ': ' + String(entry.deviceId || '') }),
+            el('code', { text: diffText })
+          ));
+        }
+      }
+      auditBox.replaceChildren(...kids);
+    };
+    const draw = () => {
+      updatedLine.textContent = t('downloadsUpdatedAt') + ': ' + (dp.updatedAt ? when(dp.updatedAt) : t('none'));
+      const specs = [
+        ['client', 'downloadsClientTitle', 'downloadsClientHint', dp.client],
+        ['server', 'downloadsServerTitle', 'downloadsServerHint', dp.server],
+        ['windows', 'downloadsWindowsTitle', 'downloadsWindowsHint', dp.server && dp.windows],
+        ['macos', 'downloadsMacosTitle', 'downloadsMacosHint', dp.server && dp.macos && !dp.macosComingSoon],
+        ['linux', 'downloadsLinuxTitle', 'downloadsLinuxHint', dp.server && dp.linux],
+        ['autoUpdates', 'downloadsAutoUpdatesTitle', 'downloadsAutoUpdatesHint', dp.autoUpdates],
+      ];
+      itemsBox.replaceChildren(...specs.map(([key, titleKey, hintKey, effective]) => {
+        const own = dp[key] !== false;
+        const macPending = key === 'macos' && Boolean(dp.macosComingSoon);
+        const badgeText = macPending
+          ? (own ? t('downloadsMacosComingSoon') : (t('downloadsOff') + ' · macOS version coming soon'))
+          : (own ? (effective ? t('downloadsOn') : t('downloadsMasterOff')) : t('downloadsOff'));
+        const badgeCls = macPending ? (own ? 'warn' : 'bad') : (effective ? 'ok' : 'bad');
+        const btn = el('button', {
+          type: 'button',
+          class: own ? 'danger' : 'primary',
+          text: own ? t('downloadsTurnOff') : t('downloadsTurnOn'),
+          on: {
+            click: async () => {
+              btn.disabled = true;
+              statusMsg.textContent = '…';
+              try {
+                const res = await api('download-policy', { [key]: !own });
+                dp = res;
+                state.downloadPolicy = res;
+                statusMsg.textContent = res.warnings && res.warnings.length ? (t('saved') + ' (' + res.warnings.join(', ') + ')') : t('saved');
+                draw();
+              } catch {
+                statusMsg.textContent = t('downloadsError');
+                btn.disabled = false;
+              }
+            },
+          },
+        });
+        const cardKids = [
+          el('div', { class:'host-head' },
+            el('h3', { text: t(titleKey) }),
+            el('span', { class:'badge ' + badgeCls, text: badgeText })
+          ),
+          el('p', { class:'muted', text: t(hintKey) }),
+        ];
+        if (macPending) {
+          const tagNote = dp.latestTag ? (' [' + dp.latestTag + (dp.macosTag ? ' · macOS: ' + dp.macosTag : '') + ']') : '';
+          cardKids.push(el('p', { class:'warn', text: (dp.macosMessage || 'macOS version coming soon') + tagNote + ' — ' + t('downloadsMacosComingSoonHint') }));
+        }
+        cardKids.push(el('div', { class:'row' }, btn));
+        return el('div', { class:'card' }, ...cardKids);
+      }));
+      drawAudit();
+    };
+    const headerCard = el('div', { class:'card' },
+      el('h2', { text: t('downloadsTitle') }),
+      el('p', { class:'muted', text: t('downloadsHint') }),
+      el('p', { class:'warn', text: t('downloadsCacheNote') }),
+      el('p', { class:'muted', text: t('downloadsEdgeNote') }),
+      el('p', { class:'muted', text: t('downloadsStatusUrl') + ': ' + location.origin + '/api/download-status' }),
+      updatedLine,
+      el('div', { class:'row' }, statusMsg)
+    );
+    draw();
+    api('download-policy').then((fresh) => { dp = fresh; state.downloadPolicy = fresh; draw(); }).catch(() => {});
+    wrap.append(headerCard, itemsBox, auditBox);
+    return wrap;
+  },
   hvr() {
     const wrap = el('div');
     const hl = state.hvrLatest || null;
     const storageUrl = state.hvrStorageUrl || '';
-    const relKey = state.releaseKey || null;
+    const hvrKey = state.hvrReleaseKey || null;
     const mb = (bytes) => bytes ? (bytes / (1024 * 1024)).toFixed(2) + ' MB' : '';
     const assetMeta = (entry) => entry ? (' · ' + mb(entry.size) + ' · SHA-256: ' + entry.sha256.slice(0, 16) + '…') : '';
 
@@ -768,7 +948,7 @@ const VIEWS = {
       el('h2', { text: t('hvrTitle') }),
       el('p', { class:'muted', text: t('hvrHint') }),
       el('p', { class: storageUrl ? 'ok' : 'warn', text: t('hvrStorageLabel') + ': ' + (storageUrl ? (storageUrl + '/hvr/') : t('hvrNotConfigured')) }),
-      el('p', { class: relKey ? 'ok' : 'warn', text: t('hvrKeyLabel') + ': ' + (relKey ? ('Key ID ' + relKey.keyId) : t('hvrNoRelKey')) }),
+      el('p', { class: hvrKey ? 'ok' : 'warn', text: t('hvrKeyLabel') + ': ' + (hvrKey ? ('Key ID ' + hvrKey.keyId) : t('hvrNoRelKey')) }),
       el('p', { class:'muted', text: t('hvrEndpointLabel') + ': ' + location.origin + '/api/hvr/latest' })
     );
 
@@ -836,7 +1016,7 @@ const VIEWS = {
 
     const checklistCard = el('div', { class:'card' },
       el('p', { class:'muted', text: t('hvrChecklist') }),
-      el('pre', { text: 'Secrets: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, RELEASE_PUBLISH_KEY\\nVariable: HUB_URL = https://hnmo.au' })
+      el('pre', { text: 'Secrets: DKTX_R2_ACCOUNT_ID, DKTX_R2_ACCESS_KEY_ID, DKTX_R2_SECRET_ACCESS_KEY, DKTX_R2_BUCKET (= hnmo-hvr), HVR_PUBLISH_KEY\\nVariables: HUB_URL = https://hnmo.au, HVR_EXPECTED_KEY_ID = ' + (hvrKey ? hvrKey.keyId : '<keyId>') })
     );
 
     wrap.append(statusCard, dlCard, manageForm, checklistCard);
@@ -891,6 +1071,34 @@ function swipeable(card, ask, run) {
   return wrap;
 }
 async function forget(kind, id) { await api('forget', { kind, id }); await load(); }
+function hostFeatureInfo(m) {
+  if (state.hostFeatures && state.hostFeatures[m.machine]) return state.hostFeatures[m.machine];
+  const h = m.host, s = m.setup;
+  const grantLegacy = s && s.legacyMachine && s.legacyMachineVerified === true ? s.legacyMachine : null;
+  const restrictLegacy = s && s.legacyMachine ? s.legacyMachine : null;
+  const fp = state.featurePolicy || { enforceFeatureGates: false, globalDisable: [], hostOverrides: {} };
+  const ov = (fp.hostOverrides && fp.hostOverrides[m.machine]) || {};
+  const grantLegOv = (grantLegacy && fp.hostOverrides && fp.hostOverrides[grantLegacy]) || {};
+  const restrictLegOv = (restrictLegacy && fp.hostOverrides && fp.hostOverrides[restrictLegacy]) || {};
+  const disabledSet = new Set([...(fp.globalDisable || []), ...(ov.disable || []), ...(grantLegOv.disable || []), ...(restrictLegOv.disable || [])]);
+  const isDis = (id) => disabledSet.has(id) || (id.indexOf(':') > 0 && disabledSet.has(id.slice(0, id.indexOf(':'))));
+  const licSet = new Set();
+  for (const l of (state.licences || [])) {
+    if (l.revoked || (l.expires && l.expires < state.today)) continue;
+    const matches = (h && h.licenceId && l.id === h.licenceId) || l.machine === m.machine || (grantLegacy && l.machine === grantLegacy);
+    if (!matches) continue;
+    for (const fid of [...(l.features || []), ...(l.bonusFeatures || [])]) licSet.add(fid);
+  }
+  const catalogIds = (state.featureCatalog || []).map((c) => c.id);
+  const candidates = fp.enforceFeatureGates
+    ? [...new Set([...licSet, ...(ov.enable || []), ...(grantLegOv.enable || [])])]
+    : [...new Set([...catalogIds, ...licSet, ...(ov.enable || []), ...(grantLegOv.enable || [])])];
+  return {
+    licensedFeatures: [...licSet].sort(),
+    enabledFeatures: candidates.filter((id) => !isDis(id)).sort(),
+    disabledFeatures: [...disabledSet].sort(),
+  };
+}
 function machineCard(m) {
   const h = m.host, s = m.setup, latest = h ? h.latest : null;
   const muName = (latest && latest.game && latest.game.name) || (s && s.game.name) || '';
@@ -919,7 +1127,7 @@ function machineCard(m) {
   if (h) {
     const f = latest.features;
     info.push(t('os') + ': ' + latest.os + ' · ' + t('uptime') + ' ' + latest.uptimeHours + ' h');
-    info.push(t('features') + ': ' + [f.season9 ? 'Season 9' : '', f.arena ? 'Arena' : '', 'EXP ' + f.expRate, f.dropRate ? 'drop ' + f.dropRate : ''].filter(Boolean).join(' · ') + ' · ' + f.plugins.length + ' ' + t('plugins') + ' · ' + h.bugsSent + ' ' + t('reportsSent'));
+    info.push(t('features') + ': ' + [f.season9 ? 'Season 9' : '', f.classic ? 'Classic 0.97d' : '', f.arena ? 'Arena' : '', 'EXP ' + f.expRate, f.dropRate ? 'drop ' + f.dropRate : ''].filter(Boolean).join(' · ') + ' · ' + f.plugins.length + ' ' + t('plugins') + ' · ' + h.bugsSent + ' ' + t('reportsSent'));
   }
   if (s) {
     const sy = s.system, g = s.game;
@@ -929,6 +1137,40 @@ function machineCard(m) {
   }
   info.push(t('machineId') + ': ' + m.machine + (s && s.legacyMachine ? ' · ' + t('oldId') + ' ' + s.legacyMachine : ''));
   card.append(el('details', {}, el('summary', { text: t('details') }), ...info.map((line) => el('div', { class:'muted', text: line }))));
+  const hf = hostFeatureInfo(m);
+  card.append(el('div', { class:'muted host-features' },
+    t('hostLicensedFeatures') + ': ' + (hf.licensedFeatures.length ? hf.licensedFeatures.join(', ') : t('none'))
+    + ' · ' + t('hostEffectiveFeatures') + ': ' + (hf.enabledFeatures.length ? hf.enabledFeatures.join(', ') : t('none'))
+    + (hf.disabledFeatures.length ? ' · ' + t('hostDisabledFeatures') + ': ' + hf.disabledFeatures.join(', ') : '')));
+  const curOv = (state.featurePolicy && state.featurePolicy.hostOverrides && state.featurePolicy.hostOverrides[m.machine]) || {};
+  const legOv = (s && s.legacyMachine && s.legacyMachineVerified === true && state.featurePolicy && state.featurePolicy.hostOverrides && state.featurePolicy.hostOverrides[s.legacyMachine]) || null;
+  const ovEnInput = el('input', { value: (curOv.enable || []).join(', '), placeholder: 'payments-vip, scale-bots' });
+  const ovDisInput = el('input', { value: (curOv.disable || []).join(', '), placeholder: 'ultimate-autoplay:boss-alerts' });
+  const ovNoteInput = el('input', { value: curOv.note || '', maxlength: '160' });
+  const ovStatus = el('span', { class:'muted', role:'status' });
+  const saveOv = async (en, dis, note) => {
+    try {
+      const r = await api('host-features', { machine: m.machine, enable: en, disable: dis, note });
+      state.featurePolicy = r.policy;
+      ovStatus.textContent = t('saved');
+      await load();
+    } catch { ovStatus.textContent = t('invalidPackages'); }
+  };
+  const ovCount = (curOv.enable ? curOv.enable.length : 0) + (curOv.disable ? curOv.disable.length : 0);
+  card.append(el('details', {},
+    el('summary', { text: t('hostOverridesTitle') + (ovCount ? ' (' + ovCount + ')' : '') }),
+    el('div', { class:'muted', style:'margin-bottom:6px' },
+      t('hostLicensedFeatures') + ': ' + (hf.licensedFeatures.length ? hf.licensedFeatures.join(', ') : t('none'))
+      + ' · ' + t('hostEffectiveFeatures') + ': ' + (hf.enabledFeatures.length ? hf.enabledFeatures.join(', ') : t('none'))
+      + (legOv ? ' · ' + t('oldId') + ' ' + s.legacyMachine + ': +' + ((legOv.enable || []).join(',') || '-') + ' / -' + ((legOv.disable || []).join(',') || '-') : '')),
+    el('div', { class:'grid' },
+      el('label', {}, el('span', { class:'muted', text: t('hostEnable') }), ovEnInput),
+      el('label', {}, el('span', { class:'muted', text: t('hostDisable') }), ovDisInput),
+      el('label', {}, el('span', { class:'muted', text: t('hostNote') }), ovNoteInput)),
+    el('div', { class:'row', style:'margin-top:8px' },
+      el('button', { type:'button', class:'primary', text: t('hostSave'), on:{ click: () => saveOv(parseCsv(ovEnInput.value), parseCsv(ovDisInput.value), ovNoteInput.value) } }),
+      el('button', { type:'button', text: t('hostReset'), on:{ click: () => saveOv([], [], '') } }),
+      ovStatus)));
   card.append(el('div', { class:'row' }, el('button', { type:'button', text: m.test ? t('markReal') : t('markTest'), on:{ click: async () => { await api('mark', { machine: m.machine, test: !m.test }); await load(); } } })));
   return card;
 }
@@ -948,9 +1190,25 @@ function issueForm(start) {
   const players = el('input', { type:'number', min:'1', value: String(start.maxPlayers || 30) });
   const expires = el('input', { type:'date' });
   const machine = el('input', { value: start.machine || '', placeholder:'8e5abdd396d53501' });
+  const features = el('input', { value: Array.isArray(start.features) ? start.features.join(', ') : '', placeholder:'payments-vip, ultimate-autoplay', maxlength:'300' });
   const result = el('span', { class:'muted', role:'status' });
-  f.append(field('name', licensee), field('maxPlayers', players), field('expires', expires), field('machine', machine), el('div', { class:'row' }, el('button', { class:'primary', type:'submit', text: t('issue') }), result));
-  f.addEventListener('submit', async (e) => { e.preventDefault(); try { await api('issue', { request: start.request, licensee: licensee.value, maxPlayers: Number(players.value), expires: expires.value || null, machine: machine.value || null }); result.textContent = t('saved'); await load(); } catch (err) { result.textContent = String(err.message || err); } });
+  f.append(field('name', licensee), field('maxPlayers', players), field('expires', expires), field('machine', machine), field('issueFeatures', features), el('div', { class:'row' }, el('button', { class:'primary', type:'submit', text: t('issue') }), result));
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const feats = parseCsv(features.value);
+      await api('issue', {
+        request: start.request,
+        licensee: licensee.value,
+        maxPlayers: Number(players.value),
+        expires: expires.value || null,
+        machine: machine.value || null,
+        ...(feats.length ? { features: feats } : {}),
+      });
+      result.textContent = t('saved');
+      await load();
+    } catch (err) { result.textContent = String(err.message || err); }
+  });
   return f;
 }
 document.getElementById('lang').addEventListener('click', () => { lang = lang === 'vi' ? 'en' : 'vi'; try { localStorage.setItem('hnmo-console-lang', lang); } catch {} if (state) render(); else labels(); });

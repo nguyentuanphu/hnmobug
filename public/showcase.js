@@ -1,6 +1,6 @@
 const languageButton = document.querySelector('[data-language]');
 const description = document.querySelector('meta[name="description"]');
-const englishDescription = description.content;
+const englishDescription = description?.content ?? '';
 const translations = [...document.querySelectorAll('[data-vi], [data-vi-label], [data-vi-alt]')].map(element => ({
   element,
   english: element.textContent,
@@ -8,7 +8,7 @@ const translations = [...document.querySelectorAll('[data-vi], [data-vi-label], 
   alt: element.getAttribute('alt'),
 }));
 
-let language = navigator.language.toLowerCase().startsWith('vi') ? 'vi' : 'en';
+let language = navigator.language?.toLowerCase().startsWith('vi') ? 'vi' : 'en';
 try {
   const saved = localStorage.getItem('hnmo-site-language');
   if (saved === 'en' || saved === 'vi') language = saved;
@@ -17,9 +17,14 @@ try {
 function applyLanguage() {
   const vietnamese = language === 'vi';
   document.documentElement.lang = language;
-  description.content = vietnamese ? description.dataset.viContent : englishDescription;
-  languageButton.lang = vietnamese ? 'en' : 'vi';
-  languageButton.textContent = vietnamese ? 'English' : 'Tiếng Việt';
+  if (description) {
+    const viDescription = description.dataset?.viContent;
+    description.content = vietnamese && viDescription ? viDescription : englishDescription;
+  }
+  if (languageButton) {
+    languageButton.lang = vietnamese ? 'en' : 'vi';
+    languageButton.textContent = vietnamese ? 'English' : 'Tiếng Việt';
+  }
   for (const { element, english, label, alt } of translations) {
     if (element.dataset.vi) element.textContent = vietnamese ? element.dataset.vi : english;
     if (element.dataset.viLabel) element.setAttribute('aria-label', vietnamese ? element.dataset.viLabel : label);
@@ -32,12 +37,14 @@ function applyLanguage() {
   }
 }
 
-languageButton.hidden = false;
-languageButton.addEventListener('click', () => {
-  language = language === 'en' ? 'vi' : 'en';
-  try { localStorage.setItem('hnmo-site-language', language); } catch {}
-  applyLanguage();
-});
+if (languageButton) {
+  languageButton.hidden = false;
+  languageButton.addEventListener('click', () => {
+    language = language === 'en' ? 'vi' : 'en';
+    try { localStorage.setItem('hnmo-site-language', language); } catch {}
+    applyLanguage();
+  });
+}
 applyLanguage();
 
 const tourButtons = [...document.querySelectorAll('[data-tour]')];
@@ -45,7 +52,8 @@ for (const button of tourButtons) {
   button.addEventListener('click', () => {
     for (const option of tourButtons) {
       option.setAttribute('aria-pressed', String(option === button));
-      document.getElementById(option.dataset.tour).hidden = option !== button;
+      const panel = document.getElementById(option.dataset.tour);
+      if (panel) panel.hidden = option !== button;
     }
   });
 }
@@ -65,4 +73,97 @@ if (rawFrom && rawFrom.trim()) {
     if (!target.searchParams.has('from')) target.searchParams.set('from', from);
     link.setAttribute('href', target.pathname + target.search);
   }
+}
+
+const releaseNotes = [...document.querySelectorAll('[data-latest-release]')];
+if (releaseNotes.length) {
+  fetch('/api/latest').then(async response => {
+    if (!response.ok) return;
+    const latest = await response.json();
+    if (!latest?.tag_name) return;
+    const date = latest.published_at ? new Date(latest.published_at).toISOString().slice(0, 10) : '';
+    const renderLatest = () => {
+      const text = language === 'vi'
+        ? `Phiên bản mới nhất: ${latest.tag_name}${date ? ` · ${date}` : ''}`
+        : `Current release: ${latest.tag_name}${date ? ` · ${date}` : ''}`;
+      for (const el of releaseNotes) {
+        el.textContent = text;
+        el.hidden = false;
+      }
+    };
+    renderLatest();
+    languageButton?.addEventListener('click', renderLatest);
+  }).catch(() => {});
+}
+
+const downloadLinks = [...document.querySelectorAll('a[href^="/download"]')];
+const downloadNotices = [...document.querySelectorAll('[data-download-notice]')];
+if (downloadLinks.length || downloadNotices.length) {
+  const downloadBucketFor = href => {
+    try {
+      const parsed = new URL(href, location.origin);
+      const os = (parsed.searchParams.get('os') || 'windows').trim().toLowerCase();
+      if (os === 'client-manifest' || os === 'client-signature') return null;
+      if (os === 'client') return 'client';
+      if (os === 'all') return 'server';
+      if (os === 'macos' || os === 'mac') return 'macos';
+      if (os === 'linux' || os === 'deb' || os === 'linux-tar' || os === 'linux-arm64' || os === 'linux-arm64-tar') {
+        return 'linux';
+      }
+      return 'windows';
+    } catch {
+      return null;
+    }
+  };
+  fetch('/api/download-status').then(async response => {
+    if (!response.ok) return;
+    const status = await response.json();
+    if (!status || typeof status !== 'object') return;
+    const disabledText = key => {
+      const vi = language === 'vi';
+      if (key === 'macos') {
+        if (status.macosComingSoon) {
+          const msg = status.macosMessage || 'macOS version coming soon';
+          return vi ? `Phiên bản macOS sẽ sớm ra mắt (${msg}).` : `${msg}.`;
+        }
+        return vi ? 'Tải gói macOS tạm thời đang tạm dừng.' : 'macOS download is temporarily unavailable.';
+      }
+      if (key === 'windows') {
+        return vi ? 'Tải gói Windows tạm thời đang tạm dừng.' : 'Windows download is temporarily unavailable.';
+      }
+      if (key === 'linux') {
+        return vi ? 'Tải gói Linux tạm thời đang tạm dừng.' : 'Linux downloads are temporarily unavailable.';
+      }
+      if (key === 'client') {
+        return vi ? 'Tải bản game cho máy tính tạm thời đang tạm dừng.' : 'Desktop game client download is temporarily unavailable.';
+      }
+      return vi ? 'Gói tải xuống tạm thời đang tạm dừng.' : 'Download is temporarily unavailable.';
+    };
+    for (const link of downloadLinks) {
+      const originalHref = link.dataset?.originalHref || link.getAttribute('href') || '';
+      if (link.dataset && !link.dataset.originalHref && originalHref) link.dataset.originalHref = originalHref;
+      const bucket = downloadBucketFor(originalHref);
+      if (!bucket || status[bucket] !== false) continue;
+      link.setAttribute('aria-disabled', 'true');
+      link.setAttribute('tabindex', '-1');
+      if (link.classList) link.classList.add('is-disabled');
+      if (link.removeAttribute) link.removeAttribute('href');
+      else link.setAttribute('href', '#unavailable');
+      link.addEventListener('click', event => event.preventDefault());
+    }
+    const renderNotices = () => {
+      for (const box of downloadNotices) {
+        const key = box.dataset?.downloadNotice || box.getAttribute('data-download-notice') || '';
+        if (!key || status[key] !== false) {
+          box.hidden = true;
+          box.textContent = '';
+          continue;
+        }
+        box.textContent = disabledText(key);
+        box.hidden = false;
+      }
+    };
+    renderNotices();
+    languageButton?.addEventListener('click', renderNotices);
+  }).catch(() => {});
 }

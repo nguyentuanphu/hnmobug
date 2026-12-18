@@ -5,17 +5,21 @@
 // forget-device, mark (a test machine or a real host), latest (the newest release HNMO servers are told about). Every change needs the session cookie and the X-Console header (no cross-site requests).
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { base32Encode, checkPassword, checkTotp, cookie, cookies, hashPassword, sign, unsign, SESSION_DAYS, TRUST_DAYS } from '../lib/auth.mts';
-import { makeLicenceKey, privatePem, signLicence, type LicenceBody } from '../lib/keys.mts';
+import { makeLicenceKey, mergeFeatureIds, normalizeFeatureIds, privatePem, signLicence, type LicenceBody } from '../lib/keys.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { clientIp, consoleCredentials, countOnce, hub, ipHash, json, licenceKey, listJson, type CloneRecord, type ConsoleCredentials, type Device, type HostRecord, type LicenceRecord, type MachineMark, type RequestRecord, type SeenRecord, type SetupRecord, type Store, isTestMachine } from '../lib/hub.mts';
 import { consolePage, notFoundPage } from '../lib/console-page.mts';
 import { makeReleaseKey, publicReleaseKey, releaseKey, signNotes } from '../lib/release-sign.mts';
 import { purge } from '../lib/cdn.mts';
-import { compareTags, purgeLatest, updateLatest } from '../lib/latest-state.mts';
-import { verifyRelease } from '../lib/release-check.mts';
-import { purgeHvrLatest, readHvrLatest, updateHvrLatest, verifyHvrRelease, type HvrManifestDoc } from '../lib/hvr-latest.mts';
-import { releaseStorage } from '../lib/updates.mts';
+import { DOWNLOAD_POLICY_FIELDS, purgeDownloadPolicy, readDownloadPolicyAuditSafe, readDownloadPolicySafe, readLatestSafe, resolveDownloadStatus, saveDownloadPolicyWithAudit, type DownloadPolicy, type DownloadPolicyAuditEntry, type DownloadPolicyPatch } from '../lib/download-policy.mts';
+import { compareTags, hasCurrentMacos, normalizeLatest, purgeLatest, updateLatest } from '../lib/latest-state.mts';
+import { hasMacosReleaseAssets, verifyRelease } from '../lib/release-check.mts';
+import { publicHvrReleaseKey, purgeHvrLatest, readHvrLatest, resolveHvrSigningKey, updateHvrLatest, verifyHvrRelease, type HvrManifestDoc } from '../lib/hvr-latest.mts';
+import { hvrStorage, releaseStorage, type LatestRelease } from '../lib/updates.mts';
 import { listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
+import { cleanShortCode, type DirectoryEntry } from '../lib/directory.mts';
+import { evaluateHostFeatures, FEATURE_CATALOG, readFeaturePolicy, saveFeaturePolicy } from '../lib/features.mts';
+import { cleanMachine } from '../lib/report.mts';
 import { readReportSettings, saveReportSettings } from '../lib/report-settings.mts';
 import { readNotifySettings, saveNotifySettings } from '../lib/notify.mts';
 import { deletePushSubscription, listPushSubscriptions, savePushSubscription, resolveVapid, sendPushToAll } from '../lib/push.mts';
@@ -41,6 +45,27 @@ async function trustedDevice(req: Request, store: Store): Promise<string | null>
 }
 
 const cleanText = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+
+async function consoleDownloadPolicy(
+  store: Store,
+  preloadedPolicy?: DownloadPolicy,
+  preloadedLatest?: LatestRelease | null,
+  preloadedAudit?: DownloadPolicyAuditEntry[],
+) {
+  const policy = preloadedPolicy ?? (await readDownloadPolicySafe(store)).policy;
+  const latest = preloadedLatest !== undefined ? preloadedLatest : (await readLatestSafe(store)).latest;
+  const audit = preloadedAudit ?? (await readDownloadPolicyAuditSafe(store, 20));
+  const status = resolveDownloadStatus(policy, latest);
+  return {
+    ...policy,
+    macosComingSoon: status.macosComingSoon,
+    macosMessage: status.macosMessage,
+    macosTag: status.macosTag,
+    latestTag: status.latestTag,
+    macosEffective: status.macos,
+    audit,
+  };
+}
 
 export default async (req: Request, context: { ip?: string }) => {
   const url = new URL(req.url);
@@ -166,8 +191,14 @@ self.addEventListener('notificationclick', (event) => {
     return new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json', 'Set-Cookie': cookie('hnmo_session', '', base, 0) } });
   }
 
-  // The folder limits: the switch and what looks like more than allowed.
+  // The folder limits, remote feature switch / emergency kill-switch, download policy, and public server directory.
   if (req.method === 'GET' && action === 'limits') return json({ ...(await readLimits(store)), flags: await listLimitFlags(store) });
+  if (req.method === 'GET' && action === 'features') return json({ ...(await readFeaturePolicy(store)), catalog: FEATURE_CATALOG });
+  if (req.method === 'GET' && action === 'download-policy') return json(await consoleDownloadPolicy(store));
+  if (req.method === 'GET' && action === 'directory') {
+    const entries = (await listJson<DirectoryEntry>(store, 'directory-codes/')).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return json({ entries });
+  }
   if (req.method === 'GET' && action === 'reports') return json(await readReportSettings(store));
   if (req.method === 'GET' && action === 'stats') return json(await computeHubStats(store));
   if (req.method === 'GET' && action === 'push-status') {
@@ -214,8 +245,8 @@ self.addEventListener('notificationclick', (event) => {
       ? { 'Set-Cookie': cookie('hnmo_session', sign({ exp: Date.now() + SESSION_DAYS * 86400_000, d: session.d }), base, SESSION_DAYS * 86400) }
       : {};
     const key = await licenceKey(store);
-    const [relKey, releaseSigns] = await Promise.all([releaseKey(store), signNotes(store, 20)]);
-    const [hosts, requests, licences, devices, setups, seen, marks, clones] = await Promise.all([
+    const [relKey, releaseSigns, hvrKey] = await Promise.all([releaseKey(store), signNotes(store, 20), resolveHvrSigningKey(store)]);
+    const [hosts, requests, licences, devices, setups, seen, marks, clones, featurePolicy, downloadPolicyRes] = await Promise.all([
       listJson<HostRecord>(store, 'hosts/'),
       listJson<RequestRecord>(store, 'requests/'),
       listJson<LicenceRecord>(store, 'licences/'),
@@ -224,11 +255,60 @@ self.addEventListener('notificationclick', (event) => {
       listJson<SeenRecord>(store, 'seen/'),
       listJson<MachineMark>(store, 'marks/'),
       listJson<CloneRecord>(store, 'clones/'),
+      readFeaturePolicy(store),
+      readDownloadPolicySafe(store),
     ]);
+    const today = sydneyDay();
     const markOf = (machine: string) => marks.find((m) => m.machine === machine);
     const { blobs } = await store.list({ prefix: 'pending/' });
+
+    type StateLicence = LicenceRecord & { features?: string[]; bonusFeatures?: string[] };
+    const verifiedLegacyByMachine = new Map<string, string>();
+    const restrictLegacyByMachine = new Map<string, string>();
+    for (const s of setups) {
+      if (!s.legacyMachine) continue;
+      restrictLegacyByMachine.set(s.machine, s.legacyMachine);
+      if (s.legacyMachineVerified === true) verifiedLegacyByMachine.set(s.machine, s.legacyMachine);
+    }
+    const hostByMachine = new Map(hosts.map((h) => [h.machine, h]));
+    const licenceById = new Map(licences.map((l) => [l.id, l as StateLicence]));
+    const allMachines = new Set<string>([...hosts.map((h) => h.machine), ...setups.map((s) => s.machine)]);
+    const hostFeatures: Record<string, { licensedFeatures: string[]; enabledFeatures: string[]; disabledFeatures: string[] }> = {};
+    const isActiveLicence = (l: StateLicence | undefined): l is StateLicence =>
+      Boolean(l && !l.revoked && (!l.expires || l.expires >= today));
+
+    for (const m of allMachines) {
+      const h = hostByMachine.get(m);
+      const grantLegacy = verifiedLegacyByMachine.get(m) ?? null;
+      const restrictLegacy = restrictLegacyByMachine.get(m) ?? null;
+      const matched: StateLicence[] = [];
+      if (h?.licenceId) {
+        const rep = licenceById.get(h.licenceId);
+        if (isActiveLicence(rep)) matched.push(rep);
+      }
+      for (const l of licences as StateLicence[]) {
+        if (!isActiveLicence(l)) continue;
+        if (l.machine === m || (grantLegacy && l.machine === grantLegacy)) matched.push(l);
+      }
+      const licensedFeatures = mergeFeatureIds(...matched.flatMap((l) => [l.features, l.bonusFeatures]));
+      const evaluated = evaluateHostFeatures(
+        featurePolicy,
+        m,
+        licensedFeatures,
+        { grant: grantLegacy, restrict: restrictLegacy },
+      );
+      hostFeatures[m] = {
+        licensedFeatures,
+        enabledFeatures: evaluated.enabledFeatures,
+        disabledFeatures: evaluated.disabledFeatures,
+      };
+    }
+
+    const latestRaw = await store.get('config/latest', { type: 'json' });
+    const downloadPolicy = await consoleDownloadPolicy(store, downloadPolicyRes.policy, normalizeLatest(latestRaw));
+
     return json({
-      today: sydneyDay(),
+      today,
       licenceKey: key ? { publicPem: key.publicPem, made: key.made } : null,
       releaseKey: relKey ? publicReleaseKey(relKey) : null,
       releaseSigns,
@@ -240,9 +320,14 @@ self.addEventListener('notificationclick', (event) => {
       devices: devices.map((d) => ({ ...d, current: d.id === session.d })),
       pendingBugs: blobs.length,
       issuesUrl: process.env.ISSUES_URL || '',
-      latest: (await store.get('config/latest', { type: 'json' })) ?? null,
+      latest: latestRaw ?? null,
+      downloadPolicy,
       hvrLatest: await readHvrLatest(store),
-      hvrStorageUrl: releaseStorage(),
+      hvrReleaseKey: hvrKey ? publicHvrReleaseKey(hvrKey) : null,
+      hvrStorageUrl: hvrStorage(),
+      featurePolicy,
+      featureCatalog: FEATURE_CATALOG,
+      hostFeatures,
     }, 200, renewal);
   }
 
@@ -258,6 +343,71 @@ self.addEventListener('notificationclick', (event) => {
   if (action === 'limits-enforce') {
     if (typeof body?.enforce !== 'boolean') return json({ error: 'enforce' }, 400);
     return json({ ok: true, ...(await saveLimits(store, body.enforce)) });
+  }
+  if (action === 'download-policy') {
+    const patch: DownloadPolicyPatch = {};
+    let hasField = false;
+    for (const field of DOWNLOAD_POLICY_FIELDS) {
+      if (body?.[field] === undefined) continue;
+      if (typeof body[field] !== 'boolean') return json({ error: field }, 400);
+      patch[field] = body[field] as boolean;
+      hasField = true;
+    }
+    if (!hasField) return json({ error: 'download-policy' }, 400);
+    const { policy: saved, audit } = await saveDownloadPolicyWithAudit(store, patch, session.d);
+    const [enriched, purgedLatest, purgedPolicy] = await Promise.all([
+      consoleDownloadPolicy(store, saved, undefined, audit.slice(0, 20)),
+      purgeLatest(),
+      purgeDownloadPolicy(),
+    ]);
+    return json({ ok: true, ...enriched, ...(purgedLatest && purgedPolicy ? {} : { warnings: ['cdn-purge-failed'] }) });
+  }
+  if (action === 'features-policy') {
+    if (body?.enforceFeatureGates !== undefined && typeof body.enforceFeatureGates !== 'boolean') {
+      return json({ error: 'enforceFeatureGates' }, 400);
+    }
+    if (body?.globalDisable !== undefined && !Array.isArray(body.globalDisable)) {
+      return json({ error: 'globalDisable' }, 400);
+    }
+    const saved = await saveFeaturePolicy(store, {
+      ...(typeof body?.enforceFeatureGates === 'boolean' ? { enforceFeatureGates: body.enforceFeatureGates } : {}),
+      ...(Array.isArray(body?.globalDisable) ? { globalDisable: normalizeFeatureIds(body.globalDisable) } : {}),
+    });
+    await Promise.all([purge('licence-packages'), purge('directory')]);
+    return json({ ok: true, ...saved, catalog: FEATURE_CATALOG });
+  }
+  if (action === 'host-features') {
+    const machine = cleanMachine(body?.machine);
+    if (!machine) return json({ error: 'machine' }, 400);
+    if (body?.enable !== undefined && !Array.isArray(body.enable)) return json({ error: 'enable' }, 400);
+    if (body?.disable !== undefined && !Array.isArray(body.disable)) return json({ error: 'disable' }, 400);
+    const saved = await saveFeaturePolicy(store, {
+      hostOverride: {
+        machine,
+        enable: normalizeFeatureIds(body?.enable ?? []),
+        disable: normalizeFeatureIds(body?.disable ?? []),
+        note: typeof body?.note === 'string' ? body.note : undefined,
+      },
+    });
+    await Promise.all([purge('licence-packages'), purge('directory')]);
+    return json({ ok: true, policy: saved });
+  }
+  if (action === 'directory-manage') {
+    const code = cleanShortCode(body?.code);
+    if (!code) return json({ error: 'code' }, 400);
+    const entry = (await store.get(`directory-codes/${code}`, { type: 'json' })) as DirectoryEntry | null;
+    if (!entry) return json({ error: 'not-found' }, 404);
+    if (body?.remove === true) {
+      await store.delete(`directory-codes/${code}`);
+      const mapped = await store.get(`directory-machine/${entry.machine}`, { type: 'text' });
+      if (mapped === code) await store.delete(`directory-machine/${entry.machine}`);
+      await purge('directory');
+      return json({ ok: true, removed: true });
+    }
+    const next: DirectoryEntry = { ...entry, blocked: body?.blocked === true };
+    await store.setJSON(`directory-codes/${code}`, next);
+    await purge('directory');
+    return json({ ok: true, entry: next });
   }
   if (action === 'reports') {
     const saved = await saveReportSettings(store, body);
@@ -323,7 +473,8 @@ self.addEventListener('notificationclick', (event) => {
     if (expires && !/^\d{4}-\d{2}-\d{2}$/.test(expires)) return json({ error: 'The end date is YYYY-MM-DD.' }, 400);
     if (machine && !/^[0-9a-f]{8,32}$/.test(machine)) return json({ error: 'The computer id is 16 letters and digits.' }, 400);
     const id = `L-${sydneyDay()}-${randomUUID().slice(0, 6)}`;
-    const licence: LicenceBody = { licensee, maxPlayers, expires, machine, issued: new Date().toISOString(), id };
+    const features = normalizeFeatureIds(body.features);
+    const licence: LicenceBody = { licensee, maxPlayers, expires, machine, issued: new Date().toISOString(), id, ...(features.length ? { features } : {}) };
     const file = signLicence(licence, privatePem(key));
     const record: LicenceRecord = { ...licence, requestId, revoked: null, file };
     await store.setJSON(`licences/${id}`, record);
@@ -368,6 +519,10 @@ self.addEventListener('notificationclick', (event) => {
     if (url && !/^https:\/\/[^\s]+$/.test(url)) return json({ error: 'The link starts with https://.' }, 400);
     if (tag && !/^\d+\.\d+\.\d+$/.test(tag)) return json({ error: 'The version is like 1.0.0.' }, 400);
     let manifestSha256: string | undefined;
+    let hasMacos: boolean | undefined;
+    let beforeTag: string | undefined;
+    let prevMacosTag = '';
+    let prevMacosPublished: string | undefined;
     if (tag && releaseStorage()) {
       const verified = await verifyRelease(tag);
       if (!verified.ok) {
@@ -381,17 +536,62 @@ self.addEventListener('notificationclick', (event) => {
         }, 409);
       }
       manifestSha256 = verified.manifestSha256;
+      hasMacos = verified.hasMacos;
+      if (!hasMacos) {
+        const before = (await readLatestSafe(store)).latest;
+        if (before?.macosTag === undefined && before?.tag && before.tag !== tag) {
+          const priorCheck = await hasMacosReleaseAssets(before.tag);
+          if (priorCheck === 'error') {
+            return json({ error: 'Could not reach release storage to verify files.' }, 502);
+          }
+          if (priorCheck === 'present') {
+            beforeTag = before.tag;
+            prevMacosTag = before.tag;
+            prevMacosPublished = before.published;
+          }
+        }
+      }
     }
     const published = new Date().toISOString();
     // Same record and same compare-and-set as the package workflow's publish (lib/latest-state.mts). Going below the
     // highest version ever offered, or unpublishing, freezes the workflow's endpoint until the owner resumes it.
-    const outcome = await updateLatest<{ held: boolean }>(store, (current) => {
+    const outcome = await updateLatest<{ held: boolean; purgePolicy: boolean }>(store, (current) => {
+      const prevComingSoon = Boolean(current?.tag && !hasCurrentMacos(current));
       if (!tag) {
-        if (!current || (!current.tag && current.frozen)) return { result: { held: Boolean(current?.frozen) } };
-        return { next: { tag: '', url: '', notes: '', published, frozen: true }, result: { held: true } };
+        if (!current || (!current.tag && current.frozen)) return { result: { held: Boolean(current?.frozen), purgePolicy: false } };
+        return {
+          next: {
+            tag: '',
+            url: '',
+            notes: '',
+            published,
+            frozen: true,
+            ...(current.macosTag !== undefined ? { macosTag: current.macosTag } : {}),
+            ...(current.macosPublished ? { macosPublished: current.macosPublished } : {}),
+          },
+          result: { held: true, purgePolicy: prevComingSoon },
+        };
       }
       // The download link may stay empty: the release's own HNMO.zip on the update storage is used then.
       const back = Boolean(current?.highWaterTag) && compareTags(tag, current!.highWaterTag!) < 0;
+      let macosTagVal: string | undefined;
+      let macosPublishedVal: string | undefined;
+      if (hasMacos !== undefined) {
+        if (hasMacos) {
+          macosTagVal = tag;
+          macosPublishedVal = current?.macosTag === tag && current.macosPublished ? current.macosPublished : published;
+        } else if (current?.macosTag !== undefined) {
+          macosTagVal = current.macosTag === tag ? '' : current.macosTag;
+          macosPublishedVal = macosTagVal
+            ? (macosTagVal === current.tag ? current.published : current.macosPublished)
+            : undefined;
+        } else if (current?.tag && current.tag === beforeTag) {
+          macosTagVal = prevMacosTag;
+          macosPublishedVal = prevMacosPublished;
+        } else {
+          macosTagVal = '';
+        }
+      }
       return {
         next: {
           tag,
@@ -400,19 +600,34 @@ self.addEventListener('notificationclick', (event) => {
           published,
           ...(manifestSha256 ? { manifestSha256 } : {}),
           ...(back ? { frozen: true } : {}),
+          ...(macosTagVal !== undefined ? { macosTag: macosTagVal } : {}),
+          ...(macosPublishedVal ? { macosPublished: macosPublishedVal } : {}),
         },
-        result: { held: back },
+        result: { held: back, purgePolicy: hasMacos === false || prevComingSoon },
       };
     });
     if (outcome.busy) return json({ error: 'The release record changed at the same moment. Try again.' }, 503);
-    const purged = await purgeLatest();
+    const purgedLatest = await purgeLatest();
+    const purgedPolicy = outcome.result.purgePolicy ? await purgeDownloadPolicy() : true;
+    const purged = purgedLatest && purgedPolicy;
     return json({ ok: true, latest: outcome.committed?.tag ? outcome.committed : null, held: outcome.result.held, ...(purged ? {} : { warnings: ['cdn-purge-failed'] }) });
   }
 
   // Lets the package workflow publish again after the owner went back or unpublished by hand (the record keeps its version).
   if (action === 'latest-resume') {
     const outcome = await updateLatest(store, (current) => current?.frozen
-      ? { next: { tag: current.tag, url: current.url, notes: current.notes, published: current.published, ...(current.manifestSha256 ? { manifestSha256: current.manifestSha256 } : {}) }, result: true }
+      ? {
+          next: {
+            tag: current.tag,
+            url: current.url,
+            notes: current.notes,
+            published: current.published,
+            ...(current.manifestSha256 ? { manifestSha256: current.manifestSha256 } : {}),
+            ...(current.macosTag !== undefined ? { macosTag: current.macosTag } : {}),
+            ...(current.macosPublished ? { macosPublished: current.macosPublished } : {}),
+          },
+          result: true,
+        }
       : { result: false });
     if (outcome.busy) return json({ error: 'The release record changed at the same moment. Try again.' }, 503);
     const purged = outcome.result ? await purgeLatest() : true;
@@ -425,11 +640,11 @@ self.addEventListener('notificationclick', (event) => {
     if (tag && !/^\d+\.\d+\.\d+$/.test(tag)) return json({ error: 'The version is like 0.2.0.' }, 400);
     let verifiedManifest: HvrManifestDoc | undefined;
     let manifestSha256: string | undefined;
-    if (tag && releaseStorage()) {
+    if (tag) {
       const verified = await verifyHvrRelease(tag, store);
       if (!verified.ok) {
         if (verified.kind === 'storage') {
-          return json({ error: 'Could not reach release storage to verify HVR files.' }, 502);
+          return json({ error: 'HVR storage (HVR_UPDATES_URL) is not configured or unreachable to verify HVR files.' }, 502);
         }
         return json({
           error: `HVR ${tag} files are missing or invalid in Cloudflare R2 (${verified.reason}).`,

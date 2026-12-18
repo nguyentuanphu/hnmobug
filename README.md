@@ -93,9 +93,9 @@ developer), and the authenticator key is shown there. `tools/make-secrets.mts` i
 4. Open `https://<site>/c/<CONSOLE_SLUG>/`: paste the hub key, choose the password, add the shown key to an
    authenticator app, type its 6-digit code. Then Security → make the licence key and give its public key to Claude.
 
-## Licence shop (automatic)
+## Server plan & shop (automatic)
 
-An HNMO server's admin panel (License page) lists the packages, opens the payment, and gets the licence by itself: the
+An HNMO server's admin panel (Server plan / `/server-plan`) lists the packages, opens the payment, and gets the licence by itself: the
 hub signs it with the licence key as soon as the payment is confirmed, and the server's next `POST /api/licence` brings it
 back. Every package gets every update (owner, 2026-11-28).
 
@@ -112,9 +112,41 @@ back. Every package gets every update (owner, 2026-11-28).
   account name. The server shows the QR code with the amount and the order's note; "Mark as paid" in Orders signs the
   licence. Unpaid transfers end after 7 days.
 - `HUB_ORIGIN` (optional): the address of the hub's own pages after a payment (default `https://hnmo.au`).
-- **Fewer function calls:** `GET /api/licence-packages`, `/api/latest` and `/download` stay on Netlify's CDN for a day
-  (purged when the console changes them); `/api/licence` tells servers when to ask again (`retryAfterSeconds`).
+- **Fewer function calls:** `GET /api/licence-packages`, `/api/directory`, `/api/release-key`, and `/api/hvr/latest` stay on Netlify's CDN for a day (`86400s` / `604800s` SWR, purged when the console or directory changes them). `GET /api/latest` and `GET /api/download-status` use a 60s edge TTL (`max-age=60, stale-while-revalidate=0`) across Netlify and Cloudflare, while `/download`, `/api/update-check`, and `/api/update-file` use `Cache-Control: no-store`. Owner switches for Client/Server/Platform downloads and Auto-Updates live in the Console **Downloads** tab (`config/download-policy`); `/download?os=client-manifest` and `client-signature` are never blocked, and Blobs read errors fail open.
 - **Automatic release (`RELEASE_PUBLISH_KEY`):** make a random value once (`openssl rand -hex 32`) and save the same value
   in Netlify's environment (this site) and in the HNMO repository's Actions secrets as `RELEASE_PUBLISH_KEY`; the
   workflow's `HUB_URL` (this site's address) is a repository variable or secret there. It is never kept in this repo. Until
   both exist, set the latest release by hand in the console (Security).
+- **HVR (HNMO VPS Remote) release isolation:** HVR uses its own dedicated signing key, HMAC publish secret, and R2 bucket
+  (`hnmo-hvr`), never sharing `RELEASE_PUBLISH_KEY`, `keys/release`, or `UPDATES_URL` with HNMO game releases:
+  - `HVR_PUBLISH_KEY` — dedicated HMAC secret (`>= 32` chars, e.g. `openssl rand -hex 32`) shared with `dktx` for
+    `POST /api/hvr/release-sign` (`hvr-sign\n<tag>\nhvr-manifest\n<sha256>\n<unix seconds>`) and `POST /api/hvr/publish`.
+  - `HUB_HVR_SIGNING_PRIVATE_KEY_PEM` — dedicated PKCS#8 Ed25519 private key PEM held solely by the hub (`GET /api/hvr/release-key`
+    serves the public half; `POST /api/hvr/release-sign` signs `HNMO-HVR-MANIFEST-V1\n` + `hvr-manifest.json`). Must not reuse any HNMO key.
+  - `HUB_HVR_SIGNING_KEY_MAP` *(optional, for key rotation)* — JSON object `{ "<keyId>": "<SPKI public PEM>" }`, JSON array of SPKI PEMs, or concatenated PEM blocks containing previous/trusted HVR Ed25519 public keys so `GET /api/hvr/latest` and manifest verification match stored `keyId` cleanly during rotation (and fail closed `503` if a stored `keyId` has no matching trusted key). Must not reuse any HNMO/admin key.
+  - `HVR_UPDATES_URL` — public HTTPS URL of the dedicated `hnmo-hvr` Cloudflare R2 bucket (distinct from `UPDATES_URL`).
+
+## Host accounts, Google OAuth, email codes & server directory (`i122` + `A5`)
+
+Hosts can sign in at `/account` (or `/auth/client` from Desktop/Mobile external-browser PKCE flows) with **Google** or a
+**6-digit email verification code**. Verified trial claims prevent duplicate free 14-day trials across email aliases and machines,
+and let hosts link servers and re-download their signed `license.hnmo` bundle.
+
+Configure these Netlify environment variables (replace placeholders with generated secrets; never commit real keys):
+
+- `ACCOUNT_SESSION_SECRET` — random secret (`>= 32` chars, e.g. `openssl rand -hex 32`) signing `hnmo_account` session tokens.
+- `ACCOUNT_PII_SECRET` — random secret (`>= 32` chars) used for AES-256-GCM encryption of sealed host emails at rest.
+- `ACCOUNT_HASH_SALT` — random secret (`>= 16` chars) used for salted HMAC-SHA256 email / Google-sub deduplication hashes.
+- `GOOGLE_CLIENT_ID` — OAuth 2.0 Web Client ID from Google Cloud Console (e.g. `<your-client-id>.apps.googleusercontent.com`),
+  with authorized redirect URI `https://hnmo.au/api/auth/google/callback` (and `http://localhost:8888/api/auth/google/callback` for local dev).
+- `GOOGLE_CLIENT_SECRET` — OAuth 2.0 Web Client secret (`<your-google-client-secret>`).
+- `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` — Cloudflare Turnstile keys protecting web auth (`google/start`, `email/request`) and trial claims (`<your-turnstile-site-key>` / `<your-turnstile-secret-key>`).
+- `EMAIL_API_KEY`, `EMAIL_FROM` (e.g. `HNMO <noreply@hnmo.au>`), optional `EMAIL_API_URL` (defaults to `https://api.resend.com/emails`) for 6-digit email codes.
+- `REQUIRE_TRIAL_ACCOUNT` — rollout switch for `POST /api/licence-trial`: leave unset/`0` while live `1.0.7` hosts do not yet carry the `i122` account-claim UI (enforces computer + folder locks, and still verifies `accountClaim` whenever provided); set to `1` once `1.0.8` ships to require a verified Hub account for all 14-day trials (`401 account-required`).
+
+### Public Server Directory & Short Links (`A5`)
+
+- Opt-in servers can publish a directory entry via `POST /api/directory` and receive a short reach URL `https://hnmo.au/j/<code>`
+  which redirects (`302`) to their validated HTTPS play URL (SSRF-filtered against private/loopback/reserved ranges), and appear
+  in `/directory/` (`GET /api/directory`).
+

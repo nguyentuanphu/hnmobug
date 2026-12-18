@@ -3,6 +3,7 @@
 // licence, and the requested path appears in that token's version manifest, answers 302 to the file on the Cloudflare
 // R2 update storage (files/<sha256>): the bytes come from Cloudflare, never through a Netlify function (which can't
 // carry files of tens of MB; the packs are up to ~90 MB). The updater checks the SHA-256 of what it gets.
+import { readDownloadPolicySafe } from '../lib/download-policy.mts';
 import { hub, json, verifyUpdateToken } from '../lib/hub.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { isLicenceWithdrawn, resolveManifestFiles, updatesUrl } from '../lib/updates.mts';
@@ -40,6 +41,10 @@ export async function handleUpdateFile(req: Request, _context: { ip?: string } =
   const store = hub();
   if (await isLicenceWithdrawn(store, claims.licenceId)) {
     return json({ error: 'forbidden', reason: 'withdrawn' }, 403);
+  }
+  const { policy } = await readDownloadPolicySafe(store);
+  if (!policy.autoUpdates) {
+    return json({ error: 'updates_disabled' }, 503);
   }
 
   const requestedPath = (url.searchParams.get('path') || '').replace(/\\/g, '/').replace(/^\/+/, '');

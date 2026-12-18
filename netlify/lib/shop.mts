@@ -16,16 +16,19 @@
 //   autoerror-keys/<machine>  the sha256 of a computer's automatic error key
 //   config/bank               the owner's bank account for VietQR transfers (not a secret; set in the console)
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { linkLicenceToAccount } from './accounts.mts';
 import { sydneyDay } from './day.mts';
-import { licenceKey, listJson, type LicenceRecord, type RequestRecord, type Store } from './hub.mts';
+import { hostDisabledFeatures, isFeatureDisabledInSet, readFeaturePolicy, type FeaturePolicyConfig } from './features.mts';
+import { cleanFolder } from './limits.mts';
+import { ensureLicenceKey, listJson, type LicenceRecord, type RequestRecord, type Store } from './hub.mts';
 import { mutate, readVersioned } from './ledger.mts';
-import { clampFolders, makeLicenceKey, openText, privatePem, sealText, signLicence, type LicenceBody, type SealedText } from './keys.mts';
+import { clampFolders, mergeFeatureIds, normalizeFeatureIds, normalizeSeasons, openText, privatePem, sealText, signLicence, VALID_SEASONS, type LicenceBody, type SealedText, type Season } from './keys.mts';
 
-export type Season = 's6' | 's9' | 'arena';
+export type { Season };
 export type Currency = 'vnd' | 'aud' | 'usd';
 export type Provider = 'stripe' | 'payos' | 'bank';
 export type Billing = 'month' | 'year' | 'lifetime' | 'once';
-export type Addon = 'players' | 'folders' | 'move' | 'second-machine' | 'upgrade';
+export type Addon = 'players' | 'folders' | 'move' | 'second-machine' | 'upgrade' | 'feature';
 
 export interface Text { en: string; vi: string }
 
@@ -41,6 +44,8 @@ export interface Package {
   addon?: Addon;
   /** For an 'upgrade' add-on: the plan whose players and seasons the licence takes. */
   upgradeTo?: string;
+  /** For a 'feature' add-on: commercial/exclusive feature IDs unlocked by this add-on. */
+  features?: string[];
   seasons: Season[];
   billing: Billing;
   durationDays: number | null;
@@ -109,6 +114,14 @@ export interface ShopLicenceRecord extends LicenceRecord {
   bonusFolders?: number;
   /** Folders allowed at once (signed into the file; 1 to 50). */
   folders?: number;
+  /** Commercial feature IDs bought as add-ons; kept across renewals and upgrades. */
+  bonusFeatures?: string[];
+  /** Signed commercial features present in the file. */
+  features?: string[];
+  /** True only when backed by an explicit lifetime player plan (not a perpetual 10-player feature-only add-on). */
+  lifetimePlan?: boolean;
+  /** True only while the licence holds standalone feature add-ons on the free 10-player cap before any plan or trial. */
+  featureAddonOnly?: boolean;
   /** The licence revision (counts the shop's changes; signed into the file). */
   revision?: number;
   /** The ledger revision this record was copied from. */
@@ -116,19 +129,38 @@ export interface ShopLicenceRecord extends LicenceRecord {
 }
 
 const CURRENCIES: Currency[] = ['vnd', 'aud', 'usd'];
-const SEASONS: Season[] = ['s6', 's9', 'arena'];
-const ALL_SEASONS: Season[] = ['s6', 's9', 'arena'];
+const SEASONS: Season[] = [...VALID_SEASONS];
+const ALL_SEASONS: Season[] = [...VALID_SEASONS];
 const DAY = 24 * 3600 * 1000;
 export const CHECKOUTS_PER_DAY = 10;
 const catalogueKey = 'config/licence-packages';
 
 const text = (en: string, vi: string): Text => ({ en, vi });
 
+const SEASON_DISPLAY_ORDER: Season[] = ['s6', 's9', 'classic', 'arena'];
+const SEASON_LABELS: Record<Season, Text> = {
+  s6: text('Season 6.3', 'Season 6.3'),
+  s9: text('Season 9', 'Season 9'),
+  classic: text('Classic 0.97d', 'Classic 0.97d'),
+  arena: text('the Arena', 'Arena'),
+};
+
+const joinTextList = (items: string[], conjunction: string): string =>
+  items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} ${conjunction} ${items[items.length - 1]}`;
+
+function formatSeasonText(seasons: Season[]): Text {
+  const ordered = SEASON_DISPLAY_ORDER.filter(s => seasons.includes(s));
+  const list = ordered.length > 0 ? ordered : (['s6'] as Season[]);
+  return text(
+    joinTextList(list.map(s => SEASON_LABELS[s].en), 'and'),
+    joinTextList(list.map(s => SEASON_LABELS[s].vi), 'và'),
+  );
+}
+
 const plan = (id: string, tier: string, players: number, seasons: Season[], billing: Billing, order: number, highlight = false): Package => {
   const days = billing === 'month' ? 31 : billing === 'year' ? 366 : null;
   const span = billing === 'month' ? text('1 month', '1 tháng') : billing === 'year' ? text('12 months', '12 tháng') : text('lifetime', 'vĩnh viễn');
-  const seasonText = seasons.length === 3 ? text('Season 6.3, Season 9 and the Arena', 'Season 6.3, Season 9 và Arena')
-    : seasons.length === 2 ? text('Season 6.3 and Season 9', 'Season 6.3 và Season 9') : text('Season 6.3', 'Season 6.3');
+  const seasonText = formatSeasonText(seasons);
   return {
     id, kind: 'plan', name: text(`${tier} · ${span.en}`, `${tier} · ${span.vi}`),
     description: text(`Up to ${players} players at once, ${seasonText.en}, every update.`, `Tối đa ${players} người chơi cùng lúc, ${seasonText.vi}, nhận mọi bản cập nhật.`),
@@ -140,7 +172,7 @@ const plan = (id: string, tier: string, players: number, seasons: Season[], bill
 export const DEFAULT_CATALOGUE: Package[] = [
   {
     id: 'trial-14', kind: 'trial', name: text('Trial · 14 days', 'Dùng thử · 14 ngày'),
-    description: text('100 players, every Season and the Arena, for 14 days. Free, once per computer.', '100 người chơi, mọi Season và Arena, trong 14 ngày. Miễn phí, mỗi máy một lần.'),
+    description: text('100 players, Season 6.3, Season 9, Classic 0.97d and the Arena, for 14 days. Free, once per computer.', '100 người chơi, Season 6.3, Season 9, Classic 0.97d và Arena, trong 14 ngày. Miễn phí, mỗi máy một lần.'),
     maxPlayers: 100, seasons: ALL_SEASONS, billing: 'once', durationDays: 14, prices: {}, order: 0, active: true,
   },
   plan('starter-month', 'Starter', 50, ['s6'], 'month', 10),
@@ -169,7 +201,7 @@ export const DEFAULT_CATALOGUE: Package[] = [
   },
   {
     id: 'upgrade-to-pro', kind: 'addon', addon: 'upgrade', upgradeTo: 'pro-year', name: text('Upgrade to Pro', 'Nâng cấp lên Pro'),
-    description: text('Pro players, every Season and the Arena for the rest of your licence.', 'Số người chơi của Pro, mọi Season và Arena cho thời gian còn lại của license.'),
+    description: text('Pro players, Season 6.3, Season 9, Classic 0.97d and the Arena for the rest of your licence.', 'Số người chơi của Pro, Season 6.3, Season 9, Classic 0.97d và Arena cho thời gian còn lại của license.'),
     seasons: [], billing: 'once', durationDays: null, prices: {}, order: 42, active: true,
   },
   {
@@ -221,8 +253,8 @@ export function readPackage(value: unknown, strict = false): Package | null {
   const kind = item.kind === 'plan' || item.kind === 'trial' || item.kind === 'addon' ? item.kind : null;
   const billing = (['month', 'year', 'lifetime', 'once'] as const).find(b => b === item.billing) ?? null;
   if (!kind || !billing) return null;
-  const seasons = Array.isArray(item.seasons) ? item.seasons.filter((s): s is Season => SEASONS.includes(s as Season)) : null;
-  if (!seasons || seasons.length !== (item.seasons as unknown[]).length || new Set(seasons).size !== seasons.length) return null;
+  const seasons = Array.isArray(item.seasons) ? normalizeSeasons(item.seasons) : null;
+  if (!seasons || seasons.length !== (item.seasons as unknown[]).length || (item.seasons as unknown[]).some((s, i) => s !== seasons[i])) return null;
   const durationDays = item.durationDays === null || item.durationDays === undefined ? null : whole(item.durationDays, 1, 3660);
   if (item.durationDays !== null && item.durationDays !== undefined && durationDays === null) return null;
   const prices: Partial<Record<Currency, number>> = {};
@@ -249,7 +281,7 @@ export function readPackage(value: unknown, strict = false): Package | null {
     if ((billing === 'month' || billing === 'year') && durationDays === null) return null;
     result.maxPlayers = players;
   } else {
-    const addon = (['players', 'folders', 'move', 'second-machine', 'upgrade'] as const).find(a => a === item.addon);
+    const addon = (['players', 'folders', 'move', 'second-machine', 'upgrade', 'feature'] as const).find(a => a === item.addon);
     if (!addon || billing === 'month' || billing === 'year') return null;
     result.addon = addon;
     if (addon === 'players') {
@@ -271,6 +303,11 @@ export function readPackage(value: unknown, strict = false): Package | null {
       const target = typeof item.upgradeTo === 'string' && /^[a-z0-9-]{1,40}$/.test(item.upgradeTo) ? item.upgradeTo : null;
       if (!target) return null;
       result.upgradeTo = target;
+    }
+    if (addon === 'feature') {
+      const feats = normalizeFeatureIds(item.features);
+      if (feats.length === 0) return null;
+      result.features = feats;
     }
   }
   return result;
@@ -305,9 +342,32 @@ export async function saveCatalogue(store: Store, value: unknown): Promise<boole
 
 export const isPriced = (p: Package): boolean => Object.values(p.prices).some(amount => typeof amount === 'number' && amount > 0);
 
-/** What a server shows: active priced packages and the trial (free), in the owner's order. */
-export function forSale(packages: Package[]): Package[] {
-  return packages.filter(p => p.active && (p.kind === 'trial' || isPriced(p))).sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+export interface PolicyTarget {
+  machine?: string | null;
+  legacyMachine?: string | null;
+}
+
+export function isPackageAllowedByPolicy(
+  p: Package,
+  policy?: Pick<FeaturePolicyConfig, 'enforceFeatureGates' | 'globalDisable'> & { hostOverrides?: FeaturePolicyConfig['hostOverrides'] },
+  target?: PolicyTarget,
+): boolean {
+  if (p.addon !== 'feature') return true;
+  const feats = normalizeFeatureIds(p.features);
+  if (feats.length === 0 || !policy?.enforceFeatureGates) return false;
+  const killed = new Set(hostDisabledFeatures(policy, target?.machine, target?.legacyMachine));
+  return !feats.some((f) => isFeatureDisabledInSet(f, killed));
+}
+
+/** What a server shows: active priced packages (respecting feature gates/kill-switches and optional host overrides) and the trial (free), in the owner's order. */
+export function forSale(
+  packages: Package[],
+  policy?: Pick<FeaturePolicyConfig, 'enforceFeatureGates' | 'globalDisable'> & { hostOverrides?: FeaturePolicyConfig['hostOverrides'] },
+  target?: PolicyTarget,
+): Package[] {
+  return packages
+    .filter(p => p.active && (p.kind === 'trial' || isPriced(p)) && isPackageAllowedByPolicy(p, policy, target))
+    .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
 }
 
 // ---------- providers ----------
@@ -522,7 +582,7 @@ export interface Hold {
 interface Effect {
   rev: number; at: string;
   /** What a move needs of the licence it withdrew. */
-  snapshot?: { licensee: string; maxPlayers: number; seasons: Season[]; expires: string | null; package: string; bonusPlayers: number; bonusFolders: number };
+  snapshot?: { licensee: string; maxPlayers: number; seasons: Season[]; expires: string | null; package: string; bonusPlayers: number; bonusFolders: number; bonusFeatures?: string[]; lifetimePlan?: boolean; featureAddonOnly?: boolean };
 }
 /**
  * The one authoritative record of a licence's shop changes: its entitlement (until it is copied to licences/<id>), the
@@ -587,17 +647,41 @@ async function releaseHold(store: Store, licenceId: string | undefined, orderId:
   });
 }
 
-type Fields = Omit<LicenceBody, 'issued' | 'folders' | 'revision'> & { seasons: Season[]; package: string; bonusPlayers?: number; bonusFolders?: number };
+type Fields = Omit<LicenceBody, 'issued' | 'folders' | 'revision' | 'features'> & {
+  seasons: Season[];
+  package: string;
+  bonusPlayers?: number;
+  bonusFolders?: number;
+  bonusFeatures?: string[];
+  lifetimePlan?: boolean;
+  featureAddonOnly?: boolean;
+};
 
 function buildRecord(fields: Fields, requestId: string | null, previous: ShopLicenceRecord | null, now: Date, rev: number, pem: string): ShopLicenceRecord {
-  const { seasons, package: packageId, bonusPlayers, bonusFolders, ...body } = fields;
+  const { seasons, package: packageId, bonusPlayers, bonusFolders, bonusFeatures, lifetimePlan, featureAddonOnly, ...body } = fields;
   const folders = bonusFolders ? clampFolders(1 + bonusFolders) : undefined;
-  const licence: LicenceBody & { seasons: Season[] } = { ...body, issued: now.toISOString(), revision: rev, seasons, ...(folders ? { folders } : {}) };
+  const features = mergeFeatureIds(bonusFeatures);
+  const licence: LicenceBody & { seasons: Season[] } = {
+    ...body,
+    issued: now.toISOString(),
+    revision: rev,
+    seasons,
+    ...(folders ? { folders } : {}),
+    ...(features.length > 0 ? { features } : {}),
+  };
   const file = signLicence(licence as LicenceBody, pem);
   return {
-    ...licence, requestId: requestId ?? previous?.requestId ?? null, revoked: null, file, seasons, package: packageId,
+    ...licence,
+    requestId: requestId ?? previous?.requestId ?? null,
+    revoked: null,
+    file,
+    seasons,
+    package: packageId,
     ...(bonusPlayers ? { bonusPlayers } : {}),
     ...(folders ? { bonusFolders: folders - 1 } : {}),
+    ...(features.length > 0 ? { bonusFeatures: features } : {}),
+    ...(lifetimePlan !== undefined ? { lifetimePlan } : {}),
+    ...(featureAddonOnly !== undefined ? { featureAddonOnly } : {}),
     ...(previous?.manyComputers ? { manyComputers: true } : {}),
   };
 }
@@ -651,7 +735,9 @@ async function project(store: Store, ledger: Ledger): Promise<void> {
     if (request && (request.licenceId !== record.id || (request.licenceRevision ?? 0) < ledger.rev)) {
       await store.setJSON(`requests/${request.id}`, { ...request, status: 'issued', licenceId: record.id, licenceRevision: ledger.rev, licence: record.file, decidedAt: record.issued });
     }
+    if (request?.accountId) await linkLicenceToAccount(store, request.accountId, record.id);
   }
+  if (record.accountId && !record.revoked) await linkLicenceToAccount(store, record.accountId, record.id);
   if (ledger.deliver?.pending && !record.requestId) await store.set(`pending-licences/${ledger.deliver.pending}`, record.id);
   await mutate<Ledger, void>(store, ledgerKey(record.id), async stored2 => {
     if (!stored2 || stored2.projected >= ledger.rev) return { keep: undefined };
@@ -706,8 +792,12 @@ export async function payosAddonsEnabled(store: Store, env: NodeJS.ProcessEnv = 
 }
 
 export async function startCheckout(store: Store, input: CheckoutInput, send: typeof fetch = fetch, env: NodeJS.ProcessEnv = process.env, now = new Date()): Promise<CheckoutAnswer> {
-  const item = forSale(await readCatalogue(store)).find(p => p.id === input.packageId);
+  const featurePolicy = await readFeaturePolicy(store);
+  const item = forSale(await readCatalogue(store), featurePolicy).find(p => p.id === input.packageId);
   if (!item || item.kind === 'trial') throw new ShopError('package', 404);
+  if (!isPackageAllowedByPolicy(item, featurePolicy, { machine: input.machine, legacyMachine: input.legacyMachine })) {
+    throw new ShopError('feature-disabled', 403);
+  }
   const currency = CURRENCIES.find(c => c === input.currency);
   const amount = currency ? item.prices[currency] : undefined;
   if (!currency || !amount) throw new ShopError('currency', 400);
@@ -716,7 +806,8 @@ export async function startCheckout(store: Store, input: CheckoutInput, send: ty
   if ((provider === 'payos' || provider === 'bank') && currency !== 'vnd') throw new ShopError('currency', 400);
 
   const current = await activeLicence(store, input.machine);
-  if (item.kind === 'addon' && !current) throw new ShopError('no licence', 409);
+  const hasPlayerPlan = Boolean(current && current.featureAddonOnly !== true);
+  if (item.kind === 'addon' && item.addon !== 'feature' && (!current || (item.addon !== 'move' && !hasPlayerPlan))) throw new ShopError('no licence', 409);
   if ((item.addon === 'move' || item.addon === 'second-machine') && (!input.toMachine || input.toMachine === input.machine)) throw new ShopError('to machine', 400);
   // The folder limit is checked before anything exists: no order, no reference, no provider call, no QR code.
   let folders = 0;
@@ -937,14 +1028,7 @@ export async function activeLicence(store: Store, machine: string, today = sydne
 const addDays = (day: string, days: number) => new Date(Date.parse(day + 'T00:00:00Z') + days * DAY).toISOString().slice(0, 10);
 
 async function signingKey(store: Store) {
-  let key = await licenceKey(store);
-  if (!key) {
-    // Two workers may both find none: the first write wins and both use it.
-    const made = makeLicenceKey();
-    const saved = await store.setJSON('keys/licence', made, { onlyIfNew: true });
-    key = saved.modified === false ? await licenceKey(store) : made;
-  }
-  return privatePem(key!);
+  return privatePem(await ensureLicenceKey(store));
 }
 
 const newLicenceId = (now: Date, order?: string) => `L-${sydneyDay(now)}-${(order ?? randomUUID()).replaceAll('-', '').slice(0, 6)}`;
@@ -970,15 +1054,23 @@ async function orderOutcome(ctx: EffectContext, base: ShopLicenceRecord | null, 
   const { order, now, pem, renewal } = ctx;
   const item = order.package;
   const today = sydneyDay(now);
-  const fresh = !renewal && order.newLicence === order.targetLicence && item.kind === 'plan';
+  const fresh = !renewal && order.newLicence === order.targetLicence && (item.kind === 'plan' || item.addon === 'feature');
   const deliver = { request: ctx.request ? order.request : null, pending: null };
   const licensee = base?.licensee ?? (ctx.request?.name || 'HNMO host');
   if (fresh) {
     if (base) return { review: 'licence-changed' };
+    const isFeatureOnly = item.addon === 'feature';
     const lifetime = item.durationDays === null;
+    const bonusFeatures = isFeatureOnly ? normalizeFeatureIds(item.features) : undefined;
     return { deliver, record: buildRecord({
-      licensee, id: order.targetLicence, machine: order.machine, maxPlayers: item.maxPlayers ?? 1, seasons: item.seasons, package: item.id,
+      licensee, id: order.targetLicence, machine: order.machine,
+      maxPlayers: item.maxPlayers ?? (isFeatureOnly ? 10 : 1),
+      seasons: item.seasons.length > 0 ? item.seasons : ALL_SEASONS,
+      package: item.id,
       expires: lifetime ? null : addDays(today, item.durationDays!),
+      lifetimePlan: !isFeatureOnly && lifetime,
+      featureAddonOnly: isFeatureOnly,
+      ...(bonusFeatures?.length ? { bonusFeatures } : {}),
     }, order.request, null, now, rev, pem) };
   }
   const why = unfit(base, order, today);
@@ -986,24 +1078,45 @@ async function orderOutcome(ctx: EffectContext, base: ShopLicenceRecord | null, 
 
   const bonus = base.bonusPlayers ?? 0;
   const bonusFolders = foldersOf(base) - 1;
-  const basePlayers = base.maxPlayers - bonus;
+  const bonusFeatures = mergeFeatureIds(base.bonusFeatures, base.features);
+  const hadLifetimePlan = base.lifetimePlan === true || (base.lifetimePlan === undefined && base.expires === null);
+  const isFeatureOnlyBase = base.featureAddonOnly === true;
+  const basePlayers = isFeatureOnlyBase ? 0 : base.maxPlayers - bonus;
   const seasons = base.seasons ?? ['s6'];
-  const same = { licensee, id: base.id, machine: order.machine, expires: base.expires, package: base.package ?? item.id };
+  const same = {
+    licensee,
+    id: base.id,
+    machine: order.machine,
+    expires: base.expires,
+    package: base.package ?? item.id,
+    lifetimePlan: hadLifetimePlan,
+    featureAddonOnly: isFeatureOnlyBase,
+    ...(bonusFeatures.length ? { bonusFeatures } : {}),
+  };
   const make = (fields: Fields) => buildRecord(fields, order.request, base, now, rev, pem);
   if (item.kind === 'plan' || item.kind === 'trial') {
-    // A plan bought again (or its renewal invoice) extends from the current end; a renewal keeps what an upgrade gave.
+    // A plan bought again (or its renewal invoice) extends from the current end; standalone feature-only grants never escalate timed plans to lifetime.
     const from = base.expires && base.expires >= today ? base.expires : today;
-    const lifetime = item.durationDays === null || base.expires === null;
+    const lifetime = item.durationDays === null || hadLifetimePlan;
     return { deliver, record: make({
-      ...same, maxPlayers: (renewal ? basePlayers : item.maxPlayers ?? 1) + bonus, expires: lifetime ? null : addDays(from, item.durationDays!),
-      seasons: renewal ? seasons : item.seasons, package: item.id, bonusPlayers: bonus, bonusFolders,
+      ...same,
+      maxPlayers: (renewal ? (base.maxPlayers - bonus) : item.maxPlayers ?? 1) + bonus,
+      expires: lifetime ? null : addDays(from, item.durationDays!),
+      seasons: renewal ? seasons : item.seasons,
+      package: item.id,
+      bonusPlayers: bonus,
+      bonusFolders,
+      lifetimePlan: lifetime && item.kind === 'plan',
+      featureAddonOnly: false,
     }) };
   }
   if (item.addon === 'players') {
+    if (isFeatureOnlyBase) return { review: 'licence-changed' };
     const more = bonus + (item.addPlayers ?? 0);
     return { deliver, record: make({ ...same, maxPlayers: basePlayers + more, seasons, bonusPlayers: more, bonusFolders }) };
   }
   if (item.addon === 'folders') {
+    if (isFeatureOnlyBase) return { review: 'licence-changed' };
     const asked = item.addFolders ?? 0;
     if (!Number.isInteger(asked) || asked < 1) return { review: 'bad-package' };
     // Money that came after the place was given up is for the owner to decide (late-money policy is not set).
@@ -1012,8 +1125,17 @@ async function orderOutcome(ctx: EffectContext, base: ShopLicenceRecord | null, 
     return { deliver, dropHold: order.id, record: make({ ...same, maxPlayers: base.maxPlayers, seasons, bonusPlayers: bonus, bonusFolders: bonusFolders + asked }) };
   }
   if (item.addon === 'upgrade') {
+    if (isFeatureOnlyBase) return { review: 'licence-changed' };
     const target = (await readCatalogue(ctx.store)).find(p => p.id === item.upgradeTo);
     return { deliver, record: make({ ...same, maxPlayers: Math.max(basePlayers, target?.maxPlayers ?? basePlayers) + bonus, seasons: target?.seasons ?? seasons, package: target?.id ?? same.package, bonusPlayers: bonus, bonusFolders }) };
+  }
+  if (item.addon === 'feature') {
+    const added = normalizeFeatureIds(item.features);
+    if (added.length === 0) return { review: 'bad-package' };
+    const nextSeasons = isFeatureOnlyBase
+      ? (item.seasons.length > 0 ? [...new Set([...seasons, ...item.seasons])] : ALL_SEASONS)
+      : seasons;
+    return { deliver, record: make({ ...same, maxPlayers: base.maxPlayers, seasons: nextSeasons, bonusPlayers: bonus, bonusFolders, bonusFeatures: mergeFeatureIds(bonusFeatures, added) }) };
   }
   return { review: 'bad-package' };
 }
@@ -1032,8 +1154,21 @@ async function runEffect(store: Store, order: ShopOrder, key: string, renewal: b
     const fromOld = async (snapshot: NonNullable<Effect['snapshot']>): Promise<Applied> => commitEffect(store, order.newLicence!, key, now, async (base, _ledger, rev) => {
       if (base) return { review: 'licence-changed' };
       const fields: Fields = item.addon === 'move'
-        ? { licensee: snapshot.licensee, id: order.newLicence!, machine: toMachine, maxPlayers: snapshot.maxPlayers, expires: snapshot.expires, seasons: snapshot.seasons, package: snapshot.package, bonusPlayers: snapshot.bonusPlayers, bonusFolders: snapshot.bonusFolders }
-        : { licensee: snapshot.licensee, id: order.newLicence!, machine: toMachine, maxPlayers: item.maxPlayers ?? 20, expires: snapshot.expires, seasons: snapshot.seasons, package: item.id };
+        ? {
+            licensee: snapshot.licensee,
+            id: order.newLicence!,
+            machine: toMachine,
+            maxPlayers: snapshot.maxPlayers,
+            expires: snapshot.expires,
+            seasons: snapshot.seasons,
+            package: snapshot.package,
+            bonusPlayers: snapshot.bonusPlayers,
+            bonusFolders: snapshot.bonusFolders,
+            ...(snapshot.lifetimePlan !== undefined ? { lifetimePlan: snapshot.lifetimePlan } : {}),
+            ...(snapshot.featureAddonOnly !== undefined ? { featureAddonOnly: snapshot.featureAddonOnly } : {}),
+            ...(snapshot.bonusFeatures?.length ? { bonusFeatures: snapshot.bonusFeatures } : {}),
+          }
+        : { licensee: snapshot.licensee, id: order.newLicence!, machine: toMachine, maxPlayers: item.maxPlayers ?? 20, expires: snapshot.expires, seasons: snapshot.seasons, package: item.id, lifetimePlan: snapshot.lifetimePlan, featureAddonOnly: false };
       const deliver = await deliveryFor(ctx, toMachine);
       return { deliver, record: buildRecord(fields, deliver?.request ?? null, null, now, rev, pem(ctx)) };
     });
@@ -1043,9 +1178,22 @@ async function runEffect(store: Store, order: ShopOrder, key: string, renewal: b
       const left = await commitEffect(store, target, `${key}:source`, now, async base => {
         const why = unfit(base, order, sydneyDay(now));
         if (why || !base) return { review: why ?? 'licence-missing' };
+        const movedFeatures = mergeFeatureIds(base.bonusFeatures, base.features);
+        const hadLifetimePlan = base.lifetimePlan === true || (base.lifetimePlan === undefined && base.expires === null);
         return {
           dropMachine: order.machine,
-          snapshot: { licensee: base.licensee, maxPlayers: base.maxPlayers, seasons: base.seasons ?? ['s6'], expires: base.expires, package: base.package ?? item.id, bonusPlayers: base.bonusPlayers ?? 0, bonusFolders: foldersOf(base) - 1 },
+          snapshot: {
+            licensee: base.licensee,
+            maxPlayers: base.maxPlayers,
+            seasons: base.seasons ?? ['s6'],
+            expires: base.expires,
+            package: base.package ?? item.id,
+            bonusPlayers: base.bonusPlayers ?? 0,
+            bonusFolders: foldersOf(base) - 1,
+            lifetimePlan: hadLifetimePlan,
+            featureAddonOnly: base.featureAddonOnly === true,
+            ...(movedFeatures.length ? { bonusFeatures: movedFeatures } : {}),
+          },
           record: { ...base, revoked: now.toISOString(), revokedReason: `moved to ${toMachine}` },
         };
       });
@@ -1056,7 +1204,9 @@ async function runEffect(store: Store, order: ShopOrder, key: string, renewal: b
       const base = await currentBase(store, target);
       const why = unfit(base, order, sydneyDay(now));
       if (why || !base) return { review: why ?? 'licence-missing' };
-      snapshot = { licensee: base.licensee, maxPlayers: base.maxPlayers, seasons: base.seasons ?? ['s6'], expires: base.expires, package: base.package ?? item.id, bonusPlayers: 0, bonusFolders: 0 };
+      if (base.featureAddonOnly === true) return { review: 'licence-changed' };
+      const hadLifetimePlan = base.lifetimePlan === true || (base.lifetimePlan === undefined && base.expires === null);
+      snapshot = { licensee: base.licensee, maxPlayers: base.maxPlayers, seasons: base.seasons ?? ['s6'], expires: base.expires, package: base.package ?? item.id, bonusPlayers: 0, bonusFolders: 0, lifetimePlan: hadLifetimePlan, featureAddonOnly: false };
     }
     if (!snapshot) return { review: 'licence-missing' };
     const done = await fromOld(snapshot);
@@ -1333,30 +1483,114 @@ export async function deliverPending(store: Store, request: RequestRecord, now =
   return true;
 }
 
-/** The free trial: once per computer, never after a paid licence. */
-export async function startTrial(store: Store, request: RequestRecord, now = new Date()): Promise<ShopLicenceRecord> {
+export interface TrialClaimContext {
+  accountId?: string;
+  canonicalEmailHash?: string;
+  googleSubHash?: string | null;
+  folder: string;
+  legacyFolder?: string;
+  legacyMachine?: string | null;
+  requireAccount?: boolean;
+}
+
+/** The free trial: once per computer, folder, and (when enforced/present) verified Hub account; never after a paid player plan. */
+export async function startTrial(store: Store, request: RequestRecord, claim?: TrialClaimContext, now = new Date()): Promise<ShopLicenceRecord> {
   const trial = (await readCatalogue(store)).find(p => p.kind === 'trial' && p.active);
   if (!trial) throw new ShopError('no trial', 404);
+  const requireAccount = claim?.requireAccount ?? process.env.REQUIRE_TRIAL_ACCOUNT === '1';
+  if (!claim || (requireAccount && !claim.accountId)) throw new ShopError('account-required', 401);
+
+  const folder = cleanFolder(claim.folder);
+  if (!folder) throw new ShopError('folder', 400);
+  const legacyFolder = claim.legacyFolder ? cleanFolder(claim.legacyFolder) : '';
   const machine = request.machine;
-  const rawAccount = (request.contact || '').trim().toLowerCase();
-  const accountKey = rawAccount ? createHash('sha256').update(rawAccount).digest('hex') : '';
-  if (await store.get(`trials/${machine}`) || await store.get(`machine-licences/${machine}`)) throw new ShopError('trial used', 409);
-  if (accountKey && await store.get(`trials-accounts/${accountKey}`)) throw new ShopError('trial used', 409);
-  if ((await store.setJSON(`trials/${machine}`, { at: now.toISOString(), request: request.id }, { onlyIfNew: true })).modified === false) throw new ShopError('trial used', 409);
-  if (accountKey && (await store.setJSON(`trials-accounts/${accountKey}`, { at: now.toISOString(), machine, request: request.id }, { onlyIfNew: true })).modified === false) {
-    await store.delete(`trials/${machine}`);
-    throw new ShopError('trial used', 409);
+  const legacyMachine = claim.legacyMachine && claim.legacyMachine !== machine ? claim.legacyMachine : null;
+
+  // Allow eligible trials when a computer only bought a standalone 10-player feature add-on; block any paid player tier.
+  const inspectExisting = async (m: string): Promise<{ blocked: boolean; base: ShopLicenceRecord | null }> => {
+    const id = await store.get(`machine-licences/${m}`, { type: 'text' });
+    if (typeof id !== 'string' || !id) return { blocked: false, base: null };
+    const existing = await currentBase(store, id);
+    if (existing && existing.featureAddonOnly === true && !existing.revoked) {
+      return { blocked: false, base: existing };
+    }
+    return { blocked: true, base: null };
+  };
+  const currentCheck = await inspectExisting(machine);
+  const legacyCheck = legacyMachine ? await inspectExisting(legacyMachine) : { blocked: false, base: null };
+
+  // Read-only duplicate checks (including pre-i122 trials/<machine> keys).
+  if (
+    currentCheck.blocked
+    || legacyCheck.blocked
+    || await store.get(`trials/${machine}`)
+    || await store.get(`trials/m-${machine}`)
+    || (legacyMachine && (await store.get(`trials/${legacyMachine}`) || await store.get(`trials/m-${legacyMachine}`)))
+    || await store.get(`trials/f-${folder}`)
+    || (legacyFolder && legacyFolder !== folder && await store.get(`trials/f-${legacyFolder}`))
+    || (claim.accountId && await store.get(`trials-accounts/${claim.accountId}`))
+    || (claim.canonicalEmailHash && await store.get(`trials-emails/${claim.canonicalEmailHash}`))
+    || (claim.googleSubHash && await store.get(`trials-google/${claim.googleSubHash}`))
+  ) {
+    throw new ShopError('trial-used', 409);
   }
-  const id = newLicenceId(now);
+
+  const lockKeys = [
+    `trials/m-${machine}`,
+    `trials/f-${folder}`,
+    ...(claim.accountId ? [`trials-accounts/${claim.accountId}`] : []),
+    ...(claim.canonicalEmailHash ? [`trials-emails/${claim.canonicalEmailHash}`] : []),
+    ...(claim.googleSubHash ? [`trials-google/${claim.googleSubHash}`] : []),
+  ];
+  const lockPayload = {
+    at: now.toISOString(),
+    machine,
+    folder,
+    ...(claim.accountId ? { accountId: claim.accountId } : { legacy107: true }),
+    requestId: request.id,
+  };
+  const reserved: string[] = [];
+  for (const k of lockKeys) {
+    const res = await store.setJSON(k, lockPayload, { onlyIfNew: true });
+    if (res.modified === false) {
+      for (const prev of reserved) await store.delete(prev);
+      throw new ShopError('trial-used', 409);
+    }
+    reserved.push(k);
+  }
+
+  const baseFeatureLicence = currentCheck.base ?? legacyCheck.base;
+  const id = baseFeatureLicence?.id ?? newLicenceId(now);
   const pem = await signingKey(store);
-  const done = await commitEffect(store, id, 'trial', now, async (_base, _ledger, rev) => ({
-    deliver: { request: request.id, pending: null },
-    record: buildRecord({
-      licensee: request.name || 'HNMO host', id, machine, maxPlayers: trial.maxPlayers ?? 100,
-      expires: addDays(sydneyDay(now), trial.durationDays ?? 14), seasons: trial.seasons, package: trial.id,
-    }, request.id, null, now, rev, pem),
-  }));
-  if (done.state === 'review' || done.state === 'noop' || !done.record) throw new ShopError('trial used', 409);
+  const done = await commitEffect(store, id, 'trial', now, async (base, _ledger, rev) => {
+    const existing = base ?? baseFeatureLicence;
+    const preservedFeatures = mergeFeatureIds(existing?.bonusFeatures, existing?.features);
+    const bonusPlayers = existing?.bonusPlayers ?? 0;
+    const bonusFolders = existing ? foldersOf(existing) - 1 : 0;
+    const built = buildRecord({
+      licensee: existing?.licensee ?? (request.name || 'HNMO host'),
+      id,
+      machine,
+      maxPlayers: (trial.maxPlayers ?? 100) + bonusPlayers,
+      expires: addDays(sydneyDay(now), trial.durationDays ?? 14),
+      seasons: trial.seasons,
+      package: trial.id,
+      bonusPlayers,
+      bonusFolders,
+      ...(preservedFeatures.length ? { bonusFeatures: preservedFeatures } : {}),
+      lifetimePlan: false,
+      featureAddonOnly: false,
+    }, request.id, existing, now, rev, pem);
+    return {
+      deliver: { request: request.id, pending: null },
+      record: claim.accountId ? { ...built, accountId: claim.accountId } : built,
+    };
+  });
+  if (done.state === 'review' || done.state === 'noop' || !done.record) {
+    for (const prev of reserved) await store.delete(prev);
+    throw new ShopError('trial-used', 409);
+  }
+  if (claim.accountId) await linkLicenceToAccount(store, claim.accountId, done.record.id, now);
   return done.record;
 }
 

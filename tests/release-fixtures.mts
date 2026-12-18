@@ -96,7 +96,7 @@ export function setup(t: { after: (fn: () => void) => void }, key: string | unde
 export const send = (body: unknown, ip = ctx.ip): Promise<Response> =>
   publishFn(new Request('https://hub.example/api/publish-release', { method: 'POST', body: JSON.stringify(body) }), { ip });
 export const signed = (tag: string, stamp = NOW, key = KEY) => ({ tag, timestamp: stamp, signature: publishSignature(key, tag, String(stamp)) });
-export type LatestState = { tag: string; url: string; notes: string; published: string; highWaterTag?: string; revision?: number; frozen?: boolean; manifestSha256?: string };
+export type LatestState = { tag: string; url: string; notes: string; published: string; highWaterTag?: string; revision?: number; frozen?: boolean; manifestSha256?: string; macosTag?: string; macosPublished?: string };
 export const latest = async (s: Fixture): Promise<LatestState | null> => (await s.store.get('config/latest', { type: 'json' })) as LatestState | null;
 /** Publishes a release in full: every object on the storage, then the signed request. */
 export const publish = async (s: Fixture, tag: string, options?: ReleaseOptions, stamp = NOW): Promise<Response> => {

@@ -1,10 +1,24 @@
 // Shared manifest resolution and withdrawal checks for /api/update-check and /api/update-file.
 import type { LicenceRecord, hub } from './hub.mts';
+import { compareTags, TAG } from './latest-state.mts';
 import { MAX_MANIFEST_BYTES, parseManifest, readBounded, type ManifestFile } from './release-files.mts';
 
 export type { ManifestFile };
 
 export const updatesUrl = (): string => (process.env.UPDATES_URL || '').trim().replace(/\/+$/, '');
+export const hvrUpdatesUrl = (): string => (process.env.HVR_UPDATES_URL || '').trim().replace(/\/+$/, '');
+
+const isSafeStorageBase = (base: string): boolean => {
+  const storage = URL.canParse(base) ? new URL(base) : null;
+  return Boolean(
+    storage?.protocol === 'https:' &&
+    !storage.username &&
+    !storage.password &&
+    !storage.search &&
+    !storage.hash &&
+    !/(^|\.)(github\.com|githubusercontent\.com|github\.io)$/i.test(storage.hostname),
+  );
+};
 
 /**
  * The release storage's public address (UPDATES_URL) when it is safe to send people and servers there: https, no
@@ -12,9 +26,19 @@ export const updatesUrl = (): string => (process.env.UPDATES_URL || '').trim().r
  */
 export const releaseStorage = (): string | null => {
   const base = updatesUrl();
-  const storage = URL.canParse(base) ? new URL(base) : null;
-  return storage?.protocol === 'https:' && !storage.username && !storage.password && !storage.search && !storage.hash &&
-    !/(^|\.)(github\.com|githubusercontent\.com|github\.io)$/i.test(storage.hostname) ? base : null;
+  return isSafeStorageBase(base) ? base : null;
+};
+
+/**
+ * Public HTTPS address of the dedicated HVR Cloudflare R2 bucket (`hnmo-hvr`, via `HVR_UPDATES_URL`).
+ * Never falls back to `UPDATES_URL` (the HNMO game bucket) and refuses if configured identically to `UPDATES_URL`.
+ */
+export const hvrStorage = (): string | null => {
+  const base = hvrUpdatesUrl();
+  if (!isSafeStorageBase(base)) return null;
+  const hnmoBase = updatesUrl();
+  if (hnmoBase && base === hnmoBase) return null;
+  return base;
 };
 
 /**
@@ -33,6 +57,10 @@ export interface LatestRelease {
   revision?: number;
   frozen?: boolean;
   manifestSha256?: string;
+  /** Newest published release tag verified to include macOS assets (empty string when none exists yet). */
+  macosTag?: string;
+  /** Publish timestamp of `macosTag` when it differs from `tag`. */
+  macosPublished?: string;
 }
 
 // The offered package's build metadata (manifest.json "buildMetadata", written by HNMO's build-metadata.py): which
@@ -183,6 +211,9 @@ export async function resolveManifest(store: ReturnType<typeof hub>, tag: string
         return fromCache(freshOs, freshOs.files ?? []);
       }
     }
+    // Versions > 1.0.7 decouple macOS shipping cleanly: never fall back to portable/Windows/Linux manifest.json.
+    // Preserve portable fallback ONLY for already-published legacy versions (<= 1.0.7).
+    if (cleanTarget === 'macos' && (!TAG.test(tag) || compareTags(tag, '1.0.7') > 0)) return null;
   }
 
   const cached = (await store.get(`releases/${tag}/manifest`, { type: 'json' })) as StoredManifest | null;

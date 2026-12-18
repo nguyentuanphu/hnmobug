@@ -439,7 +439,7 @@ test('unsigned release (no manifest.json.sig): the answer is as before, without 
   const res = await (await offerFor(store, 'L-2026-12-05-unsigned'))();
   assert.equal(res.status, 200);
   const offer = await res.json() as Record<string, unknown>;
-  assert.deepEqual(Object.keys(offer).sort(), ['buildMetadata', 'downloadBase', 'files', 'limits', 'manifestVersion', 'notes', 'token']);
+  assert.deepEqual(Object.keys(offer).sort(), ['buildMetadata', 'downloadBase', 'featurePolicy', 'files', 'limits', 'manifestVersion', 'notes', 'token']);
   const cached = JSON.parse(store.data.get('releases/1.0.3/manifest')!) as Record<string, unknown>;
   assert.equal(cached.signedManifest, undefined);
   assert.equal(cached.manifestSignature, undefined);

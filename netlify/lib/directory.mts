@@ -1,0 +1,242 @@
+// Opt-in Public Server Directory & hnmo.au/j/:code short join redirects (A5 Phone Reach).
+// Zero player accounts stored; enforces HTTPS-only public targets with strict SSRF IP/domain checks and rate controls.
+import type { Store } from './hub.mts';
+import { CDN_HEADERS, purge } from './cdn.mts';
+import { evaluateHostFeatures, isFeatureDisabledInSet, type FeaturePolicyConfig } from './features.mts';
+import { normalizeSeasons, type Season } from './keys.mts';
+import { cleanFolder } from './limits.mts';
+
+export const DIRECTORY_LIST_TTL_MS = 30 * 60_000;
+export const DIRECTORY_CODE_TTL_MS = 30 * 24 * 3600_000;
+const DIRECTORY_PREFIX = 'directory-codes/';
+const MACHINE_CODE_PREFIX = 'directory-machine/';
+
+const RESERVED_CODES = new Set([
+  'api', 'admin', 'login', 'c', 'auth', 'account', 'panel', 'game', 'downloads', 'download',
+  'support', 'privacy', 'terms', 'packages', 'directory', 'demo', 'setup', 'images', 'j',
+  'health', 'robots', 'sitemap', 'assets', 'www', 'mail', 'static',
+]);
+
+export interface DirectoryEntry {
+  code: string;
+  machine: string;
+  legacyMachine?: string;
+  folder?: string;
+  name: string;
+  description: string;
+  connectUrl: string;
+  region: string;
+  seasons: Season[];
+  onlinePlayers: number;
+  maxPlayers: number;
+  listed: boolean;
+  blocked?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicDirectoryEntry {
+  code: string;
+  name: string;
+  description: string;
+  connectUrl: string;
+  region: string;
+  seasons: Season[];
+  onlinePlayers: number;
+  maxPlayers: number;
+  updatedAt: string;
+}
+
+export function cleanShortCode(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const code = raw.trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9-]{1,22}[a-z0-9]$/.test(code) && !/^[a-z0-9]{3,24}$/.test(code)) return null;
+  if (code.includes('--') || RESERVED_CODES.has(code)) return null;
+  return code;
+}
+
+export function isPrivateOrReservedIPv4(ip: string): boolean {
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some(p => !Number.isInteger(p) || p < 0 || p > 255)) return true;
+  const [a, b, c] = parts;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a === 198 && b === 51 && c === 100) return true;
+  if (a === 203 && b === 0 && c === 113) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
+/** Rejects loopback/internal hostnames, bare/obfuscated/private IPs, IPv6 brackets, and single-label hosts. */
+export function isUnsafeNonLoopbackHost(rawHost: string): boolean {
+  const host = rawHost.toLowerCase();
+  if (!host || host.includes(':')) return true;
+  if (
+    host === 'localhost'
+    || host.endsWith('.localhost')
+    || host.endsWith('.local')
+    || host.endsWith('.internal')
+    || host.endsWith('.localdomain')
+    || host.endsWith('.arpa')
+    || host === 'metadata'
+  ) {
+    return true;
+  }
+  // Reject bare integer, hex, or octal IP representations while allowing domains whose first label starts with digits.
+  if (/^(\d+|0x[0-9a-f]+)(\.(\d+|0x[0-9a-f]+))*$/i.test(host)) {
+    if (!/^(0|[1-9]\d{0,2})(\.(0|[1-9]\d{0,2})){3}$/.test(host)) return true;
+    if (isPrivateOrReservedIPv4(host)) return true;
+  } else if (!host.includes('.') || host.startsWith('.') || host.endsWith('.')) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Validates that a public game URL is strictly HTTPS, has no credentials/control chars, and is not targeting localhost,
+ * RFC1918 private networks, cloud metadata (169.254/16), loopback, link-local, or numeric/hex obfuscated IPs.
+ */
+export function validatePublicServerUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (trimmed.length < 10 || trimmed.length > 200 || /[\u0000-\u001f\u007f]/.test(trimmed)) return null;
+  if (!URL.canParse(trimmed)) return null;
+  const url = new URL(trimmed);
+  if (url.protocol !== 'https:') return null;
+  if (url.username || url.password || url.hash) return null;
+  if (isUnsafeNonLoopbackHost(url.hostname)) return null;
+
+  return url.origin + (url.pathname === '/' ? '/' : url.pathname.replace(/\/+$/, '')) + url.search;
+}
+
+export function cleanDirectoryInput(body: Record<string, unknown>, machine: string): {
+  code: string;
+  folder: string;
+  name: string;
+  description: string;
+  connectUrl: string;
+  region: string;
+  seasons: Season[];
+  onlinePlayers: number;
+  maxPlayers: number;
+  listed: boolean;
+} | null {
+  const code = cleanShortCode(body.code);
+  const connectUrl = validatePublicServerUrl(body.connectUrl);
+  const name = typeof body.name === 'string' ? body.name.trim().replace(/\s+/g, ' ').slice(0, 60) : '';
+  if (!code || !connectUrl || name.length < 2) return null;
+
+  const description = typeof body.description === 'string' ? body.description.trim().replace(/\s+/g, ' ').slice(0, 160) : '';
+  const region = typeof body.region === 'string' ? body.region.trim().slice(0, 24) : 'Global';
+  const seasons = normalizeSeasons(body.seasons);
+  const cleanSeasons: Season[] = seasons.length > 0 ? seasons : ['s6'];
+  const onlinePlayers = Number.isInteger(body.onlinePlayers) ? Math.max(0, Math.min(100_000, body.onlinePlayers as number)) : 0;
+  const maxPlayers = Number.isInteger(body.maxPlayers) ? Math.max(1, Math.min(100_000, body.maxPlayers as number)) : 10;
+  const listed = body.listed !== false;
+  const folder = cleanFolder(body.folder);
+  void machine;
+  return { code, folder, name, description, connectUrl, region: region || 'Global', seasons: cleanSeasons, onlinePlayers, maxPlayers, listed };
+}
+
+export async function upsertDirectoryEntry(
+  store: Store,
+  machine: string,
+  input: NonNullable<ReturnType<typeof cleanDirectoryInput>>,
+  now = new Date(),
+  legacyMachine?: string | null,
+): Promise<{ ok: true; entry: DirectoryEntry } | { ok: false; error: string; status: number }> {
+  const codeKey = `${DIRECTORY_PREFIX}${input.code}`;
+  const existing = (await store.get(codeKey, { type: 'json' })) as DirectoryEntry | null;
+  if (existing && existing.machine !== machine) {
+    const staleCode = now.getTime() - Date.parse(existing.updatedAt) > DIRECTORY_CODE_TTL_MS;
+    if (!staleCode) return { ok: false, error: 'code-taken', status: 409 };
+  }
+  if (existing?.blocked) {
+    return { ok: false, error: 'code-blocked', status: 403 };
+  }
+
+  const prevCode = (await store.get(`${MACHINE_CODE_PREFIX}${machine}`, { type: 'text' })) as string | null;
+  let prev: DirectoryEntry | null = null;
+  if (prevCode && prevCode !== input.code) {
+    prev = (await store.get(`${DIRECTORY_PREFIX}${prevCode}`, { type: 'json' })) as DirectoryEntry | null;
+    if (prev && prev.machine === machine) {
+      await store.delete(`${DIRECTORY_PREFIX}${prevCode}`);
+    }
+  }
+
+  const cleanLegacy = legacyMachine && legacyMachine !== machine ? legacyMachine : undefined;
+  const existingLegacy = existing?.machine === machine && existing.legacyMachine && existing.legacyMachine !== machine
+    ? existing.legacyMachine : undefined;
+  const prevLegacy = prev?.machine === machine && prev.legacyMachine && prev.legacyMachine !== machine
+    ? prev.legacyMachine : undefined;
+  const persistedLegacy = cleanLegacy ?? existingLegacy ?? prevLegacy;
+
+  const at = now.toISOString();
+  const entry: DirectoryEntry = {
+    code: input.code,
+    machine,
+    ...(persistedLegacy ? { legacyMachine: persistedLegacy } : {}),
+    ...(input.folder ? { folder: input.folder } : {}),
+    name: input.name,
+    description: input.description,
+    connectUrl: input.connectUrl,
+    region: input.region,
+    seasons: input.seasons,
+    onlinePlayers: input.onlinePlayers,
+    maxPlayers: input.maxPlayers,
+    listed: input.listed,
+    createdAt: existing?.createdAt ?? at,
+    updatedAt: at,
+  };
+  await store.setJSON(codeKey, entry);
+  await store.set(`${MACHINE_CODE_PREFIX}${machine}`, input.code);
+  await purge('directory');
+  return { ok: true, entry };
+}
+
+export async function listPublicDirectory(
+  store: Store,
+  now = new Date(),
+  policy?: FeaturePolicyConfig,
+): Promise<PublicDirectoryEntry[]> {
+  const { blobs } = await store.list({ prefix: DIRECTORY_PREFIX });
+  const nowMs = now.getTime();
+  const out: PublicDirectoryEntry[] = [];
+  for (const blob of blobs.slice(0, 500)) {
+    const item = (await store.get(blob.key, { type: 'json' })) as DirectoryEntry | null;
+    if (!item || !item.listed || item.blocked) continue;
+    if (policy && isFeatureDisabledInSet('directory', new Set(evaluateHostFeatures(policy, item.machine, [], { restrict: item.legacyMachine }).disabledFeatures))) continue;
+    if (nowMs - Date.parse(item.updatedAt) > DIRECTORY_LIST_TTL_MS) continue;
+    const safeUrl = validatePublicServerUrl(item.connectUrl);
+    if (!safeUrl) continue;
+    out.push({
+      code: item.code,
+      name: item.name,
+      description: item.description,
+      connectUrl: safeUrl,
+      region: item.region,
+      seasons: item.seasons,
+      onlinePlayers: item.onlinePlayers,
+      maxPlayers: item.maxPlayers,
+      updatedAt: item.updatedAt,
+    });
+  }
+  return out.sort((a, b) => b.onlinePlayers - a.onlinePlayers || b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export async function listAllDirectoryEntries(store: Store): Promise<DirectoryEntry[]> {
+  const { blobs } = await store.list({ prefix: DIRECTORY_PREFIX });
+  const list: DirectoryEntry[] = [];
+  for (const blob of blobs.slice(0, 500)) {
+    const item = (await store.get(blob.key, { type: 'json' })) as DirectoryEntry | null;
+    if (item) list.push(item);
+  }
+  return list.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export { CDN_HEADERS };

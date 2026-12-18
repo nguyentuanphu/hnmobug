@@ -2,12 +2,15 @@
 // A server without a licence file gets the update as a free host (owner, 2026-11-27: the free 10-player build updates
 // itself too; the player limit is the server's own business). A licence that is sent must be valid, bound to this
 // machine and not withdrawn. Stores only { licenceId, machineId, buildStamp, lastSeen } — zero player data.
+import { activeMachineLicenceFeatures, buildSignedFeaturePolicy, verifiedLegacyMachine } from '../lib/features.mts';
+import { readDownloadPolicySafe } from '../lib/download-policy.mts';
 import { checkLicence } from '../lib/license.mts';
+import { effectiveMacosTag } from '../lib/latest-state.mts';
 import { readLimits } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { sydneyDay } from '../lib/day.mts';
-import { clientIp, countOnce, hub, ipHash, json, licenceKeys, signUpdateToken, type UpdateCheckRecord } from '../lib/hub.mts';
-import { cleanOsTarget, isLicenceWithdrawn, releaseStorage, resolveManifest } from '../lib/updates.mts';
+import { clientIp, countOnce, hub, ipHash, json, licenceKeys, signUpdateToken, type LicenceRecord, type UpdateCheckRecord } from '../lib/hub.mts';
+import { cleanOsTarget, releaseStorage, resolveManifest } from '../lib/updates.mts';
 import type { LatestRelease } from './latest.mts';
 
 /** The licence id of a server without a licence file (the free build). */
@@ -23,7 +26,7 @@ async function checkSentLicence(
   machineId: string,
   legacyMachineId: string,
   today: string,
-): Promise<string | Response> {
+): Promise<{ licenceId: string; features: string[]; authenticatedLegacy: string | null } | Response> {
   let decodedLicence: string;
   try {
     decodedLicence = Buffer.from(licenceB64, 'base64').toString('utf8');
@@ -48,10 +51,13 @@ async function checkSentLicence(
     }
   }
 
-  if (await isLicenceWithdrawn(store, id)) {
+  const issued = (await store.get(`licences/${id}`, { type: 'json' })) as LicenceRecord | null;
+  if (issued?.revoked || await store.get(`withdrawn/${id}`)) {
     return json({ error: 'forbidden', reason: 'withdrawn' }, 403);
   }
-  return id;
+  const authenticatedLegacy = verifiedLegacyMachine(machineId, legacyMachineId, { ...parsed, id }, issued, today);
+  const features = await activeMachineLicenceFeatures(store, machineId, today, { ...parsed, id }, issued, authenticatedLegacy);
+  return { licenceId: id, features, authenticatedLegacy };
 }
 
 // Where the launcher downloads the files from. HNMO 1.0.4/1.0.5 launchers refuse any redirect, and /api/update-file
@@ -76,7 +82,7 @@ export default async (req: Request, context: { ip?: string }) => {
   }
 
   const store = hub();
-  const now = new Date();
+  const now = new Date(Date.now());
   const today = sydneyDay(now);
   if (!(await countOnce(store, `limits/${today}/update-check/ip-${ipHash(clientIp(req, context))}`, 120))) {
     return json({ error: 'limit' }, 429);
@@ -93,10 +99,15 @@ export default async (req: Request, context: { ip?: string }) => {
     return json({ error: 'forbidden', reason: 'invalid_request' }, 403);
   }
 
-  const licenceId = licenceB64
+  const checked = licenceB64
     ? await checkSentLicence(store, licenceB64, requestedLicenceId, machineId, legacyMachineId ?? '', today)
-    : FREE_HOST;
-  if (licenceId instanceof Response) return licenceId;
+    : {
+        licenceId: FREE_HOST,
+        features: await activeMachineLicenceFeatures(store, machineId, today, null),
+        authenticatedLegacy: null as string | null,
+      };
+  if (checked instanceof Response) return checked;
+  const licenceId = checked.licenceId;
 
   const record: UpdateCheckRecord = {
     licenceId,
@@ -106,14 +117,44 @@ export default async (req: Request, context: { ip?: string }) => {
   };
   await store.setJSON(`update-checks/${licenceId}/${machineId}`, record);
 
+  const featurePolicy = await buildSignedFeaturePolicy(
+    store,
+    machineId,
+    checked.features,
+    now,
+    undefined,
+    { grant: checked.authenticatedLegacy, restrict: legacyMachineId },
+  );
+  const [{ policy }, limits] = await Promise.all([
+    readDownloadPolicySafe(store),
+    readLimits(store),
+  ]);
+  if (!policy.autoUpdates) {
+    return json({ available: false, limits, featurePolicy });
+  }
   const latest = (await store.get('config/latest', { type: 'json' })) as LatestRelease | null;
   if (!latest?.tag) {
-    return json({ error: 'none', limits: await readLimits(store) }, 404);
+    return json({ error: 'none', limits, featurePolicy }, 404);
   }
 
-  const manifest = await resolveManifest(store, latest.tag, latest.manifestSha256, target);
+  let offerTag = latest.tag;
+  let offerNotes = latest.notes;
+  let pinnedManifestSha: string | null | undefined = latest.manifestSha256;
+  if (target === 'macos') {
+    const macTag = effectiveMacosTag(latest);
+    if (!macTag) {
+      return json({ error: 'none', limits, featurePolicy }, 404);
+    }
+    offerTag = macTag;
+    if (macTag !== latest.tag) {
+      offerNotes = '';
+      pinnedManifestSha = null;
+    }
+  }
+
+  const manifest = await resolveManifest(store, offerTag, pinnedManifestSha, target);
   if (!manifest) {
-    return json({ error: 'manifest_unavailable', limits: await readLimits(store) }, 404);
+    return json({ error: target === 'macos' ? 'none' : 'manifest_unavailable', limits, featurePolicy }, 404);
   }
 
   const origin = URL.canParse(req.url) ? new URL(req.url).origin : '';
@@ -123,13 +164,13 @@ export default async (req: Request, context: { ip?: string }) => {
     legacyMachineId: legacyMachineId ?? null,
     buildStamp,
     ...(target ? { target } : {}),
-    version: latest.tag,
+    version: offerTag,
     exp: now.getTime() + 15 * 60_000,
   });
 
   return json({
-    manifestVersion: latest.tag,
-    notes: latest.notes,
+    manifestVersion: offerTag,
+    notes: offerNotes,
     files: manifest.files.map((f) => ({
       path: f.path,
       sha256: f.sha256,
@@ -138,7 +179,8 @@ export default async (req: Request, context: { ip?: string }) => {
     })),
     downloadBase: updateDownloadBase(origin),
     token,
-    limits: await readLimits(store),
+    limits,
+    featurePolicy,
     // Which commit built the offered package, for the launcher to show; omitted when the manifest has none.
     ...(manifest.buildMetadata ? { buildMetadata: manifest.buildMetadata } : {}),
     // A signed release: base64 of the exact stored bytes of manifest.json and manifest.json.sig, for the launcher to

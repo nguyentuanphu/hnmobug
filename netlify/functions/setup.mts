@@ -3,6 +3,7 @@
 // servers and seasons on, public address, language) and the host's optional name and contact. The hub keeps it with the
 // IP it came from and that IP's country; the server's setup page tells the host so. Never player accounts. The first
 // answer brings the computer's automatic error key (autoErrorKey).
+import { activeMachineLicenceFeatures, buildSignedFeaturePolicy, verifiedLegacyMachine } from '../lib/features.mts';
 import { checkLicence } from '../lib/license.mts';
 import { cleanMachine, cleanSetup, SETUPS_PER_DAY } from '../lib/report.mts';
 import { sydneyDay } from '../lib/day.mts';
@@ -39,12 +40,19 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
   const legacy = cleanMachine(body.legacyMachine);
   const keys = await licenceKeys(store);
   const licence = checkLicence(body.licence ?? null, today, keys);
+  const issued = licence.valid && licence.id
+    ? (await store.get(`licences/${licence.id}`, { type: 'json' })) as LicenceRecord | null : null;
+  const authenticatedLegacy = verifiedLegacyMachine(machine, legacy, licence, issued, today);
   const previous = (await store.get(`setups/${machine}`, { type: 'json' })) as SetupRecord | null;
+  const legacyClean = legacy && legacy !== machine ? legacy : null;
+  const legacyMachineVerified = Boolean(authenticatedLegacy)
+    || (!licence.valid && licence.reason === 'none' && Boolean(legacyClean && previous?.legacyMachineVerified && previous?.legacyMachine === legacyClean));
   const now = receivedAt.toISOString();
   const country = context.geo?.country?.code ? `${context.geo.country.code}${context.geo.country.name ? ' · ' + context.geo.country.name : ''}` : (req.headers.get('x-country') ?? '').slice(0, 40);
   const record: SetupRecord = {
     machine,
-    legacyMachine: legacy && legacy !== machine ? legacy : null,
+    legacyMachine: legacyClean,
+    ...(legacyClean ? { legacyMachineVerified } : {}),
     at: now,
     firstAt: previous?.firstAt ?? now,
     times: (previous?.times ?? 0) + 1,
@@ -74,14 +82,21 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
       ip,
     }, new Date());
   }
-  const issued = licence.valid && licence.id
-    ? (await store.get(`licences/${licence.id}`, { type: 'json' })) as LicenceRecord | null : null;
   const entitlement = folderEntitlement(licence, issued, machine, legacy, today, keys);
   const folder = cleanFolder(body.folder);
   await noteFolder(store, { machine, folder, legacyFolder: folder ? cleanFolder(body.legacyFolder) : '', ip, ...entitlement }, receivedAt);
   // The computer's automatic error key, the first time only (the server keeps it; it asks /api/licence for a new one).
   const autoErrorKey = await firstAutoErrorKey(store, machine);
-  return json({ ok: true, limits: await readLimits(store), reports: await readReportSettings(store), ...(autoErrorKey ? { autoErrorKey } : {}) });
+  const activeFeatures = await activeMachineLicenceFeatures(store, machine, today, licence, issued, authenticatedLegacy);
+  const featurePolicy = await buildSignedFeaturePolicy(
+    store,
+    machine,
+    activeFeatures,
+    receivedAt,
+    undefined,
+    { grant: authenticatedLegacy, restrict: legacyClean },
+  );
+  return json({ ok: true, limits: await readLimits(store), featurePolicy, reports: await readReportSettings(store), ...(autoErrorKey ? { autoErrorKey } : {}) });
 };
 
 export const config = { path: '/api/setup' };

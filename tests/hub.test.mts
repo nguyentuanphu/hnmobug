@@ -272,7 +272,7 @@ test('the first-setup report keeps the system, the game, the host and the IP wit
   const report = {
     machine: 'dddddddddddddddd', legacyMachine: 'eeeeeeeeeeeeeeee', version: '1.2',
     system: { os: 'Microsoft Windows 10.0.22631', arch: 'X64', cpu: 'Intel(R) Core(TM) i7-9700', cores: 8, ramGb: 15.94, freeDiskGb: 120.4, dotnet: '.NET 10.0.0' },
-    game: { name: 'HenryN Mu Online', servers: [0, 1], seasons: ['s6', 'arena', 'evil'], publicAddress: 'mu.example.net', language: 'vi-VN' },
+    game: { name: 'HenryN Mu Online', servers: [0, 1], seasons: ['s6', 'arena', 'classic', 'evil'], publicAddress: 'mu.example.net', language: 'vi-VN' },
     host: { name: 'Minh', contact: 'zalo 0900' },
     password: 'never kept',
   };
@@ -284,7 +284,7 @@ test('the first-setup report keeps the system, the game, the host and the IP wit
   assert.equal(kept.country, 'VN · Vietnam');
   assert.equal(kept.legacyMachine, 'eeeeeeeeeeeeeeee');
   assert.equal(kept.system.ramGb, 15.9);
-  assert.deepEqual(kept.game.seasons, ['s6', 'arena']);
+  assert.deepEqual(kept.game.seasons, ['s6', 'arena', 'classic']);
   assert.deepEqual(kept.host, { name: 'Minh', contact: 'zalo 0900' });
   assert.equal(JSON.stringify(kept).includes('never kept'), false);
   assert.equal((await setupFn(post('/api/setup', report), geo)).status, 200);
@@ -548,9 +548,11 @@ test('weekly auto-errors require the host credential, are cleaned, acknowledged 
   });
 
   const approval = 'a'.repeat(32);
+  const classicApproval = 'c'.repeat(32);
   const sample = { kind: 'auto-error', approval, season: 's9', errorKind: 'error', fingerprint: 'error|main.js|12',
     count: 7, message: 'person@example.invalid', stack: '192.0.2.7 /home/PrivateName Bearer fakeJwt' };
-  const payload = { machine: MACHINE, autoErrors: [sample, sample, { ...sample, approval: 'f'.repeat(32), fingerprint: 'error|person@example.invalid|12' }] };
+  const classicSample = { ...sample, approval: classicApproval, season: 'classic' };
+  const payload = { machine: MACHINE, autoErrors: [sample, sample, classicSample, { ...sample, approval: 'f'.repeat(32), fingerprint: 'error|person@example.invalid|12' }] };
   const send = async (credential: string) => {
     const response = await weeklyFn(post('/api/weekly', payload, { 'X-Hnmo-Auto-Error-Key': credential }), ctx);
     assert.equal(response.status, 200);
@@ -561,16 +563,22 @@ test('weekly auto-errors require the host credential, are cleaned, acknowledged 
   assert.equal(denied.status, 403);
   assert.equal((await store.list({ prefix: 'pending/' })).blobs.length, 0);
   assert.equal(await store.get(`hosts/${MACHINE}`), null);
-  assert.deepEqual((await send(key)).autoAccepted, [approval]);
+  assert.deepEqual((await send(key)).autoAccepted, [approval, classicApproval]);
   const pending = (await store.list({ prefix: 'pending/' })).blobs;
-  assert.equal(pending.length, 1);
-  const raw = await store.get(pending[0].key, { type: 'text' }) as string;
+  assert.equal(pending.length, 2);
+  const pendingTexts = await Promise.all(pending.map(b => store.get(b.key, { type: 'text' }) as Promise<string>));
+  const raw = pendingTexts.find(t => t.includes('Automatic error (s9)'))!;
+  const rawClassic = pendingTexts.find(t => t.includes('Automatic error (classic)'))!;
   assert.match(raw, /Automatic error \(s9\)/);
-  assert.doesNotMatch(raw, /example\.invalid|192\.0\.2\.7|PrivateName|fakeJwt|fixture-only/);
+  assert.match(rawClassic, /Automatic error \(classic\)/);
+  assert.doesNotMatch(raw + rawClassic, /example\.invalid|192\.0\.2\.7|PrivateName|fakeJwt|fixture-only/);
 
-  await store.set(pending[0].key.replace(/^pending\//, 'done/'), raw);
-  await store.delete(pending[0].key);
+  for (const b of pending) {
+    const txt = (await store.get(b.key, { type: 'text' })) as string;
+    await store.set(b.key.replace(/^pending\//, 'done/'), txt);
+    await store.delete(b.key);
+  }
   await store.delete(`hosts/${MACHINE}`);
-  assert.deepEqual((await send(key)).autoAccepted, [approval]);
+  assert.deepEqual((await send(key)).autoAccepted, [approval, classicApproval]);
   assert.equal((await store.list({ prefix: 'pending/' })).blobs.length, 0);
 });

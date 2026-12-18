@@ -3,26 +3,69 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="HNMO Server plans: free up to 10 players with core worlds and admin tools, 14-day free trial, and paid plans for larger servers." data-vi-content="Gói máy chủ HNMO: miễn phí tối đa 10 người chơi với đầy đủ tính năng cơ bản, trải nghiệm miễn phí 14 ngày và các gói mở rộng quy mô.">
   <meta name="theme-color" content="#111411">
-  <title>Licence packages · HNMO</title>
+  <title data-vi="Gói máy chủ — HNMO">Server plans — HNMO</title>
   <link rel="stylesheet" href="/showcase.css">
+  <script src="/showcase.js" defer></script>
   <script src="/licence-packages.js" defer></script>
 </head>
 <body>
+  <a class="skip" href="#main" data-vi="Đến nội dung chính">Skip to content</a>
   <header class="site-header">
     <div class="shell header-inner">
-      <a class="wordmark" href="/" aria-label="HNMO"><span aria-hidden="true">H</span> HNMO</a>
+      <a class="wordmark" href="/" aria-label="HNMO home" data-vi-label="Trang chủ HNMO"><span aria-hidden="true">H</span> HNMO</a>
+      <nav class="main-nav" aria-label="Main menu" data-vi-label="Menu chính">
+        <a href="/game/" data-vi="Game">Game</a>
+        <a href="/panel/" data-vi="Bảng quản trị">Admin panel</a>
+        <a href="/downloads/" data-vi="Tải về">Download</a>
+        <a href="/setup.html" data-vi="Hướng dẫn">Guides</a>
+        <a href="/support/" data-vi="Hỗ trợ">Support</a>
+      </nav>
       <div class="header-actions">
-        <button id="language" type="button" lang="vi" hidden>Tiếng Việt</button>
-        <a href="/login" id="sign-in">Sign in</a>
+        <button id="language" type="button" data-language lang="vi" hidden>Tiếng Việt</button>
+        <a href="/account" id="sign-in" class="sign-in" data-vi="Tài khoản">My account</a>
       </div>
     </div>
   </header>
-  <main class="shell section">
-    <h1 id="title">Licence packages</h1>
-    <p id="mode" class="package-notice">Buy from the License page of your HNMO admin panel: it knows your computer, and the licence arrives there by itself.</p>
+  <main id="main" class="shell section">
+    <p class="eyebrow" data-vi="Gói máy chủ">Server plans</p>
+    <h1 id="title" data-vi="Gói máy chủ HNMO">Server plans</h1>
+    <p id="mode" class="package-notice" data-vi="Mở trang Gói máy chủ (/server-plan) trong bảng quản trị HNMO của bạn để trải nghiệm miễn phí 14 ngày hoặc nâng cấp: trang đó nhận biết đúng máy của bạn và gói sẽ tự về máy chủ.">Open the Server plan page (/server-plan) in your HNMO admin panel to try it free for 14 days or buy a plan: it knows your server and activates automatically.</p>
+
+    <div class="player-note" style="margin-bottom:1.5rem">
+      <strong data-vi="Miễn phí đến 10 người chơi cùng lúc:">Free up to 10 players online at once:</strong>
+      <span data-vi="Hầu hết các tính năng game và bảng quản trị (Season 6.3, Season 9, Arena, sự kiện, MU Helper, Chợ F6, Giao dịch đảm bảo Shift+F6, Ngân hàng ngọc F7, Cash Shop và Bot thử nghiệm) đều miễn phí cho nhóm nhỏ. Chỉ khi cần mở rộng vượt quá 10 người chơi, chạy thêm thư mục server hoặc dùng các gói mở rộng thương mại mới cần Gói máy chủ trả phí.">Almost every gameplay and admin feature (Season 6.3, Season 9, Arena, events, MU Helper, Market F6, Escrow Shift+F6, Jewel Bank F7, CashShop, and sample Bots) is included free for small groups. Paid Server plans raise capacity past 10 concurrent players, add extra folders, or unlock commercial add-ons.</span>
+    </div>
+
+    <div class="actions" style="margin-bottom:1.5rem">
+      <a class="button secondary" href="/downloads/" data-vi="Tải bản miễn phí (10 người chơi)">Download free (10 players)</a>
+      <a class="button primary" href="/account" data-vi="Đăng nhập tài khoản chủ server">Host account &amp; 14-day trial</a>
+    </div>
+
     <p id="status" role="status"></p>
     <div id="packages" class="package-grid"></div>
+
+    <p class="tour-note" style="margin-top:1.75rem"><span data-vi="Thanh toán gói máy chủ số được kích hoạt tự động không hoàn tiền sau khi đã cấp vào máy chủ, trừ trường hợp pháp luật quy định hoặc giao dịch lỗi chưa được cấp gói. Xem thêm ">Completed digital Server plan activations are non-refundable once issued, except where required by law or for unfulfilled/duplicate charges. See our </span><a href="/terms/" data-vi="Điều khoản">Terms</a><span data-vi=" và "> and </span><a href="/privacy/" data-vi="Quyền riêng tư">Privacy</a><span data-vi="."> policies.</span></p>
   </main>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <div>
+        <a class="wordmark" href="/">HNMO</a>
+        <p class="footer-note" data-vi="hnmo.au là nơi chủ server tải HNMO. Người chơi: hãy hỏi chủ server địa chỉ để vào game.">hnmo.au is where hosts download HNMO. Players: ask your host for the game address.</p>
+      </div>
+      <nav class="footer-nav" aria-label="Site links" data-vi-label="Liên kết">
+        <a href="/game/" data-vi="Game">Game</a>
+        <a href="/panel/" data-vi="Bảng quản trị">Admin panel</a>
+        <a href="/downloads/" data-vi="Tải về">Download</a>
+        <a href="/setup.html" data-vi="Hướng dẫn">Guides</a>
+        <a href="/directory/" data-vi="Danh sách server">Servers</a>
+        <a href="/support/" data-vi="Hỗ trợ">Support</a>
+        <a href="/privacy/" data-vi="Quyền riêng tư">Privacy</a>
+        <a href="/terms/" data-vi="Điều khoản">Terms</a>
+        <a href="https://www.facebook.com/hnmodevelopments" rel="noopener" target="_blank">Facebook</a>
+      </nav>
+    </div>
+  </footer>
 </body>
 </html>

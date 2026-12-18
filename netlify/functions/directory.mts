@@ -1,0 +1,210 @@
+// Opt-in Public Server Directory & hnmo.au/j/:code short join redirects (A5 Phone Reach).
+// Routes: GET /api/directory, GET /api/directory/:code, POST|DELETE /api/directory, GET /j/:code.
+import { accountIpHash, hubSiteOrigin } from '../lib/accounts.mts';
+import { escapeAttr, escapeHtml } from '../lib/account-pages.mts';
+import { purge } from '../lib/cdn.mts';
+import { sydneyDay } from '../lib/day.mts';
+import {
+  CDN_HEADERS,
+  cleanDirectoryInput,
+  cleanShortCode,
+  listPublicDirectory,
+  upsertDirectoryEntry,
+  validatePublicServerUrl,
+  type DirectoryEntry,
+} from '../lib/directory.mts';
+import { evaluateHostFeatures, isFeatureDisabledInSet, isKillSwitchActive, readFeaturePolicy, type FeaturePolicyConfig } from '../lib/features.mts';
+import { authenticRequest, clientIp, hub, json } from '../lib/hub.mts';
+import { notFoundPage } from '../lib/console-page.mts';
+import { consumeRateLimit } from '../lib/rate-limit.mts';
+import { cleanMachine } from '../lib/report.mts';
+
+const html = (body: string, status = 200) =>
+  new Response(body, {
+    status,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Robots-Tag': 'noindex',
+      'Referrer-Policy': 'no-referrer',
+    },
+  });
+
+function joinPreviewPage(entry: DirectoryEntry, safeUrl: string): string {
+  const safeName = escapeHtml(entry.name);
+  const safeAttrName = escapeAttr(entry.name);
+  const safeDesc = escapeHtml(entry.description || '');
+  const safeHref = escapeAttr(safeUrl);
+  const appHref = escapeAttr(`hnmo://join?${new URLSearchParams({ url: safeUrl, name: entry.name }).toString()}`);
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Join ${safeAttrName} in your browser or the HNMO app." data-vi-content="Vào chơi ${safeAttrName} trên trình duyệt hoặc ứng dụng HNMO.">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#111411">
+  <title>${safeName} — HNMO</title>
+  <link rel="stylesheet" href="/showcase.css">
+  <script src="/showcase.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="wordmark" href="/" aria-label="HNMO home" data-vi-label="Trang chủ HNMO"><span aria-hidden="true">H</span> HNMO</a>
+      <div class="header-actions">
+        <button type="button" data-language lang="vi" hidden>Tiếng Việt</button>
+      </div>
+    </div>
+  </header>
+  <main id="main" class="shell section">
+    <p class="eyebrow" data-vi="Liên kết vào server HNMO">HNMO Server Join Link</p>
+    <h1>${safeName}</h1>
+    ${safeDesc ? `<p class="section-lead">${safeDesc}</p>` : ''}
+    <p class="tour-note">${escapeHtml(entry.seasons.join(' · ').toUpperCase())} · ${entry.onlinePlayers} / ${entry.maxPlayers} <span data-vi="người đang chơi">players</span> · ${escapeHtml(entry.region)}</p>
+    <div class="actions" style="margin-top:1.5rem">
+      <a class="button primary" href="${safeHref}" data-vi="Chơi trên trình duyệt">Play in browser</a>
+      <a class="button secondary" href="${appHref}" data-vi="Mở trong ứng dụng HNMO">Open in HNMO app</a>
+    </div>
+  </main>
+</body>
+</html>`;
+}
+
+const isDirectoryDisabledForHost = (
+  policy: FeaturePolicyConfig,
+  machine: string,
+  legacyMachine?: string | null,
+): boolean => isFeatureDisabledInSet('directory', new Set(evaluateHostFeatures(policy, machine, [], { restrict: legacyMachine }).disabledFeatures));
+
+export default async (req: Request, context: { ip?: string } = {}) => {
+  const url = new URL(req.url);
+  const path = url.pathname;
+  const store = hub();
+  const now = new Date();
+  const origin = hubSiteOrigin(req);
+  const ip = clientIp(req, context);
+  const ipH = accountIpHash(ip);
+  const featurePolicy = await readFeaturePolicy(store);
+  const directoryKilled = isKillSwitchActive(featurePolicy, 'directory');
+
+  // 1. Short join link redirect: GET /j/:code
+  if (path === '/j' || path === '/j/') return html(notFoundPage(), 404);
+  if (path.startsWith('/j/')) {
+    if (directoryKilled) return html(notFoundPage(), 404);
+    if (req.method !== 'GET' && req.method !== 'HEAD') return json({ error: 'GET only' }, 405);
+    const code = cleanShortCode(path.slice(3).replace(/\/+$/, ''));
+    if (!code) return html(notFoundPage(), 404);
+    const entry = (await store.get(`directory-codes/${code}`, { type: 'json' })) as DirectoryEntry | null;
+    const hostDisabled = entry ? isDirectoryDisabledForHost(featurePolicy, entry.machine, entry.legacyMachine) : false;
+    const safeUrl = entry && !entry.blocked && !hostDisabled ? validatePublicServerUrl(entry.connectUrl) : null;
+    if (!entry || !safeUrl) return html(notFoundPage(), 404);
+
+    if (url.searchParams.get('preview') === '1' && req.method === 'GET') {
+      return html(joinPreviewPage(entry, safeUrl));
+    }
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: safeUrl,
+        'Cache-Control': 'no-store',
+        'X-Robots-Tag': 'noindex',
+        'Referrer-Policy': 'no-referrer',
+      },
+    });
+  }
+
+  // 2. Public directory listing & single-entry metadata (CDN-cached)
+  if (path === '/api/directory' && req.method === 'GET') {
+    if (directoryKilled) return json({ servers: [], disabled: true }, 200, CDN_HEADERS('directory'));
+    const servers = await listPublicDirectory(store, now, featurePolicy);
+    return json({ servers }, 200, CDN_HEADERS('directory'));
+  }
+
+  if (path.startsWith('/api/directory/') && req.method === 'GET') {
+    if (directoryKilled) return json({ error: 'feature-disabled', feature: 'directory' }, 403);
+    const code = cleanShortCode(path.slice('/api/directory/'.length));
+    if (!code) return json({ error: 'not-found' }, 404);
+    const entry = (await store.get(`directory-codes/${code}`, { type: 'json' })) as DirectoryEntry | null;
+    if (entry && isDirectoryDisabledForHost(featurePolicy, entry.machine, entry.legacyMachine)) {
+      return json({ error: 'feature-disabled', feature: 'directory' }, 403);
+    }
+    const safeUrl = entry && !entry.blocked ? validatePublicServerUrl(entry.connectUrl) : null;
+    if (!entry || !safeUrl) return json({ error: 'not-found' }, 404);
+    return json({
+      code: entry.code,
+      name: entry.name,
+      description: entry.description,
+      connectUrl: safeUrl,
+      region: entry.region,
+      seasons: entry.seasons,
+      onlinePlayers: entry.onlinePlayers,
+      maxPlayers: entry.maxPlayers,
+      updatedAt: entry.updatedAt,
+    }, 200, CDN_HEADERS('directory'));
+  }
+
+  // 3. Server register / heartbeat / delist
+  if (path === '/api/directory' && (req.method === 'POST' || req.method === 'DELETE')) {
+    if (directoryKilled) return json({ error: 'feature-disabled', feature: 'directory' }, 403);
+    const raw = await req.text();
+    if (raw.length > 8192) return json({ error: 'too-big' }, 413);
+    let body: Record<string, unknown>;
+    try {
+      body = JSON.parse(raw) as Record<string, unknown>;
+    } catch {
+      return json({ error: 'invalid-json' }, 400);
+    }
+
+    const machine = cleanMachine(body.machine);
+    if (!machine) return json({ error: 'machine' }, 400);
+    const legacy = cleanMachine(body.legacyMachine);
+    const authReq = await authenticRequest(store, body, machine, legacy);
+    if (!authReq) return json({ error: 'unknown-request' }, 404);
+
+    if (req.method === 'DELETE' || body.listed === false && !body.connectUrl) {
+      const code = (await store.get(`directory-machine/${machine}`, { type: 'text' })) as string | null;
+      if (code) {
+        await store.delete(`directory-codes/${code}`);
+        await store.delete(`directory-machine/${machine}`);
+        await purge('directory');
+      }
+      return json({ ok: true, listed: false });
+    }
+
+    let effectiveLegacy = legacy && legacy !== machine ? legacy : (authReq.machine !== machine ? authReq.machine : null);
+    if (!effectiveLegacy) {
+      const existingCode = (await store.get(`directory-machine/${machine}`, { type: 'text' })) as string | null;
+      const existingEntry = existingCode ? (await store.get(`directory-codes/${existingCode}`, { type: 'json' })) as DirectoryEntry | null : null;
+      if (existingEntry?.machine === machine && existingEntry.legacyMachine) effectiveLegacy = existingEntry.legacyMachine;
+    }
+    if (isDirectoryDisabledForHost(featurePolicy, machine, effectiveLegacy)) {
+      return json({ error: 'feature-disabled', feature: 'directory' }, 403);
+    }
+
+    const hourIp = await consumeRateLimit(store, `dir-1h/ip-${ipH}`, 12, 3600_000, now);
+    if (!hourIp.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(hourIp.retryAfterSeconds) });
+    const hourMachine = await consumeRateLimit(store, `dir-1h/m-${machine}`, 12, 3600_000, now);
+    if (!hourMachine.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(hourMachine.retryAfterSeconds) });
+
+    const input = cleanDirectoryInput(body, machine);
+    if (!input) return json({ error: 'invalid-directory-entry' }, 400);
+
+    const dayNew = await consumeRateLimit(store, `dir-day-${sydneyDay(now)}/m-${machine}`, 200, 24 * 3600_000, now);
+    if (!dayNew.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(dayNew.retryAfterSeconds) });
+
+    const saved = await upsertDirectoryEntry(store, machine, input, now, effectiveLegacy);
+    if (!saved.ok) return json({ error: saved.error }, saved.status);
+
+    return json({
+      ok: true,
+      code: saved.entry.code,
+      shortUrl: `${origin}/j/${saved.entry.code}`,
+      listed: saved.entry.listed,
+    });
+  }
+
+  return json({ error: 'not-found' }, 404);
+};
+
+export const config = { path: ['/j/*', '/api/directory', '/api/directory/*'] };

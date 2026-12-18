@@ -1,6 +1,7 @@
 // What a game server may send, cleaned and cut to size. Nothing else is kept: no player login, e-mail or password. The IP
 // only as a salted hash for the limits, except the first-setup report, which keeps the IP it came from and its country
 // (owner's choice, 2026-11-21; the server's setup page tells the host).
+import { normalizeSeasons, VALID_SEASONS, type Season } from './keys.mts';
 import { cleanSource, type SourceTag } from './source.mts';
 
 export const CATEGORIES = ['display', 'skill', 'item', 'quest', 'connection', 'other'] as const;
@@ -53,7 +54,7 @@ export function cleanAutoError(value: unknown): { approval: string; bug: Bug } |
   const entry = value as Record<string, unknown>;
   const { approval, season, errorKind: kind, fingerprint } = entry;
   if (entry.kind !== 'auto-error' || typeof approval !== 'string' || !/^[a-f0-9]{32}$/.test(approval)
-    || !['s6', 's9', 'arena'].includes(season as string) || typeof kind !== 'string') return null;
+    || !VALID_SEASONS.includes(season as Season) || typeof kind !== 'string') return null;
   const label = AUTO_LABELS.get(kind);
   if (!label || typeof fingerprint !== 'string' || fingerprint.length > 64) return null;
   const [prefix, file, line, ...rest] = fingerprint.split('|');
@@ -91,7 +92,7 @@ export interface Weekly {
   uptimeHours: number;
   players: { peak: number; limit: number; accounts: number; characters: number; online: number; graceStarted: string | null };
   health: { crashes: number; errors: number; integrity: string };
-  features: { season9: boolean; arena: boolean; expRate: number; dropRate: number; plugins: string[] };
+  features: { season9: boolean; arena: boolean; classic?: boolean; expRate: number; dropRate: number; plugins: string[] };
   /** The MU's name players see, and its host's name and contact (the host fills them in on the setup page). */
   game: { name: string };
   host: { name: string; contact: string };
@@ -120,6 +121,7 @@ export function cleanWeekly(value: unknown): Weekly | null {
     features: {
       season9: flag(features.season9),
       arena: flag(features.arena),
+      ...(flag(features.classic) ? { classic: true } : {}),
       expRate: num(features.expRate, 1e6),
       dropRate: num(features.dropRate, 1e6),
       plugins: Array.isArray(features.plugins) ? features.plugins.map((p) => cut(p, 60)).filter(Boolean).slice(0, 300) : [],
@@ -157,7 +159,7 @@ export function cleanSetup(value: unknown): Setup | null {
     game: {
       name: cut(game.name, 80),
       servers: Array.isArray(game.servers) ? game.servers.map((s) => num(s, 255)).slice(0, 50) : [],
-      seasons: Array.isArray(game.seasons) ? game.seasons.map((s) => cut(s, 10)).filter((s) => ['s6', 's9', 'arena'].includes(s)) : [],
+      seasons: normalizeSeasons(Array.isArray(game.seasons) ? game.seasons.map((s) => cut(s, 10)) : []),
       publicAddress: cut(game.publicAddress, 200),
       language: cut(game.language, 20),
     },

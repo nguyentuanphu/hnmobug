@@ -1,25 +1,37 @@
 // The licence shop's server-facing calls, in one function (owner, 2026-11-28: as few function calls as possible).
-// GET  /api/licence-packages: the packages a server shows on its admin panel (priced and active, and the trial) and the
-//      payment providers that are set up. The same for everyone, so it stays on the CDN (tag `licence-packages`, purged
-//      when the console saves the packages).
-// POST /api/licence-checkout {machine, legacyMachine?, request, token, packageId, currency, provider, toMachine?}: an
-//      HNMO server opens a payment page for its own licence request; the hub signs the licence when the payment is
-//      confirmed and the server's next POST /api/licence brings it. provider 'bank' (VND): no page; the answer has the
-//      owner's account, the amount and the transfer note for the server's own VietQR code; the owner marks it paid.
-// POST /api/licence-trial {machine, request, token}: the free trial, at once, once per computer.
+// GET  /api/licence-packages: active priced Server plans and the 14-day trial, plus configured payment providers (CDN).
+// POST /api/licence-checkout: opens Stripe / PayOS / bank VietQR checkout for a server's authentic request.
+// POST /api/licence-trial: claims the 14-day free trial (1 per computer, folder, and verified Hub account; design-i122).
+import { accountIpHash, consumeAccountClaim, readAuthenticatedAccount } from '../lib/accounts.mts';
 import { CDN_HEADERS } from '../lib/cdn.mts';
 import { sydneyDay } from '../lib/day.mts';
+import { readFeaturePolicy } from '../lib/features.mts';
+import { authenticRequest, clientIp, countOnce, hub, json } from '../lib/hub.mts';
 import { TransientError } from '../lib/ledger.mts';
-import { authenticRequest, countOnce, hub, json } from '../lib/hub.mts';
+import { cleanFolder } from '../lib/limits.mts';
+import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { CHECKOUTS_PER_DAY, forSale, providers, readCatalogue, ShopError, startCheckout, startTrial } from '../lib/shop.mts';
 
-export default async (req: Request) => {
-  const path = new URL(req.url).pathname;
+export default async (req: Request, context: { ip?: string } = {}) => {
+  const url = new URL(req.url);
+  const path = url.pathname;
   const store = hub();
   if (path === '/api/licence-packages') {
-    if (req.method !== 'GET') return json({ error: 'Buy from the License page of your HNMO admin panel.' }, 410);
-    return json({ packages: forSale(await readCatalogue(store)), providers: await providers(store) }, 200, CDN_HEADERS('licence-packages'));
+    if (req.method !== 'GET') return json({ error: 'Open the Server plan page (/server-plan) in your HNMO admin panel.' }, 410);
+    const hasMachineFilter = url.searchParams.has('machine') || url.searchParams.has('legacyMachine');
+    const machine = cleanMachine(url.searchParams.get('machine'));
+    const legacyMachine = cleanMachine(url.searchParams.get('legacyMachine'));
+    const [catalogue, featurePolicy] = await Promise.all([readCatalogue(store), readFeaturePolicy(store)]);
+    return json(
+      {
+        packages: forSale(catalogue, featurePolicy, machine || legacyMachine ? { machine, legacyMachine } : undefined),
+        providers: await providers(store),
+        enforceFeatureGates: featurePolicy.enforceFeatureGates,
+      },
+      200,
+      hasMachineFilter ? { 'Cache-Control': 'no-store' } : CDN_HEADERS('licence-packages'),
+    );
   }
 
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
@@ -40,7 +52,54 @@ export default async (req: Request) => {
 
   try {
     if (path === '/api/licence-trial') {
-      const licence = await startTrial(store, request);
+      const ip = clientIp(req, context);
+      const dayBucket = `trial-${sydneyDay()}/ip-${accountIpHash(ip)}`;
+      const limited = await consumeRateLimit(store, dayBucket, 5, 24 * 3600_000);
+      if (!limited.allowed) {
+        return json({ error: 'limit' }, 429, { 'Retry-After': String(limited.retryAfterSeconds) });
+      }
+
+      const folder = cleanFolder(body.folder ?? request.folder);
+      if (!folder) return json({ error: 'folder' }, 400);
+      const requireAccount = process.env.REQUIRE_TRIAL_ACCOUNT === '1';
+
+      let claimCtx: Parameters<typeof startTrial>[2] | null = null;
+      if (typeof body.accountClaim === 'string' && body.accountClaim.trim()) {
+        const consumed = await consumeAccountClaim(store, body.accountClaim.trim(), machine, folder);
+        if (!consumed) return json({ error: 'account-required' }, 401);
+        claimCtx = {
+          accountId: consumed.accountId,
+          canonicalEmailHash: consumed.canonicalEmailHash,
+          googleSubHash: consumed.googleSubHash,
+          folder,
+          legacyFolder: cleanFolder(body.legacyFolder),
+          legacyMachine: legacy,
+          requireAccount,
+        };
+      } else {
+        const auth = await readAuthenticatedAccount(req, store);
+        if (auth) {
+          claimCtx = {
+            accountId: auth.account.id,
+            canonicalEmailHash: auth.account.canonicalEmailHash,
+            googleSubHash: auth.account.googleSubHash,
+            folder,
+            legacyFolder: cleanFolder(body.legacyFolder),
+            legacyMachine: legacy,
+            requireAccount,
+          };
+        } else if (!requireAccount) {
+          claimCtx = {
+            folder,
+            legacyFolder: cleanFolder(body.legacyFolder),
+            legacyMachine: legacy,
+            requireAccount: false,
+          };
+        }
+      }
+      if (!claimCtx) return json({ error: 'account-required' }, 401);
+
+      const licence = await startTrial(store, request, claimCtx);
       return json({ status: 'issued', licence: licence.file });
     }
     if (!(await countOnce(store, `limits/${sydneyDay()}/checkout/m-${machine}`, CHECKOUTS_PER_DAY))) return json({ error: 'limit' }, 429);

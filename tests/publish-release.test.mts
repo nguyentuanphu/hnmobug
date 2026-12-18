@@ -16,7 +16,7 @@ test('a valid request on a complete release sets the latest record (with its gua
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { ok: true, tag: '1.0.1', changed: true });
   const stored = (await latest(s))!;
-  assert.deepEqual(Object.keys(stored).sort(), ['highWaterTag', 'manifestSha256', 'notes', 'published', 'revision', 'tag', 'url']);
+  assert.deepEqual(Object.keys(stored).sort(), ['highWaterTag', 'macosTag', 'manifestSha256', 'notes', 'published', 'revision', 'tag', 'url']);
   assert.equal(stored.tag, '1.0.1');
   assert.equal(stored.highWaterTag, '1.0.1');
   assert.equal(stored.revision, 1);
@@ -101,7 +101,7 @@ test('an unset or too short key refuses everything, with the same generic answer
 test('a partial release is refused with 409 not-uploaded and changes nothing: each missing object is caught', async (t) => {
   const cases: [string[], string, string[]?][] = [
     [['HNMO.zip'], 'archive-missing', ['HNMO.zip']],
-    [['HNMO-macos.zip'], 'archive-missing', ['HNMO-macos.zip']],
+    [['HNMO-windows-x64.zip'], 'archive-missing', ['HNMO-windows-x64.zip']],
     [['HNMO-linux.deb'], 'archive-missing', ['HNMO-linux.deb']],
     [['manifest.json'], 'manifest-missing', ['manifest.json']],
     [['files/1'], 'files-missing'],
@@ -126,7 +126,7 @@ test('an empty archive (content-length 0 or none) or a redirect counts as missin
   for (const object of [{ length: 0 }, { length: undefined }, { status: 302, length: 5 }]) {
     const s = setup(t);
     s.release('1.0.5');
-    s.objects.set(`${BASE}/releases/1.0.5/HNMO-macos.zip`, object);
+    s.objects.set(`${BASE}/releases/1.0.5/HNMO-windows-x64.zip`, object);
     const res = await send(signed('1.0.5'));
     assert.equal(res.status, 409);
     assert.equal(((await res.json()) as { reason: string }).reason, 'archive-missing');
@@ -441,4 +441,99 @@ test('compare-and-set: after 6 lost races the answer is 503 with Retry-After, an
   assert.equal(hits, 6);
   assert.equal((await latest(s))!.tag, '1.0.1');
   assert.deepEqual(s.purged, []);
+});
+
+test('HNMO /api/publish-release refuses requests signed with HVR_PUBLISH_KEY', async (t) => {
+  const s = setup(t);
+  s.release('1.0.1');
+  const prevHvr = process.env.HVR_PUBLISH_KEY;
+  const hvrSecret = 'hvr-only-publish-key-0123456789abcdef0123456789';
+  process.env.HVR_PUBLISH_KEY = hvrSecret;
+  t.after(() => {
+    if (prevHvr === undefined) delete process.env.HVR_PUBLISH_KEY;
+    else process.env.HVR_PUBLISH_KEY = prevHvr;
+  });
+  const res = await send(signed('1.0.1', NOW, hvrSecret));
+  assert.equal(res.status, 403);
+  assert.deepEqual(await res.json(), { error: 'refused' });
+  assert.equal(await latest(s), null);
+});
+
+test('deferred macOS release: partial/incomplete macOS NEVER blocks Windows/Linux (macosTag stays 1.0.7) and flips to 1.0.8 once complete', async (t) => {
+  const s = setup(t);
+
+  // 1. Seed 1.0.7 with full assets including HNMO-macos.zip and per-OS manifests.
+  const man7Body = JSON.stringify(manifestOf('1.0.7'));
+  s.release('1.0.7');
+  for (const target of ['win-x64', 'linux-x64', 'linux-arm64', 'macos']) {
+    s.objects.set(`${BASE}/releases/1.0.7/manifest-${target}.json`, {
+      length: man7Body.length,
+      body: man7Body,
+    });
+  }
+  const p7 = await send(signed('1.0.7', NOW));
+  assert.equal(p7.status, 200);
+  const stored7 = (await latest(s))!;
+  assert.equal(stored7.tag, '1.0.7');
+  assert.equal(stored7.macosTag, '1.0.7');
+  assert.deepEqual(s.purged, [['latest']]);
+
+  // 2. Partial/incomplete macOS upload on 1.0.8 (parallel macOS CI still uploading) MUST STILL publish Windows/Linux (200)
+  // while keeping macosTag='1.0.7' and never setting macosTag='1.0.8' until the entire macOS asset set is valid!
+  const man8 = manifestOf('1.0.8');
+  const man8Body = JSON.stringify(man8);
+  const macExtraSha = sha(99);
+  const man8MacWithExtraBody = JSON.stringify({
+    version: '1.0.8',
+    files: [...man8.files, { path: 'server/libmac.dylib', sha256: macExtraSha, size: 77 }],
+  });
+  s.release('1.0.8', { omit: ['HNMO-macos.zip'] });
+  for (const target of ['win-x64', 'linux-x64', 'linux-arm64']) {
+    s.objects.set(`${BASE}/releases/1.0.8/manifest-${target}.json`, {
+      length: man8Body.length,
+      body: man8Body,
+    });
+  }
+  // 2a. manifest-macos.json uploaded before HNMO-macos.zip arrives -> publishes 1.0.8 with macosTag='1.0.7'!
+  s.objects.set(`${BASE}/releases/1.0.8/manifest-macos.json`, { length: man8MacWithExtraBody.length, body: man8MacWithExtraBody });
+  s.purged.length = 0;
+  const pPartial = await send(signed('1.0.8', NOW + 1));
+  assert.equal(pPartial.status, 200);
+  assert.deepEqual(await pPartial.json(), { ok: true, tag: '1.0.8', changed: true });
+  const storedPartial = (await latest(s))!;
+  assert.equal(storedPartial.tag, '1.0.8');
+  assert.equal(storedPartial.macosTag, '1.0.7');
+  assert.equal(storedPartial.macosPublished, stored7.published);
+  assert.deepEqual(s.purged, [['latest'], ['download-policy']]);
+
+  // 2b. Re-sending 1.0.8 with HNMO-macos.zip uploaded while macOS file object `macExtraSha` is still missing -> idempotent, macosTag stays '1.0.7'.
+  s.objects.set(`${BASE}/releases/1.0.8/HNMO-macos.zip`, { length: 2048 });
+  s.purged.length = 0;
+  const pMissingMacFile = await send(signed('1.0.8', NOW + 2));
+  assert.equal(pMissingMacFile.status, 200);
+  assert.deepEqual(await pMissingMacFile.json(), { ok: true, tag: '1.0.8', changed: false });
+  assert.equal((await latest(s))!.macosTag, '1.0.7');
+  assert.deepEqual(s.purged, []);
+
+  // 2c. Broken signature also keeps macosTag='1.0.7' without blocking Windows/Linux.
+  s.objects.set(`${BASE}/files/${macExtraSha}`, { length: 77 });
+  s.objects.set(`${BASE}/releases/1.0.8/manifest-macos.json.sig`, { length: 8, body: '{bad' });
+  const pBadSig = await send(signed('1.0.8', NOW + 3));
+  assert.equal(pBadSig.status, 200);
+  assert.deepEqual(await pBadSig.json(), { ok: true, tag: '1.0.8', changed: false });
+  assert.equal((await latest(s))!.macosTag, '1.0.7');
+
+  // 3. Complete the 1.0.8 macOS upload (valid sig + archive + manifest + all files) and re-publish 1.0.8 -> macosTag flips to 1.0.8 and purges both tags!
+  s.objects.set(`${BASE}/releases/1.0.8/manifest-macos.json.sig`, {
+    length: 128,
+    body: JSON.stringify({ schemaVersion: 1, algorithm: 'Ed25519', keyId: 'k1', signature: 'c2ln' }),
+  });
+  s.purged.length = 0;
+  const p8Mac = await send(signed('1.0.8', NOW + 4));
+  assert.equal(p8Mac.status, 200);
+  assert.deepEqual(await p8Mac.json(), { ok: true, tag: '1.0.8', changed: true });
+  const stored8Mac = (await latest(s))!;
+  assert.equal(stored8Mac.tag, '1.0.8');
+  assert.equal(stored8Mac.macosTag, '1.0.8');
+  assert.deepEqual(s.purged, [['latest'], ['download-policy']]);
 });

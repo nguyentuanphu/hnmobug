@@ -13,7 +13,7 @@
 import { getStore } from '@netlify/blobs';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { buildKey } from './license.mts';
-import type { StoredKey } from './keys.mts';
+import { makeLicenceKey, type StoredKey } from './keys.mts';
 import type { Setup, Weekly } from './report.mts';
 import type { SourceTag } from './source.mts';
 
@@ -54,6 +54,8 @@ export interface RequestRecord {
   message: string;
   tokenHash: string;
   status: 'open' | 'issued' | 'declined';
+  accountId?: string;
+  folder?: string;
   licenceId?: string;
   licenceRevision?: number;
   licence?: string;
@@ -68,6 +70,7 @@ export interface LicenceRecord {
   machine: string | null;
   issued: string;
   requestId: string | null;
+  accountId?: string | null;
   revoked: string | null;
   file: string;
   /** Why it was withdrawn by itself (seen on 2 or more computers); null when the developer did it or it isn't withdrawn. */
@@ -79,6 +82,7 @@ export interface LicenceRecord {
 export interface SetupRecord {
   machine: string;
   legacyMachine: string | null;
+  legacyMachineVerified?: boolean;
   at: string;
   firstAt: string;
   times: number;
@@ -169,6 +173,15 @@ export const ipHash = (ip: string): string => createHash('sha256').update((proce
 
 export async function licenceKey(store: Store): Promise<StoredKey | null> {
   return (await store.get('keys/licence', { type: 'json' })) as StoredKey | null;
+}
+
+/** Returns `keys/licence`, creating one atomically if absent (used by signing endpoints). */
+export async function ensureLicenceKey(store: Store): Promise<StoredKey> {
+  const existing = await licenceKey(store);
+  if (existing) return existing;
+  const made = makeLicenceKey();
+  const saved = await store.setJSON('keys/licence', made, { onlyIfNew: true });
+  return saved.modified === false ? (await licenceKey(store))! : made;
 }
 
 /** The keys a licence may be signed with: the HNMO build key and, once made, the licence key. */

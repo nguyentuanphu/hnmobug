@@ -280,11 +280,47 @@ test('client-manifest: wrong prefix, wrong kind mixes and bad fields are refused
   assert.equal([...store.data.keys()].filter((k) => k.startsWith(SIGN_LOG)).length, 0);
 });
 
-test('an unknown kind is refused before anything is checked', async (t) => {
+test('an unknown kind (including removed hvr-manifest) is refused before anything is checked', async (t) => {
   const { store } = setup(t);
   await makeReleaseKey(store, false);
   const res = await send(signed('1.0.6', 'client', clientBytes(clientDoc('1.0.6', 'x'))));
   assert.equal(res.status, 403);
+
+  const hvrPayload = Buffer.concat([
+    Buffer.from('HNMO-HVR-MANIFEST-V1\n'),
+    Buffer.from(JSON.stringify({
+      schemaVersion: 1,
+      artifactType: 'hnmo-vps-remote',
+      channel: 'official',
+      version: '0.2.0',
+      releaseDate: '2026-12-17',
+      commit: 'abc12345',
+      keyId: '0123456789abcdef',
+      assets: {
+        windowsExe: { file: 'HVR.exe', sha256: 'a'.repeat(64), size: 10 },
+        windowsZip: { file: 'HVR-Windows-x64.zip', sha256: 'b'.repeat(64), size: 20 },
+        linuxTar: { file: 'HVR-linux-control-plane.tar.gz', sha256: 'c'.repeat(64), size: 30 },
+      },
+    })),
+  ]);
+  const hvrRes = await send(signed('0.2.0', 'hvr-manifest', hvrPayload, NOW + 1));
+  assert.equal(hvrRes.status, 403);
+  assert.deepEqual(await hvrRes.json(), { error: 'refused' });
+});
+
+test('HNMO /api/release-sign refuses requests signed with HVR_PUBLISH_KEY', async (t) => {
+  const { store } = setup(t);
+  await makeReleaseKey(store, false);
+  const prevHvr = process.env.HVR_PUBLISH_KEY;
+  const hvrSecret = 'hvr-only-publish-key-0123456789abcdef0123456789';
+  process.env.HVR_PUBLISH_KEY = hvrSecret;
+  t.after(() => {
+    if (prevHvr === undefined) delete process.env.HVR_PUBLISH_KEY;
+    else process.env.HVR_PUBLISH_KEY = prevHvr;
+  });
+  const res = await send(signed('1.0.6', 'manifest', manifest('1.0.6'), NOW, hvrSecret));
+  assert.equal(res.status, 403);
+  assert.deepEqual(await res.json(), { error: 'refused' });
 });
 
 // HNMO 1.0.6 host update flow: latest.json, signed with its own prefix (write-latest-file.py LATEST_SIGN_DOMAIN). An

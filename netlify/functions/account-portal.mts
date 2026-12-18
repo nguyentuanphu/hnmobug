@@ -1,0 +1,196 @@
+// Netlify Function: Hub Host Account Portal & Claim Linking (tracker i122).
+// Serves: GET /account, GET /account/claim, GET /api/account/me, POST /api/account/link-server,
+// POST /api/account/trial-claim, GET /api/account/licence/:id, DELETE /api/account/me.
+import {
+  RECENT_AUTH_WINDOW_MS,
+  accountCookie,
+  hubSiteOrigin,
+  issueAccountClaimToken,
+  maskEmail,
+  openAccountText,
+  passesAccountCsrf,
+  readAuthenticatedAccount,
+  type AccountRecord,
+  type AccountSession,
+} from '../lib/accounts.mts';
+import { accountPortalPage, claimServerPage } from '../lib/account-pages.mts';
+import { clientIp, hub, json, type LicenceRecord, type RequestRecord } from '../lib/hub.mts';
+import { cleanFolder } from '../lib/limits.mts';
+import { cleanMachine } from '../lib/report.mts';
+import { turnstileSiteKey, verifyTurnstile } from '../lib/turnstile.mts';
+
+const html = (body: string, status = 200) =>
+  new Response(body, {
+    status,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Robots-Tag': 'noindex',
+      'Referrer-Policy': 'no-referrer',
+    },
+  });
+
+export default async (req: Request, context: { ip?: string } = {}) => {
+  const url = new URL(req.url);
+  const path = url.pathname;
+  const store = hub();
+  const now = new Date();
+  const origin = hubSiteOrigin(req);
+  const hostname = new URL(origin).hostname;
+  const ip = clientIp(req, context);
+  const googleEnabled = Boolean((process.env.GOOGLE_CLIENT_ID || '').trim() && (process.env.GOOGLE_CLIENT_SECRET || '').trim());
+
+  if (path === '/account' && req.method === 'GET') {
+    return html(accountPortalPage({ turnstileSiteKey: turnstileSiteKey(), googleEnabled }));
+  }
+
+  if (path === '/account/claim' && req.method === 'GET') {
+    const auth = await readAuthenticatedAccount(req, store, now);
+    const machine = cleanMachine(url.searchParams.get('machine')) ?? '';
+    const folder = cleanFolder(url.searchParams.get('folder') ?? '');
+    const requestId = (url.searchParams.get('request') || '').trim().slice(0, 60);
+    const email = auth?.account.emailSealed ? openAccountText(auth.account.emailSealed) : '';
+    return html(claimServerPage({
+      machine,
+      folder,
+      requestId,
+      signedIn: Boolean(auth),
+      maskedEmail: email ? maskEmail(email) : undefined,
+    }));
+  }
+
+  if (path === '/api/account/me' && req.method === 'GET') {
+    const auth = await readAuthenticatedAccount(req, store, now);
+    if (!auth) return json({ signedIn: false, account: null, licences: [] });
+
+    const { account } = auth;
+    const emailText = account.emailSealed ? openAccountText(account.emailSealed) : '';
+    const trialRecord = (await store.get(`trials-accounts/${account.id}`, { type: 'json' })) as { at?: string } | null;
+    const linked = (await store.get(`account-licences/${account.id}`, { type: 'json' })) as { licenceIds?: string[] } | null;
+    const licences = [];
+    for (const lid of linked?.licenceIds ?? []) {
+      const rec = (await store.get(`licences/${lid}`, { type: 'json' })) as LicenceRecord | null;
+      if (rec) {
+        licences.push({
+          id: rec.id,
+          licensee: rec.licensee,
+          maxPlayers: rec.maxPlayers,
+          expires: rec.expires,
+          machine: rec.machine,
+          revoked: Boolean(rec.revoked),
+        });
+      }
+    }
+    return json({
+      signedIn: true,
+      account: {
+        id: account.id,
+        maskedEmail: emailText ? maskEmail(emailText) : '***',
+        displayName: account.displayName,
+        authMethods: account.verifiedMethods,
+        trialEligible: !trialRecord,
+        trialUsedAt: trialRecord?.at ?? null,
+      },
+      licences,
+    });
+  }
+
+  if ((path === '/api/account/link-server' || path === '/api/account/trial-claim') && req.method === 'POST') {
+    if (!passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
+    const auth = await readAuthenticatedAccount(req, store, now);
+    if (!auth) return json({ error: 'sign-in-required' }, 401);
+
+    const raw = await req.text();
+    if (raw.length > 8192) return json({ error: 'too-big' }, 413);
+    let body: Record<string, unknown>;
+    try {
+      body = JSON.parse(raw) as Record<string, unknown>;
+    } catch {
+      return json({ error: 'invalid-json' }, 400);
+    }
+
+    if (path === '/api/account/trial-claim') {
+      const turnstile = await verifyTurnstile(store, body.turnstileToken, 'trial_claim', hostname, ip, now);
+      if (!turnstile.ok) return json({ error: 'bot-check-failed' }, 403);
+    }
+
+    const machine = cleanMachine(body.machine);
+    const folder = cleanFolder(body.folder);
+    const requestId = typeof body.request === 'string' && /^[A-Za-z0-9_-]{4,60}$/.test(body.request.trim())
+      ? body.request.trim() : null;
+    if (!machine || !folder) return json({ error: 'machine-and-folder-required' }, 400);
+
+    if (requestId) {
+      const reqRec = (await store.get(`requests/${requestId}`, { type: 'json' })) as RequestRecord | null;
+      if (reqRec && reqRec.machine === machine && reqRec.status === 'open') {
+        await store.setJSON(`requests/${requestId}`, { ...reqRec, accountId: auth.account.id, folder });
+      }
+    }
+
+    const accountClaim = await issueAccountClaimToken(store, auth.account, machine, folder, requestId, now);
+    return json({ ok: true, accountClaim });
+  }
+
+  if (path.startsWith('/api/account/licence/') && req.method === 'GET') {
+    const auth = await readAuthenticatedAccount(req, store, now);
+    if (!auth) return json({ error: 'sign-in-required' }, 401);
+    const id = decodeURIComponent(path.slice('/api/account/licence/'.length));
+    const linked = (await store.get(`account-licences/${auth.account.id}`, { type: 'json' })) as { licenceIds?: string[] } | null;
+    if (!linked?.licenceIds?.includes(id)) return json({ error: 'not-found' }, 404);
+    const rec = (await store.get(`licences/${id}`, { type: 'json' })) as LicenceRecord | null;
+    if (!rec) return json({ error: 'not-found' }, 404);
+    return new Response(rec.file, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="license.hnmo"',
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
+
+  if (path === '/api/account/me' && req.method === 'DELETE') {
+    if (!passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
+    const auth = await readAuthenticatedAccount(req, store, now);
+    if (!auth) return json({ error: 'sign-in-required' }, 401);
+
+    const raw = await req.text();
+    let body: { confirm?: string } = {};
+    try {
+      body = raw ? JSON.parse(raw) as { confirm?: string } : {};
+    } catch {
+      return json({ error: 'invalid-json' }, 400);
+    }
+    if (body.confirm !== 'DELETE') return json({ error: 'confirm-required' }, 400);
+
+    // Require recent sign-in (< 15 min) for irreversible PII deletion.
+    if (now.getTime() - Date.parse(auth.session.createdAt) > RECENT_AUTH_WINDOW_MS) {
+      return json({ error: 'recent-auth-required' }, 403);
+    }
+
+    const { account } = auth;
+    await store.delete(`accounts-by-email/${account.emailHash}`);
+    if (account.googleSubHash) await store.delete(`accounts-by-google/${account.googleSubHash}`);
+
+    const deleted: AccountRecord = {
+      ...account,
+      emailSealed: null,
+      displayName: null,
+      deletedAt: now.toISOString(),
+    };
+    await store.setJSON(`accounts/${account.id}`, deleted);
+
+    const { blobs } = await store.list({ prefix: 'account-sessions/' });
+    for (const blob of blobs) {
+      const s = (await store.get(blob.key, { type: 'json' })) as AccountSession | null;
+      if (s?.accountId === account.id) await store.delete(blob.key);
+    }
+    return json({ ok: true, deletedAt: deleted.deletedAt }, 200, {
+      'Set-Cookie': accountCookie('', 0, origin),
+    });
+  }
+
+  return json({ error: 'not-found' }, 404);
+};
+
+export const config = { path: ['/account', '/account/*', '/api/account/*'] };

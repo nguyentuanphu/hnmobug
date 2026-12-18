@@ -1,0 +1,561 @@
+// Customer/host accounts, Google OAuth + JWKS verification, 6-digit email OTP, PKCE handoff, and trial account locks
+// (tracker i122: design-i122-hub-google-signup-2026-12-16.md). Isolated from console auth (auth.mts).
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  createPublicKey,
+  randomBytes,
+  randomInt,
+  randomUUID,
+  timingSafeEqual,
+  verify as edOrRsaVerify,
+  type JsonWebKey as CryptoJsonWebKey,
+} from 'node:crypto';
+import { cookies } from './auth.mts';
+import { hub, type Store } from './hub.mts';
+import { mutate } from './ledger.mts';
+
+export const ACCOUNT_COOKIE = 'hnmo_account';
+export const ACCOUNT_SESSION_DAYS = 30;
+export const RECENT_AUTH_WINDOW_MS = 15 * 60_000;
+export const OTP_TTL_MS = 10 * 60_000;
+export const OAUTH_STATE_TTL_MS = 10 * 60_000;
+export const CLIENT_AUTH_TTL_MS = 5 * 60_000;
+export const ACCOUNT_CLAIM_TTL_MS = 10 * 60_000;
+export const CLEANUP_AGE_MS = 24 * 3600 * 1000;
+
+export interface SealedAccountText { iv: string; tag: string; data: string }
+
+export type AuthMethod = 'google' | 'email';
+
+export interface AccountRecord {
+  id: string;
+  emailSealed: SealedAccountText | null;
+  emailHash: string;
+  canonicalEmailHash: string;
+  googleSubHash: string | null;
+  displayName: string | null;
+  verifiedMethods: AuthMethod[];
+  createdAt: string;
+  lastLoginAt: string;
+  deletedAt: string | null;
+}
+
+export interface AccountSession {
+  id: string;
+  accountId: string;
+  clientType: 'web' | 'desktop' | 'mobile';
+  createdAt: string;
+  expiresAt: string;
+  lastSeenAt: string;
+  ipHash: string;
+}
+
+export interface EmailChallengeRecord {
+  id: string;
+  emailHash: string;
+  canonicalEmailHash: string;
+  emailSealed: SealedAccountText;
+  codeHash: string;
+  attempts: number;
+  maxAttempts: number;
+  clientAuthPollId?: string;
+  clientAuthState?: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface ClientFlowMeta {
+  pollId: string;
+  codeChallenge: string;
+  redirectKind: 'loopback' | 'custom-scheme' | 'universal-link';
+  loopbackPort?: number;
+  clientState: string;
+}
+
+export interface OAuthStateRecord {
+  id: string;
+  nonceHash: string;
+  webVerifierSealed?: SealedAccountText;
+  nextPath?: string;
+  clientFlow?: ClientFlowMeta;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface ClientAuthRecord {
+  pollId: string;
+  pollSecretHash: string;
+  codeChallenge: string;
+  clientState: string;
+  redirectKind: 'loopback' | 'custom-scheme' | 'universal-link';
+  loopbackPort?: number;
+  status: 'pending' | 'ready' | 'consumed';
+  authCodeHash?: string;
+  authCodePending?: string;
+  accountId?: string;
+  clientType: 'desktop' | 'mobile';
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface AccountClaimRecord {
+  id: string;
+  accountId: string;
+  machine: string;
+  folder: string;
+  requestId: string | null;
+  canonicalEmailHash: string;
+  googleSubHash: string | null;
+  createdAt: string;
+  expiresAt: string;
+  usedAt?: string;
+}
+
+const sessionSecret = (env: NodeJS.ProcessEnv = process.env): Buffer => {
+  const s = (env.ACCOUNT_SESSION_SECRET || '').trim();
+  if (s.length < 32) throw new Error('ACCOUNT_SESSION_SECRET is missing or shorter than 32 characters');
+  return Buffer.from(s, 'utf8');
+};
+
+const piiKey = (env: NodeJS.ProcessEnv = process.env): Buffer => {
+  const s = (env.ACCOUNT_PII_SECRET || '').trim();
+  if (s.length < 32) throw new Error('ACCOUNT_PII_SECRET is missing or shorter than 32 characters');
+  return createHash('sha256').update(s, 'utf8').digest();
+};
+
+const hashSalt = (env: NodeJS.ProcessEnv = process.env): string => {
+  const s = (env.ACCOUNT_HASH_SALT || '').trim();
+  if (s.length < 16) throw new Error('ACCOUNT_HASH_SALT is missing or shorter than 16 characters');
+  return s;
+};
+
+export function sealAccountText(text: string, env: NodeJS.ProcessEnv = process.env): SealedAccountText {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', piiKey(env), iv);
+  const data = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
+  return { iv: iv.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64') };
+}
+
+export function openAccountText(sealed: SealedAccountText, env: NodeJS.ProcessEnv = process.env): string {
+  const decipher = createDecipheriv('aes-256-gcm', piiKey(env), Buffer.from(sealed.iv, 'base64'));
+  decipher.setAuthTag(Buffer.from(sealed.tag, 'base64'));
+  return Buffer.concat([decipher.update(Buffer.from(sealed.data, 'base64')), decipher.final()]).toString('utf8');
+}
+
+export function normalizeEmail(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed.length < 3 || trimmed.length > 254 || /\s/.test(trimmed)) return null;
+  const parts = trimmed.split('@');
+  if (parts.length !== 2) return null;
+  const [local, domain] = parts;
+  if (!local || !domain || local.length > 64 || !domain.includes('.') || domain.startsWith('.') || domain.endsWith('.')) {
+    return null;
+  }
+  if (!/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+$/i.test(local) || !/^[a-z0-9.-]+$/i.test(domain)) {
+    return null;
+  }
+  return trimmed;
+}
+
+export function canonicalEmail(normalized: string): string {
+  const [local, domain] = normalized.split('@');
+  if (domain === 'gmail.com' || domain === 'googlemail.com') {
+    const plusIdx = local.indexOf('+');
+    const base = (plusIdx >= 0 ? local.slice(0, plusIdx) : local).replace(/\./g, '');
+    return `${base}@gmail.com`;
+  }
+  return normalized;
+}
+
+export function accountHash(kind: string, value: string, env: NodeJS.ProcessEnv = process.env): string {
+  return createHash('sha256').update(`${hashSalt(env)}|${kind}|${value}`, 'utf8').digest('hex');
+}
+
+export function accountIpHash(ip: string, env: NodeJS.ProcessEnv = process.env): string {
+  return createHash('sha256').update(`${hashSalt(env)}|ip|${ip.trim()}`, 'utf8').digest('hex').slice(0, 24);
+}
+
+export function maskEmail(email: string): string {
+  const [local, domain] = email.split('@');
+  if (!local || !domain) return '***';
+  const head = local.slice(0, 1);
+  return `${head}***@${domain}`;
+}
+
+export function otpCodeHash(challengeId: string, code: string, env: NodeJS.ProcessEnv = process.env): string {
+  return createHmac('sha256', hashSalt(env)).update(`${challengeId}|${code}`, 'utf8').digest('hex');
+}
+
+export function generateSixDigitCode(): string {
+  return randomInt(0, 1_000_000).toString().padStart(6, '0');
+}
+
+export function signAccountValue(payload: object, env: NodeJS.ProcessEnv = process.env): string {
+  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = createHmac('sha256', sessionSecret(env)).update(body).digest('base64url');
+  return `${body}.${sig}`;
+}
+
+export function unsignAccountValue<T>(token: string | undefined, env: NodeJS.ProcessEnv = process.env): T | null {
+  if (!token || !token.includes('.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [body, mac] = parts;
+  const expected = createHmac('sha256', sessionSecret(env)).update(body).digest('base64url');
+  if (mac.length !== expected.length || !timingSafeEqual(Buffer.from(mac), Buffer.from(expected))) return null;
+  try {
+    return JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as T;
+  } catch {
+    return null;
+  }
+}
+
+export function accountCookie(value: string, maxAgeSeconds: number, origin?: string): string {
+  const isHttps = !origin || origin.startsWith('https://');
+  return `${ACCOUNT_COOKIE}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; ${isHttps ? 'Secure; ' : ''}SameSite=Lax`;
+}
+
+export function hubSiteOrigin(req: Request, env: NodeJS.ProcessEnv = process.env): string {
+  for (const candidate of [env.HUB_ORIGIN]) {
+    if (candidate && URL.canParse(candidate)) {
+      const parsed = new URL(candidate);
+      if (parsed.protocol === 'https:') return parsed.origin;
+    }
+  }
+  if (URL.canParse(req.url)) return new URL(req.url).origin;
+  return 'https://hnmo.au';
+}
+
+/** Verifies browser same-origin CSRF boundary or Bearer + X-HNMO-Account on mutating endpoints. */
+export function passesAccountCsrf(req: Request, env: NodeJS.ProcessEnv = process.env): boolean {
+  const authHeader = req.headers.get('authorization') || '';
+  if (authHeader.startsWith('Bearer ') && req.headers.get('x-hnmo-account') === '1') {
+    return true;
+  }
+  const expected = hubSiteOrigin(req, env);
+  const origin = req.headers.get('origin');
+  if (origin) return origin === expected;
+  const fetchSite = req.headers.get('sec-fetch-site');
+  return fetchSite === 'same-origin';
+}
+
+export async function createSession(
+  store: Store,
+  accountId: string,
+  clientType: AccountSession['clientType'],
+  ip: string,
+  now = new Date(),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ session: AccountSession; cookieValue: string; bearerToken: string }> {
+  const id = randomUUID();
+  const createdAt = now.toISOString();
+  const expiresAt = new Date(now.getTime() + ACCOUNT_SESSION_DAYS * 86_400_000).toISOString();
+  const session: AccountSession = {
+    id,
+    accountId,
+    clientType,
+    createdAt,
+    expiresAt,
+    lastSeenAt: createdAt,
+    ipHash: accountIpHash(ip, env),
+  };
+  await store.setJSON(`account-sessions/${id}`, session);
+  const expMs = Date.parse(expiresAt);
+  const signed = signAccountValue({ sid: id, aid: accountId, exp: expMs }, env);
+  return { session, cookieValue: signed, bearerToken: signed };
+}
+
+export async function readAuthenticatedAccount(
+  req: Request,
+  store: Store = hub(),
+  now = new Date(),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ account: AccountRecord; session: AccountSession } | null> {
+  const auth = req.headers.get('authorization') || '';
+  const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : undefined;
+  const rawToken = bearer || cookies(req)[ACCOUNT_COOKIE];
+  const parsed = unsignAccountValue<{ sid?: string; aid?: string; exp?: number }>(rawToken, env);
+  if (!parsed?.sid || !parsed.aid || typeof parsed.exp !== 'number' || parsed.exp <= now.getTime()) return null;
+
+  const session = (await store.get(`account-sessions/${parsed.sid}`, { type: 'json' })) as AccountSession | null;
+  if (!session || session.accountId !== parsed.aid || Date.parse(session.expiresAt) <= now.getTime()) return null;
+
+  const account = (await store.get(`accounts/${session.accountId}`, { type: 'json' })) as AccountRecord | null;
+  if (!account || account.deletedAt) return null;
+  return { account, session };
+}
+
+export async function upsertVerifiedAccount(
+  store: Store,
+  input: { email: string; displayName?: string | null; method: AuthMethod; googleSub?: string | null },
+  now = new Date(),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<AccountRecord> {
+  const normalized = normalizeEmail(input.email);
+  if (!normalized) throw new Error('Invalid email');
+  const canon = canonicalEmail(normalized);
+  const eHash = accountHash('email', normalized, env);
+  const cHash = accountHash('canon-email', canon, env);
+  const gHash = input.googleSub ? accountHash('google', input.googleSub, env) : null;
+  const at = now.toISOString();
+
+  let existingId: string | null = null;
+  if (gHash) {
+    const ptr = (await store.get(`accounts-by-google/${gHash}`, { type: 'json' })) as { accountId?: string } | null;
+    if (ptr?.accountId) existingId = ptr.accountId;
+  }
+  if (!existingId) {
+    const ptr = (await store.get(`accounts-by-email/${eHash}`, { type: 'json' })) as { accountId?: string } | null;
+    if (ptr?.accountId) existingId = ptr.accountId;
+  }
+
+  if (existingId) {
+    const updated = await mutate<AccountRecord, AccountRecord | null>(store, `accounts/${existingId}`, async current => {
+      if (!current || current.deletedAt) return { keep: null };
+      const methods = current.verifiedMethods.includes(input.method)
+        ? current.verifiedMethods
+        : [...current.verifiedMethods, input.method];
+      const next: AccountRecord = {
+        ...current,
+        emailSealed: current.emailSealed ?? sealAccountText(normalized, env),
+        canonicalEmailHash: cHash,
+        googleSubHash: current.googleSubHash ?? gHash,
+        displayName: input.displayName?.trim() ? input.displayName.trim().slice(0, 80) : current.displayName,
+        verifiedMethods: methods,
+        lastLoginAt: at,
+      };
+      return { next, result: next };
+    });
+    if (updated) {
+      if (gHash) await store.setJSON(`accounts-by-google/${gHash}`, { accountId: updated.id, createdAt: at }, { onlyIfNew: true });
+      await store.setJSON(`accounts-by-email/${eHash}`, { accountId: updated.id, createdAt: at }, { onlyIfNew: true });
+      return updated;
+    }
+  }
+
+  const id = randomUUID();
+  const created: AccountRecord = {
+    id,
+    emailSealed: sealAccountText(normalized, env),
+    emailHash: eHash,
+    canonicalEmailHash: cHash,
+    googleSubHash: gHash,
+    displayName: input.displayName?.trim() ? input.displayName.trim().slice(0, 80) : null,
+    verifiedMethods: [input.method],
+    createdAt: at,
+    lastLoginAt: at,
+    deletedAt: null,
+  };
+  await store.setJSON(`accounts/${id}`, created, { onlyIfNew: true });
+  const emailClaim = await store.setJSON(`accounts-by-email/${eHash}`, { accountId: id, createdAt: at }, { onlyIfNew: true });
+  if (emailClaim.modified === false) {
+    const race = (await store.get(`accounts-by-email/${eHash}`, { type: 'json' })) as { accountId?: string } | null;
+    if (race?.accountId && race.accountId !== id) {
+      await store.delete(`accounts/${id}`);
+      const winner = (await store.get(`accounts/${race.accountId}`, { type: 'json' })) as AccountRecord | null;
+      if (winner && !winner.deletedAt) return winner;
+    }
+  }
+  if (gHash) {
+    await store.setJSON(`accounts-by-google/${gHash}`, { accountId: id, createdAt: at }, { onlyIfNew: true });
+  }
+  return created;
+}
+
+export async function linkLicenceToAccount(store: Store, accountId: string, licenceId: string, now = new Date()): Promise<void> {
+  await mutate<{ accountId: string; licenceIds: string[]; updatedAt: string }, void>(store, `account-licences/${accountId}`, async current => {
+    const existing = current?.licenceIds ?? [];
+    if (existing.includes(licenceId)) return { keep: undefined };
+    return {
+      next: { accountId, licenceIds: [...existing, licenceId], updatedAt: now.toISOString() },
+      result: undefined,
+    };
+  });
+}
+
+export async function issueAccountClaimToken(
+  store: Store,
+  account: AccountRecord,
+  machine: string,
+  folder: string,
+  requestId: string | null = null,
+  now = new Date(),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<string> {
+  const id = randomUUID();
+  const expiresAt = new Date(now.getTime() + ACCOUNT_CLAIM_TTL_MS).toISOString();
+  const record: AccountClaimRecord = {
+    id,
+    accountId: account.id,
+    machine,
+    folder,
+    requestId,
+    canonicalEmailHash: account.canonicalEmailHash,
+    googleSubHash: account.googleSubHash,
+    createdAt: now.toISOString(),
+    expiresAt,
+  };
+  await store.setJSON(`account-claims/${id}`, record);
+  return signAccountValue({ cid: id, aid: account.id, m: machine, f: folder, exp: Date.parse(expiresAt) }, env);
+}
+
+export async function consumeAccountClaim(
+  store: Store,
+  token: unknown,
+  machine: string,
+  folder: string,
+  now = new Date(),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<AccountClaimRecord | null> {
+  if (typeof token !== 'string') return null;
+  const signed = unsignAccountValue<{ cid?: string; aid?: string; m?: string; f?: string; exp?: number }>(token, env);
+  if (!signed?.cid || !signed.aid || signed.m !== machine || signed.f !== folder || typeof signed.exp !== 'number' || signed.exp <= now.getTime()) {
+    return null;
+  }
+  return mutate<AccountClaimRecord, AccountClaimRecord | null>(store, `account-claims/${signed.cid}`, async current => {
+    if (!current || current.usedAt || current.accountId !== signed.aid || current.machine !== machine || current.folder !== folder) {
+      return { keep: null };
+    }
+    if (Date.parse(current.expiresAt) <= now.getTime()) return { keep: null };
+    const next: AccountClaimRecord = { ...current, usedAt: now.toISOString() };
+    return { next, result: next };
+  });
+}
+
+// ---------- Google OAuth ID token verification (JWKS via native node:crypto) ----------
+
+interface CachedJwks {
+  keys: (CryptoJsonWebKey & { kid?: string; alg?: string })[];
+  expiresAtMs: number;
+}
+let jwksCache: CachedJwks | null = null;
+const GOOGLE_CERTS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
+
+export const clearJwksCacheForTests = (): void => { jwksCache = null; };
+
+async function googleJwks(send: typeof fetch, nowMs: number): Promise<(CryptoJsonWebKey & { kid?: string; alg?: string })[]> {
+  if (jwksCache && jwksCache.expiresAtMs > nowMs) return jwksCache.keys;
+  const res = await send(GOOGLE_CERTS_URL, { signal: AbortSignal.timeout(6000) });
+  if (!res.ok) throw new Error('Failed to load Google certs');
+  const data = (await res.json()) as { keys?: (CryptoJsonWebKey & { kid?: string; alg?: string })[] };
+  if (!Array.isArray(data?.keys) || data.keys.length === 0) throw new Error('Invalid JWKS');
+  const cc = res.headers.get('cache-control') || '';
+  const maxAgeMatch = /max-age=(\d+)/.exec(cc);
+  const ttlSec = maxAgeMatch ? Math.min(86_400, Math.max(60, Number(maxAgeMatch[1]))) : 3600;
+  jwksCache = { keys: data.keys, expiresAtMs: nowMs + ttlSec * 1000 };
+  return data.keys;
+}
+
+export interface VerifiedGoogleClaims {
+  sub: string;
+  email: string;
+  name: string | null;
+}
+
+/** Verifies a Google OIDC ID token against Google JWKS with caller-supplied nonce matching (independent of ACCOUNT_HASH_SALT). */
+export async function verifyGoogleIdTokenWithMatcher(
+  idToken: unknown,
+  expectedClientId: string,
+  matchesNonce: (rawNonce: string) => boolean,
+  send: typeof fetch = fetch,
+  now = new Date(),
+): Promise<VerifiedGoogleClaims | null> {
+  if (typeof idToken !== 'string' || !expectedClientId) return null;
+  const segments = idToken.split('.');
+  if (segments.length !== 3) return null;
+  const [rawHeader, rawPayload, rawSig] = segments;
+
+  let header: { alg?: string; kid?: string };
+  let claims: { iss?: unknown; aud?: unknown; sub?: unknown; email?: unknown; email_verified?: unknown; nonce?: unknown; exp?: unknown; name?: unknown };
+  try {
+    header = JSON.parse(Buffer.from(rawHeader, 'base64url').toString('utf8'));
+    claims = JSON.parse(Buffer.from(rawPayload, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+
+  if ((header.alg !== 'RS256' && header.alg !== 'ES256') || typeof header.kid !== 'string' || !header.kid) {
+    return null;
+  }
+
+  let keys: (CryptoJsonWebKey & { kid?: string; alg?: string })[];
+  try {
+    keys = await googleJwks(send, now.getTime());
+  } catch {
+    return null;
+  }
+
+  const jwk = keys.find(k => k.kid === header.kid);
+  if (!jwk) return null;
+
+  const signingInput = Buffer.from(`${rawHeader}.${rawPayload}`, 'utf8');
+  const sigBytes = Buffer.from(rawSig, 'base64url');
+  let validSig = false;
+  try {
+    const pub = createPublicKey({ key: jwk, format: 'jwk' });
+    validSig = header.alg === 'ES256'
+      ? edOrRsaVerify('sha256', signingInput, { key: pub, dsaEncoding: 'ieee-p1363' }, sigBytes)
+      : edOrRsaVerify('RSA-SHA256', signingInput, pub, sigBytes);
+  } catch {
+    validSig = false;
+  }
+  if (!validSig) return null;
+
+  const nowSec = Math.floor(now.getTime() / 1000);
+  if (claims.iss !== 'https://accounts.google.com' && claims.iss !== 'accounts.google.com') return null;
+  if (claims.aud !== expectedClientId) return null;
+  if (claims.email_verified !== true) return null;
+  if (typeof claims.sub !== 'string' || !claims.sub.trim() || typeof claims.email !== 'string') return null;
+  if (typeof claims.exp !== 'number' || claims.exp <= nowSec - 60) return null;
+  if (typeof claims.nonce !== 'string' || !matchesNonce(claims.nonce)) return null;
+
+  const email = normalizeEmail(claims.email);
+  if (!email) return null;
+  return {
+    sub: claims.sub.trim(),
+    email,
+    name: typeof claims.name === 'string' && claims.name.trim() ? claims.name.trim().slice(0, 80) : null,
+  };
+}
+
+export async function verifyGoogleIdToken(
+  idToken: unknown,
+  expectedClientId: string,
+  expectedNonceHash: string,
+  send: typeof fetch = fetch,
+  now = new Date(),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<VerifiedGoogleClaims | null> {
+  return verifyGoogleIdTokenWithMatcher(
+    idToken,
+    expectedClientId,
+    rawNonce => {
+      const nonceHash = accountHash('nonce', rawNonce, env);
+      return nonceHash.length === expectedNonceHash.length && timingSafeEqual(Buffer.from(nonceHash), Buffer.from(expectedNonceHash));
+    },
+    send,
+    now,
+  );
+}
+
+/** Deletes expired ephemeral records older than CLEANUP_AGE_MS (called by daily digest schedule). */
+export async function cleanupAccountEphemera(store: Store, now = new Date()): Promise<number> {
+  const cutoff = now.getTime() - CLEANUP_AGE_MS;
+  let removed = 0;
+  for (const prefix of ['email-codes/', 'oauth-states/', 'client-auth/', 'turnstile-used/', 'account-claims/']) {
+    const { blobs } = await store.list({ prefix });
+    for (const blob of blobs) {
+      const rec = (await store.get(blob.key, { type: 'json' })) as { expiresAt?: string; at?: string } | null;
+      const stamp = rec?.expiresAt ?? rec?.at;
+      if (!stamp || Date.parse(stamp) < cutoff) {
+        await store.delete(blob.key);
+        removed++;
+      }
+    }
+  }
+  return removed;
+}
