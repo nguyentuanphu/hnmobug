@@ -11,8 +11,6 @@ import consoleFn from '../netlify/functions/console.mts';
 import latestFn from '../netlify/functions/latest.mts';
 import weeklyFn from '../netlify/functions/weekly.mts';
 
-process.env.LICENCE_KEY_SECRET ??= 'k'.repeat(40);
-
 function makeVapidEnv() {
   const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const pubJwk = publicKey.export({ format: 'jwk' });

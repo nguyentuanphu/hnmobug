@@ -12,7 +12,6 @@ const CTX = { ip: '203.0.113.77' };
 const MACHINE_A = '1234567890abcdef';
 const MACHINE_B = 'fedcba0987654321';
 const ACCOUNT_ENV = {
-  LICENCE_KEY_SECRET: 'k'.repeat(40),
   ACCOUNT_HASH_SALT: 'h'.repeat(32),
   ACCOUNT_PII_SECRET: 'p'.repeat(40),
   ACCOUNT_SESSION_SECRET: 'a'.repeat(40),

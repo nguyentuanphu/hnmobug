@@ -1,5 +1,5 @@
-// HKDF-SHA256 derivation of account & IP salts/keys from LICENCE_KEY_SECRET with explicit env overrides
-// and fail-closed checks when both env overrides and master secret are missing.
+// HKDF-SHA256 derivation of the three ACCOUNT_* secrets/salts from LICENCE_KEY_SECRET with explicit env overrides,
+// deterministic cold-start behavior, unchanged HUB_SALT ipHash base fallback, and fail-closed missing-secret guards.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -19,7 +19,8 @@ import {
   unsignAccountValue,
 } from '../netlify/lib/accounts.mts';
 import { usePurgerForTests } from '../netlify/lib/cdn.mts';
-import { hubSalt, hubSecretStatuses, ipHash, useStoreForTests } from '../netlify/lib/hub.mts';
+import { hubSecretStatuses, ipHash, useStoreForTests } from '../netlify/lib/hub.mts';
+import { makeLicenceKey, privatePem } from '../netlify/lib/keys.mts';
 import { useTurnstileVerifierForTests } from '../netlify/lib/turnstile.mts';
 import authFn from '../netlify/functions/account-auth.mts';
 import portalFn from '../netlify/functions/account-portal.mts';
@@ -46,32 +47,32 @@ function withEnv(t: { after(fn: () => void): void }, overrides: Record<string, s
   });
 }
 
-test('all 4 HKDF-derived secrets/salts strictly differ and match documented domain-separated infos', () => {
+test('all 3 HKDF-derived ACCOUNT_* secrets/salts strictly differ and match documented domain-separated infos', () => {
   const env: NodeJS.ProcessEnv = { LICENCE_KEY_SECRET: MASTER };
   assert.deepEqual(hubSecretStatuses(env), {
     accountSession: 'derived',
     accountPii: 'derived',
     accountHash: 'derived',
-    ipHash: 'derived',
   });
 
   const derivedSession = sessionSecret(env);
   const derivedPii = piiKey(env);
   const derivedAccountSalt = hashSalt(env);
-  const derivedIpSalt = hubSalt(env);
 
   assert.equal(derivedSession.length, 32);
   assert.equal(derivedPii.length, 32);
   assert.match(derivedAccountSalt, /^[0-9a-f]{64}$/);
-  assert.match(derivedIpSalt, /^[0-9a-f]{64}$/);
 
+  const wrapDigest = createHash('sha256').update(MASTER, 'utf8').digest('hex');
+  const adminHmacDigest = createHash('sha256').update(`hnmo-admin-auth|hmac|${MASTER}`, 'utf8').digest('hex');
   const unique = new Set([
     derivedSession.toString('hex'),
     derivedPii.toString('hex'),
     derivedAccountSalt,
-    derivedIpSalt,
+    wrapDigest,
+    adminHmacDigest,
   ]);
-  assert.equal(unique.size, 4, 'all 4 HKDF keys/salts must strictly differ');
+  assert.equal(unique.size, 5, 'all 3 HKDF values plus wrapKey and adminHmacKey must strictly differ');
 
   // Verify exact HKDF-SHA256 output for every info label.
   const expected = (info: string) =>
@@ -79,20 +80,21 @@ test('all 4 HKDF-derived secrets/salts strictly differ and match documented doma
   assert.deepEqual(derivedSession, expected('hnmo-hub-session-v1/account'));
   assert.deepEqual(derivedPii, expected('hnmo-hub-pii-v1/account'));
   assert.equal(derivedAccountSalt, expected('hnmo-hub-hash-v1/account').toString('hex'));
-  assert.equal(derivedIpSalt, expected('hnmo-hub-hash-v1/ip').toString('hex'));
 
-  // Account IP hash and Hub IP hash differ for the same IP under identical LICENCE_KEY_SECRET.
-  assert.notEqual(accountIpHash('203.0.113.42', env), ipHash('203.0.113.42', env));
+  // Trimmed master key matches keys.mts wrapKey trimming.
+  const paddedEnv: NodeJS.ProcessEnv = { LICENCE_KEY_SECRET: `  ${MASTER}\n` };
+  assert.deepEqual(sessionSecret(paddedEnv), derivedSession);
+  assert.deepEqual(piiKey(paddedEnv), derivedPii);
+  assert.equal(hashSalt(paddedEnv), derivedAccountSalt);
 
-  // Changing master key rotates all 4 values.
+  // Changing master key rotates all 3 values.
   const rotatedEnv: NodeJS.ProcessEnv = { LICENCE_KEY_SECRET: 'rotated-master-licence-key-secret-0123456789' };
   assert.notEqual(sessionSecret(rotatedEnv).toString('hex'), derivedSession.toString('hex'));
   assert.notEqual(piiKey(rotatedEnv).toString('hex'), derivedPii.toString('hex'));
   assert.notEqual(hashSalt(rotatedEnv), derivedAccountSalt);
-  assert.notEqual(hubSalt(rotatedEnv), derivedIpSalt);
 });
 
-test('with NO ACCOUNT_* or HUB_SALT env vars (only LICENCE_KEY_SECRET), /api/directory, /j/:code, /auth/client, and licence trial all work', async (t) => {
+test('with NO ACCOUNT_* env vars (only LICENCE_KEY_SECRET), /api/directory, /j/:code, /auth/client, and licence trial all work', async (t) => {
   const store = memoryStore();
   useStoreForTests(store);
   usePurgerForTests(async () => {});
@@ -232,21 +234,19 @@ test('with NO ACCOUNT_* or HUB_SALT env vars (only LICENCE_KEY_SECRET), /api/dir
   assert.ok(trialBody.licence.length > 20);
 });
 
-test('explicit env overrides strictly win over HKDF while empty overrides cleanly derive', () => {
+test('explicit ACCOUNT_* env overrides strictly win over HKDF and ipHash keeps base HUB_SALT || hnmo behavior', (t) => {
   const baseEnv: NodeJS.ProcessEnv = { LICENCE_KEY_SECRET: MASTER };
   const overrideEnv: NodeJS.ProcessEnv = {
     LICENCE_KEY_SECRET: MASTER,
     ACCOUNT_SESSION_SECRET: 's'.repeat(40),
     ACCOUNT_PII_SECRET: 'p'.repeat(40),
     ACCOUNT_HASH_SALT: 'h'.repeat(32),
-    HUB_SALT: 'legacy-hub-salt',
   };
 
   assert.deepEqual(hubSecretStatuses(overrideEnv), {
     accountSession: 'env',
     accountPii: 'env',
     accountHash: 'env',
-    ipHash: 'env',
   });
 
   // 1. ACCOUNT_SESSION_SECRET wins and isolates cookie HMAC
@@ -274,15 +274,7 @@ test('explicit env overrides strictly win over HKDF while empty overrides cleanl
   assert.notEqual(accountIpHash('203.0.113.42', overrideEnv), accountIpHash('203.0.113.42', baseEnv));
   assert.notEqual(otpCodeHash('cid', '123456', overrideEnv), otpCodeHash('cid', '123456', baseEnv));
 
-  // 4. HUB_SALT wins over HKDF and preserves exact sha256(HUB_SALT + ip).slice(0, 16)
-  assert.equal(hubSalt(overrideEnv), 'legacy-hub-salt');
-  assert.equal(
-    ipHash('203.0.113.42', overrideEnv),
-    createHash('sha256').update('legacy-hub-salt203.0.113.42').digest('hex').slice(0, 16),
-  );
-  assert.notEqual(ipHash('203.0.113.42', overrideEnv), ipHash('203.0.113.42', baseEnv));
-
-  // 5. Partial override + whitespace empty string falls back cleanly to derived
+  // 4. Partial override + whitespace empty string falls back cleanly to derived
   const partialEnv: NodeJS.ProcessEnv = {
     LICENCE_KEY_SECRET: MASTER,
     ACCOUNT_HASH_SALT: 'h'.repeat(32),
@@ -292,22 +284,30 @@ test('explicit env overrides strictly win over HKDF while empty overrides cleanl
     accountSession: 'derived',
     accountPii: 'derived',
     accountHash: 'env',
-    ipHash: 'derived',
   });
   assert.deepEqual(piiKey(partialEnv), piiKey(baseEnv));
+
+  // 5. ipHash remains 100% unchanged from base (HUB_SALT || 'hnmo'), even when LICENCE_KEY_SECRET is unset
+  withEnv(t, {});
+  assert.equal(
+    ipHash('203.0.113.42'),
+    createHash('sha256').update('hnmo203.0.113.42').digest('hex').slice(0, 16),
+  );
+  process.env.HUB_SALT = 'custom-salt';
+  assert.equal(
+    ipHash('203.0.113.42'),
+    createHash('sha256').update('custom-salt203.0.113.42').digest('hex').slice(0, 16),
+  );
 });
 
 test('HKDF values are deterministic across repeated calls and separate cold-start Node processes', () => {
   const repoRoot = resolve(import.meta.dirname, '..');
   const script = [
     "import { hashSalt, piiKey, sessionSecret, accountIpHash } from './netlify/lib/accounts.mts';",
-    "import { hubSalt, ipHash } from './netlify/lib/hub.mts';",
     'console.log(JSON.stringify({',
     "  session: sessionSecret().toString('hex'),",
     "  pii: piiKey().toString('hex'),",
     '  accountHash: hashSalt(),',
-    '  hubSalt: hubSalt(),',
-    "  ipHash: ipHash('198.51.100.7'),",
     "  accountIpHash: accountIpHash('198.51.100.7'),",
     '}));',
   ].join('\n');
@@ -325,24 +325,19 @@ test('HKDF values are deterministic across repeated calls and separate cold-star
   assert.equal(parsed.session, sessionSecret(childEnv).toString('hex'));
   assert.equal(parsed.pii, piiKey(childEnv).toString('hex'));
   assert.equal(parsed.accountHash, hashSalt(childEnv));
-  assert.equal(parsed.hubSalt, hubSalt(childEnv));
-  assert.equal(parsed.ipHash, ipHash('198.51.100.7', childEnv));
   assert.equal(parsed.accountIpHash, accountIpHash('198.51.100.7', childEnv));
 });
 
-test('fails closed when both env override and LICENCE_KEY_SECRET are missing or too short', () => {
-  for (const env of [{}, { LICENCE_KEY_SECRET: 'too-short-secret' }] as NodeJS.ProcessEnv[]) {
+test('fails closed when both env override and LICENCE_KEY_SECRET are missing or invalid (and keys.mts + hub.mts trim consistently)', (t) => {
+  for (const env of [{}, { LICENCE_KEY_SECRET: 'too-short-secret' }, { LICENCE_KEY_SECRET: ' '.repeat(40) }] as NodeJS.ProcessEnv[]) {
     assert.deepEqual(hubSecretStatuses(env), {
       accountSession: 'missing',
       accountPii: 'missing',
       accountHash: 'missing',
-      ipHash: 'missing',
     });
     assert.throws(() => sessionSecret(env));
     assert.throws(() => piiKey(env));
     assert.throws(() => hashSalt(env));
-    assert.throws(() => hubSalt(env));
-    assert.throws(() => ipHash('203.0.113.1', env));
     assert.throws(() => accountIpHash('203.0.113.1', env));
     assert.throws(() => sealAccountText('user@example.com', env));
     assert.throws(() => signAccountValue({ a: 1 }, env));
@@ -352,4 +347,12 @@ test('fails closed when both env override and LICENCE_KEY_SECRET are missing or 
   assert.throws(() => sessionSecret({ LICENCE_KEY_SECRET: MASTER, ACCOUNT_SESSION_SECRET: 'short' }));
   assert.throws(() => piiKey({ LICENCE_KEY_SECRET: MASTER, ACCOUNT_PII_SECRET: 'short' }));
   assert.throws(() => hashSalt({ LICENCE_KEY_SECRET: MASTER, ACCOUNT_HASH_SALT: 'short' }));
+
+  // keys.mts wrapKey trims LICENCE_KEY_SECRET identically to hub.mts and rejects whitespace-only secrets.
+  withEnv(t, { LICENCE_KEY_SECRET: ' '.repeat(40) });
+  assert.throws(() => makeLicenceKey());
+  process.env.LICENCE_KEY_SECRET = `  ${MASTER}\n`;
+  const sealedKey = makeLicenceKey();
+  process.env.LICENCE_KEY_SECRET = MASTER;
+  assert.ok(privatePem(sealedKey).includes('PRIVATE KEY'));
 });

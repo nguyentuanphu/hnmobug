@@ -176,12 +176,11 @@ const masterLicenceSecret = (env: NodeJS.ProcessEnv = process.env): string | nul
   return raw.length >= MIN_LICENCE_KEY_SECRET ? raw : null;
 };
 
-/** Domain-separated secret specs resolved from env override or HKDF-SHA256 over `LICENCE_KEY_SECRET`. */
+/** Domain-separated account secret specs resolved from env override or HKDF-SHA256 over `LICENCE_KEY_SECRET`. */
 export const HUB_SECRET_SPECS = {
   accountSession: { envName: 'ACCOUNT_SESSION_SECRET', info: 'hnmo-hub-session-v1/account', minLength: 32, format: 'buffer' as const },
   accountPii: { envName: 'ACCOUNT_PII_SECRET', info: 'hnmo-hub-pii-v1/account', minLength: 32, format: 'sha256-buffer' as const },
   accountHash: { envName: 'ACCOUNT_HASH_SALT', info: 'hnmo-hub-hash-v1/account', minLength: 16, format: 'hex' as const },
-  ipHash: { envName: 'HUB_SALT', info: 'hnmo-hub-hash-v1/ip', minLength: 1, format: 'hex' as const },
 } as const;
 
 export type HubSecretId = keyof typeof HUB_SECRET_SPECS;
@@ -242,15 +241,10 @@ export function hubSecretStatuses(env: NodeJS.ProcessEnv = process.env): Record<
     accountSession: hubSecretSource(HUB_SECRET_SPECS.accountSession, env),
     accountPii: hubSecretSource(HUB_SECRET_SPECS.accountPii, env),
     accountHash: hubSecretSource(HUB_SECRET_SPECS.accountHash, env),
-    ipHash: hubSecretSource(HUB_SECRET_SPECS.ipHash, env),
   };
 }
 
-export const hubSalt = (env: NodeJS.ProcessEnv = process.env): string =>
-  resolveHubSecret(HUB_SECRET_SPECS.ipHash, env).value as string;
-
-export const ipHash = (ip: string, env: NodeJS.ProcessEnv = process.env): string =>
-  createHash('sha256').update(hubSalt(env) + ip).digest('hex').slice(0, 16);
+export const ipHash = (ip: string): string => createHash('sha256').update((process.env.HUB_SALT || 'hnmo') + ip).digest('hex').slice(0, 16);
 
 export async function licenceKey(store: Store): Promise<StoredKey | null> {
   return (await store.get('keys/licence', { type: 'json' })) as StoredKey | null;
