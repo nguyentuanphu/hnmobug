@@ -23,13 +23,18 @@ import {
   sealAccountText,
   upsertVerifiedAccount,
   verifyGoogleIdToken,
+  type AccountRecord,
   type ClientAuthRecord,
   type EmailChallengeRecord,
   type OAuthStateRecord,
 } from '../lib/accounts.mts';
 import { clientAuthPage, mobileReturnPage } from '../lib/account-pages.mts';
 import { clientIp, hub, ipHash, json } from '../lib/hub.mts';
-import { issueAccountHostLinkReceipt, type HostLinkReceiptEnvelope } from '../lib/host-links.mts';
+import {
+  checkAccountHostLinkAvailability,
+  issueAccountHostLinkReceipt,
+  type HostLinkReceiptEnvelope,
+} from '../lib/host-links.mts';
 import { resolveHubLinkKey } from '../lib/hub-keys.mts';
 import { mutate } from '../lib/ledger.mts';
 import { cleanFolder } from '../lib/limits.mts';
@@ -557,26 +562,42 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     }
     if (!targetKey) return json({ error: 'invalid-auth-code' }, 403);
 
-    const exchanged = await mutate<ClientAuthRecord, { ok: true; record: ClientAuthRecord } | { ok: false; error: 'invalid-auth-code' | 'invalid-nonce' }>(store, targetKey, async cur => {
+    const verifyExchangeCandidate = (cur: ClientAuthRecord | null): { ok: true; record: ClientAuthRecord } | { ok: false; error: 'invalid-auth-code' | 'invalid-nonce' } => {
       if (!cur || cur.status !== 'ready' || Date.parse(cur.expiresAt) <= now.getTime() || !cur.authCodeHash || !cur.accountId) {
-        return { keep: { ok: false, error: 'invalid-auth-code' } };
+        return { ok: false, error: 'invalid-auth-code' };
       }
       const sameCode = codeDigest.length === cur.authCodeHash.length
         && timingSafeEqual(Buffer.from(codeDigest, 'hex'), Buffer.from(cur.authCodeHash, 'hex'));
-      if (!sameCode || cur.codeChallenge !== challengeExpected) return { keep: { ok: false, error: 'invalid-auth-code' } };
-      if (exchangeNonce && cur.nonce && exchangeNonce !== cur.nonce) {
-        return { keep: { ok: false, error: 'invalid-nonce' } };
-      }
+      if (!sameCode || cur.codeChallenge !== challengeExpected) return { ok: false, error: 'invalid-auth-code' };
+      if (exchangeNonce && cur.nonce && exchangeNonce !== cur.nonce) return { ok: false, error: 'invalid-nonce' };
+      return { ok: true, record: cur };
+    };
+
+    // Pre-check account status and machine link eligibility BEFORE consuming authCode so failures never burn a sign-in.
+    const preRecord = (await store.get(targetKey, { type: 'json' })) as ClientAuthRecord | null;
+    const preCheck = verifyExchangeCandidate(preRecord);
+    if (!preCheck.ok) return json({ error: preCheck.error }, 403);
+    const preAccount = (await store.get(`accounts/${preCheck.record.accountId}`, { type: 'json' })) as AccountRecord | null;
+    if (!preAccount || preAccount.deletedAt) return json({ error: 'account-gone' }, 403);
+    if (preAccount.disabledAt) return json({ error: 'account-disabled' }, 403);
+    if (machine) {
+      const availability = await checkAccountHostLinkAvailability(store, preAccount, machine);
+      if (!availability.ok) return json({ error: availability.reason }, 403);
+    }
+
+    const exchanged = await mutate<ClientAuthRecord, { ok: true; record: ClientAuthRecord } | { ok: false; error: 'invalid-auth-code' | 'invalid-nonce' }>(store, targetKey, async cur => {
+      const checked = verifyExchangeCandidate(cur);
+      if (!checked.ok) return { keep: checked };
       return {
-        next: { ...cur, status: 'consumed', authCodeHash: undefined, authCodePending: undefined },
-        result: { ok: true, record: cur },
+        next: { ...checked.record, status: 'consumed', authCodeHash: undefined, authCodePending: undefined },
+        result: { ok: true, record: checked.record },
       };
     });
     if (!exchanged.ok) return json({ error: exchanged.error }, 403);
     const exchangedRecord = exchanged.record;
     if (!exchangedRecord.accountId) return json({ error: 'invalid-auth-code' }, 403);
 
-    const account = (await store.get(`accounts/${exchangedRecord.accountId}`, { type: 'json' })) as Awaited<ReturnType<typeof upsertVerifiedAccount>> | null;
+    const account = (await store.get(`accounts/${exchangedRecord.accountId}`, { type: 'json' })) as AccountRecord | null;
     if (!account || account.deletedAt) return json({ error: 'account-gone' }, 403);
     if (account.disabledAt) return json({ error: 'account-disabled' }, 403);
 

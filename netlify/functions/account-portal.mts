@@ -117,10 +117,8 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     });
   }
 
-  const hasBearerAuth = (req.headers.get('authorization') || '').startsWith('Bearer ');
-
   if (path === '/api/account/host-link/refresh' && req.method === 'POST') {
-    if (!hasBearerAuth && !passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
+    if (!passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
     const auth = await readAuthenticatedAccount(req, store, now);
     if (!auth) return json({ error: 'sign-in-required' }, 401);
     const raw = await req.text();
@@ -150,7 +148,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   }
 
   if (path === '/api/account/unlink-server' && req.method === 'POST') {
-    if (!hasBearerAuth && !passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
+    if (!passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
     const auth = await readAuthenticatedAccount(req, store, now);
     if (!auth) return json({ error: 'sign-in-required' }, 401);
     const raw = await req.text();
@@ -170,7 +168,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   }
 
   if ((path === '/api/account/link-server' || path === '/api/account/trial-claim') && req.method === 'POST') {
-    if (!hasBearerAuth && !passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
+    if (!passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
     const auth = await readAuthenticatedAccount(req, store, now);
     if (!auth) return json({ error: 'sign-in-required' }, 401);
 

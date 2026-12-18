@@ -109,7 +109,7 @@ export async function handleAdminAuth(
     }
 
     // Require caller proof: host autoErrorKey OR a validly signed hostLink receipt matching `machine`.
-    const receiptProof = await verifyHostLinkReceiptProof(store, machine, body?.receipt);
+    const receiptProof = await verifyHostLinkReceiptProof(store, machine, body?.receipt, now);
     const hasAutoKeyProof = receiptProof.valid ? false : await checkAutoErrorKey(store, machine, body?.autoErrorKey);
     if (!receiptProof.valid && !hasAutoKeyProof) {
       return json({ error: 'proof-required' }, 401, NO_STORE_HEADERS);

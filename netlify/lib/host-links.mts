@@ -142,6 +142,55 @@ export function signAdminHostLinkReceipt(
   };
 }
 
+function checkHostOrSetupOwner(
+  curHost: HostRecord | null,
+  curSetup: SetupRecord | null,
+  accountId: string,
+): 'machine-owned' | null {
+  if (
+    (curHost?.accountId && curHost.accountId !== accountId) ||
+    (curSetup?.accountId && curSetup.accountId !== accountId)
+  ) {
+    return 'machine-owned';
+  }
+  return null;
+}
+
+function checkHostLinkRecordAvailability(
+  current: HostLinkRecord | null,
+  accountId: string,
+): 'account-disabled' | 'machine-owned' | null {
+  if (current?.disabled) {
+    return current.accountId && current.accountId !== accountId ? 'machine-owned' : 'account-disabled';
+  }
+  const existingOwner = current?.deleted ? null : current?.accountId;
+  if (existingOwner && existingOwner !== accountId) {
+    return 'machine-owned';
+  }
+  return null;
+}
+
+/** Pre-flight eligibility check so PKCE exchange does not burn authCode on disabled/owned machines. */
+export async function checkAccountHostLinkAvailability(
+  store: Store,
+  account: Pick<AccountRecord, 'id' | 'disabledAt' | 'deletedAt'>,
+  machine: string,
+): Promise<{ ok: true } | { ok: false; reason: 'account-disabled' | 'machine-owned' }> {
+  if (account.disabledAt || account.deletedAt) {
+    return { ok: false, reason: 'account-disabled' };
+  }
+  const [curHost, curSetup, curLink] = await Promise.all([
+    store.get(`hosts/${machine}`, { type: 'json' }) as Promise<HostRecord | null>,
+    store.get(`setups/${machine}`, { type: 'json' }) as Promise<SetupRecord | null>,
+    store.get(`${HOST_LINK_PREFIX}${machine}`, { type: 'json' }) as Promise<HostLinkRecord | null>,
+  ]);
+  const hostConflict = checkHostOrSetupOwner(curHost, curSetup, account.id);
+  if (hostConflict) return { ok: false, reason: hostConflict };
+  const linkConflict = checkHostLinkRecordAvailability(curLink, account.id);
+  if (linkConflict) return { ok: false, reason: linkConflict };
+  return { ok: true };
+}
+
 /**
  * Attaches `accountId` to `hosts/<machine>` / `setups/<machine>` and updates `host-links/<machine>` whenever
  * a link receipt or relay sign-in arrives carrying `machine` (+ optional `folder`), joining servers to owners automatically.
@@ -167,10 +216,7 @@ export async function recordMachineAccountLink(
     store.get(`hosts/${input.machine}`, { type: 'json' }) as Promise<HostRecord | null>,
     store.get(`setups/${input.machine}`, { type: 'json' }) as Promise<SetupRecord | null>,
   ]);
-  if (
-    (curHost?.accountId && curHost.accountId !== input.accountId) ||
-    (curSetup?.accountId && curSetup.accountId !== input.accountId)
-  ) {
+  if (checkHostOrSetupOwner(curHost, curSetup, input.accountId)) {
     return { allowed: false, reason: 'machine-owned' };
   }
 
@@ -178,17 +224,9 @@ export async function recordMachineAccountLink(
     store,
     `${HOST_LINK_PREFIX}${input.machine}`,
     async (current) => {
-      if (current?.disabled) {
-        return {
-          keep: {
-            allowed: false,
-            reason: current.accountId && current.accountId !== input.accountId ? 'machine-owned' : 'account-disabled',
-          },
-        };
-      }
-      const existingOwner = current?.deleted ? null : current?.accountId;
-      if (existingOwner && existingOwner !== input.accountId) {
-        return { keep: { allowed: false, reason: 'machine-owned' } };
+      const blockedReason = checkHostLinkRecordAvailability(current, input.accountId);
+      if (blockedReason) {
+        return { keep: { allowed: false, reason: blockedReason } };
       }
       const nextRev = (current?.rev ?? 0) + 1;
       const folderSet = new Set<string>(!current?.deleted && Array.isArray(current?.folders) ? current.folders : []);
@@ -559,11 +597,14 @@ export async function unlinkHostLink(
   return outcome;
 }
 
+const STRICT_ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
+
 /** Verifies a signed `HostLinkReceiptEnvelope` against the dedicated `hub-link` public key for `machine`. */
 export async function verifyHostLinkReceiptProof(
   store: Store,
   machine: string,
   receiptRaw: unknown,
+  now = new Date(),
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<{ valid: true; claims: { rev: number; accountId: string } } | { valid: false }> {
   if (!receiptRaw || typeof receiptRaw !== 'object' || Array.isArray(receiptRaw)) return { valid: false };
@@ -580,6 +621,10 @@ export async function verifyHostLinkReceiptProof(
     if (!edVerify(null, msg, createPublicKey(key.publicPem), sigBytes)) return { valid: false };
     const claims = JSON.parse(payloadBytes.toString('utf8')) as Record<string, unknown>;
     if (claims.v !== 1 || claims.iss !== 'hnmo-hub' || claims.machine !== machine) return { valid: false };
+    const expiresRaw = typeof claims.expiresAtUtc === 'string' ? claims.expiresAtUtc.trim() : '';
+    if (!STRICT_ISO_UTC_RE.test(expiresRaw)) return { valid: false };
+    const expiresMs = Date.parse(expiresRaw);
+    if (!Number.isFinite(expiresMs) || now.getTime() >= expiresMs) return { valid: false };
     const rev = typeof claims.rev === 'number' && Number.isInteger(claims.rev) ? claims.rev : 0;
     const accountId = typeof claims.accountId === 'string' ? claims.accountId : '';
     return { valid: true, claims: { rev, accountId } };

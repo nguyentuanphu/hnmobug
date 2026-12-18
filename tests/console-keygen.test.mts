@@ -1011,6 +1011,7 @@ test('Google relay signs hostLink with hub-link key, protects link-check with pr
   assert.equal(accExJson.error, 'machine-owned');
   assert.equal(accExJson.hostLink, undefined);
   assert.equal(((await store.get(`${HOST_LINK_PREFIX}${MACHINE}`, { type: 'json' })) as { accountId: string }).accountId, hlClaims.accountId);
+  assert.equal(((await store.get('client-auth/poll-x', { type: 'json' })) as { status: string }).status, 'ready');
 
   // Check link-check rate-limiting (429) on a separate machine so MACHINE stays un-throttled for disable assertions below.
   const rateMachine = 'deadbeefcafe0001';

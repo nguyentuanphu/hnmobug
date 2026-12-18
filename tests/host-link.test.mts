@@ -15,6 +15,8 @@ import {
   disableHostAccount,
   readHostLink,
   readHostLinkStatus,
+  signAdminHostLinkReceipt,
+  verifyHostLinkReceiptProof,
 } from '../netlify/lib/host-links.mts';
 import { ensureLicenceKey, useStoreForTests } from '../netlify/lib/hub.mts';
 import { resolveHubLinkKey } from '../netlify/lib/hub-keys.mts';
@@ -335,7 +337,7 @@ test('GET /api/hub-link/key and PKCE /exchange sign hostLink with shared hub-lin
   assert.ok(!Number.isNaN(issuedMs));
   assert.equal(expiresMs - issuedMs, HOST_LINK_TTL_DAYS * 86_400_000);
 
-  // Backward compatibility: /exchange WITHOUT machine or nonce omits hostLink and nonce cleanly!
+  // Backward compatibility: /exchange WITHOUT machine or nonce omits hostLink and nonce cleanly, and replaying authCode is rejected!
   const f2 = await completeGooglePkce({ port: 55002, tag: 't2' });
   const compatRes = await authFn(postJson('/api/auth/client/exchange', {
     pollId: f2.pollId,
@@ -345,6 +347,13 @@ test('GET /api/hub-link/key and PKCE /exchange sign hostLink with shared hub-lin
   assert.equal(compatRes.status, 200);
   const compatBody = (await compatRes.json()) as Record<string, unknown>;
   assert.equal('hostLink' in compatBody, false);
+  const replayRes = await authFn(postJson('/api/auth/client/exchange', {
+    pollId: f2.pollId,
+    authCode: f2.authCode,
+    code_verifier: f2.verifier,
+  }), CTX);
+  assert.equal(replayRes.status, 403);
+  assert.deepEqual(await replayRes.json(), { error: 'invalid-auth-code' });
 });
 
 test('"one key, one purpose": shared resolveHubLinkKey supports Blob auto-gen, rejects key collisions, and fails closed when unconfigured', async (t) => {
@@ -400,14 +409,14 @@ test('"one key, one purpose": shared resolveHubLinkKey supports Blob auto-gen, r
 
   const refreshMissing = await portalFn(new Request('https://hnmo.au/api/account/host-link/refresh', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${compatAccountToken}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${compatAccountToken}`, 'X-HNMO-Account': '1' },
     body: JSON.stringify({ machine: MACHINE_A }),
   }), CTX);
   assert.equal(refreshMissing.status, 503);
 
   const linkPortalRes = await portalFn(new Request('https://hnmo.au/api/account/link-server', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${compatAccountToken}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${compatAccountToken}`, 'X-HNMO-Account': '1' },
     body: JSON.stringify({ machine: MACHINE_A, folder: FOLDER_A }),
   }), CTX);
   assert.equal(linkPortalRes.status, 200);
@@ -417,7 +426,7 @@ test('"one key, one purpose": shared resolveHubLinkKey supports Blob auto-gen, r
 
   const linkReqMissing = await portalFn(new Request('https://hnmo.au/api/account/link-server', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${compatAccountToken}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${compatAccountToken}`, 'X-HNMO-Account': '1' },
     body: JSON.stringify({ machine: MACHINE_A, folder: FOLDER_A, requireHostLink: true }),
   }), CTX);
   assert.equal(linkReqMissing.status, 503);
@@ -484,7 +493,7 @@ test('monotonic rev increments on link-server, refresh & unlink; honors disabled
 
   const linkRes = await portalFn(new Request('https://hnmo.au/api/account/link-server', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ex1.accountToken}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ex1.accountToken}`, 'X-HNMO-Account': '1' },
     body: JSON.stringify({ machine: MACHINE_A, legacyMachine: LEGACY_A, folder: FOLDER_A, request: reqId }),
   }), CTX);
   assert.equal(linkRes.status, 200);
@@ -505,7 +514,7 @@ test('monotonic rev increments on link-server, refresh & unlink; honors disabled
   // Refresh while actively linked bumps rev=3 cleanly and carries expiresAtUtc + optional nonce.
   const refreshOk = await portalFn(new Request('https://hnmo.au/api/account/host-link/refresh', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ex1.accountToken}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ex1.accountToken}`, 'X-HNMO-Account': '1' },
     body: JSON.stringify({ machine: MACHINE_A, nonce: 'refresh-nonce-1234' }),
   }), CTX);
   assert.equal(refreshOk.status, 200);
@@ -531,7 +540,7 @@ test('monotonic rev increments on link-server, refresh & unlink; honors disabled
   }), CTX)).json()) as { accountToken: string };
   const forbiddenUnlink = await portalFn(new Request('https://hnmo.au/api/account/unlink-server', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${exOther.accountToken}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${exOther.accountToken}`, 'X-HNMO-Account': '1' },
     body: JSON.stringify({ machine: MACHINE_A }),
   }), CTX);
   assert.equal(forbiddenUnlink.status, 403);
@@ -539,7 +548,7 @@ test('monotonic rev increments on link-server, refresh & unlink; honors disabled
 
   const hijackLinkServer = await portalFn(new Request('https://hnmo.au/api/account/link-server', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${exOther.accountToken}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${exOther.accountToken}`, 'X-HNMO-Account': '1' },
     body: JSON.stringify({ machine: MACHINE_A, folder: FOLDER_A, requireHostLink: true }),
   }), CTX);
   assert.equal(hijackLinkServer.status, 403);
@@ -549,7 +558,7 @@ test('monotonic rev increments on link-server, refresh & unlink; honors disabled
   assert.equal((await portalFn(postJson('/api/account/unlink-server', { machine: MACHINE_A }), CTX)).status, 401);
   assert.equal((await portalFn(new Request('https://hnmo.au/api/account/unlink-server', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer bad.token' },
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer bad.token', 'X-HNMO-Account': '1' },
     body: JSON.stringify({ machine: MACHINE_A }),
   }), CTX)).status, 401);
   assert.equal((await portalFn(new Request('https://hnmo.au/api/account/unlink-server', {
@@ -558,10 +567,10 @@ test('monotonic rev increments on link-server, refresh & unlink; honors disabled
     body: JSON.stringify({ machine: MACHINE_A }),
   }), CTX)).status, 403);
 
-  // Owner unlinks via Bearer accountToken -> unlinked=true, rev bumped to 4, active binding removed!
+  // Owner unlinks via Bearer accountToken + X-HNMO-Account: 1 -> unlinked=true, rev bumped to 4, active binding removed!
   const unlinkRes = await portalFn(new Request('https://hnmo.au/api/account/unlink-server', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ex1.accountToken}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ex1.accountToken}`, 'X-HNMO-Account': '1' },
     body: JSON.stringify({ machine: MACHINE_A }),
   }), CTX);
   assert.equal(unlinkRes.status, 200);
@@ -594,7 +603,7 @@ test('monotonic rev increments on link-server, refresh & unlink; honors disabled
 
   const refreshAfter = await portalFn(new Request('https://hnmo.au/api/account/host-link/refresh', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ex1.accountToken}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ex1.accountToken}`, 'X-HNMO-Account': '1' },
     body: JSON.stringify({ machine: MACHINE_A }),
   }), CTX);
   assert.equal(refreshAfter.status, 409);
@@ -617,7 +626,7 @@ test('monotonic rev increments on link-server, refresh & unlink; honors disabled
   assert.equal((await readHostLinkStatus(store, MACHINE_A)).reason, 'account-disabled');
   const disRefresh = await portalFn(new Request('https://hnmo.au/api/account/host-link/refresh', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${exRelink.accountToken}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${exRelink.accountToken}`, 'X-HNMO-Account': '1' },
     body: JSON.stringify({ machine: MACHINE_A }),
   }), CTX);
   assert.equal(disRefresh.status, 401);
@@ -665,4 +674,197 @@ test('monotonic rev increments on link-server, refresh & unlink; honors disabled
   assert.equal(await readHostLink(store, MACHINE_B), null);
   assert.equal((await readHostLinkStatus(store, MACHINE_B)).exists, false);
   assert.equal(((await store.get(`setups/${MACHINE_B}`, { type: 'json' })) as { ip: string }).ip, '');
+});
+
+test('security guards: CSRF rejects empty Bearer + cookie, receipt proof rejects expired/wrong-machine, and failed exchange never burns authCode', async (t) => {
+  const { store, completeGooglePkce } = setupEnv(t);
+  const signingKey = await resolveHubLinkKey(store);
+  assert.ok(signingKey);
+
+  // 1. Seed account owner linking MACHINE_A via PKCE exchange
+  const ownerFlow = await completeGooglePkce({ email: 'sec.owner@example.com', sub: 'google-sub-sec-1', port: 55101, tag: 'sec1' });
+  const exOwnerRes = await authFn(postJson('/api/auth/client/exchange', {
+    pollId: ownerFlow.pollId,
+    authCode: ownerFlow.authCode,
+    code_verifier: ownerFlow.verifier,
+    machine: MACHINE_A,
+    folder: FOLDER_A,
+  }), CTX);
+  assert.equal(exOwnerRes.status, 200);
+  const exOwner = (await exOwnerRes.json()) as {
+    accountToken: string;
+    account: { id: string };
+    hostLink: { payload: string; signature: string; keyId: string };
+  };
+
+  // Seed web session cookie for owner to prove CSRF & empty-Bearer regressions cannot fall back to cookie!
+  const { ACCOUNT_COOKIE, createSession } = await import('../netlify/lib/accounts.mts');
+  const webSess = await createSession(store, exOwner.account.id, 'web', '198.51.100.81');
+  const cookieHeader = `${ACCOUNT_COOKIE}=${webSess.cookieValue}`;
+
+  for (const endpoint of ['/api/account/link-server', '/api/account/host-link/refresh', '/api/account/unlink-server']) {
+    const body = JSON.stringify({ machine: MACHINE_A, folder: FOLDER_A });
+
+    // Bearer without X-HNMO-Account: 1 (and no Origin) -> 403 csrf
+    const missingHeaderRes = await portalFn(new Request(`https://hnmo.au${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${exOwner.accountToken}` },
+      body,
+    }), CTX);
+    assert.equal(missingHeaderRes.status, 403, `${endpoint} requires X-HNMO-Account: 1 or same-origin`);
+
+    // Empty "Bearer " + session cookie without X-HNMO-Account: 1 -> 403 csrf (never bypasses CSRF!)
+    const emptyBearerNoHeader = await portalFn(new Request(`https://hnmo.au${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ', Cookie: cookieHeader },
+      body,
+    }), CTX);
+    assert.equal(emptyBearerNoHeader.status, 403, `${endpoint} rejects empty Bearer + cookie without X-HNMO-Account`);
+
+    // Empty "Bearer " + session cookie + X-HNMO-Account: 1 (without Origin) -> 403 csrf (empty bearer never skips CSRF!)
+    const emptyBearerWithHeader = await portalFn(new Request(`https://hnmo.au${endpoint}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ',
+        Cookie: cookieHeader,
+        'X-HNMO-Account': '1',
+      },
+      body,
+    }), CTX);
+    assert.equal(emptyBearerWithHeader.status, 403, `${endpoint} rejects empty Bearer even with X-HNMO-Account`);
+
+    // Empty "Bearer " + session cookie + same-origin Origin -> 401 sign-in-required (readAuthenticatedAccount never falls back to cookie!)
+    const emptyBearerSameOrigin = await portalFn(new Request(`https://hnmo.au${endpoint}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://hnmo.au',
+        Authorization: 'Bearer ',
+        Cookie: cookieHeader,
+      },
+      body,
+    }), CTX);
+    assert.equal(emptyBearerSameOrigin.status, 401, `${endpoint} never falls back to cookie when Bearer header is present`);
+  }
+
+  // 2. Expired / invalid / wrong-machine receipt proofs must fail verification and return 401 from /api/admin-auth/link-check!
+  const wrongMachine = '2233445566778899';
+  assert.equal((await verifyHostLinkReceiptProof(store, wrongMachine, exOwner.hostLink)).valid, false);
+  const wrongMachRes = await adminAuthFn(postJson('/api/admin-auth/link-check', {
+    machine: wrongMachine,
+    receipt: exOwner.hostLink,
+  }), CTX);
+  assert.equal(wrongMachRes.status, 401);
+  assert.deepEqual(await wrongMachRes.json(), { error: 'proof-required' });
+
+  const pastReceipt = signAdminHostLinkReceipt(signingKey, {
+    v: 1,
+    iss: 'hnmo-hub',
+    authMethod: 'account',
+    purpose: 'account',
+    accountId: exOwner.account.id,
+    maskedEmail: 's***@example.com',
+    authMethods: ['google'],
+    machine: MACHINE_A,
+    legacyMachine: null,
+    folder: FOLDER_A,
+    rev: 1,
+    issuedAtUtc: new Date(Date.now() - 40 * 86_400_000).toISOString(),
+    expiresAtUtc: new Date(Date.now() - 1_000).toISOString(),
+    unlimitedSeasons: true,
+  });
+  assert.equal((await verifyHostLinkReceiptProof(store, MACHINE_A, pastReceipt)).valid, false);
+  const expiredRes = await adminAuthFn(postJson('/api/admin-auth/link-check', {
+    machine: MACHINE_A,
+    receipt: pastReceipt,
+  }), CTX);
+  assert.equal(expiredRes.status, 401);
+
+  // Also test malformed / missing expiresAtUtc receipts fail strictly.
+  const badExpiryBytes = Buffer.from(JSON.stringify({
+    v: 1,
+    iss: 'hnmo-hub',
+    authMethod: 'account',
+    purpose: 'account',
+    accountId: exOwner.account.id,
+    maskedEmail: 's***@example.com',
+    authMethods: ['google'],
+    machine: MACHINE_A,
+    legacyMachine: null,
+    folder: FOLDER_A,
+    rev: 1,
+    issuedAtUtc: new Date().toISOString(),
+    expiresAtUtc: 'not-a-timestamp',
+    unlimitedSeasons: true,
+  }), 'utf8');
+  const badExpiryReceipt = {
+    payload: badExpiryBytes.toString('base64'),
+    signature: cryptoSign(null, Buffer.concat([Buffer.from(DOMAIN, 'utf8'), badExpiryBytes]), signingKey.privateKey).toString('base64'),
+    keyId: signingKey.keyId,
+  };
+  assert.equal((await verifyHostLinkReceiptProof(store, MACHINE_A, badExpiryReceipt)).valid, false);
+  assert.equal((await adminAuthFn(postJson('/api/admin-auth/link-check', { machine: MACHINE_A, receipt: badExpiryReceipt }), CTX)).status, 401);
+
+  const missingExpiryBytes = Buffer.from(JSON.stringify({
+    v: 1,
+    iss: 'hnmo-hub',
+    machine: MACHINE_A,
+    rev: 1,
+    accountId: exOwner.account.id,
+  }), 'utf8');
+  const missingExpiryReceipt = {
+    payload: missingExpiryBytes.toString('base64'),
+    signature: cryptoSign(null, Buffer.concat([Buffer.from(DOMAIN, 'utf8'), missingExpiryBytes]), signingKey.privateKey).toString('base64'),
+    keyId: signingKey.keyId,
+  };
+  assert.equal((await verifyHostLinkReceiptProof(store, MACHINE_A, missingExpiryReceipt)).valid, false);
+
+  // 3. machine-owned and account-disabled rejections must NOT burn the authCode on /api/auth/client/exchange!
+  const otherFlow = await completeGooglePkce({ email: 'sec.other@example.com', sub: 'google-sub-sec-2', port: 55102, tag: 'sec2' });
+  const ownedReject = await authFn(postJson('/api/auth/client/exchange', {
+    pollId: otherFlow.pollId,
+    authCode: otherFlow.authCode,
+    code_verifier: otherFlow.verifier,
+    machine: MACHINE_A,
+    folder: FOLDER_A,
+  }), CTX);
+  assert.equal(ownedReject.status, 403);
+  assert.deepEqual(await ownedReject.json(), { error: 'machine-owned' });
+  const clientRecAfterOwned = (await store.get(`client-auth/${otherFlow.pollId}`, { type: 'json' })) as { status: string; authCodeHash?: string };
+  assert.equal(clientRecAfterOwned.status, 'ready', 'machine-owned must NOT consume authCode');
+  assert.ok(clientRecAfterOwned.authCodeHash);
+
+  // Because authCode was NOT burned, the user can immediately exchange the same authCode (e.g. without machine or for their own machine) and it succeeds once, then replays 403!
+  const retrySameCode = await authFn(postJson('/api/auth/client/exchange', {
+    pollId: otherFlow.pollId,
+    authCode: otherFlow.authCode,
+    code_verifier: otherFlow.verifier,
+    machine: wrongMachine,
+    folder: FOLDER_A,
+  }), CTX);
+  assert.equal(retrySameCode.status, 200);
+  const replayAfterSuccess = await authFn(postJson('/api/auth/client/exchange', {
+    pollId: otherFlow.pollId,
+    authCode: otherFlow.authCode,
+    code_verifier: otherFlow.verifier,
+    machine: wrongMachine,
+  }), CTX);
+  assert.equal(replayAfterSuccess.status, 403);
+  assert.deepEqual(await replayAfterSuccess.json(), { error: 'invalid-auth-code' });
+
+  // Disabled account rejection also must NOT consume authCode.
+  const disFlow = await completeGooglePkce({ email: 'sec.disabled@example.com', sub: 'google-sub-sec-3', port: 55103, tag: 'sec3' });
+  const disPollRec = (await store.get(`client-auth/${disFlow.pollId}`, { type: 'json' })) as { accountId: string };
+  await disableHostAccount(store, disPollRec.accountId, 'dev-sec-1');
+  const disReject = await authFn(postJson('/api/auth/client/exchange', {
+    pollId: disFlow.pollId,
+    authCode: disFlow.authCode,
+    code_verifier: disFlow.verifier,
+    machine: '3344556677889900',
+  }), CTX);
+  assert.equal(disReject.status, 403);
+  assert.deepEqual(await disReject.json(), { error: 'account-disabled' });
+  const clientRecAfterDis = (await store.get(`client-auth/${disFlow.pollId}`, { type: 'json' })) as { status: string; authCodeHash?: string };
+  assert.equal(clientRecAfterDis.status, 'ready', 'account-disabled must NOT consume authCode');
 });
