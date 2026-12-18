@@ -448,9 +448,10 @@ test('F3 negative controls: missing sig, bad sig, wrong key id, digest mismatch,
       assert.equal(v.hasMacos, false);
       assert.equal(v.macosReason, 'signature-missing');
     }
+    const expectedPortableSha = createHash('sha256').update(s.objects.get(`${BASE}/releases/1.0.8/manifest.json`)!.body!).digest('hex');
     const r = await send(signed('1.0.8', NOW + 2));
     assert.equal(r.status, 200);
-    assert.deepEqual(await r.json(), { ok: true, tag: '1.0.8', changed: false });
+    assert.deepEqual(await r.json(), { ok: true, tag: '1.0.8', changed: false, manifestSha256: expectedPortableSha });
     assert.equal((await latest(s))!.macosTag, '1.0.7');
   }
 
@@ -732,11 +733,12 @@ test('F4: purge targets derive from committed (previous, committed) across CAS c
     assert.equal((await send(signed('1.0.7', NOW))).status, 200);
 
     s.stageSignedPerOs('1.0.8', relKey, { includeMacos: false });
+    const man8PortableSha = createHash('sha256').update(s.objects.get(`${BASE}/releases/1.0.8/manifest.json`)!.body!).digest('hex');
     s.failPurgeTags.add('download-policy');
     s.purged.length = 0;
     const rPartialFail = await send(signed('1.0.8', NOW + 1));
     assert.equal(rPartialFail.status, 200);
-    assert.deepEqual(await rPartialFail.json(), { ok: true, tag: '1.0.8', changed: true, warnings: ['cdn-purge-failed'] });
+    assert.deepEqual(await rPartialFail.json(), { ok: true, tag: '1.0.8', changed: true, manifestSha256: man8PortableSha, warnings: ['cdn-purge-failed'] });
     assert.deepEqual(s.purged, [['latest']]);
     assert.deepEqual(await s.store.get(PURGE_PENDING_KEY, { type: 'json' }), { tags: ['download-policy'] });
 
@@ -745,17 +747,25 @@ test('F4: purge targets derive from committed (previous, committed) across CAS c
     s.purged.length = 0;
     const rRetry = await send(signed('1.0.8', NOW + 2));
     assert.equal(rRetry.status, 200);
-    assert.deepEqual(await rRetry.json(), { ok: true, tag: '1.0.8', changed: false });
+    assert.deepEqual(await rRetry.json(), { ok: true, tag: '1.0.8', changed: false, manifestSha256: man8PortableSha });
     assert.deepEqual(s.purged, [['download-policy']]);
     assert.equal(await s.store.get(PURGE_PENDING_KEY, { type: 'json' }), null);
 
     // Partial failure in the reverse direction: latest fails while download-policy succeeds on 1.0.8 macOS promotion.
     s.stageSignedPerOs('1.0.8', relKey, { includeMacos: true });
+    const man8MacSha = createHash('sha256').update(s.objects.get(`${BASE}/releases/1.0.8/manifest-macos.json`)!.body!).digest('hex');
     s.failPurgeTags.add('latest');
     s.purged.length = 0;
     const rLatestFail = await send(signed('1.0.8', NOW + 3));
     assert.equal(rLatestFail.status, 200);
-    assert.deepEqual(await rLatestFail.json(), { ok: true, tag: '1.0.8', changed: true, warnings: ['cdn-purge-failed'] });
+    assert.deepEqual(await rLatestFail.json(), {
+      ok: true,
+      tag: '1.0.8',
+      changed: true,
+      manifestSha256: man8PortableSha,
+      macosManifestSha256: man8MacSha,
+      warnings: ['cdn-purge-failed'],
+    });
     assert.deepEqual(s.purged, [['download-policy']]);
     assert.deepEqual(await s.store.get(PURGE_PENDING_KEY, { type: 'json' }), { tags: ['latest'] });
 
@@ -763,7 +773,13 @@ test('F4: purge targets derive from committed (previous, committed) across CAS c
     s.purged.length = 0;
     const rRetry2 = await send(signed('1.0.8', NOW + 4));
     assert.equal(rRetry2.status, 200);
-    assert.deepEqual(await rRetry2.json(), { ok: true, tag: '1.0.8', changed: false });
+    assert.deepEqual(await rRetry2.json(), {
+      ok: true,
+      tag: '1.0.8',
+      changed: false,
+      manifestSha256: man8PortableSha,
+      macosManifestSha256: man8MacSha,
+    });
     assert.deepEqual(s.purged, [['latest']]);
     assert.equal(await s.store.get(PURGE_PENDING_KEY, { type: 'json' }), null);
   }

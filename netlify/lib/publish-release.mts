@@ -9,6 +9,7 @@
 import { createHmac, timingSafeEqual, createHash } from 'node:crypto';
 import { clientIp, ipHash, json, type Store } from './hub.mts';
 import {
+  COMMIT_SHA,
   compareTags,
   computeNextMacosState,
   effectiveMacosTag,
@@ -18,9 +19,10 @@ import {
   shouldPurgeDownloadPolicy,
   TAG,
   updateLatest,
+  type NextLatest,
 } from './latest-state.mts';
-import { resolveLegacyPriorMacos, verifyRelease } from './release-check.mts';
-import type { LatestRelease } from './updates.mts';
+import { resolveLegacyPriorMacos, verifyRelease, type Verification, type VerificationReason } from './release-check.mts';
+import type { LatestRelease, MacosHistoryEntry } from './updates.mts';
 
 /** A request is good for this long before and after its timestamp; a signature is remembered as long. */
 export const WINDOW_SECONDS = 300;
@@ -29,9 +31,22 @@ export const MAX_BAD = 5;
 export const LOCKOUT_SECONDS = 900;
 const MIN_KEY_LENGTH = 32;
 
-export const publishMessage = (tag: string, timestamp: string): string => `publish-release\n${tag}\n${timestamp}`;
-export const publishSignature = (key: string, tag: string, timestamp: string): string =>
-  createHmac('sha256', key).update(publishMessage(tag, timestamp)).digest('hex');
+export interface PublishOptions {
+  macosManifestSha256?: string;
+  commitSha?: string;
+}
+
+export const publishMessage = (tag: string, timestamp: string, options?: PublishOptions): string => {
+  const macSha = options?.macosManifestSha256?.toLowerCase();
+  const commit = options?.commitSha?.toLowerCase();
+  if (macSha === undefined && commit === undefined) {
+    return `publish-release\n${tag}\n${timestamp}`;
+  }
+  return `publish-release\n${tag}\n${timestamp}\n${macSha ?? ''}\n${commit ?? ''}`;
+};
+
+export const publishSignature = (key: string, tag: string, timestamp: string, options?: PublishOptions): string =>
+  createHmac('sha256', key).update(publishMessage(tag, timestamp, options)).digest('hex');
 
 const refused = (): Response => json({ error: 'refused' }, 403);
 
@@ -53,11 +68,109 @@ const decide = (tag: string, current: LatestRelease | null): Verdict => {
   return 'changed';
 };
 
-const answer = (verdict: 'same' | 'held' | 'superseded' | 'manifest-mismatch', tag: string): Response =>
+type VerifiedOk = Extract<Verification, { ok: true }>;
+
+/** Extracts accepted manifest and macOS commit digests for `tag` (omitting prior tags' macOS fields). */
+const acceptedDigests = (tag: string, record: LatestRelease | null | undefined) => {
+  if (!record || record.tag !== tag) return {};
+  const macAccepted = effectiveMacosTag(record) === tag;
+  return {
+    ...(record.manifestSha256 ? { manifestSha256: record.manifestSha256 } : {}),
+    ...(macAccepted && record.macosManifestSha256 ? { macosManifestSha256: record.macosManifestSha256 } : {}),
+    ...(macAccepted && record.macosCommitSha ? { commitSha: record.macosCommitSha } : {}),
+  };
+};
+
+/** Checks whether an already-committed same-tag macOS release matches any requested manifest/commit identity. */
+const matchesSameBuild = (
+  record: LatestRelease | null | undefined,
+  reqMacosSha: string,
+  reqCommitSha: string,
+): boolean => {
+  if (!record) return false;
+  if (reqMacosSha && (!record.macosManifestSha256 || record.macosManifestSha256 !== reqMacosSha)) {
+    return false;
+  }
+  if (reqCommitSha && record.macosCommitSha && record.macosCommitSha !== reqCommitSha) {
+    return false;
+  }
+  return true;
+};
+
+/** Computes the CAS transition for `publishRelease` from the live record and verified storage state. */
+function buildCasDecision(params: {
+  tag: string;
+  now: Date;
+  checked: VerifiedOk;
+  current: LatestRelease | null;
+  priorLegacy: MacosHistoryEntry | null;
+  allowLegacyRaceCheck: boolean;
+  reqMacosSha: string;
+  reqCommitSha: string;
+}): { next?: NextLatest; result: Verdict } {
+  const { tag, now, checked, current, priorLegacy, allowLegacyRaceCheck, reqMacosSha, reqCommitSha } = params;
+  const verdict = decide(tag, current);
+  if (verdict === 'same') {
+    return matchesSameBuild(current, reqMacosSha, reqCommitSha)
+      ? { result: 'same' }
+      : { result: 'manifest-mismatch' };
+  }
+  if (verdict !== 'changed' && verdict !== 'macos-added') return { result: verdict };
+  if (verdict === 'macos-added' && current?.manifestSha256 && checked.manifestSha256 !== current.manifestSha256) {
+    return { result: 'manifest-mismatch' };
+  }
+  if (reqMacosSha && (!checked.hasMacos || checked.macosManifestSha256 !== reqMacosSha)) {
+    return { result: 'manifest-mismatch' };
+  }
+  if (verdict === 'macos-added' && !checked.hasMacos) return { result: 'same' };
+  if (
+    allowLegacyRaceCheck
+    && !checked.hasMacos
+    && current
+    && isLegacyPreMacosRecord(current)
+    && current.tag !== tag
+    && (!priorLegacy || priorLegacy.tag !== current.tag)
+  ) {
+    return { result: 'legacy-race' };
+  }
+
+  const published = verdict === 'macos-added' && current?.published ? current.published : now.toISOString();
+  const macState = computeNextMacosState({
+    tag,
+    published,
+    hasMacos: checked.hasMacos,
+    macosManifestSha256: checked.macosManifestSha256,
+    ...(reqCommitSha && checked.hasMacos ? { macosCommitSha: reqCommitSha } : {}),
+    current,
+    priorVerifiedLegacy: priorLegacy,
+    clampToTarget: false,
+  });
+  const mergedTargetSha = checked.targetManifestSha256 ?? (verdict === 'macos-added' ? current?.targetManifestSha256 : undefined);
+
+  return {
+    next: {
+      tag,
+      url: verdict === 'macos-added' ? (current?.url ?? '') : '',
+      notes: verdict === 'macos-added' ? (current?.notes ?? '') : '',
+      published,
+      manifestSha256: checked.manifestSha256,
+      ...(mergedTargetSha ? { targetManifestSha256: mergedTargetSha } : {}),
+      ...macState,
+    },
+    result: verdict,
+  };
+}
+
+const answer = (
+  verdict: 'same' | 'held' | 'superseded' | 'manifest-mismatch',
+  tag: string,
+  record?: LatestRelease | null,
+  mismatchReason: VerificationReason = 'manifest-mismatch',
+): Response =>
   verdict === 'same'
-    ? json({ ok: true, tag, changed: false })
+    ? json({ ok: true, tag, changed: false, ...acceptedDigests(tag, record) })
     : verdict === 'manifest-mismatch'
-      ? json({ error: 'not-uploaded', reason: 'manifest-mismatch' }, 409)
+      ? json({ error: 'not-uploaded', reason: mismatchReason }, 409)
       : json({ error: verdict }, 409);
 
 export async function publishRelease(req: Request, context: { ip?: string }, store: Store, now = new Date(Date.now())): Promise<Response> {
@@ -76,16 +189,38 @@ export async function publishRelease(req: Request, context: { ip?: string }, sto
   try {
     const text = await req.text();
     if (text.length > 2000) return await bad();
-    body = JSON.parse(text) as Record<string, unknown>;
+    const parsed = JSON.parse(text) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return await bad();
+    body = parsed as Record<string, unknown>;
   } catch {
     return await bad();
   }
   const tag = typeof body.tag === 'string' ? body.tag : '';
   const stamp = typeof body.timestamp === 'number' || typeof body.timestamp === 'string' ? String(body.timestamp) : '';
   const signature = typeof body.signature === 'string' ? body.signature.toLowerCase() : '';
-  if (secret.length < MIN_KEY_LENGTH || !TAG.test(tag) || tag.length > 40 || !/^\d{1,12}$/.test(stamp) || !/^[0-9a-f]{64}$/.test(signature)) return await bad();
+  const hasReqMacosSha = Object.prototype.hasOwnProperty.call(body, 'macosManifestSha256') && body.macosManifestSha256 !== undefined;
+  const hasReqCommitSha = Object.prototype.hasOwnProperty.call(body, 'commitSha') && body.commitSha !== undefined;
+  const reqMacosSha = typeof body.macosManifestSha256 === 'string' ? body.macosManifestSha256.toLowerCase() : '';
+  const reqCommitSha = typeof body.commitSha === 'string' ? body.commitSha.toLowerCase() : '';
+  if (
+    secret.length < MIN_KEY_LENGTH
+    || !TAG.test(tag)
+    || tag.length > 40
+    || !/^\d{1,12}$/.test(stamp)
+    || !/^[0-9a-f]{64}$/.test(signature)
+    || (hasReqMacosSha && (typeof body.macosManifestSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(reqMacosSha)))
+    || (hasReqCommitSha && (typeof body.commitSha !== 'string' || !COMMIT_SHA.test(reqCommitSha)))
+  ) {
+    return await bad();
+  }
 
-  const expected = Buffer.from(publishSignature(secret, tag, stamp), 'hex');
+  const sigOptions: PublishOptions | undefined = hasReqMacosSha || hasReqCommitSha
+    ? {
+        ...(hasReqMacosSha ? { macosManifestSha256: reqMacosSha } : {}),
+        ...(hasReqCommitSha ? { commitSha: reqCommitSha } : {}),
+      }
+    : undefined;
+  const expected = Buffer.from(publishSignature(secret, tag, stamp, sigOptions), 'hex');
   if (!timingSafeEqual(expected, Buffer.from(signature, 'hex'))) return await bad();
 
   // Signed correctly from here on: a timestamp outside the window or a signature already used is still refused.
@@ -107,8 +242,14 @@ export async function publishRelease(req: Request, context: { ip?: string }, sto
   const beforeRecord = await readLatest(store);
   const before = decide(tag, beforeRecord);
   if (before !== 'changed' && before !== 'macos-added') {
-    if (before === 'same') await executePurgesWithPending(store, []);
-    return answer(before as 'same' | 'held' | 'superseded', tag);
+    if (before === 'same') {
+      if (!matchesSameBuild(beforeRecord, reqMacosSha, reqCommitSha)) {
+        return answer('manifest-mismatch', tag);
+      }
+      await executePurgesWithPending(store, []);
+      return answer('same', tag, beforeRecord);
+    }
+    return answer(before as 'held' | 'superseded', tag);
   }
 
   const checked = await verifyRelease(tag, store);
@@ -118,17 +259,23 @@ export async function publishRelease(req: Request, context: { ip?: string }, sto
     return json({ error: 'not-uploaded', ...why }, 409);
   }
 
-  if (before === 'macos-added') {
-    if (beforeRecord?.manifestSha256 && checked.manifestSha256 !== beforeRecord.manifestSha256) {
+  if (before === 'macos-added' && beforeRecord?.manifestSha256 && checked.manifestSha256 !== beforeRecord.manifestSha256) {
+    return answer('manifest-mismatch', tag);
+  }
+  if (reqMacosSha) {
+    if (!checked.hasMacos) {
+      return answer('manifest-mismatch', tag, null, checked.macosReason ?? 'archive-missing');
+    }
+    if (checked.macosManifestSha256 !== reqMacosSha) {
       return answer('manifest-mismatch', tag);
     }
-    if (!checked.hasMacos) {
-      await executePurgesWithPending(store, []);
-      return answer('same', tag);
-    }
+  }
+  if (before === 'macos-added' && !checked.hasMacos) {
+    await executePurgesWithPending(store, []);
+    return answer('same', tag, beforeRecord);
   }
 
-  let priorLegacy: { tag: string; published: string; manifestSha256?: string } | null = null;
+  let priorLegacy: MacosHistoryEntry | null = null;
   if (!checked.hasMacos) {
     const legacyRes = await resolveLegacyPriorMacos(beforeRecord, tag, store);
     if (!legacyRes.ok) return json({ error: 'storage' }, 502);
@@ -137,89 +284,24 @@ export async function publishRelease(req: Request, context: { ip?: string }, sto
 
   // The state may have changed while the storage was checked: decide again on what is stored now, and write only if
   // it is still the state that was read (compare-and-set; lib/latest-state.mts).
-  let outcome = await updateLatest<Verdict>(store, (current) => {
-    const verdict = decide(tag, current);
-    if (verdict !== 'changed' && verdict !== 'macos-added') return { result: verdict };
-    if (verdict === 'macos-added') {
-      if (current?.manifestSha256 && checked.manifestSha256 !== current.manifestSha256) {
-        return { result: 'manifest-mismatch' };
-      }
-      if (!checked.hasMacos) return { result: 'same' };
-    }
-    if (!checked.hasMacos && current && isLegacyPreMacosRecord(current) && current.tag !== tag && (!priorLegacy || priorLegacy.tag !== current.tag)) {
-      return { result: 'legacy-race' };
-    }
-
-    const published = verdict === 'macos-added' && current?.published ? current.published : now.toISOString();
-    const macState = computeNextMacosState({
-      tag,
-      published,
-      hasMacos: checked.hasMacos,
-      macosManifestSha256: checked.macosManifestSha256,
-      current,
-      priorVerifiedLegacy: priorLegacy,
-      clampToTarget: false,
-    });
-    const mergedTargetSha = checked.targetManifestSha256 ?? (verdict === 'macos-added' ? current?.targetManifestSha256 : undefined);
-
-    return {
-      next: {
-        tag,
-        url: verdict === 'macos-added' ? (current?.url ?? '') : '',
-        notes: verdict === 'macos-added' ? (current?.notes ?? '') : '',
-        published,
-        manifestSha256: checked.manifestSha256,
-        ...(mergedTargetSha ? { targetManifestSha256: mergedTargetSha } : {}),
-        ...macState,
-      },
-      result: verdict,
-    };
-  });
+  let outcome = await updateLatest<Verdict>(store, (current) =>
+    buildCasDecision({ tag, now, checked, current, priorLegacy, allowLegacyRaceCheck: true, reqMacosSha, reqCommitSha }),
+  );
 
   if (!outcome.busy && outcome.result === 'legacy-race') {
     const currentAfterRace = await readLatest(store);
     const retryLegacy = await resolveLegacyPriorMacos(currentAfterRace, tag, store);
     if (!retryLegacy.ok) return json({ error: 'storage' }, 502);
     priorLegacy = retryLegacy.entry;
-    outcome = await updateLatest<Verdict>(store, (current) => {
-      const verdict = decide(tag, current);
-      if (verdict !== 'changed' && verdict !== 'macos-added') return { result: verdict };
-      if (verdict === 'macos-added') {
-        if (current?.manifestSha256 && checked.manifestSha256 !== current.manifestSha256) {
-          return { result: 'manifest-mismatch' };
-        }
-        if (!checked.hasMacos) return { result: 'same' };
-      }
-      const published = verdict === 'macos-added' && current?.published ? current.published : now.toISOString();
-      const macState = computeNextMacosState({
-        tag,
-        published,
-        hasMacos: checked.hasMacos,
-        macosManifestSha256: checked.macosManifestSha256,
-        current,
-        priorVerifiedLegacy: priorLegacy,
-        clampToTarget: false,
-      });
-      const mergedTargetSha = checked.targetManifestSha256 ?? (verdict === 'macos-added' ? current?.targetManifestSha256 : undefined);
-      return {
-        next: {
-          tag,
-          url: verdict === 'macos-added' ? (current?.url ?? '') : '',
-          notes: verdict === 'macos-added' ? (current?.notes ?? '') : '',
-          published,
-          manifestSha256: checked.manifestSha256,
-          ...(mergedTargetSha ? { targetManifestSha256: mergedTargetSha } : {}),
-          ...macState,
-        },
-        result: verdict,
-      };
-    });
+    outcome = await updateLatest<Verdict>(store, (current) =>
+      buildCasDecision({ tag, now, checked, current, priorLegacy, allowLegacyRaceCheck: false, reqMacosSha, reqCommitSha }),
+    );
   }
 
   if (outcome.busy) return json({ error: 'busy' }, 503, { 'Retry-After': '5' });
   if (outcome.result !== 'changed' && outcome.result !== 'macos-added') {
     if (outcome.result === 'same') await executePurgesWithPending(store, []);
-    return answer(outcome.result as 'same' | 'held' | 'superseded' | 'manifest-mismatch', tag);
+    return answer(outcome.result as 'same' | 'held' | 'superseded' | 'manifest-mismatch', tag, outcome.previous);
   }
 
   const purgeTags: ('latest' | 'download-policy')[] = ['latest'];
@@ -227,5 +309,11 @@ export async function publishRelease(req: Request, context: { ip?: string }, sto
     purgeTags.push('download-policy');
   }
   const purged = await executePurgesWithPending(store, purgeTags);
-  return json({ ok: true, tag, changed: true, ...(purged ? {} : { warnings: ['cdn-purge-failed'] }) });
+  return json({
+    ok: true,
+    tag,
+    changed: true,
+    ...acceptedDigests(tag, outcome.committed),
+    ...(purged ? {} : { warnings: ['cdn-purge-failed'] }),
+  });
 }

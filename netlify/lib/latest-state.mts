@@ -11,6 +11,7 @@ import type { LatestRelease, MacosHistoryEntry } from './updates.mts';
 export const LATEST_KEY = 'config/latest';
 export const PURGE_PENDING_KEY = 'purge-pending/latest';
 export const TAG = /^\d+\.\d+\.\d+$/;
+export const COMMIT_SHA = /^[0-9a-f]{7,64}$/i;
 export const LEGACY_MACOS_CUTOFF_TAG = '1.0.7';
 export const MAX_ATTEMPTS = 6;
 const MAX_MACOS_HISTORY = 32;
@@ -51,6 +52,9 @@ export function mergeMacosHistory(
       published: typeof entry.published === 'string' ? entry.published : '',
       ...(typeof entry.manifestSha256 === 'string' && SHA256.test(entry.manifestSha256)
         ? { manifestSha256: entry.manifestSha256 }
+        : {}),
+      ...(typeof entry.commitSha === 'string' && COMMIT_SHA.test(entry.commitSha)
+        ? { commitSha: entry.commitSha.toLowerCase() }
         : {}),
     });
   };
@@ -180,6 +184,7 @@ export function normalizeLatest(raw: unknown): LatestRelease | null {
     ...(macosTag !== undefined ? { macosTag } : {}),
     ...(typeof r.macosPublished === 'string' && r.macosPublished ? { macosPublished: r.macosPublished } : {}),
     ...(typeof r.macosManifestSha256 === 'string' && SHA256.test(r.macosManifestSha256) ? { macosManifestSha256: r.macosManifestSha256 } : {}),
+    ...(typeof r.macosCommitSha === 'string' && COMMIT_SHA.test(r.macosCommitSha) ? { macosCommitSha: r.macosCommitSha.toLowerCase() } : {}),
     ...(macosHistory.length > 0 ? { macosHistory } : {}),
     ...(targetManifestSha256 ? { targetManifestSha256 } : {}),
     ...(macosMalformed ? { macosMalformed: true } : {}),
@@ -201,6 +206,7 @@ export interface NextLatest {
   macosTag?: string;
   macosPublished?: string;
   macosManifestSha256?: string;
+  macosCommitSha?: string;
   macosHistory?: MacosHistoryEntry[];
   targetManifestSha256?: Record<string, string>;
 }
@@ -214,22 +220,37 @@ export function computeNextMacosState(params: {
   published: string;
   hasMacos: boolean | undefined;
   macosManifestSha256?: string;
+  macosCommitSha?: string;
   current: LatestRelease | null;
   priorVerifiedLegacy?: MacosHistoryEntry | null;
   clampToTarget: boolean;
-}): Pick<NextLatest, 'macosTag' | 'macosPublished' | 'macosManifestSha256' | 'macosHistory'> {
-  const { tag, published, hasMacos, macosManifestSha256, current, priorVerifiedLegacy, clampToTarget } = params;
+}): Pick<NextLatest, 'macosTag' | 'macosPublished' | 'macosManifestSha256' | 'macosCommitSha' | 'macosHistory'> {
+  const { tag, published, hasMacos, macosManifestSha256, macosCommitSha, current, priorVerifiedLegacy, clampToTarget } = params;
   const maxTag = clampToTarget ? tag : undefined;
 
   if (hasMacos === true) {
+    const inheritedCommit =
+      !macosCommitSha
+      && current?.macosTag === tag
+      && current?.macosCommitSha
+      && (!macosManifestSha256 || current.macosManifestSha256 === macosManifestSha256)
+        ? current.macosCommitSha
+        : undefined;
+    const effectiveCommit = macosCommitSha || inheritedCommit;
     const history = mergeMacosHistory(
       current?.macosHistory,
-      { tag, published, ...(macosManifestSha256 ? { manifestSha256: macosManifestSha256 } : {}) },
+      {
+        tag,
+        published,
+        ...(macosManifestSha256 ? { manifestSha256: macosManifestSha256 } : {}),
+        ...(effectiveCommit ? { commitSha: effectiveCommit } : {}),
+      },
       maxTag,
     );
     return {
       macosTag: tag,
       ...(macosManifestSha256 ? { macosManifestSha256 } : {}),
+      ...(effectiveCommit ? { macosCommitSha: effectiveCommit } : {}),
       ...(history.length > 0 ? { macosHistory: history } : {}),
     };
   }
@@ -247,6 +268,7 @@ export function computeNextMacosState(params: {
         tag: current.macosTag,
         published: current.macosTag === current.tag ? current.published : (current.macosPublished ?? ''),
         ...(current.macosManifestSha256 ? { manifestSha256: current.macosManifestSha256 } : {}),
+        ...(current.macosCommitSha ? { commitSha: current.macosCommitSha } : {}),
       });
     } else if (
       priorVerifiedLegacy
@@ -266,6 +288,7 @@ export function computeNextMacosState(params: {
         macosTag: winner.tag,
         ...(winner.published ? { macosPublished: winner.published } : {}),
         ...(winner.manifestSha256 ? { macosManifestSha256: winner.manifestSha256 } : {}),
+        ...(winner.commitSha ? { macosCommitSha: winner.commitSha } : {}),
         macosHistory: filtered,
       };
     }
@@ -288,6 +311,7 @@ export function computeNextMacosState(params: {
       macosTag: current.macosTag,
       ...(pub ? { macosPublished: pub } : {}),
       ...(current.macosManifestSha256 ? { macosManifestSha256: current.macosManifestSha256 } : {}),
+      ...(current.macosCommitSha ? { macosCommitSha: current.macosCommitSha } : {}),
       ...(filtered.length > 0 ? { macosHistory: filtered } : {}),
     };
   }
@@ -297,6 +321,7 @@ export function computeNextMacosState(params: {
       macosTag: fallback.tag,
       ...(fallback.published ? { macosPublished: fallback.published } : {}),
       ...(fallback.manifestSha256 ? { macosManifestSha256: fallback.manifestSha256 } : {}),
+      ...(fallback.commitSha ? { macosCommitSha: fallback.commitSha } : {}),
       macosHistory: filtered,
     };
   }
@@ -336,6 +361,7 @@ export async function updateLatest<R>(
       ...(next.macosTag !== undefined ? { macosTag: next.macosTag } : {}),
       ...(next.macosPublished ? { macosPublished: next.macosPublished } : {}),
       ...(next.macosManifestSha256 ? { macosManifestSha256: next.macosManifestSha256 } : {}),
+      ...(next.macosCommitSha ? { macosCommitSha: next.macosCommitSha } : {}),
       ...(next.macosHistory && next.macosHistory.length > 0 ? { macosHistory: next.macosHistory } : {}),
       ...(next.targetManifestSha256 && Object.keys(next.targetManifestSha256).length > 0
         ? { targetManifestSha256: next.targetManifestSha256 }
