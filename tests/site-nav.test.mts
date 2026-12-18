@@ -40,6 +40,14 @@ for (const [file, current] of Object.entries(pages)) {
     assert.doesNotMatch(html, /href="\/#(game|panel|setup|hosting|support)"/);
     // Public headers link to host account (/account), never directly to owner console (/login).
     assert.doesNotMatch(html, /<header class="site-header">[\s\S]*?href="\/login"[\s\S]*?<\/header>/);
+    assert.match(html, /<header class="site-header">[\s\S]*?href="\/account"[\s\S]*?<\/header>/);
+    // Footer has a subtle plain relative /login link for the Hub owner (no button styling, EN + VI).
+    const footerMatch = html.match(/<footer class="site-footer">[\s\S]*?<\/footer>/);
+    assert.ok(footerMatch, 'page has site-footer');
+    const loginLink = footerMatch[0].match(/<a\b[^>]*href="\/login"[^>]*>Console<\/a>/);
+    assert.ok(loginLink, `${file}: footer must have relative /login Console link`);
+    assert.match(loginLink[0], /data-vi="Bảng điều khiển"/);
+    assert.doesNotMatch(loginLink[0], /\bclass="[^"]*\bbutton\b/);
     assert.match(html, /href="\/privacy\/"/);
     assert.match(html, /href="\/terms\/"/);
     assert.match(html, /<nav class="footer-nav"[\s\S]*?href="\/directory\/"[\s\S]*?<\/nav>/);
@@ -48,7 +56,7 @@ for (const [file, current] of Object.entries(pages)) {
   test(`${file}: internal page links exist`, () => {
     const html = readFileSync(join(root, file), 'utf8');
     for (const [, href] of html.matchAll(/href="(\/[^"#?]*)/g)) {
-      if (href === '/' || href.startsWith('/demo/') || ['/download', '/account'].includes(href)) continue;
+      if (href === '/' || href.startsWith('/demo/') || ['/download', '/account', '/login'].includes(href)) continue;
       const path = href.endsWith('/') ? join(root, href, 'index.html') : join(root, href);
       assert.ok(existsSync(path), `${file} links to ${href}, which does not exist`);
     }
@@ -99,7 +107,7 @@ test('D1 & website hygiene: downloads use HNMO.exe, no stale notes/sizes, packag
   assert.match(netlifyToml, /Strict-Transport-Security\s*=/);
   assert.match(netlifyToml, /Content-Security-Policy\s*=/);
 
-  for (const pathPattern of ['/downloads/*', '/game/*', '/panel/*', '/support/*', '/directory/*', '/privacy/*', '/terms/*']) {
+  for (const pathPattern of ['/downloads/*', '/game/*', '/panel/*', '/support/*', '/directory/*', '/privacy/*', '/terms/*', '/api/hub-link/*', '/c/*', '/login', '/admin']) {
     const escaped = pathPattern.replace(/[/*]/g, m => `\\${m}`);
     assert.match(
       netlifyToml,

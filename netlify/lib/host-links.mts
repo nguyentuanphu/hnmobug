@@ -1,0 +1,667 @@
+// Host-link receipts (signed by the Console/env admin-auth Ed25519 key for purpose "admin") and owner-only
+// Console host account inspection, disabling (revoking link receipts -> 1 season on next check), and deletion.
+// Strict privacy: decrypted host emails are NEVER logged and are only returned over owner-only Console APIs.
+import { createHash } from 'node:crypto';
+import {
+  maskEmail,
+  openAccountText,
+  upsertVerifiedAccount,
+  type AccountRecord,
+  type AccountSession,
+  type AuthMethod,
+} from './accounts.mts';
+import { listJson, type HostRecord, type SetupRecord, type Store } from './hub.mts';
+import { signPayload, type Ed25519SigningKey } from './keys.mts';
+import { mutate } from './ledger.mts';
+
+export const HOST_LINK_DOMAIN = 'HNMO-HOST-LINK-V1\n';
+export const HOST_LINK_PREFIX = 'host-links/';
+export const ACCOUNT_HOST_LINKS_PREFIX = 'account-host-links/';
+export const HOST_ACCOUNT_AUDIT_KEY = 'audit/host-accounts';
+export const MAX_HOST_ACCOUNT_AUDIT = 100;
+
+export interface HostLinkRecord {
+  machine: string;
+  legacyMachine: string | null;
+  folder: string | null;
+  folders?: string[];
+  accountId: string | null;
+  authMethod?: AuthMethod;
+  rev: number;
+  active: boolean;
+  disabled?: boolean;
+  deleted?: boolean;
+  purpose: 'admin' | 'account';
+  keyId: string;
+  createdAt: string;
+  updatedAt: string;
+  revokedAt?: string;
+}
+
+export interface HostLinkClaims {
+  v: 1;
+  iss: 'hnmo-hub';
+  authMethod: 'google-relay';
+  purpose: 'admin';
+  accountId: string;
+  maskedEmail: string;
+  authMethods: AuthMethod[];
+  machine: string;
+  legacyMachine: string | null;
+  folder: string | null;
+  rev: number;
+  issuedAtUtc: string;
+  unlimitedSeasons: true;
+}
+
+export interface HostLinkReceiptEnvelope {
+  payload: string;
+  signature: string;
+  keyId: string;
+}
+
+export interface HostAccountAuditEntry {
+  timestamp: string;
+  deviceId: string;
+  action: 'view' | 'disable' | 'delete';
+  accountId?: string;
+  hasSearch?: boolean;
+  serversViewed?: number;
+  revokedLinks?: number;
+}
+
+export type ConsoleOwnerKind = 'google' | 'email' | 'offline';
+export type ConsolePlanKind = 'free-1-season' | 'free-all-seasons' | 'trial' | 'paid';
+
+export interface ConsoleHostOtherServer {
+  machine: string;
+  serverName: string;
+  version: string;
+  test: boolean;
+}
+
+export interface ConsoleHostOwnerDetail {
+  kind: ConsoleOwnerKind;
+  accountId: string | null;
+  email: string | null;
+  displayName: string | null;
+  authMethods: AuthMethod[];
+  createdAt: string | null;
+  lastLoginAt: string | null;
+  disabledAt: string | null;
+  signInHistory: Array<{ at: string; method: AuthMethod; ipHash: string }>;
+  otherServers: ConsoleHostOtherServer[];
+  linkActive: boolean;
+  linkRev: number;
+  trialClaimed: boolean;
+  trialClaimedAt: string | null;
+}
+
+export interface ConsoleHostPlanInfo {
+  kind: ConsolePlanKind;
+  trialDaysLeft?: number;
+  licensee?: string | null;
+  expires?: string | null;
+}
+
+export interface ConsoleHostEnrichedItem {
+  machine: string;
+  owner: ConsoleHostOwnerDetail;
+  plan: ConsoleHostPlanInfo;
+}
+
+export interface ConsoleHostsSummary {
+  total: number;
+  google: number;
+  email: number;
+  offline: number;
+  test: number;
+}
+
+export function canStoreHostAccounts(env: NodeJS.ProcessEnv = process.env): boolean {
+  const pii = (env.ACCOUNT_PII_SECRET || '').trim();
+  const salt = (env.ACCOUNT_HASH_SALT || '').trim();
+  return pii.length >= 32 && salt.length >= 16;
+}
+
+export function signAdminHostLinkReceipt(
+  signingKey: Ed25519SigningKey,
+  claims: HostLinkClaims,
+): HostLinkReceiptEnvelope {
+  const privPem = signingKey.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+  const payloadBytes = Buffer.from(JSON.stringify(claims), 'utf8');
+  return {
+    payload: payloadBytes.toString('base64'),
+    signature: signPayload(HOST_LINK_DOMAIN, payloadBytes, privPem),
+    keyId: signingKey.keyId,
+  };
+}
+
+/**
+ * Attaches `accountId` to `hosts/<machine>` / `setups/<machine>` and updates `host-links/<machine>` whenever
+ * a link receipt or relay sign-in arrives carrying `machine` (+ optional `folder`), joining servers to owners automatically.
+ */
+export async function recordMachineAccountLink(
+  store: Store,
+  input: {
+    machine: string;
+    legacyMachine?: string | null;
+    folder?: string | null;
+    accountId: string;
+    method: AuthMethod;
+    purpose: 'admin' | 'account';
+    keyId?: string;
+  },
+  now = new Date(),
+): Promise<{ allowed: boolean; record?: HostLinkRecord }> {
+  const at = now.toISOString();
+  const folderClean = input.folder?.trim() || null;
+
+  const linkOutcome = await mutate<HostLinkRecord | null, { allowed: boolean; record?: HostLinkRecord }>(
+    store,
+    `${HOST_LINK_PREFIX}${input.machine}`,
+    async (current) => {
+      if (current?.disabled && current.accountId && current.accountId === input.accountId && input.accountId.startsWith('google:')) {
+        return { keep: { allowed: false } };
+      }
+      const nextRev = (current?.rev ?? 0) + 1;
+      const folderSet = new Set<string>(Array.isArray(current?.folders) ? current.folders : []);
+      if (current?.folder) folderSet.add(current.folder);
+      if (folderClean) folderSet.add(folderClean);
+      const next: HostLinkRecord = {
+        machine: input.machine,
+        legacyMachine: input.legacyMachine ?? current?.legacyMachine ?? null,
+        folder: folderClean ?? current?.folder ?? null,
+        ...(folderSet.size > 0 ? { folders: [...folderSet] } : {}),
+        accountId: input.accountId,
+        authMethod: input.method,
+        rev: nextRev,
+        active: true,
+        purpose: input.purpose,
+        keyId: input.keyId ?? current?.keyId ?? '',
+        createdAt: current?.createdAt ?? at,
+        updatedAt: at,
+      };
+      return { next, result: { allowed: true, record: next } };
+    },
+  );
+
+  if (!linkOutcome.allowed || !linkOutcome.record) {
+    return { allowed: false };
+  }
+
+  if (folderClean) {
+    await store.setJSON(`host-link-folders/${input.machine}/${folderClean}`, {
+      machine: input.machine,
+      folder: folderClean,
+      accountId: input.accountId,
+      updatedAt: at,
+    });
+  }
+
+  await mutate<{ machines: string[] } | null, void>(
+    store,
+    `${ACCOUNT_HOST_LINKS_PREFIX}${input.accountId}`,
+    async (current) => {
+      const set = new Set<string>(Array.isArray(current?.machines) ? current.machines : []);
+      set.add(input.machine);
+      return { next: { machines: [...set] }, result: undefined };
+    },
+  );
+
+  // Stamp accountId directly on hosts/<machine> and setups/<machine> if they already exist.
+  await mutate<HostRecord | null, void>(store, `hosts/${input.machine}`, async (cur) => {
+    if (!cur || cur.accountId === input.accountId) return { keep: undefined };
+    return { next: { ...cur, accountId: input.accountId }, result: undefined };
+  });
+  await mutate<SetupRecord | null, void>(store, `setups/${input.machine}`, async (cur) => {
+    if (!cur || cur.accountId === input.accountId) return { keep: undefined };
+    return { next: { ...cur, accountId: input.accountId }, result: undefined };
+  });
+
+  return linkOutcome;
+}
+
+/**
+ * Records/refreshes the host link after Model A Google admin relay (`purpose: 'admin'`) and returns a signed
+ * receipt verified against `/api/admin-auth/public-key`. Refuses if the matched host account is disabled.
+ */
+export async function issueAdminHostLinkOnExchange(
+  store: Store,
+  signingKey: Ed25519SigningKey,
+  input: {
+    origin: string;
+    email: string;
+    displayName?: string | null;
+    googleSub: string;
+    machine: string;
+    legacyMachine: string | null;
+    folder: string;
+    ipHash?: string;
+  },
+  now = new Date(),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ ok: true; accountId: string; hostLink: HostLinkReceiptEnvelope } | { ok: false; reason: 'account-disabled' }> {
+  const at = now.toISOString();
+  let account: AccountRecord | null = null;
+  if (canStoreHostAccounts(env)) {
+    account = await upsertVerifiedAccount(
+      store,
+      {
+        email: input.email,
+        displayName: input.displayName ?? null,
+        method: 'google',
+        googleSub: input.googleSub,
+        ipHash: input.ipHash,
+      },
+      now,
+      env,
+    );
+    if (account.disabledAt) {
+      return { ok: false, reason: 'account-disabled' };
+    }
+  }
+
+  const opaqueSubAccountId = `google:${createHash('sha256').update(input.googleSub, 'utf8').digest('hex').slice(0, 16)}`;
+  const effectiveAccountId = account?.id ?? opaqueSubAccountId;
+
+  const linkOutcome = await recordMachineAccountLink(
+    store,
+    {
+      machine: input.machine,
+      legacyMachine: input.legacyMachine,
+      folder: input.folder,
+      accountId: effectiveAccountId,
+      method: 'google',
+      purpose: 'admin',
+      keyId: signingKey.keyId,
+    },
+    now,
+  );
+
+  if (!linkOutcome.allowed || !linkOutcome.record) {
+    return { ok: false, reason: 'account-disabled' };
+  }
+
+  const claims: HostLinkClaims = {
+    v: 1,
+    iss: 'hnmo-hub',
+    authMethod: 'google-relay',
+    purpose: 'admin',
+    accountId: effectiveAccountId,
+    maskedEmail: maskEmail(input.email),
+    authMethods: account?.verifiedMethods ?? ['google'],
+    machine: input.machine,
+    legacyMachine: input.legacyMachine,
+    folder: input.folder || null,
+    rev: linkOutcome.record.rev,
+    issuedAtUtc: at,
+    unlimitedSeasons: true,
+  };
+
+  return {
+    ok: true,
+    accountId: effectiveAccountId,
+    hostLink: signAdminHostLinkReceipt(signingKey, claims),
+  };
+}
+
+/** Checks live host-link status for a machine (fails open when no record exists unless disabled/revoked). */
+export async function readHostLinkStatus(
+  store: Store,
+  machine: string,
+): Promise<{ exists: boolean; active: boolean; revoked: boolean; rev: number | null; reason?: string }> {
+  const link = (await store.get(`${HOST_LINK_PREFIX}${machine}`, { type: 'json' })) as HostLinkRecord | null;
+  if (!link) return { exists: false, active: false, revoked: false, rev: null };
+  if (link.deleted) return { exists: true, active: false, revoked: true, rev: link.rev, reason: 'account-deleted' };
+  if (link.disabled || !link.active) return { exists: true, active: false, revoked: true, rev: link.rev, reason: 'account-disabled' };
+  if (link.accountId && !link.accountId.startsWith('google:')) {
+    const account = (await store.get(`accounts/${link.accountId}`, { type: 'json' })) as AccountRecord | null;
+    if (!account || account.deletedAt) return { exists: true, active: false, revoked: true, rev: link.rev, reason: 'account-deleted' };
+    if (account.disabledAt) return { exists: true, active: false, revoked: true, rev: link.rev, reason: 'account-disabled' };
+  }
+  return { exists: true, active: true, revoked: false, rev: link.rev };
+}
+
+export async function listHostAccountAuditSafe(store: Store, limit = 30): Promise<HostAccountAuditEntry[]> {
+  try {
+    const raw = await store.get(HOST_ACCOUNT_AUDIT_KEY, { type: 'json' });
+    if (!Array.isArray(raw)) return [];
+    const out: HostAccountAuditEntry[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const r = item as Record<string, unknown>;
+      if (
+        typeof r.timestamp !== 'string' ||
+        typeof r.deviceId !== 'string' ||
+        (r.action !== 'view' && r.action !== 'disable' && r.action !== 'delete')
+      ) {
+        continue;
+      }
+      out.push({
+        timestamp: r.timestamp,
+        deviceId: r.deviceId,
+        action: r.action,
+        ...(typeof r.accountId === 'string' ? { accountId: r.accountId } : {}),
+        ...(typeof r.hasSearch === 'boolean' ? { hasSearch: r.hasSearch } : {}),
+        ...(typeof r.serversViewed === 'number' ? { serversViewed: r.serversViewed } : {}),
+        ...(typeof r.revokedLinks === 'number' ? { revokedLinks: r.revokedLinks } : {}),
+      });
+      if (out.length >= limit) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export async function appendHostAccountAudit(
+  store: Store,
+  entry: HostAccountAuditEntry,
+): Promise<HostAccountAuditEntry[]> {
+  return mutate<HostAccountAuditEntry[], HostAccountAuditEntry[]>(
+    store,
+    HOST_ACCOUNT_AUDIT_KEY,
+    async (stored) => {
+      const existing = Array.isArray(stored) ? stored : [];
+      const next = [entry, ...existing].slice(0, MAX_HOST_ACCOUNT_AUDIT);
+      return { next, result: next };
+    },
+  );
+}
+
+interface StoredShopLicenceFields {
+  id: string;
+  licensee: string;
+  expires: string | null;
+  machine: string | null;
+  revoked: string | null;
+  package?: string;
+  featureAddonOnly?: boolean;
+}
+
+/**
+ * Joins all servers (`hosts/` + `setups/`) with their linked owner accounts (`hosts/<m>.accountId` or
+ * `host-links/<m>`), decrypting emails strictly for the authenticated owner response (never logged).
+ */
+export async function buildConsoleHostsEnrichment(
+  store: Store,
+  today: string,
+  now = new Date(),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{
+  summary: ConsoleHostsSummary;
+  byMachine: Record<string, ConsoleHostEnrichedItem>;
+  decryptedEmailsViewed: number;
+}> {
+  const [hosts, setups, marks, accounts, hostLinks, licences] = await Promise.all([
+    listJson<HostRecord>(store, 'hosts/'),
+    listJson<SetupRecord>(store, 'setups/'),
+    listJson<{ machine: string }>(store, 'marks/'),
+    listJson<AccountRecord>(store, 'accounts/'),
+    listJson<HostLinkRecord>(store, HOST_LINK_PREFIX),
+    listJson<StoredShopLicenceFields>(store, 'licences/'),
+  ]);
+
+  const markSet = new Set(marks.map((m) => m.machine));
+  const accountMap = new Map(accounts.filter((a) => !a.deletedAt).map((a) => [a.id, a]));
+  const linkByMachine = new Map(hostLinks.map((l) => [l.machine, l]));
+  const hostByMachine = new Map(hosts.map((h) => [h.machine, h]));
+  const setupByMachine = new Map(setups.map((s) => [s.machine, s]));
+  const trialClaimsByAccount = new Map<string, string | null>();
+  await Promise.all(
+    [...accountMap.keys()].map(async (accountId) => {
+      const t = (await store.get(`trials-accounts/${accountId}`, { type: 'json' })) as { at?: string } | null;
+      trialClaimsByAccount.set(accountId, t?.at ?? null);
+    }),
+  );
+
+  // Build union of every machine cleanly matching Console's machines() rule.
+  const allMachines = new Map<string, { machine: string; host: HostRecord | null; setup: SetupRecord | null; test: boolean; at: string }>();
+  for (const h of hosts) {
+    allMachines.set(h.machine, {
+      machine: h.machine,
+      host: h,
+      setup: null,
+      test: Boolean(h.latest?.test || markSet.has(h.machine)),
+      at: h.lastSeen,
+    });
+  }
+  for (const s of setups) {
+    const existing = allMachines.get(s.machine) ?? {
+      machine: s.machine,
+      host: null,
+      setup: null,
+      test: Boolean(s.test || markSet.has(s.machine)),
+      at: s.at,
+    };
+    existing.setup = s;
+    const sTest = Boolean(s.test || markSet.has(s.machine));
+    existing.test = existing.host
+      ? (markSet.has(s.machine) ? true : s.at > existing.host.lastSeen ? sTest : existing.test)
+      : sTest;
+    if (s.at > existing.at) existing.at = s.at;
+    allMachines.set(s.machine, existing);
+  }
+
+  // Decrypt each referenced non-deleted account email at most once in memory (NEVER logged).
+  const emailByAccount = new Map<string, string | null>();
+  for (const acc of accountMap.values()) {
+    let email: string | null = null;
+    if (acc.emailSealed) {
+      try {
+        email = openAccountText(acc.emailSealed, env);
+      } catch {
+        email = null;
+      }
+    }
+    emailByAccount.set(acc.id, email);
+  }
+
+  // Build reverse index accountId -> all servers owned by that account.
+  const serversByAccount = new Map<string, ConsoleHostOtherServer[]>();
+  const resolvedAccountIdForMachine = new Map<string, string | null>();
+  for (const [m, entry] of allMachines) {
+    const link = linkByMachine.get(m);
+    const aid = entry.host?.accountId ?? entry.setup?.accountId ?? (link && !link.deleted ? link.accountId : null) ?? null;
+    resolvedAccountIdForMachine.set(m, aid);
+    if (aid && accountMap.has(aid)) {
+      const serverName = entry.host?.latest?.game?.name || entry.setup?.game?.name || '';
+      const version = entry.host?.latest?.version || entry.setup?.version || '';
+      const arr = serversByAccount.get(aid) ?? [];
+      arr.push({ machine: m, serverName, version, test: entry.test });
+      serversByAccount.set(aid, arr);
+    }
+  }
+
+  const summary: ConsoleHostsSummary = { total: 0, google: 0, email: 0, offline: 0, test: 0 };
+  const byMachine: Record<string, ConsoleHostEnrichedItem> = {};
+  let decryptedEmailsViewed = 0;
+
+  for (const [m, entry] of allMachines) {
+    const link = linkByMachine.get(m);
+    const aid = resolvedAccountIdForMachine.get(m) ?? null;
+    const acc = aid ? accountMap.get(aid) ?? null : null;
+    const email = acc ? emailByAccount.get(acc.id) ?? null : null;
+    if (email) decryptedEmailsViewed++;
+
+    let ownerKind: ConsoleOwnerKind = 'offline';
+    if (acc) {
+      if (acc.verifiedMethods.includes('google') || link?.authMethod === 'google') ownerKind = 'google';
+      else if (acc.verifiedMethods.includes('email') || link?.authMethod === 'email') ownerKind = 'email';
+    }
+
+    const linkActive = Boolean(
+      acc &&
+      !acc.disabledAt &&
+      !acc.deletedAt &&
+      link &&
+      link.active &&
+      !link.disabled &&
+      !link.deleted,
+    );
+
+    // Determine plan classification cleanly: Paid > Trial (days left) > Free, all seasons (linked) > Free, 1 season.
+    const h = hostByMachine.get(m);
+    const s = setupByMachine.get(m);
+    const activeLicence = licences.find(
+      (l) => !l.revoked && (!l.expires || l.expires >= today) && ((h?.licenceId && l.id === h.licenceId) || l.machine === m),
+    );
+    let plan: ConsoleHostPlanInfo;
+    if (activeLicence && !activeLicence.featureAddonOnly) {
+      const isTrial = typeof activeLicence.package === 'string' && activeLicence.package.startsWith('trial');
+      if (isTrial && activeLicence.expires) {
+        const msLeft = Date.parse(`${activeLicence.expires}T23:59:59Z`) - now.getTime();
+        const trialDaysLeft = Math.max(0, Math.ceil(msLeft / 86_400_000));
+        plan = { kind: 'trial', trialDaysLeft, licensee: activeLicence.licensee, expires: activeLicence.expires };
+      } else {
+        plan = { kind: 'paid', licensee: activeLicence.licensee, expires: activeLicence.expires };
+      }
+    } else if (!h?.licenceProblem && (h?.licensee || s?.licensee)) {
+      plan = { kind: 'paid', licensee: h?.licensee ?? s?.licensee ?? null, expires: h?.licenceExpires ?? null };
+    } else if (linkActive) {
+      plan = { kind: 'free-all-seasons' };
+    } else {
+      plan = { kind: 'free-1-season' };
+    }
+
+    const trialClaimedAt = acc ? trialClaimsByAccount.get(acc.id) ?? null : null;
+    const otherServers = acc
+      ? (serversByAccount.get(acc.id) ?? []).filter((other) => other.machine !== m)
+      : [];
+
+    summary.total++;
+    if (ownerKind === 'google') summary.google++;
+    else if (ownerKind === 'email') summary.email++;
+    else summary.offline++;
+    if (entry.test) summary.test++;
+
+    byMachine[m] = {
+      machine: m,
+      owner: {
+        kind: ownerKind,
+        accountId: acc?.id ?? null,
+        email,
+        displayName: acc?.displayName ?? null,
+        authMethods: acc?.verifiedMethods ?? [],
+        createdAt: acc?.createdAt ?? null,
+        lastLoginAt: acc?.lastLoginAt ?? null,
+        disabledAt: acc?.disabledAt ?? null,
+        signInHistory: acc?.signInHistory ?? [],
+        otherServers,
+        linkActive,
+        linkRev: link?.rev ?? 0,
+        trialClaimed: Boolean(trialClaimedAt),
+        trialClaimedAt,
+      },
+      plan,
+    };
+  }
+
+  return { summary, byMachine, decryptedEmailsViewed };
+}
+
+async function revokeLinksForAccount(store: Store, accountId: string, nowIso: string, markDeleted: boolean): Promise<number> {
+  const [hostLinks, ptrList] = await Promise.all([
+    listJson<HostLinkRecord>(store, HOST_LINK_PREFIX),
+    (store.get(`${ACCOUNT_HOST_LINKS_PREFIX}${accountId}`, { type: 'json' }) as Promise<{ machines?: string[] } | null>).catch(() => null),
+  ]);
+  const machines = new Set<string>(ptrList?.machines ?? []);
+  for (const link of hostLinks) {
+    if (link.accountId === accountId) machines.add(link.machine);
+  }
+  let revokedCount = 0;
+  for (const machine of machines) {
+    const revoked = await mutate<HostLinkRecord | null, boolean>(store, `${HOST_LINK_PREFIX}${machine}`, async (cur) => {
+      if (!cur || cur.accountId !== accountId) return { keep: false };
+      return {
+        next: {
+          ...cur,
+          active: false,
+          disabled: !markDeleted,
+          ...(markDeleted ? { deleted: true } : {}),
+          rev: (cur.rev ?? 0) + 1,
+          revokedAt: nowIso,
+          updatedAt: nowIso,
+        },
+        result: true,
+      };
+    });
+    if (revoked) revokedCount++;
+  }
+  if (markDeleted) {
+    await store.delete(`${ACCOUNT_HOST_LINKS_PREFIX}${accountId}`);
+  }
+  return revokedCount;
+}
+
+/** Disables a host account and revokes its host-links/receipts so its servers fall back to 1 season on next check. */
+export async function disableHostAccount(
+  store: Store,
+  accountId: string,
+  deviceId: string,
+  now = new Date(),
+): Promise<{ ok: true; disabledAt: string; revokedLinks: number; audit: HostAccountAuditEntry[] } | { ok: false; status: 404 }> {
+  const at = now.toISOString();
+  const updated = await mutate<AccountRecord | null, AccountRecord | null>(store, `accounts/${accountId}`, async (cur) => {
+    if (!cur || cur.deletedAt) return { keep: null };
+    const next: AccountRecord = { ...cur, disabledAt: cur.disabledAt ?? at };
+    return { next, result: next };
+  });
+  if (!updated) return { ok: false, status: 404 };
+
+  const revokedLinks = await revokeLinksForAccount(store, accountId, at, false);
+  const { blobs } = await store.list({ prefix: 'account-sessions/' });
+  for (const blob of blobs) {
+    const s = (await store.get(blob.key, { type: 'json' })) as AccountSession | null;
+    if (s?.accountId === accountId) await store.delete(blob.key);
+  }
+  const audit = await appendHostAccountAudit(store, {
+    timestamp: at,
+    deviceId: deviceId || 'unknown',
+    action: 'disable',
+    accountId,
+    revokedLinks,
+  });
+  return { ok: true, disabledAt: updated.disabledAt ?? at, revokedLinks, audit };
+}
+
+/** Permanently clears PII and links for a host account (same cleanup as `/api/account/me` DELETE) and logs audit. */
+export async function deleteHostAccount(
+  store: Store,
+  accountId: string,
+  deviceId: string,
+  now = new Date(),
+): Promise<{ ok: true; deletedAt: string; revokedLinks: number; audit: HostAccountAuditEntry[] } | { ok: false; status: 404 }> {
+  const account = (await store.get(`accounts/${accountId}`, { type: 'json' })) as AccountRecord | null;
+  if (!account || account.deletedAt) return { ok: false, status: 404 };
+
+  const at = now.toISOString();
+  await store.delete(`accounts-by-email/${account.emailHash}`);
+  if (account.googleSubHash) await store.delete(`accounts-by-google/${account.googleSubHash}`);
+
+  const deleted: AccountRecord = {
+    ...account,
+    emailSealed: null,
+    displayName: null,
+    deletedAt: at,
+    disabledAt: account.disabledAt ?? at,
+  };
+  await store.setJSON(`accounts/${account.id}`, deleted);
+
+  const revokedLinks = await revokeLinksForAccount(store, account.id, at, true);
+  const { blobs } = await store.list({ prefix: 'account-sessions/' });
+  for (const blob of blobs) {
+    const s = (await store.get(blob.key, { type: 'json' })) as AccountSession | null;
+    if (s?.accountId === account.id) await store.delete(blob.key);
+  }
+
+  const audit = await appendHostAccountAudit(store, {
+    timestamp: at,
+    deviceId: deviceId || 'unknown',
+    action: 'delete',
+    accountId: account.id,
+    revokedLinks,
+  });
+  return { ok: true, deletedAt: at, revokedLinks, audit };
+}

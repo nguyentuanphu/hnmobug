@@ -3,6 +3,7 @@
 // signing solely `hvr-manifest` payloads with the hub's separate HVR Ed25519 key (`HUB_HVR_SIGNING_PRIVATE_KEY_PEM`).
 import { createHash, createHmac, randomBytes, sign as edSign, timingSafeEqual } from 'node:crypto';
 import { clientIp, ipHash, json, type Store } from './hub.mts';
+import { resolveHvrPublishKey } from './hub-keys.mts';
 import { HVR_SIGN_DOMAIN, hvrManifestProblem, readHvrLatest, resolveHvrSigningKey } from './hvr-latest.mts';
 import { TAG } from './latest-state.mts';
 import { LOCKOUT_SECONDS, MAX_BAD, WINDOW_SECONDS } from './publish-release.mts';
@@ -22,8 +23,19 @@ export interface HvrSignNote {
 }
 
 /**
- * Loads `HVR_PUBLISH_KEY` and fails closed if missing, shorter than 32 characters, or identical to
- * HNMO's `RELEASE_PUBLISH_KEY` ("one key, one purpose").
+ * Loads `HVR_PUBLISH_KEY` from env (if set) or HKDF-wrapped Blob `keys/hvr-publish` and fails closed
+ * if missing, shorter than 32 characters, or identical to HNMO's `RELEASE_PUBLISH_KEY` / hub secrets.
+ */
+export async function resolveHvrPublishSecret(
+  store: Store,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<string | null> {
+  const resolved = await resolveHvrPublishKey(store, env);
+  return resolved?.secret ?? null;
+}
+
+/**
+ * Synchronous env-only helper retained for explicit env validation.
  */
 export function hvrPublishSecret(env: NodeJS.ProcessEnv = process.env): string | null {
   const secret = (env.HVR_PUBLISH_KEY || '').trim();
@@ -84,7 +96,7 @@ export async function hvrReleaseSign(
   now = new Date(Date.now()),
 ): Promise<Response> {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405, NO_STORE_HEADERS);
-  const secret = hvrPublishSecret();
+  const secret = await resolveHvrPublishSecret(store);
   const nowSeconds = Math.floor(now.getTime() / 1000);
   const ip = clientIp(req, context);
   const lockKey = `limits/hvr-release-sign/${Math.floor(nowSeconds / LOCKOUT_SECONDS)}/${ipHash(ip || 'unknown')}`;

@@ -13,7 +13,7 @@ import {
   ADMIN_CODE_TTL_MS,
   ADMIN_RELAY_COOKIE,
   ADMIN_TX_TTL_MS,
-  adminAuthSettings,
+  adminAuthBaseSettings,
   adminDigest,
   adminRelayCookieHeader,
   resolveAdminAuthSigningKey,
@@ -27,6 +27,7 @@ import {
 } from '../lib/admin-auth.mts';
 import { cookies } from '../lib/auth.mts';
 import { clientIp, hub, ipHash, json } from '../lib/hub.mts';
+import { issueAdminHostLinkOnExchange, readHostLinkStatus } from '../lib/host-links.mts';
 import { openText, sealText } from '../lib/keys.mts';
 import { mutate } from '../lib/ledger.mts';
 import { cleanFolder } from '../lib/limits.mts';
@@ -89,11 +90,27 @@ export async function handleAdminAuth(
     }, 200, NO_STORE_HEADERS);
   }
 
-  const settings = adminAuthSettings();
-  const signingKey = settings ? await resolveAdminAuthSigningKey(store) : null;
-  if (!settings || !signingKey) {
+  if (path === '/api/admin-auth/link-check') {
+    if (req.method !== 'POST') return json({ error: 'POST only' }, 405, NO_STORE_HEADERS);
+    const body = await parseJson(req);
+    const machine = cleanMachine(body?.machine);
+    if (!machine) return json({ error: 'invalid-machine' }, 400, NO_STORE_HEADERS);
+    const status = await readHostLinkStatus(store, machine);
+    return json({
+      active: status.active,
+      revoked: status.revoked,
+      rev: status.rev,
+      purpose: ADMIN_AUTH_PURPOSE,
+      ...(status.reason ? { reason: status.reason } : {}),
+    }, 200, NO_STORE_HEADERS);
+  }
+
+  const baseSettings = adminAuthBaseSettings();
+  const signingKey = baseSettings ? await resolveAdminAuthSigningKey(store) : null;
+  if (!baseSettings || !signingKey) {
     return json({ error: 'admin-auth-unavailable' }, 503, NO_STORE_HEADERS);
   }
+  const settings = { ...baseSettings, signingKey };
 
   // 1. POST /api/admin-auth/start
   if (path === '/api/admin-auth/start') {
@@ -321,6 +338,7 @@ export async function handleAdminAuth(
       legacyFolder: tx.legacyFolder,
       sub: verified.sub,
       email: verified.email,
+      displayName: verified.name ?? null,
       emailVerified: true,
       createdAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + ADMIN_CODE_TTL_MS).toISOString(),
@@ -372,6 +390,25 @@ export async function handleAdminAuth(
     }
 
     const rec = outcome.record;
+    const linkOutcome = await issueAdminHostLinkOnExchange(
+      store,
+      signingKey,
+      {
+        origin,
+        email: rec.email,
+        displayName: rec.displayName ?? null,
+        googleSub: rec.sub,
+        machine: rec.machine,
+        legacyMachine: rec.legacyMachine,
+        folder: rec.folder,
+        ipHash: ipH,
+      },
+      now,
+    );
+    if (!linkOutcome.ok) {
+      return json({ error: linkOutcome.reason }, 403, NO_STORE_HEADERS);
+    }
+
     const iat = Math.floor(now.getTime() / 1000);
     const payloadObj = {
       typ: ADMIN_AUTH_ASSERTION_TYP,
@@ -402,6 +439,7 @@ export async function handleAdminAuth(
       signature: signature.toString('base64'),
       keyId: signingKey.keyId,
       purpose: ADMIN_AUTH_PURPOSE,
+      hostLink: linkOutcome.hostLink,
     }, 200, NO_STORE_HEADERS);
   }
 

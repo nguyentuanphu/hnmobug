@@ -15,6 +15,7 @@ import {
 } from '../lib/accounts.mts';
 import { accountPortalPage, claimServerPage } from '../lib/account-pages.mts';
 import { clientIp, hub, json, type LicenceRecord, type RequestRecord } from '../lib/hub.mts';
+import { recordMachineAccountLink } from '../lib/host-links.mts';
 import { cleanFolder, wipeAccountHostIps } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { turnstileSiteKey, verifyTurnstile } from '../lib/turnstile.mts';
@@ -128,6 +129,17 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     }
 
     const accountClaim = await issueAccountClaimToken(store, auth.account, machine, folder, requestId, now);
+    await recordMachineAccountLink(
+      store,
+      {
+        machine,
+        folder,
+        accountId: auth.account.id,
+        method: auth.account.verifiedMethods.includes('google') ? 'google' : 'email',
+        purpose: 'account',
+      },
+      now,
+    );
     return json({ ok: true, accountClaim });
   }
 

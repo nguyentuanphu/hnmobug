@@ -35,6 +35,7 @@ export interface HostRecord {
   firstSeen: string;
   lastSeen: string;
   lastIp?: string;
+  accountId?: string | null;
   licensee: string | null;
   licenceId: string | null;
   licenceExpires: string | null;
@@ -86,6 +87,7 @@ export interface SetupRecord {
   machine: string;
   legacyMachine: string | null;
   legacyMachineVerified?: boolean;
+  accountId?: string | null;
   at: string;
   firstAt: string;
   times: number;

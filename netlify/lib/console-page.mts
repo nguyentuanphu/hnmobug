@@ -75,7 +75,7 @@ const T = {
     pendingOrder:'Awaiting test payment', filterOrders:'Apply filters', resetOrders:'Clear filters', exportOrders:'Download filtered CSV',
     ordersLoading:'Loading test orders…', ordersUnavailable:'Could not load test orders.', ordersInvalid:'Enter a valid Sydney date range.',
     noOrders:'No test orders match these filters.', previousOrders:'Previous', nextOrders:'Next', orderPage:'Page',
-    hosts:'Servers', real:'Real hosts', test:'Test machines', setups:'First setups', requests:'Licence requests', licences:'Licences', bugs:'Bug reports', security:'Security',
+    hosts:'Hosts', real:'Real hosts', test:'Test machines', setups:'First setups', requests:'Licence requests', licences:'Licences', bugs:'Bug reports', security:'Security',
     lastSeen:'Last report', licence:'Licence', version:'Version', players:'Players (most at once / limit)', accounts:'Accounts / characters', health:'Crashes / errors this week', files:'Files', features:'Features',
     none:'None yet.', free:'free (10 players)', issue:'Issue a licence', decline:'Decline', revoke:'Withdraw', undo:'Give back', deleteLicence:'Delete licence', deleteLicenceAsk:'Erase all stored IPs for this licence (clones, limits, setup, hosts, update-checks, tied sign-in IPs)? The licence record and any withdrawal stay intact.', deleteMachine:'Delete machine', deleteMachineAsk:'Delete this machine and erase all its stored IPs across clones, limits, setup, hosts, update-checks, and machine-tied sign-in IPs?', name:'Name', contact:'Contact', asked:'Players asked', note:'Note', machine:'Computer id', expires:'Last day (empty: none)', maxPlayers:'Players at once', bind:'Only this computer',
     open:'waiting', issued:'issued', declined:'declined', withdrawn:'withdrawn', copy:'Copy file', copied:'Copied', pending:'reports wait for the daily filing as issues', openIssues:'Open the issues',
@@ -85,7 +85,18 @@ const T = {
     noMuName:'(unnamed server)', noHost:'host not filled in', markTest:'It is a test machine', markReal:'It is a real host', allTest:'Mark every real host here as a test machine', allTestAsk:'Mark all these as your test machines?', details:'Details', firstSetup:'First setup', noReport:'no weekly report yet', latestTitle:'Newest HNMO release', latestHint:'The version HNMO servers are offered (their admin panel shows it with an Update button). Build it first: the package workflow uploads each version to the update storage. Empty version: none offered. The download link may stay empty (the version’s HNMO.zip on the update storage).', latestTag:'Version (1.0.0)', latestHeld:'Held by you: the package workflow cannot publish a release until you resume it. The highest version offered so far is ', latestResume:'Resume automatic publishing', latestResumed:'Resumed.', latestHeldSaved:'Saved. Automatic publishing is held until you resume it.', latestUrl:'Download link of the whole folder (optional)', latestNotes:'Notes', save:'Save', machineId:'Machine id', plugins:'plug-ins', reportsSent:'bug reports', none2:'No test machines.',
     stats:'Statistics', notifications:'Notifications', turnOnPush:'Turn on notifications', sendTestPush:'Send test notification', pushOff:'Push keys (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) are not set on the site.', pushReady:'Push notifications ready.', pushNeedHttps:'Push requires HTTPS and a supported browser.', pushIosHint:'iPhone / iPad: requires iOS 16.4+ and adding this console to your Home Screen from Safari.', pushDevices:'Notification devices', pushNone:'No notification devices yet.', crashThreshold:'Crash spike alert threshold (weekly crashes)', statsActive:'Active hosts', statsSilent:'Silent (14+ days)', statsPeak:'Highest player peak', statsUptime:'Total uptime (hours)', statsCountries:'By country', statsOs:'By OS', statsVersions:'By version', statsSources:'Host sources', statsNewWeek:'New hosts per week', statsDownloads:'Downloads by source', statsHosts:'Host runtimes', statsRunDays:'days',
     downloads:'Downloads', downloadsTitle:'Public Downloads & Auto-Updates', downloadsHint:'Control what visitors and HNMO servers can download or update from hnmo.au.', downloadsCacheNote:'Links copied before turning a switch OFF may still work until cached/expired.', downloadsEdgeNote:'Every change purges Netlify CDN tags (latest, download-policy); public metadata caches expire within 60s. Client manifests and signatures stay enabled.', downloadsOn:'ON', downloadsOff:'OFF', downloadsMasterOff:'OFF (master OFF)', downloadsMacosComingSoon:'OFF · macOS version coming soon', downloadsMacosComingSoonHint:'macOS version coming soon — macOS assets are not yet published for this release; /download?os=macos returns 503 and macOS auto-updates stay on the previous macOS version until macOS files exist.', downloadsTurnOn:'Turn ON', downloadsTurnOff:'Turn OFF', downloadsUpdatedAt:'Last changed', downloadsAuditTitle:'Recent switch changes', downloadsAuditEmpty:'No switch changes recorded yet.', downloadsAuditDevice:'Device', downloadsAuditNoDiff:'No switch values changed', downloadsClientTitle:'Client download (HNMO-client.zip)', downloadsClientHint:'Controls /download?os=client and client_url in /api/latest. Never blocks client-manifest or client-signature.', downloadsServerTitle:'Server & portable packages (HNMO.zip / master)', downloadsServerHint:'Controls /download?os=all (HNMO.zip), html_url in /api/latest, and acts as master switch for all server OS packages below.', downloadsWindowsTitle:'Windows server package', downloadsWindowsHint:'Controls /download?os=windows and default /download.', downloadsMacosTitle:'macOS server package', downloadsMacosHint:'Controls /download?os=macos and /download?os=mac.', downloadsLinuxTitle:'Linux server packages', downloadsLinuxHint:'Controls /download?os=linux, deb, linux-tar, linux-arm64, and linux-arm64-tar.', downloadsAutoUpdatesTitle:'Auto-Updates (/api/update-check & /api/update-file)', downloadsAutoUpdatesHint:'When OFF, POST /api/update-check returns HTTP 200 { available: false, limits, featurePolicy } so servers cleanly clear offers instead of triggering 404 refused, and /api/update-file is blocked.', downloadsStatusUrl:'Public status endpoint', downloadsError:'Could not update download switch.',
-    hvr:'HVR', hvrTitle:'HNMO VPS Remote (HVR) — Package Downloads & Auto-Update', hvrHint:'Download HVR builds directly from your dedicated hnmo-hvr Cloudflare R2 bucket and manage automatic updates pushed to connected HVR installations.', hvrCurrent:'Current HVR release', hvrNone:'No HVR release has been published yet. Configure DKTX_R2_* (bucket hnmo-hvr) and HVR_PUBLISH_KEY in your HVR repository Actions secrets, or enter an uploaded tag below.', hvrDownloadExe:'Download HVR.exe (Windows single-file app)', hvrDownloadZip:'Download HVR-Windows-x64.zip (Full bundle: HVR.exe + Control Plane)', hvrDownloadLinux:'Download HVR-linux-control-plane.tar.gz (Linux VPS bundle)', hvrDownloadsTitle:'Packages on Cloudflare R2', hvrEndpointLabel:'Auto-update feed', hvrKeyLabel:'Dedicated HVR Ed25519 signing key', hvrStorageLabel:'Cloudflare R2 storage (bucket hnmo-hvr via HVR_UPDATES_URL)', hvrNotConfigured:'HVR_UPDATES_URL is not configured on this site yet.', hvrNoRelKey:'Configure HUB_HVR_SIGNING_PRIVATE_KEY_PEM on this site (Netlify env) so CI can sign HVR auto-updates.', hvrManageTitle:'Manage HVR release', hvrManageHint:'CI updates this automatically on release workflow/tag. Leave Version empty and Save to unpublish & hold automatic updates.', hvrTagLabel:'HVR Version (e.g. 0.2.0)', hvrNotesEn:'Release notes (English)', hvrNotesVi:'Release notes (Vietnamese)', hvrHeld:'Held by you: HVR auto-publish cannot move forward until you resume. Highest offered: ', hvrResume:'Resume HVR automatic publishing', hvrChecklist:'Secrets and variables required in the HVR repository (dktx, GitHub Settings -> Actions) to push to bucket hnmo-hvr:' },
+    hvr:'HVR', hvrTitle:'HNMO VPS Remote (HVR) — Package Downloads & Auto-Update', hvrHint:'Download HVR builds directly from your dedicated hnmo-hvr Cloudflare R2 bucket and manage automatic updates pushed to connected HVR installations.', hvrCurrent:'Current HVR release', hvrNone:'No HVR release has been published yet. Create keys in Security and paste HVR_PUBLISH_KEY into GitHub dktx, or enter an uploaded tag below.', hvrDownloadExe:'Download HVR.exe (Windows single-file app)', hvrDownloadZip:'Download HVR-Windows-x64.zip (Full bundle: HVR.exe + Control Plane)', hvrDownloadLinux:'Download HVR-linux-control-plane.tar.gz (Linux VPS bundle)', hvrDownloadsTitle:'Packages on Cloudflare R2', hvrEndpointLabel:'Auto-update feed', hvrKeyLabel:'Dedicated HVR Ed25519 signing key', hvrPublishKeyLabel:'HVR publish webhook secret (HVR_PUBLISH_KEY)', hvrStorageLabel:'Cloudflare R2 storage (bucket hnmo-hvr via HVR_UPDATES_URL)', hvrNotConfigured:'HVR_UPDATES_URL is not configured on this site yet.', hvrNoRelKey:'Not created yet — open Security to create your HVR signing key (or set HUB_HVR_SIGNING_PRIVATE_KEY_PEM in Netlify env).', hvrManageKeysBtn:'Open Security keys', hvrManageTitle:'Manage HVR release', hvrManageHint:'CI updates this automatically on release workflow/tag. Leave Version empty and Save to unpublish & hold automatic updates.', hvrTagLabel:'HVR Version (e.g. 0.2.0)', hvrNotesEn:'Release notes (English)', hvrNotesVi:'Release notes (Vietnamese)', hvrHeld:'Held by you: HVR auto-publish cannot move forward until you resume. Highest offered: ', hvrResume:'Resume HVR automatic publishing', hvrChecklist:'Secrets and variables required in the HVR repository (dktx, GitHub Settings -> Actions) to push to bucket hnmo-hvr:',
+    managedKeysTitle:'Hub Signing Keys & Secrets', managedKeysHint:'Generate and rotate dedicated keys right in the Console (stored encrypted per purpose in Blobs with HKDF-SHA256). Environment variables always override when set in Netlify.', managedKeyCreate:'Create key', managedKeyRotate:'Rotate key', managedKeyRotateAsk:'Rotate this key now? Existing tokens/configs relying only on the old key must use the new one.', managedKeySourceEnv:'Env override', managedKeySourceBlob:'Console Blob', managedKeyNotCreated:'Not created yet', managedKeyEnvOverrideHint:'Netlify env override is currently active for this purpose and takes precedence over any Blob key until removed.', managedKeyKeyId:'Key id', managedKeyFingerprint:'Fingerprint (SHA-256)', managedKeyMade:'Created in Blob', managedKeyRetired:'Retired public keys kept', managedKeyPurposeHvr:'HVR signing key', managedKeyPurposeHvrHint:'Signs HVR release manifests (/api/hvr/release-sign). Rotating keeps old HVR public keys in Blobs so older HVR releases keep verifying.', managedKeyPurposeAdminAuth:'Admin-auth assertion key', managedKeyPurposeAdminAuthHint:'Signs AdminPanel Google OIDC relay assertions (/api/admin-auth/exchange).', managedKeyPurposeHubLink:'Hub-link receipt key', managedKeyPurposeHubLinkHint:'Signs Hub-link receipts (/api/hub-link/key).', managedKeyPurposeHvrPublish:'HVR_PUBLISH_KEY secret', managedKeyPurposeHvrPublishHint:'32-byte HMAC secret authenticating HVR CI release uploads (/api/hvr/publish & /api/hvr/release-sign). Shown only once on create/rotate.', hvrPublishOnceTitle:'HVR_PUBLISH_KEY (shown once)', hvrPublishOnceHint:'Paste this into GitHub dktx, Environment hvr-release, secret HVR_PUBLISH_KEY', hvrPublishCopy:'Copy', hvrPublishHide:'Hide secret', managedKeyAuditTitle:'Key creation & rotation audit log', managedKeyAuditEmpty:'No console key changes recorded yet.', managedKeyAuditActionCreate:'create', managedKeyAuditActionRotate:'rotate', managedKeyAuditDevice:'Device', managedKeyError:'Could not update key.',
+    hostsSummary:'{total} servers: {google} Google, {email} email code, {offline} offline',
+    hostsReportsOffNote:'Note: servers that turned Hub reporting off do not appear here.',
+    hostsFilterAll:'All', hostsFilterGoogle:'Google', hostsFilterEmail:'Email code', hostsFilterOffline:'Offline', hostsFilterTest:'Test machines',
+    hostsColServer:'Server', hostsColOwner:'Owner', hostsColPlan:'Plan', hostsColRealTest:'Real/test',
+    hostsOwnerGoogle:'Google', hostsOwnerEmail:'Email code', hostsOwnerOffline:'Offline', hostsOwnerOfflineNote:'no Hub account', hostsOwnerDisabled:'Disabled',
+    hostsPlanFree1:'Free, 1 season', hostsPlanFreeAll:'Free, all seasons (linked)', hostsPlanTrial:'Trial ({days} days left)', hostsPlanPaid:'Paid',
+    hostsDrawerTitle:'Owner & sign-in details', hostsOwnerAccount:'Owner account', hostsOwnerName:'Display name', hostsOwnerMethods:'Sign-in methods', hostsOwnerCreated:'Created', hostsOwnerLastSignIn:'Last sign-in', hostsOwnerOtherServers:'Other servers of this owner', hostsOwnerNoOtherServers:'None', hostsOwnerHistory:'Sign-in history (times & method, IP hash only)', hostsOwnerNoHistory:'No sign-in events recorded yet.', hostsOwnerIpHash:'IP hash', hostsMethodGoogle:'Google', hostsMethodEmail:'Email code',
+    hostsDisableAccount:'Disable account', hostsDisableAsk:'Disable this host account? Its link receipts and host links will be revoked so servers fall back to 1 season on next check (running games stay running).',
+    hostsDeleteAccount:'Delete account', hostsDeleteAsk:'Permanently delete this host account? Encrypted email, display name, Google index, and sessions will be erased immediately.',
+    hostsAuditTitle:'Hosts view & owner action audit log', hostsAuditEmpty:'No views or owner actions recorded yet.', hostsAuditViewed:'viewed hosts ({n} servers)', hostsAuditDisabled:'disabled account', hostsAuditDeleted:'deleted account' },
   vi: { console:'Quản lý HNMO', pendingRequests:'Yêu cầu giấy phép đang chờ', pendingReports:'Báo lỗi đang chờ', menu:'Các mục', trustHint:'Mỗi lần đăng nhập, trình duyệt được tin cậy thêm 365 ngày. Xóa một trình duyệt để hủy tin cậy và đăng xuất trình duyệt đó.', active:'Đang hoạt động', expired:'Đã hết hạn', unbound:'Bất kỳ máy nào', noExpiry:'Không hết hạn', setupTitle:'Lần đầu: đặt cách đăng nhập', setupHint:'Dán khoá hub (HUB_KEY trong cài đặt site) để chứng minh là anh, rồi chọn mật khẩu khu quản lý. Chỉ hỏi một lần.', hubKey:'Khoá hub (HUB_KEY)', newPassword:'Mật khẩu mới (12 ký tự trở lên)', again:'Nhập lại mật khẩu', setupSave:'Lưu', differ:'Hai mật khẩu khác nhau hoặc ngắn hơn 12 ký tự.', appTitle:'Thêm khu quản lý vào app xác thực', appHint:'Trong Google Authenticator hoặc Microsoft Authenticator: thêm tài khoản, chọn "Nhập khoá thiết lập", đặt tên HNMO console, gõ khoá bên dưới (theo thời gian). Rồi gõ mã 6 số app hiện ra.', appKey:'Khoá:', appLink:'hoặc mở link này trên điện thoại', password:'Mật khẩu', code:'Mã 6 số từ app xác thực (trình duyệt mới)', signIn:'Đăng nhập', wrong:'Sai mật khẩu hoặc mã.', wait:'Thử quá nhiều lần; đợi một giờ.', signOut:'Đăng xuất',
     kindPlan:'Gói', kindAddon:'Mua thêm', kindTrial:'Dùng thử miễn phí', bMonth:'Theo tháng', bYear:'Theo năm', bLifetime:'Mua một lần, vĩnh viễn', bOnce:'Mua một lần', aPlayers:'Thêm người chơi', aUpgrade:'Nâng lên gói khác', aMove:'Chuyển sang máy khác', aSecond:'Máy thứ hai', aFeature:'Gói tính năng', pkgFeatures:'Mã tính năng (phân cách dấu phẩy)', pkgId:'Mã (chữ, số, gạch ngang)', pkgKind:'Loại', pkgName:'Tên', pkgDesc:'Mô tả', pkgPlayers:'Người chơi cùng lúc', pkgBilling:'Cách trả tiền', pkgOrder:'Thứ tự (nhỏ trước)', seasonsLabel:'Season:', 'season-s6':'Season 6.3', 'season-s9':'Season 9', 'season-classic':'Classic 0.97d', 'season-arena':'Arena', pkgActive:'Đang bán', pkgHighlight:'Nổi bật', addonKind:'Mua thêm để', addPlayers:'Số người chơi thêm', upgradeTo:'Nâng lên gói', priceVnd:'VND (số đồng)', priceAud:'AUD (đô la, vd 19.90)', priceUsd:'USD (đô la, vd 12.50)', addPackage:'Thêm gói', removePackage:'Xoá gói này', removePackageAsk:'Xoá gói này? Gói sẽ mất khi anh bấm Lưu.', stripeLive:'Thanh toán thẻ: sẵn sàng (đã có khoá thật).', stripeTest:'Thanh toán thẻ: đang dùng khoá thử (không mất tiền thật).', stripeOff:'Thanh toán thẻ: chưa có khoá Stripe (đặt STRIPE_SECRET_KEY và STRIPE_WEBHOOK_SECRET trong cài đặt site rồi deploy).', webhookIs:'Địa chỉ webhook:', stripeMin:'Stripe không nhận thanh toán thẻ dưới khoảng 0,50 AUD hoặc USD, nên thử bằng tiền thật không thể chỉ 1-2 cent.', payosOn:'Đã lưu khoá PayOS', payosOff:'PayOS: chưa có khoá, nút PayOS đang ẩn', payosSite:'Khoá PayOS đang đặt trong cài đặt site', payosHint:'Dán ba khoá từ kênh PayOS của anh (Client ID, API Key, Checksum Key) rồi lưu. Khoá được lưu mã hoá và không hiện lại. Điền địa chỉ webhook bên dưới vào PayOS.', invalidPayos:'Không lưu được khoá PayOS. Kiểm tra lại ba giá trị.', pickBank:'Chọn ngân hàng',
     pkgIdAuto:'(tự đặt theo tên nếu để trống)', aFolders:'Thêm folder server', addFolders:'Số folder thêm', playersShort:'người chơi', daysShort:'ngày', stFree:'Miễn phí', stOff:'Tắt', stOn:'Đang bán', stNoPrice:'Chưa có giá', stHidden:'Đang ẩn (cổng tính năng/ngắt khẩn)', newPackage:'Gói mới', pricesTitle:'Giá', pricesHint:'Điền giá ở tiền tệ nào cũng được; để trống là không bán bằng tiền tệ đó. Stripe nhận thẻ từ khoảng 0,50 AUD hoặc USD. VND dành cho chuyển khoản (PayOS, VietQR).', advanced:'Nâng cao (mã, thứ tự)', copyPackage:'Nhân bản', statsLine:'{on} đang bán · {none} chưa có giá · {off} đang tắt', previewTitle:'Người mua thấy gì', previewHint:'Trang Gói máy chủ (/server-plan) của mọi server hiện đúng danh sách này sau khi anh bấm Lưu.', previewPlans:'Gói', previewExtras:'Mua thêm', previewNone:'Chưa gói nào được bán: hãy đặt giá cho một gói.', unsaved:'Có thay đổi chưa lưu', 'tpl-month':'Gói theo tháng', 'tpl-year':'Gói theo năm', 'tpl-lifetime':'Gói vĩnh viễn', 'tpl-players':'Thêm người chơi', 'tpl-folders':'Thêm folder server', 'tpl-second':'Máy thứ hai', 'tpl-upgrade':'Nâng cấp gói', 'tpl-move':'Chuyển sang máy khác', 'tpl-feature':'Mua thêm gói tính năng', createFromTemplate:'Tạo', newPackageTitle:'Tạo gói mới từ mẫu:', ready:'sẵn sàng', notReady:'chưa cài', paymentTitle:'Cách thanh toán',
@@ -100,7 +111,7 @@ const T = {
     pendingOrder:'Đang chờ thanh toán thử', filterOrders:'Lọc đơn', resetOrders:'Xóa bộ lọc', exportOrders:'Tải CSV theo bộ lọc',
     ordersLoading:'Đang tải đơn thử nghiệm…', ordersUnavailable:'Không tải được đơn thử nghiệm.', ordersInvalid:'Nhập khoảng ngày hợp lệ theo giờ Sydney.',
     noOrders:'Không có đơn thử nghiệm nào khớp bộ lọc.', previousOrders:'Trang trước', nextOrders:'Trang sau', orderPage:'Trang',
-    hosts:'Server', real:'Máy thật', test:'Máy test', setups:'Cài đặt lần đầu', requests:'Yêu cầu giấy phép', licences:'Giấy phép', bugs:'Báo lỗi', security:'Bảo mật',
+    hosts:'Máy chủ', real:'Máy thật', test:'Máy test', setups:'Cài đặt lần đầu', requests:'Yêu cầu giấy phép', licences:'Giấy phép', bugs:'Báo lỗi', security:'Bảo mật',
     lastSeen:'Báo cáo gần nhất', licence:'Giấy phép', version:'Phiên bản', players:'Người chơi (cao nhất / giới hạn)', accounts:'Tài khoản / nhân vật', health:'Sập / lỗi tuần này', files:'File', features:'Tính năng',
     none:'Chưa có.', free:'miễn phí (10 người)', issue:'Cấp giấy phép', decline:'Từ chối', revoke:'Thu hồi', undo:'Trả lại', deleteLicence:'Xoá giấy phép', deleteLicenceAsk:'Xoá toàn bộ IP đã lưu của giấy phép này (nhân bản, giới hạn, cài đặt, máy chủ, cập nhật, IP đăng nhập gắn với máy/giấy phép)? Bản ghi giấy phép và trạng thái thu hồi vẫn được giữ nguyên.', deleteMachine:'Xoá máy', deleteMachineAsk:'Xoá máy này và xoá toàn bộ IP đã lưu của nó (nhân bản, giới hạn, cài đặt, máy chủ, cập nhật và IP đăng nhập gắn với máy)?', name:'Tên', contact:'Liên lạc', asked:'Số người xin', note:'Ghi chú', machine:'Mã máy', expires:'Ngày cuối (trống: không hạn)', maxPlayers:'Số người cùng lúc', bind:'Chỉ máy này',
     open:'đang chờ', issued:'đã cấp', declined:'đã từ chối', withdrawn:'đã thu hồi', copy:'Copy file', copied:'Đã copy', pending:'báo lỗi chờ được chuyển thành issue mỗi ngày', openIssues:'Mở danh sách issue',
@@ -110,12 +121,23 @@ const T = {
     noMuName:'(server chưa có tên)', noHost:'chưa điền chủ server', markTest:'Đây là máy test', markReal:'Đây là máy thật', allTest:'Đánh dấu tất cả máy ở đây là máy test', allTestAsk:'Đánh dấu tất cả những máy này là máy test của anh?', details:'Chi tiết', firstSetup:'Cài đặt lần đầu', noReport:'chưa có báo cáo tuần', latestTitle:'Bản HNMO mới nhất', latestHint:'Phiên bản được đưa cho các server HNMO (admin panel của họ hiện kèm nút Cập nhật). Build trước: workflow đóng gói tự đưa mỗi phiên bản lên kho cập nhật. Để trống phiên bản: không đưa bản nào. Link tải có thể để trống (dùng HNMO.zip của phiên bản đó trên kho cập nhật).', latestTag:'Phiên bản (1.0.0)', latestHeld:'Đang giữ theo ý anh: workflow đóng gói không thể đưa bản mới lên cho tới khi anh bật lại. Phiên bản cao nhất từng được đưa là ', latestResume:'Bật lại tự đăng bản mới', latestResumed:'Đã bật lại.', latestHeldSaved:'Đã lưu. Tự đăng bản mới đang bị giữ cho tới khi anh bật lại.', latestUrl:'Link tải trọn bộ (không bắt buộc)', latestNotes:'Ghi chú', save:'Lưu', machineId:'Mã máy', plugins:'plug-in', reportsSent:'báo lỗi', none2:'Không có máy test.',
     stats:'Thống kê', notifications:'Thông báo', turnOnPush:'Bật thông báo', sendTestPush:'Gửi thông báo thử', pushOff:'Chưa đặt khoá push (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) trên site.', pushReady:'Thông báo đẩy sẵn sàng.', pushNeedHttps:'Thông báo đẩy cần HTTPS và trình duyệt hỗ trợ.', pushIosHint:'iPhone / iPad: cần iOS 16.4+ và thêm trang quản lý này vào Màn hình chính từ Safari.', pushDevices:'Thiết bị nhận thông báo', pushNone:'Chưa có thiết bị nào.', crashThreshold:'Ngưỡng cảnh báo sập tuần (số lần sập)', statsActive:'Máy đang chạy', statsSilent:'Im lặng (14+ ngày)', statsPeak:'Người chơi cao nhất', statsUptime:'Tổng giờ chạy', statsCountries:'Theo quốc gia', statsOs:'Theo hệ điều hành', statsVersions:'Theo phiên bản', statsSources:'Nguồn biết đến', statsNewWeek:'Máy mới theo tuần', statsDownloads:'Lượt tải theo nguồn', statsHosts:'Thời gian chạy từng máy', statsRunDays:'ngày',
     downloads:'Tải xuống', downloadsTitle:'Quản lý Tải xuống & Tự động cập nhật', downloadsHint:'Bật hoặc tắt các gói tải công khai và kiểm tra cập nhật tự động của server trên hnmo.au.', downloadsCacheNote:'Các đường dẫn đã sao chép trước khi tắt công tắc vẫn có thể hoạt động cho đến khi hết hạn cache.', downloadsEdgeNote:'Mỗi thay đổi sẽ xóa cache Netlify CDN ngay lập tức (latest, download-policy); dữ liệu công khai tự hết hạn trong tối đa 60 giây. Manifest và chữ ký client luôn được giữ mở.', downloadsOn:'Đang BẬT', downloadsOff:'Đang TẮT', downloadsMasterOff:'Đang TẮT (công tắc chính TẮT)', downloadsMacosComingSoon:'Đang TẮT · macOS version coming soon', downloadsMacosComingSoonHint:'macOS version coming soon — Phiên bản hiện tại chưa có gói macOS; /download?os=macos trả về 503 và cập nhật tự động macOS vẫn giữ ở bản có macOS trước đó cho đến khi có tệp macOS.', downloadsTurnOn:'Bật', downloadsTurnOff:'Tắt', downloadsUpdatedAt:'Thay đổi gần nhất', downloadsAuditTitle:'Lịch sử bật/tắt gần nhất', downloadsAuditEmpty:'Chưa có thay đổi công tắc nào được ghi nhận.', downloadsAuditDevice:'Thiết bị', downloadsAuditNoDiff:'Không có công tắc nào thay đổi giá trị', downloadsClientTitle:'Tải client game (HNMO-client.zip)', downloadsClientHint:'Điều khiển /download?os=client và client_url trong /api/latest. Không bao giờ chặn client-manifest hoặc client-signature.', downloadsServerTitle:'Gói server & bản đầy đủ (HNMO.zip / công tắc chính)', downloadsServerHint:'Điều khiển /download?os=all (HNMO.zip), html_url trong /api/latest và là công tắc chính cho toàn bộ gói server theo hệ điều hành bên dưới.', downloadsWindowsTitle:'Gói server Windows', downloadsWindowsHint:'Điều khiển /download?os=windows và /download mặc định.', downloadsMacosTitle:'Gói server macOS', downloadsMacosHint:'Điều khiển /download?os=macos và /download?os=mac.', downloadsLinuxTitle:'Các gói server Linux', downloadsLinuxHint:'Điều khiển /download?os=linux, deb, linux-tar, linux-arm64 và linux-arm64-tar.', downloadsAutoUpdatesTitle:'Tự động cập nhật (/api/update-check & /api/update-file)', downloadsAutoUpdatesHint:'Khi TẮT, POST /api/update-check trả HTTP 200 { available: false, limits, featurePolicy } để server tự xoá thông báo cập nhật sạch sẽ thay vì báo lỗi 404/refused, và /api/update-file bị chặn.', downloadsStatusUrl:'Endpoint trạng thái công khai', downloadsError:'Không lưu được công tắc tải xuống.',
-    hvr:'HVR', hvrTitle:'HNMO VPS Remote (HVR) — Tải gói & Tự động cập nhật', hvrHint:'Tải các gói HVR trực tiếp từ bucket Cloudflare R2 riêng (hnmo-hvr) và quản lý phiên bản tự động đẩy xuống các máy đang dùng HVR.', hvrCurrent:'Phiên bản HVR hiện tại', hvrNone:'Chưa có bản phát hành HVR nào được đăng. Hãy nạp các secret DKTX_R2_* (bucket hnmo-hvr) và HVR_PUBLISH_KEY vào GitHub Actions của repo dktx hoặc nhập version đã upload bên dưới.', hvrDownloadExe:'Tải HVR.exe (File đơn Windows chạy ngay)', hvrDownloadZip:'Tải HVR-Windows-x64.zip (Trọn bộ Windows: HVR.exe + Server/Web)', hvrDownloadLinux:'Tải HVR-linux-control-plane.tar.gz (Gói Linux VPS)', hvrDownloadsTitle:'Gói tải trên Cloudflare R2', hvrEndpointLabel:'Link kiểm tra cập nhật tự động', hvrKeyLabel:'Khoá ký Ed25519 riêng cho HVR', hvrStorageLabel:'Kho Cloudflare R2 (bucket hnmo-hvr qua HVR_UPDATES_URL)', hvrNotConfigured:'Site chưa cấu hình biến môi trường HVR_UPDATES_URL.', hvrNoRelKey:'Hãy cấu hình HUB_HVR_SIGNING_PRIVATE_KEY_PEM trên Netlify để CI có thể ký bản cập nhật HVR.', hvrManageTitle:'Quản lý bản phát hành HVR', hvrManageHint:'CI tự động đẩy và công bố bản mới theo workflow/tag phát hành. Để trống ô Version và bấm Lưu để gỡ & tạm giữ tự động đăng.', hvrTagLabel:'Phiên bản HVR (vd: 0.2.0)', hvrNotesEn:'Ghi chú phát hành (Tiếng Anh)', hvrNotesVi:'Ghi chú phát hành (Tiếng Việt)', hvrHeld:'Đang giữ theo ý anh: CI không tự nâng bản HVR cho tới khi anh bật lại. Phiên bản cao nhất từng phát: ', hvrResume:'Bật lại tự động phát hành HVR', hvrChecklist:'Các secret và biến cần có trong repo HVR (dktx, GitHub Settings -> Actions) để đẩy file lên bucket hnmo-hvr:' },
+    hvr:'HVR', hvrTitle:'HNMO VPS Remote (HVR) — Tải gói & Tự động cập nhật', hvrHint:'Tải các gói HVR trực tiếp từ bucket Cloudflare R2 riêng (hnmo-hvr) và quản lý phiên bản tự động đẩy xuống các máy đang dùng HVR.', hvrCurrent:'Phiên bản HVR hiện tại', hvrNone:'Chưa có bản phát hành HVR nào được đăng. Tạo khóa trong mục Bảo mật và dán HVR_PUBLISH_KEY vào GitHub dktx, hoặc nhập version đã upload bên dưới.', hvrDownloadExe:'Tải HVR.exe (File đơn Windows chạy ngay)', hvrDownloadZip:'Tải HVR-Windows-x64.zip (Trọn bộ Windows: HVR.exe + Server/Web)', hvrDownloadLinux:'Tải HVR-linux-control-plane.tar.gz (Gói Linux VPS)', hvrDownloadsTitle:'Gói tải trên Cloudflare R2', hvrEndpointLabel:'Link kiểm tra cập nhật tự động', hvrKeyLabel:'Khoá ký Ed25519 riêng cho HVR', hvrPublishKeyLabel:'Khóa webhook phát hành HVR (HVR_PUBLISH_KEY)', hvrStorageLabel:'Kho Cloudflare R2 (bucket hnmo-hvr qua HVR_UPDATES_URL)', hvrNotConfigured:'Site chưa cấu hình biến môi trường HVR_UPDATES_URL.', hvrNoRelKey:'Chưa tạo khóa — hãy vào mục Bảo mật để tạo khóa ký HVR (hoặc đặt biến HUB_HVR_SIGNING_PRIVATE_KEY_PEM trên Netlify).', hvrManageKeysBtn:'Mở khóa trong Bảo mật', hvrManageTitle:'Quản lý bản phát hành HVR', hvrManageHint:'CI tự động đẩy và công bố bản mới theo workflow/tag phát hành. Để trống ô Version và bấm Lưu để gỡ & tạm giữ tự động đăng.', hvrTagLabel:'Phiên bản HVR (vd: 0.2.0)', hvrNotesEn:'Ghi chú phát hành (Tiếng Anh)', hvrNotesVi:'Ghi chú phát hành (Tiếng Việt)', hvrHeld:'Đang giữ theo ý anh: CI không tự nâng bản HVR cho tới khi anh bật lại. Phiên bản cao nhất từng phát: ', hvrResume:'Bật lại tự động phát hành HVR', hvrChecklist:'Các secret và biến cần có trong repo HVR (dktx, GitHub Settings -> Actions) để đẩy file lên bucket hnmo-hvr:',
+    managedKeysTitle:'Khóa ký & Khóa bí mật của Hub', managedKeysHint:'Tạo và xoay vòng từng khóa riêng ngay trong khu quản lý (lưu mã hóa riêng từng mục đích bằng HKDF-SHA256 trong Blobs). Biến môi trường trên Netlify luôn được ưu tiên nếu có.', managedKeyCreate:'Tạo khóa', managedKeyRotate:'Xoay vòng khóa', managedKeyRotateAsk:'Xoay vòng khóa này ngay? Các phiên/tài nguyên chỉ tin khóa cũ sẽ cần dùng khóa mới.', managedKeySourceEnv:'Biến môi trường (Env)', managedKeySourceBlob:'Blob Console', managedKeyNotCreated:'Chưa tạo', managedKeyEnvOverrideHint:'Biến môi trường Netlify đang bật cho mục đích này và được ưu tiên dùng thay cho khóa Blob cho tới khi xóa biến đó.', managedKeyKeyId:'Mã khóa (keyId)', managedKeyFingerprint:'Dấu vân tay (SHA-256)', managedKeyMade:'Đã tạo trong Blob', managedKeyRetired:'Số khóa công khai cũ được giữ', managedKeyPurposeHvr:'Khóa ký HVR', managedKeyPurposeHvrHint:'Ký manifest phát hành HVR (/api/hvr/release-sign). Khi xoay vòng vẫn giữ khóa công khai cũ trong Blob để bản HVR cũ tiếp tục xác thực.', managedKeyPurposeAdminAuth:'Khóa xác nhận Admin-auth', managedKeyPurposeAdminAuthHint:'Ký phản hồi Google OIDC relay cho AdminPanel (/api/admin-auth/exchange).', managedKeyPurposeHubLink:'Khóa xác nhận Hub-link', managedKeyPurposeHubLinkHint:'Ký biên nhận liên kết máy chủ (/api/hub-link/key).', managedKeyPurposeHvrPublish:'Khóa bí mật HVR_PUBLISH_KEY', managedKeyPurposeHvrPublishHint:'Khóa HMAC 32 byte xác thực CI đẩy bản HVR (/api/hvr/publish & /api/hvr/release-sign). Chỉ hiển thị một lần khi tạo hoặc xoay vòng.', hvrPublishOnceTitle:'HVR_PUBLISH_KEY (chỉ hiện một lần)', hvrPublishOnceHint:'Dán giá trị này vào GitHub dktx, Environment hvr-release, secret HVR_PUBLISH_KEY', hvrPublishCopy:'Sao chép', hvrPublishHide:'Ẩn khóa', managedKeyAuditTitle:'Nhật ký tạo & xoay vòng khóa', managedKeyAuditEmpty:'Chưa có thao tác khóa nào được ghi nhận.', managedKeyAuditActionCreate:'tạo mới', managedKeyAuditActionRotate:'xoay vòng', managedKeyAuditDevice:'Thiết bị', managedKeyError:'Không cập nhật được khóa.',
+    hostsSummary:'{total} máy chủ: {google} Google, {email} mã email, {offline} offline',
+    hostsReportsOffNote:'Lưu ý: các máy chủ tắt báo cáo sẽ không hiện ở đây.',
+    hostsFilterAll:'Tất cả', hostsFilterGoogle:'Google', hostsFilterEmail:'Mã email', hostsFilterOffline:'Offline', hostsFilterTest:'Máy test',
+    hostsColServer:'Máy chủ', hostsColOwner:'Chủ sở hữu', hostsColPlan:'Gói', hostsColRealTest:'Thật/test',
+    hostsOwnerGoogle:'Google', hostsOwnerEmail:'Mã email', hostsOwnerOffline:'Offline', hostsOwnerOfflineNote:'không có tài khoản Hub', hostsOwnerDisabled:'Đã vô hiệu hóa',
+    hostsPlanFree1:'Miễn phí, 1 season', hostsPlanFreeAll:'Miễn phí, tất cả season (đã liên kết)', hostsPlanTrial:'Dùng thử (còn {days} ngày)', hostsPlanPaid:'Trả phí',
+    hostsDrawerTitle:'Chi tiết chủ sở hữu & đăng nhập', hostsOwnerAccount:'Tài khoản chủ sở hữu', hostsOwnerName:'Tên hiển thị', hostsOwnerMethods:'Cách đăng nhập', hostsOwnerCreated:'Ngày tạo', hostsOwnerLastSignIn:'Đăng nhập gần nhất', hostsOwnerOtherServers:'Các máy chủ khác của cùng chủ', hostsOwnerNoOtherServers:'Không có', hostsOwnerHistory:'Lịch sử đăng nhập (thời gian & cách, chỉ hash IP)', hostsOwnerNoHistory:'Chưa có lịch sử đăng nhập.', hostsOwnerIpHash:'Hash IP', hostsMethodGoogle:'Google', hostsMethodEmail:'Mã email',
+    hostsDisableAccount:'Vô hiệu hóa tài khoản', hostsDisableAsk:'Vô hiệu hóa tài khoản chủ server này? Mọi biên nhận/liên kết máy chủ sẽ bị thu hồi để lần kiểm tra kế tiếp quay về 1 season (game đang chạy vẫn tiếp tục).',
+    hostsDeleteAccount:'Xóa tài khoản', hostsDeleteAsk:'Xóa vĩnh viễn tài khoản chủ server này? Email mã hóa, tên hiển thị, chỉ mục Google và các phiên sẽ bị xóa ngay.',
+    hostsAuditTitle:'Nhật ký xem email & thao tác tài khoản', hostsAuditEmpty:'Chưa có lượt xem hay thay đổi nào.', hostsAuditViewed:'đã xem danh sách máy chủ ({n} máy)', hostsAuditDisabled:'đã vô hiệu hóa tài khoản', hostsAuditDeleted:'đã xóa tài khoản' },
 };
 let lang = (() => { try { return localStorage.getItem('hnmo-console-lang') === 'en' ? 'en' : 'vi'; } catch { return 'vi'; } })();
 const t = (k) => T[lang][k] ?? T.en[k] ?? k;
 const parseCsv = (val) => String(val || '').split(/[\\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
-let state = null, tab = 'real';
+let state = null, tab = 'hosts', hostFilter = 'all', onceHvrPublish = null;
 const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'on') for (const [ev, fn] of Object.entries(v)) e.addEventListener(ev, fn); else if (k === 'text') e.textContent = v; else e.setAttribute(k, v); } for (const kid of kids) if (kid != null) e.append(kid); return e; };
 const when = (iso) => iso ? new Intl.DateTimeFormat(lang === 'vi' ? 'vi-VN' : 'en-AU', { timeZone:'Australia/Sydney', dateStyle:'medium', timeStyle:'short' }).format(new Date(iso)) : '';
 const shortAt = (iso) => { if (!iso) return ''; const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone:'Australia/Sydney', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false }).formatToParts(new Date(iso)).map((x) => [x.type, x.value])); return p.hour + ':' + p.minute + ' ' + p.day + '/' + p.month; };
@@ -182,6 +204,7 @@ const tabs = document.getElementById('tabs');
 const viewTitle = document.getElementById('view-title');
 const view = document.getElementById('view');
 function goTo(id) {
+  if (id !== 'security') onceHvrPublish = null;
   tab = id;
   editing = false;
   menu.setAttribute('aria-expanded', 'false');
@@ -193,7 +216,7 @@ menu.addEventListener('click', () => {
   menu.setAttribute('aria-expanded', String(menu.getAttribute('aria-expanded') !== 'true'));
 });
 const tabButtons = new Map();
-for (const id of ['real', 'test', 'stats', 'licences', 'commerce', 'bugs', 'downloads', 'hvr', 'security']) {
+for (const id of ['hosts', 'stats', 'licences', 'commerce', 'bugs', 'downloads', 'hvr', 'security']) {
   const button = el('button', { type:'button', on:{ click:() => goTo(id) } });
   tabButtons.set(id, button);
   tabs.append(button);
@@ -208,7 +231,7 @@ const queues = [['licences', 'pendingRequests'], ['bugs', 'pendingReports']].map
 function render() {
   labels();
   const openRequests = state.requests.filter((r) => r.status === 'open').length;
-  const counts = { real: machines(false).length, test: machines(true).length, licences: openRequests, bugs: state.pendingBugs };
+  const counts = { hosts: allMachines().length, licences: openRequests, bugs: state.pendingBugs };
   menu.textContent = t('menu') + ' · ' + t(tab);
   tabs.setAttribute('aria-label', t('menu'));
   for (const [id, button] of tabButtons) {
@@ -303,8 +326,7 @@ function orderResults(initial) {
 }
 
 const VIEWS = {
-  real() { return machineList(false); },
-  test() { return machineList(true); },
+  hosts() { return unifiedHostsView(); },
   requests() {
     const wrap = el('div');
     if (!state.requests.length) wrap.append(el('p', { class:'muted', text:t('none') })); else wrap.append(el('p', { class:'muted', text:t('swipeHint') }));
@@ -814,7 +836,101 @@ const VIEWS = {
       } catch {}
     };
     loadDir();
-    wrap.append(keyCard, relCard, latestCard, pushCard, dirBox, devices);
+    const managedCard = el('div', { class:'card' },
+      el('h2', { text: t('managedKeysTitle') }),
+      el('p', { class:'muted', text: t('managedKeysHint') })
+    );
+    const mkStatus = state.managedKeys || {};
+    const mkErr = el('p', { class:'bad', role:'alert' });
+    const purposeMeta = [
+      { id:'hvr', title:'managedKeyPurposeHvr', hint:'managedKeyPurposeHvrHint', isSecret:false },
+      { id:'admin-auth', title:'managedKeyPurposeAdminAuth', hint:'managedKeyPurposeAdminAuthHint', isSecret:false },
+      { id:'hub-link', title:'managedKeyPurposeHubLink', hint:'managedKeyPurposeHubLinkHint', isSecret:false },
+      { id:'hvr-publish', title:'managedKeyPurposeHvrPublish', hint:'managedKeyPurposeHvrPublishHint', isSecret:true },
+    ];
+    for (const pm of purposeMeta) {
+      const info = mkStatus[pm.id] || { configured:false, source:null, keyId:null, fingerprint:null, publicPem:null, made:null, envOverridden:false, blobConfigured:false, blobKeyId:null, blobFingerprint:null, blobMade:null };
+      const box = el('div', { style:'margin-top:12px;padding-top:12px;border-top:1px solid var(--line)' });
+      const badgeCls = info.configured ? 'ok' : 'warn';
+      const badgeText = info.source === 'env' ? t('managedKeySourceEnv') : info.source === 'blob' ? t('managedKeySourceBlob') : t('managedKeyNotCreated');
+      box.append(
+        el('div', { class:'host-head' }, el('strong', { text: t(pm.title) }), el('span', { class:'badge ' + badgeCls, text: badgeText })),
+        el('p', { class:'muted', text: t(pm.hint) })
+      );
+      if (info.envOverridden) box.append(el('p', { class:'warn', text: t('managedKeyEnvOverrideHint') }));
+      if (!pm.isSecret && info.keyId) {
+        const retiredPart = typeof info.retiredCount === 'number' && info.retiredCount > 0 ? (' · ' + t('managedKeyRetired') + ': ' + info.retiredCount) : '';
+        box.append(el('p', { text: t('managedKeyKeyId') + ': ' + info.keyId + retiredPart }));
+      }
+      if (pm.isSecret && info.fingerprint) {
+        box.append(el('p', { text: t('managedKeyFingerprint') + ': ' + info.fingerprint }));
+      }
+      if (info.blobConfigured) {
+        const blobId = pm.isSecret ? info.blobFingerprint : info.blobKeyId;
+        box.append(el('p', { class:'muted', text: t('managedKeyMade') + ' · ' + when(info.blobMade) + (blobId ? ' (' + blobId + ')' : '') }));
+      }
+      if (!pm.isSecret && info.publicPem) {
+        box.append(el('details', {}, el('summary', { text: t('showPublicKey') }), el('pre', { text: info.publicPem })));
+      }
+      if (pm.isSecret && onceHvrPublish && onceHvrPublish.secret) {
+        const copyNote = el('span', { class:'muted' });
+        const copyBtn = el('button', { type:'button', text: t('hvrPublishCopy'), on:{ click: async () => {
+          try { await navigator.clipboard?.writeText(onceHvrPublish.secret); copyNote.textContent = t('copied'); }
+          catch { copyNote.textContent = t('copied'); }
+        } } });
+        const hideBtn = el('button', { type:'button', text: t('hvrPublishHide'), on:{ click: () => { onceHvrPublish = null; render(); } } });
+        box.append(
+          el('div', { style:'margin:8px 0;padding:10px;border:1px solid var(--gold);border-radius:8px;background:var(--surface)' },
+            el('strong', { text: t('hvrPublishOnceTitle') }),
+            el('p', { class:'warn', text: t('hvrPublishOnceHint') }),
+            el('pre', { text: onceHvrPublish.secret }),
+            el('div', { class:'row' }, copyBtn, hideBtn, copyNote)
+          )
+        );
+      }
+      const nextAction = info.blobConfigured ? 'rotate' : 'create';
+      const btnText = nextAction === 'rotate' ? t('managedKeyRotate') : t('managedKeyCreate');
+      const btnCls = nextAction === 'rotate' ? 'danger' : 'primary';
+      const btn = el('button', {
+        type:'button',
+        class: btnCls,
+        text: btnText,
+        on:{
+          click: async () => {
+            if (nextAction === 'rotate' && !confirm(t('managedKeyRotateAsk'))) return;
+            mkErr.textContent = '';
+            try {
+              const res = await api('managed-key', { purpose: pm.id, action: nextAction });
+              if (pm.id === 'hvr-publish' && res.secret) {
+                onceHvrPublish = { secret: res.secret, fingerprint: res.fingerprint, made: res.made };
+              }
+              await load();
+            } catch (err) {
+              mkErr.textContent = String(err.message || t('managedKeyError'));
+            }
+          },
+        },
+      });
+      box.append(el('div', { class:'row', style:'margin-top:6px' }, btn));
+      managedCard.append(box);
+    }
+    managedCard.append(mkErr);
+
+    const managedAuditEntries = state.managedKeyAudit || [];
+    const managedAuditCard = el('div', { class:'card' }, el('h3', { text: t('managedKeyAuditTitle') }));
+    if (!managedAuditEntries.length) {
+      managedAuditCard.append(el('p', { class:'muted', text: t('managedKeyAuditEmpty') }));
+    } else {
+      for (const a of managedAuditEntries) {
+        const actLabel = a.action === 'rotate' ? t('managedKeyAuditActionRotate') : t('managedKeyAuditActionCreate');
+        const idPart = a.keyId ? (' · keyId ' + a.keyId) : a.fingerprint ? (' · sha256 ' + a.fingerprint) : '';
+        managedAuditCard.append(
+          el('p', { class:'muted', text: when(a.timestamp) + ' · ' + a.purpose + ' (' + actLabel + ')' + idPart + ' · ' + t('managedKeyAuditDevice') + ': ' + a.deviceId })
+        );
+      }
+    }
+
+    wrap.append(keyCard, relCard, managedCard, managedAuditCard, latestCard, pushCard, dirBox, devices);
     return wrap;
   },
   stats() {
@@ -947,11 +1063,14 @@ const VIEWS = {
     const mb = (bytes) => bytes ? (bytes / (1024 * 1024)).toFixed(2) + ' MB' : '';
     const assetMeta = (entry) => entry ? (' · ' + mb(entry.size) + ' · SHA-256: ' + entry.sha256.slice(0, 16) + '…') : '';
 
+    const hvrPubStatus = (state.managedKeys && state.managedKeys['hvr-publish']) || null;
     const statusCard = el('div', { class:'card' },
       el('h2', { text: t('hvrTitle') }),
       el('p', { class:'muted', text: t('hvrHint') }),
       el('p', { class: storageUrl ? 'ok' : 'warn', text: t('hvrStorageLabel') + ': ' + (storageUrl ? (storageUrl + '/hvr/') : t('hvrNotConfigured')) }),
       el('p', { class: hvrKey ? 'ok' : 'warn', text: t('hvrKeyLabel') + ': ' + (hvrKey ? ('Key ID ' + hvrKey.keyId) : t('hvrNoRelKey')) }),
+      el('p', { class: hvrPubStatus && hvrPubStatus.configured ? 'ok' : 'warn', text: t('hvrPublishKeyLabel') + ': ' + (hvrPubStatus && hvrPubStatus.configured ? (t(hvrPubStatus.source === 'env' ? 'managedKeySourceEnv' : 'managedKeySourceBlob') + (hvrPubStatus.fingerprint ? ' · ' + hvrPubStatus.fingerprint : '')) : t('managedKeyNotCreated')) }),
+      (!hvrKey || !(hvrPubStatus && hvrPubStatus.configured)) ? el('div', { class:'row', style:'margin-bottom:8px' }, el('button', { type:'button', text: t('hvrManageKeysBtn'), on:{ click: () => goTo('security') } })) : null,
       el('p', { class:'muted', text: t('hvrEndpointLabel') + ': ' + location.origin + '/api/hvr/latest' })
     );
 
@@ -1027,8 +1146,8 @@ const VIEWS = {
   },
 };
 const short = (iso) => iso ? new Intl.DateTimeFormat(lang === 'vi' ? 'vi-VN' : 'en-AU', { timeZone:'Australia/Sydney', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }).format(new Date(iso)) : '';
-/** Every computer once: its weekly report and its first-setup report together, real hosts or test machines. */
-function machines(test) {
+/** Every computer once: its weekly report and its first-setup report together, optionally filtered by test. */
+function allMachines() {
   const all = new Map();
   for (const h of state.hosts) all.set(h.machine, { machine: h.machine, host: h, setup: null, test: h.test, at: h.lastSeen });
   for (const s of state.setups) {
@@ -1037,7 +1156,10 @@ function machines(test) {
     if (s.at > m.at) m.at = s.at;
     all.set(s.machine, m);
   }
-  return [...all.values()].filter((m) => !!m.test === test).sort((a, b) => b.at.localeCompare(a.at));
+  return [...all.values()].sort((a, b) => b.at.localeCompare(a.at));
+}
+function machines(test) {
+  return allMachines().filter((m) => !!m.test === test);
 }
 function stat(key, value, cls) { return el('div', {}, el('span', { class:'k', text: t(key) }), el('span', { class: cls || '', text: value })); }
 function swipeable(card, ask, run) {
@@ -1102,17 +1224,47 @@ function hostFeatureInfo(m) {
     disabledFeatures: [...disabledSet].sort(),
   };
 }
-function machineCard(m) {
+function ownerDisplayText(owner) {
+  if (!owner || owner.kind === 'offline') return t('hostsOwnerOffline') + ' (' + t('hostsOwnerOfflineNote') + ')';
+  const kindLabel = owner.kind === 'google' ? t('hostsOwnerGoogle') : t('hostsOwnerEmail');
+  const emailPart = owner.email ? (' (' + owner.email + ')') : '';
+  return kindLabel + emailPart + (owner.disabledAt ? ' [' + t('hostsOwnerDisabled') + ']' : '');
+}
+function planDisplayText(plan, h, s) {
+  if (plan) {
+    if (plan.kind === 'trial') return t('hostsPlanTrial').replace('{days}', String(plan.trialDaysLeft ?? 0));
+    if (plan.kind === 'paid') return t('hostsPlanPaid') + (plan.licensee ? (' · ' + plan.licensee) : '') + (plan.expires ? (' -> ' + plan.expires) : '');
+    if (plan.kind === 'free-all-seasons') return t('hostsPlanFreeAll');
+    return t('hostsPlanFree1');
+  }
+  if (h && h.licensee) return t('hostsPlanPaid') + ' · ' + h.licensee + (h.licenceExpires ? ' -> ' + h.licenceExpires : '');
+  if (s && s.licensee) return t('hostsPlanPaid') + ' · ' + s.licensee;
+  return t('hostsPlanFree1');
+}
+function machineCard(m, enriched, onOwnerChanged) {
   const h = m.host, s = m.setup, latest = h ? h.latest : null;
   const muName = (latest && latest.game && latest.game.name) || (s && s.game.name) || '';
   const hostName = (latest && latest.host && latest.host.name) || (s && s.host.name) || '';
   const contact = (latest && latest.host && latest.host.contact) || (s && s.host.contact) || '';
-  const licence = h && h.licensee ? h.licensee + (h.licenceExpires ? ' → ' + h.licenceExpires : '') : (s && s.licensee) || t('free');
+  const owner = enriched && enriched.owner ? enriched.owner : { kind: 'offline', accountId: null, email: null, displayName: null, authMethods: [], createdAt: null, lastLoginAt: null, disabledAt: null, signInHistory: [], otherServers: [], linkActive: false };
+  const plan = enriched && enriched.plan ? enriched.plan : null;
+  const ownerText = ownerDisplayText(owner);
+  const planText = planDisplayText(plan, h, s);
+  const planCls = h && h.licenceProblem ? 'bad' : (plan && (plan.kind === 'paid' || plan.kind === 'free-all-seasons')) ? 'ok' : (plan && plan.kind === 'trial') ? 'warn' : '';
+  const seasonsArr = (latest && latest.game && latest.game.seasons) || (s && s.game && s.game.seasons) || [];
+  const seasonsText = Array.isArray(seasonsArr) && seasonsArr.length ? seasonsArr.join(', ') : 's6';
   const card = el('div', { class:'card host', 'data-machine': m.machine });
   card.append(el('div', { class:'host-head' },
     el('div', {}, el('h3', { class:'host-name', text: muName || t('noMuName') }),
       el('div', { class: hostName ? '' : 'warn', text: hostName ? '👤 ' + hostName + (contact ? ' · ' + contact : '') : t('noHost') })),
-    el('span', { class:'badge ' + (h && h.licenceProblem ? 'bad' : h && h.licensee ? 'ok' : ''), text: licence })));
+    el('div', { class:'row' },
+      m.test ? el('span', { class:'badge warn', text: t('hostsFilterTest') }) : null,
+      el('span', { class:'badge ' + planCls, text: planText }))));
+  card.append(el('div', { class:'stats' },
+    el('div', {}, el('span', { class:'k', text: t('hostsColOwner') }), el('span', { class: owner.disabledAt ? 'bad' : owner.kind === 'offline' ? 'muted' : 'ok', text: ownerText })),
+    el('div', {}, el('span', { class:'k', text: t('hostsColPlan') }), el('span', { class: planCls, text: planText })),
+    el('div', {}, el('span', { class:'k', text: t('hostsColServer') }), el('span', { text: m.machine + ' · ' + seasonsText + (latest && latest.version ? (' · v' + latest.version) : (s && s.version ? (' · v' + s.version) : '')) })),
+    el('div', {}, el('span', { class:'k', text: t('hostsColRealTest') }), el('span', { text: m.test ? t('test') : t('real') }))));
   const machineIp = (s && s.ip) || (h && h.lastIp) || '';
   const machineCountry = (s && s.country) || '';
   if (s || machineIp) card.append(el('div', { class:'muted', text: '🌐 ' + (machineIp || '-') + (machineCountry ? ' · ' + machineCountry : '') }));
@@ -1145,6 +1297,56 @@ function machineCard(m) {
   }
   info.push(t('machineId') + ': ' + m.machine + (s && s.legacyMachine ? ' · ' + t('oldId') + ' ' + s.legacyMachine : ''));
   card.append(el('details', {}, el('summary', { text: t('details') }), ...info.map((line) => el('div', { class:'muted', text: line }))));
+  if (owner && owner.accountId) {
+    const fmtM = (x) => x === 'google' ? t('hostsMethodGoogle') : x === 'email' ? t('hostsMethodEmail') : String(x);
+    const methodsText = (owner.authMethods || []).map(fmtM).join(', ') || '—';
+    const otherEls = (owner.otherServers || []).length
+      ? owner.otherServers.map((o) => el('div', { class:'muted', text: (o.serverName || t('noMuName')) + ' (' + o.machine + ')' + (o.version ? (' · v' + o.version) : '') }))
+      : [el('div', { class:'muted', text: t('hostsOwnerNoOtherServers') })];
+    const histEls = (owner.signInHistory || []).length
+      ? owner.signInHistory.map((e) => el('div', { class:'muted', text: when(e.at) + ' · ' + fmtM(e.method) + (e.ipHash ? (' · ' + t('hostsOwnerIpHash') + ': ' + e.ipHash) : '') }))
+      : [el('div', { class:'muted', text: t('hostsOwnerNoHistory') })];
+    const ownerMsg = el('span', { class:'muted', role:'status' });
+    const ownerBtns = el('div', { class:'row', style:'margin-top:8px' });
+    if (!owner.disabledAt) {
+      ownerBtns.append(el('button', {
+        type:'button',
+        text: t('hostsDisableAccount'),
+        on:{
+          click: async () => {
+            if (!confirm(t('hostsDisableAsk'))) return;
+            try {
+              await api('host-account-action', { accountId: owner.accountId, action: 'disable' });
+              if (onOwnerChanged) await onOwnerChanged(); else await load();
+            } catch (err) { ownerMsg.textContent = String(err.message || err); }
+          },
+        },
+      }));
+    }
+    ownerBtns.append(el('button', {
+      type:'button',
+      class:'danger',
+      text: t('hostsDeleteAccount'),
+      on:{
+        click: async () => {
+          if (!confirm(t('hostsDeleteAsk'))) return;
+          try {
+            await api('host-account-action', { accountId: owner.accountId, action: 'delete' });
+            if (onOwnerChanged) await onOwnerChanged(); else await load();
+          } catch (err) { ownerMsg.textContent = String(err.message || err); }
+        },
+      },
+    }));
+    ownerBtns.append(ownerMsg);
+    card.append(el('details', {},
+      el('summary', { text: t('hostsDrawerTitle') }),
+      el('div', { class:'muted', text: t('hostsOwnerAccount') + ': ' + (owner.email || owner.accountId) + (owner.displayName ? (' · ' + t('hostsOwnerName') + ': ' + owner.displayName) : '') }),
+      el('div', { class:'muted', text: t('hostsOwnerMethods') + ': ' + methodsText }),
+      el('div', { class:'muted', text: t('hostsOwnerCreated') + ': ' + when(owner.createdAt) + ' · ' + t('hostsOwnerLastSignIn') + ': ' + when(owner.lastLoginAt) }),
+      el('div', { style:'margin-top:6px' }, el('strong', { text: t('hostsOwnerOtherServers') }), ...otherEls),
+      el('div', { style:'margin-top:6px' }, el('strong', { text: t('hostsOwnerHistory') }), ...histEls),
+      ownerBtns));
+  }
   const hf = hostFeatureInfo(m);
   card.append(el('div', { class:'muted host-features' },
     t('hostLicensedFeatures') + ': ' + (hf.licensedFeatures.length ? hf.licensedFeatures.join(', ') : t('none'))
@@ -1184,13 +1386,106 @@ function machineCard(m) {
     el('button', { type:'button', class:'danger', text: t('deleteMachine'), on:{ click: async () => { if (!confirm(t('deleteMachineAsk'))) return; await api('delete-machine', { machine: m.machine }); await load(); } } })));
   return card;
 }
-function machineList(test) {
-  const list = machines(test);
+function unifiedHostsView() {
   const wrap = el('div');
-  if (!list.length) { wrap.append(el('p', { class:'muted', text: test ? t('none2') : t('none') })); return wrap; }
-  if (!test) wrap.append(el('div', { class:'row', style:'margin-bottom:12px' }, el('button', { type:'button', text: t('allTest'), on:{ click: async () => { if (!confirm(t('allTestAsk'))) return; await api('mark', { machines: list.map((m) => m.machine), test: true }); await load(); } } })));
-  wrap.append(el('p', { class:'muted', text:t('swipeHint') }));
-  wrap.append(grow(test ? 'test' : 'real', list, (m) => swipeable(machineCard(m), t('askMachine'), () => forget('machine', m.machine)), (m) => JSON.stringify(m)));
+  const summaryLine = el('p', { style:'font-weight:700;margin-bottom:4px' });
+  const offNote = el('p', { class:'muted', text: t('hostsReportsOffNote') });
+  const chipsRow = el('div', { class:'row', style:'margin:10px 0' });
+  const listWrap = el('div');
+  const auditBox = el('div', { class:'card' });
+
+  let enriched = state.hostsEnrichment || null;
+
+  const drawAudit = (entries) => {
+    const kids = [el('h3', { text: t('hostsAuditTitle') })];
+    const rows = Array.isArray(entries) ? entries : [];
+    if (!rows.length) kids.push(el('p', { class:'muted', text: t('hostsAuditEmpty') }));
+    else {
+      for (const a of rows) {
+        const txt = a.action === 'disable'
+          ? (t('hostsAuditDisabled') + (a.accountId ? ' (' + a.accountId + ')' : ''))
+          : a.action === 'delete'
+            ? (t('hostsAuditDeleted') + (a.accountId ? ' (' + a.accountId + ')' : ''))
+            : t('hostsAuditViewed').replace('{n}', String(a.serversViewed ?? 0));
+        kids.push(el('p', { class:'muted', text: when(a.timestamp) + ' · ' + txt + ' · ' + t('managedKeyAuditDevice') + ': ' + a.deviceId }));
+      }
+    }
+    auditBox.replaceChildren(...kids);
+  };
+
+  const draw = () => {
+    const base = allMachines();
+    const byM = (enriched && enriched.byMachine) || {};
+    const counts = (enriched && enriched.summary) || {
+      total: base.length,
+      google: 0,
+      email: 0,
+      offline: base.length,
+      test: base.filter((m) => !!m.test).length,
+    };
+    summaryLine.textContent = t('hostsSummary')
+      .replace('{total}', String(counts.total))
+      .replace('{google}', String(counts.google))
+      .replace('{email}', String(counts.email))
+      .replace('{offline}', String(counts.offline));
+
+    const chipDefs = [
+      ['all', 'hostsFilterAll'],
+      ['google', 'hostsFilterGoogle'],
+      ['email', 'hostsFilterEmail'],
+      ['offline', 'hostsFilterOffline'],
+      ['test', 'hostsFilterTest'],
+    ];
+    chipsRow.replaceChildren(...chipDefs.map(([key, labelKey]) => el('button', {
+      type:'button',
+      'aria-pressed': String(hostFilter === key),
+      class: hostFilter === key ? 'primary' : '',
+      text: t(labelKey),
+      on:{ click: () => { hostFilter = key; draw(); } },
+    })));
+
+    const filtered = base.filter((m) => {
+      if (hostFilter === 'test') return !!m.test;
+      const meta = byM[m.machine];
+      const kind = meta && meta.owner ? meta.owner.kind : 'offline';
+      if (hostFilter === 'google') return kind === 'google';
+      if (hostFilter === 'email') return kind === 'email';
+      if (hostFilter === 'offline') return kind === 'offline';
+      return true;
+    });
+
+    const listKids = [];
+    const realHosts = base.filter((m) => !m.test);
+    if (!filtered.length) {
+      listKids.push(el('p', { class:'muted', text: hostFilter === 'test' ? t('none2') : t('none') }));
+    } else {
+      if (hostFilter === 'all' && realHosts.length) {
+        listKids.push(el('div', { class:'row', style:'margin-bottom:12px' }, el('button', { type:'button', text: t('allTest'), on:{ click: async () => { if (!confirm(t('allTestAsk'))) return; await api('mark', { machines: realHosts.map((m) => m.machine), test: true }); await load(); } } })));
+      }
+      listKids.push(el('p', { class:'muted', text: t('swipeHint') }));
+      listKids.push(grow('hosts-' + hostFilter, filtered, (m) => {
+        const meta = byM[m.machine] || null;
+        return swipeable(machineCard(m, meta, refreshHosts), t('askMachine'), () => forget('machine', m.machine));
+      }, (m) => JSON.stringify({ m, meta: byM[m.machine] || null })));
+    }
+    listWrap.replaceChildren(...listKids);
+    drawAudit((enriched && enriched.audit) || []);
+  };
+
+  const refreshHosts = async () => {
+    try {
+      const fresh = await api('hosts');
+      if (fresh && fresh.summary) {
+        enriched = fresh;
+        state.hostsEnrichment = fresh;
+        draw();
+      }
+    } catch {}
+  };
+
+  wrap.append(el('div', { class:'card' }, summaryLine, offNote, chipsRow), listWrap, auditBox);
+  draw();
+  refreshHosts();
   return wrap;
 }
 function issueForm(start) {
@@ -1222,7 +1517,7 @@ function issueForm(start) {
   return f;
 }
 document.getElementById('lang').addEventListener('click', () => { lang = lang === 'vi' ? 'en' : 'vi'; try { localStorage.setItem('hnmo-console-lang', lang); } catch {} if (state) render(); else labels(); });
-document.getElementById('logout').addEventListener('click', async () => { await api('logout', {}).catch(() => {}); state = null; showLogin(); });
+document.getElementById('logout').addEventListener('click', async () => { await api('logout', {}).catch(() => {}); state = null; onceHvrPublish = null; showLogin(); });
 document.getElementById('login').addEventListener('submit', async (e) => {
   e.preventDefault();
   const error = document.getElementById('login-error'); error.textContent = '';
@@ -1277,10 +1572,10 @@ function applyHash() {
   if (h.startsWith('#host=') && state) {
     const target = decodeURIComponent(h.slice(6));
     const isTest = machines(true).some((m) => m.machine === target);
-    // A link to one host must show it even past "Show more" or behind an old search.
-    const key = isTest ? 'test' : 'real', at = machines(isTest).findIndex((m) => m.machine === target);
+    hostFilter = isTest ? 'test' : 'all';
+    const key = 'hosts-' + hostFilter, at = (isTest ? machines(true) : allMachines()).findIndex((m) => m.machine === target);
     growMem[key] = { q:'', n:Math.max(growMem[key]?.n ?? 20, at + 1) };
-    goTo(key);
+    goTo('hosts');
     const card = view.querySelector('[data-machine="' + CSS.escape(target) + '"]');
     if (card) { const d = card.querySelector('details'); if (d) d.open = true; card.scrollIntoView({ block:'center' }); }
   }

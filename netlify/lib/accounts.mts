@@ -47,6 +47,7 @@ export interface AccountRecord {
   signInHistory?: SignInHistoryEntry[];
   createdAt: string;
   lastLoginAt: string;
+  disabledAt?: string | null;
   deletedAt: string | null;
 }
 
@@ -218,6 +219,14 @@ export function accountCookie(value: string, maxAgeSeconds: number, origin?: str
 }
 
 export function hubSiteOrigin(req: Request, env: NodeJS.ProcessEnv = process.env): string {
+  if (URL.canParse(req.url)) {
+    const reqUrl = new URL(req.url);
+    // Respect Netlify branch deploy and preview URLs (<branch>--hnmobug.netlify.app) over site-wide HUB_ORIGIN
+    // so the console and Model A relay keep working when a network blocks hnmo.au.
+    if (reqUrl.protocol === 'https:' && /^[a-z0-9-]+--hnmobug\.netlify\.app$/i.test(reqUrl.hostname)) {
+      return reqUrl.origin;
+    }
+  }
   for (const candidate of [env.HUB_ORIGIN]) {
     if (candidate && URL.canParse(candidate)) {
       const parsed = new URL(candidate);
@@ -283,7 +292,7 @@ export async function readAuthenticatedAccount(
   if (!session || session.accountId !== parsed.aid || Date.parse(session.expiresAt) <= now.getTime()) return null;
 
   const account = (await store.get(`accounts/${session.accountId}`, { type: 'json' })) as AccountRecord | null;
-  if (!account || account.deletedAt) return null;
+  if (!account || account.deletedAt || account.disabledAt) return null;
   return { account, session };
 }
 

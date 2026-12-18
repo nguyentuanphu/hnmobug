@@ -36,6 +36,7 @@ const footerHtml = () => `
         <a href="/support/" data-vi="Hỗ trợ">Support</a>
         <a href="/privacy/" data-vi="Quyền riêng tư">Privacy</a>
         <a href="/terms/" data-vi="Điều khoản">Terms</a>
+        <a href="/login" data-vi="Bảng điều khiển">Console</a>
       </nav>
     </div>
   </footer>`;
@@ -51,6 +52,7 @@ const privacyNoticeHtml = () => `
 const authCardHtml = (opts: { turnstileSiteKey: string; clientPollId?: string; clientState?: string; googleEnabled: boolean }) => `
   <div class="card" style="background:var(--panel);border:1px solid var(--line);border-radius:.65rem;padding:1.5rem;max-width:30rem" id="auth-card">
     <button type="button" id="google-btn" class="button primary" style="width:100%;cursor:pointer"${opts.googleEnabled ? '' : ' disabled'} data-vi="Tiếp tục với Google">Continue with Google</button>
+    <p style="text-align:center;color:var(--muted);margin:.55rem 0 0;font-size:.82rem"><a href="/privacy/" data-vi="Chính sách quyền riêng tư">Privacy Policy</a></p>
     <p style="text-align:center;color:var(--muted);margin:1rem 0;font-size:.9rem" data-vi="hoặc dùng email của bạn">or use your email</p>
     <form id="email-request-form" style="display:grid;gap:.75rem">
       <label style="display:grid;gap:.35rem">

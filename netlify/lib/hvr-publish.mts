@@ -3,7 +3,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { clientIp, ipHash, json, type Store } from './hub.mts';
 import { HVR_LATEST_KEY, purgeHvrLatest, readHvrLatest, updateHvrLatest, verifyHvrRelease, type HvrLatestRelease } from './hvr-latest.mts';
-import { hvrPublishSecret } from './hvr-release-sign.mts';
+import { resolveHvrPublishSecret } from './hvr-release-sign.mts';
 import { compareTags, TAG } from './latest-state.mts';
 import { LOCKOUT_SECONDS, MAX_BAD, WINDOW_SECONDS } from './publish-release.mts';
 
@@ -34,7 +34,7 @@ export async function publishHvrRelease(
   now = new Date(Date.now()),
 ): Promise<Response> {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405, NO_STORE_HEADERS);
-  const secret = hvrPublishSecret();
+  const secret = await resolveHvrPublishSecret(store);
   const nowSeconds = Math.floor(now.getTime() / 1000);
   const who = ipHash(clientIp(req, context) || 'unknown');
   const lockKey = `limits/hvr-publish/${Math.floor(nowSeconds / LOCKOUT_SECONDS)}/${who}`;

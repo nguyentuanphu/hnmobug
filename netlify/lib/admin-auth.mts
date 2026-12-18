@@ -4,7 +4,8 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { CLEANUP_AGE_MS } from './accounts.mts';
 import { isUnsafeNonLoopbackHost } from './directory.mts';
-import { licenceKey, type Store } from './hub.mts';
+import { type Store } from './hub.mts';
+import { ADMIN_AUTH_KEY_PURPOSE, resolveAdminAuthKey } from './hub-keys.mts';
 import { parseEd25519PrivatePem, publicSpkiHex, type Ed25519SigningKey, type SealedText } from './keys.mts';
 import { buildKey } from './license.mts';
 
@@ -13,7 +14,7 @@ export const ADMIN_TX_TTL_MS = 5 * 60_000;
 export const ADMIN_CODE_TTL_MS = 2 * 60_000;
 export const ADMIN_ASSERTION_TTL_SEC = 120;
 export const ADMIN_AUTH_ASSERTION_TYP = 'hnmo-admin-oidc-v1';
-export const ADMIN_AUTH_PURPOSE = 'hnmo-admin-oidc-relay';
+export const ADMIN_AUTH_PURPOSE = ADMIN_AUTH_KEY_PURPOSE;
 
 const CALLBACK_PATH_RE = /^(?:\/(?:[A-Za-z0-9][A-Za-z0-9_-]{2,39}(?:\/(?:s9|arena|classic))?|(?:s9|arena|classic)))?\/auth\/google\/callback$/;
 const EXACT_LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -64,6 +65,7 @@ export interface AdminRelayCodeRecord {
   legacyFolder: string;
   sub: string;
   email: string;
+  displayName?: string | null;
   emailVerified: true;
   createdAt: string;
   expiresAt: string;
@@ -84,6 +86,9 @@ export function adminAuthEnvSigningKey(env: NodeJS.ProcessEnv = process.env): Ad
   const hvrSpki = publicSpkiHex(env.HUB_HVR_SIGNING_PRIVATE_KEY_PEM, true);
   if (hvrSpki && hvrSpki === key.spkiDerHex) return null;
 
+  const linkSpki = publicSpkiHex(env.HUB_LINK_SIGNING_PRIVATE_KEY_PEM, true);
+  if (linkSpki && linkSpki === key.spkiDerHex) return null;
+
   try {
     const buildSpki = publicSpkiHex(buildKey(), false);
     if (buildSpki && buildSpki === key.spkiDerHex) return null;
@@ -93,33 +98,39 @@ export function adminAuthEnvSigningKey(env: NodeJS.ProcessEnv = process.env): Ad
   return key;
 }
 
-/** Resolves the dedicated admin-auth signing key and fails closed if it matches stored licence or release keys. */
+/** Resolves the dedicated admin-auth signing key (env override or HKDF-wrapped Blob) and fails closed on reuse. */
 export async function resolveAdminAuthSigningKey(
   store: Store,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<AdminAuthSigningKey | null> {
-  const key = adminAuthEnvSigningKey(env);
-  if (!key) return null;
-
-  const [lic, rel] = await Promise.all([
-    licenceKey(store),
-    store.get('keys/release', { type: 'json' }) as Promise<{ publicPem?: string } | null>,
-  ]);
-  if (lic?.publicPem && publicSpkiHex(lic.publicPem, false) === key.spkiDerHex) return null;
-  if (rel?.publicPem && publicSpkiHex(rel.publicPem, false) === key.spkiDerHex) return null;
-  return key;
+  return resolveAdminAuthKey(store, env);
 }
 
-/** Returns Hub Google relay credentials, wrap secret, and dedicated Ed25519 key, or null if any is missing/invalid. */
-export function adminAuthSettings(env: NodeJS.ProcessEnv = process.env): AdminAuthSettings | null {
+export interface AdminAuthBaseSettings {
+  googleClientId: string;
+  googleClientSecret: string;
+  licenceKeySecret: string;
+}
+
+/** Returns Hub Google relay credentials and wrap secret (or null if missing/invalid). */
+export function adminAuthBaseSettings(env: NodeJS.ProcessEnv = process.env): AdminAuthBaseSettings | null {
   const googleClientId = (env.GOOGLE_CLIENT_ID || '').trim();
   const googleClientSecret = (env.GOOGLE_CLIENT_SECRET || '').trim();
   const licenceKeySecret = (env.LICENCE_KEY_SECRET || '').trim();
-  const signingKey = adminAuthEnvSigningKey(env);
-  if (!googleClientId || !googleClientSecret || licenceKeySecret.length < 32 || !signingKey) {
+  if (!googleClientId || !googleClientSecret || licenceKeySecret.length < 32) {
     return null;
   }
-  return { googleClientId, googleClientSecret, licenceKeySecret, signingKey };
+  return { googleClientId, googleClientSecret, licenceKeySecret };
+}
+
+/** Returns Hub Google relay credentials, wrap secret, and env Ed25519 key, or null if any is missing/invalid. */
+export function adminAuthSettings(env: NodeJS.ProcessEnv = process.env): AdminAuthSettings | null {
+  const base = adminAuthBaseSettings(env);
+  const signingKey = adminAuthEnvSigningKey(env);
+  if (!base || !signingKey) {
+    return null;
+  }
+  return { ...base, signingKey };
 }
 
 /**

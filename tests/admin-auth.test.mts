@@ -213,7 +213,7 @@ test('2. Full Model A Hub Relay happy path: start -> relay -> callback -> exchan
   const pubJson = (await pubRes.json()) as { publicPem: string; keyId: string; purpose: string; algorithm: string };
   assert.equal(pubJson.publicPem, TEST_ADMIN_KEY.publicPem);
   assert.equal(pubJson.keyId, keyIdOf(TEST_ADMIN_KEY.publicPem));
-  assert.equal(pubJson.purpose, 'hnmo-admin-oidc-relay');
+  assert.equal(pubJson.purpose, 'admin');
   assert.equal(pubJson.algorithm, 'Ed25519');
   assert.equal(pubJson.publicPem.includes('PRIVATE KEY'), false);
 
@@ -287,7 +287,7 @@ test('2. Full Model A Hub Relay happy path: start -> relay -> callback -> exchan
 
   // One key, one purpose: verifies ONLY with dedicated admin-auth key, MUST fail against package & licence keys
   assert.equal(exJson.keyId, keyIdOf(TEST_ADMIN_KEY.publicPem));
-  assert.equal(exJson.purpose, 'hnmo-admin-oidc-relay');
+  assert.equal(exJson.purpose, 'admin');
   assert.equal(cryptoVerify(null, payloadBytes, createPublicKey(TEST_ADMIN_KEY.publicPem), sigBytes), true);
   assert.equal(cryptoVerify(null, payloadBytes, createPublicKey(TEST_PACKAGE_KEY.publicPem), sigBytes), false);
   const pems = await licenceKeys(store);
@@ -297,7 +297,7 @@ test('2. Full Model A Hub Relay happy path: start -> relay -> callback -> exchan
 
   const claims = JSON.parse(payloadBytes.toString('utf8')) as Record<string, unknown>;
   assert.equal(claims.typ, 'hnmo-admin-oidc-v1');
-  assert.equal(claims.purpose, 'hnmo-admin-oidc-relay');
+  assert.equal(claims.purpose, 'admin');
   assert.equal(claims.iss, 'https://hnmo.au');
   assert.equal(claims.aud, startBody.callbackUrl);
   assert.equal(claims.keyId, keyIdOf(TEST_ADMIN_KEY.publicPem));
@@ -532,9 +532,9 @@ test('4. "One key, one purpose": refuses package/licence keys when admin-auth ke
   const expectedKeyId = keyIdOf(dedicatedKey.publicPem);
   assert.notEqual(expectedKeyId, keyIdOf(TEST_PACKAGE_KEY.publicPem));
   assert.equal(exJson.keyId, expectedKeyId);
-  assert.equal(exJson.purpose, 'hnmo-admin-oidc-relay');
+  assert.equal(exJson.purpose, 'admin');
   assert.equal(claims.keyId, expectedKeyId);
-  assert.equal(claims.purpose, 'hnmo-admin-oidc-relay');
+  assert.equal(claims.purpose, 'admin');
   assert.equal(claims.aud, flow.payload.callbackUrl);
   assert.equal(claims.iss, 'https://hnmo.au');
 

@@ -37,6 +37,23 @@ import { DOWNLOAD_POLICY_FIELDS, purgeDownloadPolicy, readDownloadPolicyAuditSaf
 import { compareTags, computeNextMacosState, executePurgesWithPending, normalizeLatest, purgeLatest, shouldPurgeDownloadPolicy, updateLatest } from '../lib/latest-state.mts';
 import { resolveLegacyPriorMacos, verifyRelease } from '../lib/release-check.mts';
 import { publicHvrReleaseKey, purgeHvrLatest, readHvrLatest, resolveHvrSigningKey, updateHvrLatest, verifyHvrRelease, type HvrManifestDoc } from '../lib/hvr-latest.mts';
+import {
+  createOrRotateEd25519Key,
+  createOrRotateHvrPublishKey,
+  isManagedPurpose,
+  listManagedKeyAuditSafe,
+  listManagedKeysStatus,
+  ManagedKeyError,
+  publicHubLinkKey,
+  resolveHubLinkKey,
+} from '../lib/hub-keys.mts';
+import {
+  appendHostAccountAudit,
+  buildConsoleHostsEnrichment,
+  deleteHostAccount,
+  disableHostAccount,
+  listHostAccountAuditSafe,
+} from '../lib/host-links.mts';
 import { hvrStorage, releaseStorage, type LatestRelease } from '../lib/updates.mts';
 import { deleteLicence, deleteMachine, listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
 import { cleanShortCode, type DirectoryEntry } from '../lib/directory.mts';
@@ -64,6 +81,12 @@ async function trustedDevice(req: Request, store: Store): Promise<string | null>
   const trust = unsign<Trust>(cookies(req).hnmo_device);
   if (!trust || trust.exp < Date.now()) return null;
   return (await store.get(`devices/${trust.d}`)) ? trust.d : null;
+}
+
+async function requireTrustedDevice(req: Request, store: Store, session: Session): Promise<string | Response> {
+  const trusted = await trustedDevice(req, store);
+  if (!trusted || trusted !== session.d) return json({ error: 'untrusted-device' }, 403);
+  return trusted;
 }
 
 const cleanText = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
@@ -232,6 +255,37 @@ self.addEventListener('notificationclick', (event) => {
     const entries = (await listJson<DirectoryEntry>(store, 'directory-codes/')).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     return json({ entries });
   }
+  if (req.method === 'GET' && action === 'managed-keys') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const [keys, audit] = await Promise.all([
+      listManagedKeysStatus(store),
+      listManagedKeyAuditSafe(store, 20),
+    ]);
+    return json({ keys, audit });
+  }
+  if (req.method === 'GET' && action === 'hosts') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const today = sydneyDay();
+    const enriched = await buildConsoleHostsEnrichment(store, today);
+    const audit = await appendHostAccountAudit(store, {
+      timestamp: new Date().toISOString(),
+      deviceId: trusted,
+      action: 'view',
+      serversViewed: enriched.summary.total,
+    });
+    return json({
+      summary: enriched.summary,
+      byMachine: enriched.byMachine,
+      audit: audit.slice(0, 30),
+    });
+  }
+  if (req.method === 'GET' && action === 'host-accounts-audit') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    return json({ audit: await listHostAccountAuditSafe(store, 30) });
+  }
   if (req.method === 'GET' && action === 'reports') return json(await readReportSettings(store));
   if (req.method === 'GET' && action === 'stats') return json(await computeHubStats(store));
   if (req.method === 'GET' && action === 'push-status') {
@@ -280,7 +334,14 @@ self.addEventListener('notificationclick', (event) => {
       ? { 'Set-Cookie': cookie('hnmo_session', sign({ exp: Date.now() + SESSION_DAYS * 86400_000, d: session.d }), base, SESSION_DAYS * 86400) }
       : {};
     const key = await licenceKey(store);
-    const [relKey, releaseSigns, hvrKey] = await Promise.all([releaseKey(store), signNotes(store, 20), resolveHvrSigningKey(store)]);
+    const [relKey, releaseSigns, hvrKey, hubLinkKey, managedKeys, managedKeyAudit] = await Promise.all([
+      releaseKey(store),
+      signNotes(store, 20),
+      resolveHvrSigningKey(store),
+      resolveHubLinkKey(store),
+      listManagedKeysStatus(store),
+      listManagedKeyAuditSafe(store, 20),
+    ]);
     const [hosts, requests, licences, devices, setups, seen, marks, clones, featurePolicy, downloadPolicyRes] = await Promise.all([
       listJson<HostRecord>(store, 'hosts/'),
       listJson<RequestRecord>(store, 'requests/'),
@@ -365,6 +426,9 @@ self.addEventListener('notificationclick', (event) => {
       downloadPolicy,
       hvrLatest: await readHvrLatest(store),
       hvrReleaseKey: hvrKey ? publicHvrReleaseKey(hvrKey) : null,
+      hubLinkKey: hubLinkKey ? publicHubLinkKey(hubLinkKey) : null,
+      managedKeys,
+      managedKeyAudit,
       hvrStorageUrl: hvrStorage(),
       featurePolicy,
       featureCatalog: FEATURE_CATALOG,
@@ -500,6 +564,68 @@ self.addEventListener('notificationclick', (event) => {
     if (!outcome.made) return json({ error: 'exists', ...outcome.key }, 409);
     await purge('release-key');
     return json(outcome.key);
+  }
+
+  // Console-generated platform/integration keys ('hvr', 'admin-auth', 'hub-link', 'hvr-publish').
+  if (action === 'managed-key') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const purpose = body.purpose;
+    const keyAction = body.action;
+    if (!isManagedPurpose(purpose)) return json({ error: 'purpose' }, 400);
+    if (keyAction !== 'create' && keyAction !== 'rotate') return json({ error: 'action' }, 400);
+    try {
+      if (purpose === 'hvr-publish') {
+        const out = await createOrRotateHvrPublishKey(store, keyAction, trusted);
+        const keys = await listManagedKeysStatus(store);
+        return json({
+          ok: true,
+          purpose,
+          action: keyAction,
+          key: out.status,
+          secret: out.secret,
+          fingerprint: out.fingerprint,
+          made: out.made,
+          keys,
+          audit: out.audit.slice(0, 20),
+        });
+      }
+      const out = await createOrRotateEd25519Key(store, purpose, keyAction, trusted);
+      const [keys, purged] = await Promise.all([
+        listManagedKeysStatus(store),
+        purpose === 'hvr' ? purgeHvrLatest() : Promise.resolve(true),
+      ]);
+      return json({
+        ok: true,
+        purpose,
+        action: keyAction,
+        key: out.key,
+        keys,
+        audit: out.audit.slice(0, 20),
+        ...(purged ? {} : { warnings: ['cdn-purge-failed'] }),
+      });
+    } catch (error) {
+      if (error instanceof ManagedKeyError) {
+        return json({ error: error.code, message: error.message }, error.status);
+      }
+      throw error;
+    }
+  }
+
+  // Owner-only Host Accounts actions: disable (revokes link receipts/host-links) or delete (same PII cleanup as /api/account/me).
+  if (action === 'host-account-action') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const accountId = cleanText(body.accountId, 80);
+    const acctAction = body.action;
+    if (!/^[A-Za-z0-9_-]{8,80}$/.test(accountId)) return json({ error: 'accountId' }, 400);
+    if (acctAction !== 'disable' && acctAction !== 'delete') return json({ error: 'action' }, 400);
+    const outcome = acctAction === 'disable'
+      ? await disableHostAccount(store, accountId, trusted)
+      : await deleteHostAccount(store, accountId, trusted);
+    if (!outcome.ok) return json({ error: 'not-found' }, outcome.status);
+    const { ok: _ok, ...rest } = outcome;
+    return json({ ok: true, action: acctAction, accountId, ...rest });
   }
 
   if (action === 'issue') {

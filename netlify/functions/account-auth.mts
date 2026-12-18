@@ -29,6 +29,7 @@ import {
 } from '../lib/accounts.mts';
 import { clientAuthPage, mobileReturnPage } from '../lib/account-pages.mts';
 import { clientIp, hub, ipHash, json } from '../lib/hub.mts';
+import { recordMachineAccountLink } from '../lib/host-links.mts';
 import { mutate } from '../lib/ledger.mts';
 import { cleanFolder } from '../lib/limits.mts';
 import { checkPollCadence, consumeRateLimit } from '../lib/rate-limit.mts';
@@ -304,6 +305,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       { email: verified.email, displayName: verified.name, method: 'google', googleSub: verified.sub, ip },
       now,
     );
+    if (account.disabledAt) return json({ error: 'account-disabled' }, 403);
 
     if (state.clientFlow) {
       const authCode = randomBytes(24).toString('base64url');
@@ -451,6 +453,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
     const verifiedEmail = openAccountText(outcome.record.emailSealed);
     const account = await upsertVerifiedAccount(store, { email: verifiedEmail, method: 'email', ip }, now);
+    if (account.disabledAt) return json({ error: 'account-disabled' }, 403);
 
     const pollId = outcome.record.clientAuthPollId || (typeof body.pollId === 'string' ? body.pollId.trim() : '');
     const expectedState = outcome.record.clientAuthState ?? (typeof body.state === 'string' ? body.state : '');
@@ -554,8 +557,26 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
     const account = (await store.get(`accounts/${exchanged.accountId}`, { type: 'json' })) as Awaited<ReturnType<typeof upsertVerifiedAccount>> | null;
     if (!account || account.deletedAt) return json({ error: 'account-gone' }, 403);
+    if (account.disabledAt) return json({ error: 'account-disabled' }, 403);
 
     const { bearerToken } = await createSession(store, account.id, exchanged.clientType, ip, now);
+    const machine = cleanMachine(body.machine);
+    const legacyMachine = cleanMachine(body.legacyMachine);
+    const folder = cleanFolder(body.folder);
+    if (machine) {
+      await recordMachineAccountLink(
+        store,
+        {
+          machine,
+          legacyMachine: legacyMachine && legacyMachine !== machine ? legacyMachine : null,
+          folder: folder || null,
+          accountId: account.id,
+          method: account.verifiedMethods.includes('google') ? 'google' : 'email',
+          purpose: 'account',
+        },
+        now,
+      );
+    }
     const trialUsed = Boolean(await store.get(`trials-accounts/${account.id}`));
     const emailText = account.emailSealed ? openAccountText(account.emailSealed) : '';
     return json({
