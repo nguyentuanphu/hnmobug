@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { publishSignature, MAX_BAD, WINDOW_SECONDS } from '../netlify/lib/publish-release.mts';
-import { BASE, KEY, NOW, ctx, latest, manifestOf, publish, send, setup, sha, signed } from './release-fixtures.mts';
+import { BASE, KEY, NOW, ctx, latest, manifestOf, publish, send, setup, sha, signed, signManifestBytes } from './release-fixtures.mts';
 
 test('the signature is HMAC-SHA256 over "publish-release\\n<tag>\\n<timestamp>" (fixed vector the workflow also checks)', () => {
   assert.equal(publishSignature('k'.repeat(32), '1.2.3', '1800000000'),
@@ -16,7 +16,7 @@ test('a valid request on a complete release sets the latest record (with its gua
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { ok: true, tag: '1.0.1', changed: true });
   const stored = (await latest(s))!;
-  assert.deepEqual(Object.keys(stored).sort(), ['highWaterTag', 'macosTag', 'manifestSha256', 'notes', 'published', 'revision', 'tag', 'url']);
+  assert.deepEqual(Object.keys(stored).sort(), ['highWaterTag', 'macosHistory', 'macosTag', 'manifestSha256', 'notes', 'published', 'revision', 'tag', 'url']);
   assert.equal(stored.tag, '1.0.1');
   assert.equal(stored.highWaterTag, '1.0.1');
   assert.equal(stored.revision, 1);
@@ -461,16 +461,10 @@ test('HNMO /api/publish-release refuses requests signed with HVR_PUBLISH_KEY', a
 
 test('deferred macOS release: partial/incomplete macOS NEVER blocks Windows/Linux (macosTag stays 1.0.7) and flips to 1.0.8 once complete', async (t) => {
   const s = setup(t);
+  const relKey = await s.seedReleaseKey();
 
-  // 1. Seed 1.0.7 with full assets including HNMO-macos.zip and per-OS manifests.
-  const man7Body = JSON.stringify(manifestOf('1.0.7'));
-  s.release('1.0.7');
-  for (const target of ['win-x64', 'linux-x64', 'linux-arm64', 'macos']) {
-    s.objects.set(`${BASE}/releases/1.0.7/manifest-${target}.json`, {
-      length: man7Body.length,
-      body: man7Body,
-    });
-  }
+  // 1. Seed 1.0.7 with full assets including HNMO-macos.zip and signed per-OS manifests.
+  s.stageSignedPerOs('1.0.7', relKey);
   const p7 = await send(signed('1.0.7', NOW));
   assert.equal(p7.status, 200);
   const stored7 = (await latest(s))!;
@@ -481,21 +475,15 @@ test('deferred macOS release: partial/incomplete macOS NEVER blocks Windows/Linu
   // 2. Partial/incomplete macOS upload on 1.0.8 (parallel macOS CI still uploading) MUST STILL publish Windows/Linux (200)
   // while keeping macosTag='1.0.7' and never setting macosTag='1.0.8' until the entire macOS asset set is valid!
   const man8 = manifestOf('1.0.8');
-  const man8Body = JSON.stringify(man8);
   const macExtraSha = sha(99);
   const man8MacWithExtraBody = JSON.stringify({
     version: '1.0.8',
     files: [...man8.files, { path: 'server/libmac.dylib', sha256: macExtraSha, size: 77 }],
   });
-  s.release('1.0.8', { omit: ['HNMO-macos.zip'] });
-  for (const target of ['win-x64', 'linux-x64', 'linux-arm64']) {
-    s.objects.set(`${BASE}/releases/1.0.8/manifest-${target}.json`, {
-      length: man8Body.length,
-      body: man8Body,
-    });
-  }
+  s.stageSignedPerOs('1.0.8', relKey, { includeMacos: false });
   // 2a. manifest-macos.json uploaded before HNMO-macos.zip arrives -> publishes 1.0.8 with macosTag='1.0.7'!
   s.objects.set(`${BASE}/releases/1.0.8/manifest-macos.json`, { length: man8MacWithExtraBody.length, body: man8MacWithExtraBody });
+  s.objects.set(`${BASE}/releases/1.0.8/manifest-macos.json.sig`, { length: 128, body: signManifestBytes(man8MacWithExtraBody, relKey) });
   s.purged.length = 0;
   const pPartial = await send(signed('1.0.8', NOW + 1));
   assert.equal(pPartial.status, 200);
@@ -523,10 +511,10 @@ test('deferred macOS release: partial/incomplete macOS NEVER blocks Windows/Linu
   assert.deepEqual(await pBadSig.json(), { ok: true, tag: '1.0.8', changed: false });
   assert.equal((await latest(s))!.macosTag, '1.0.7');
 
-  // 3. Complete the 1.0.8 macOS upload (valid sig + archive + manifest + all files) and re-publish 1.0.8 -> macosTag flips to 1.0.8 and purges both tags!
+  // 3. Complete the 1.0.8 macOS upload (valid Ed25519 sig + archive + manifest + all files) and re-publish 1.0.8 -> macosTag flips to 1.0.8 and purges both tags!
   s.objects.set(`${BASE}/releases/1.0.8/manifest-macos.json.sig`, {
     length: 128,
-    body: JSON.stringify({ schemaVersion: 1, algorithm: 'Ed25519', keyId: 'k1', signature: 'c2ln' }),
+    body: signManifestBytes(man8MacWithExtraBody, relKey),
   });
   s.purged.length = 0;
   const p8Mac = await send(signed('1.0.8', NOW + 4));

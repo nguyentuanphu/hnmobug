@@ -1,9 +1,19 @@
 // Shared manifest resolution and withdrawal checks for /api/update-check and /api/update-file.
 import type { LicenceRecord, hub } from './hub.mts';
-import { compareTags, TAG } from './latest-state.mts';
-import { MAX_MANIFEST_BYTES, parseManifest, readBounded, type ManifestFile } from './release-files.mts';
+import { compareTags, LEGACY_MACOS_CUTOFF_TAG, TAG } from './latest-state.mts';
+import {
+  hasAllowedTargetFiles,
+  MAX_MANIFEST_BYTES,
+  readBounded,
+  readTrustedReleaseKeys,
+  VALID_OS_TARGETS,
+  validateTargetManifest,
+  verifyManifestSignatureBytes,
+  type ManifestFile,
+} from './release-files.mts';
 
 export type { ManifestFile };
+export { VALID_OS_TARGETS };
 
 export const updatesUrl = (): string => (process.env.UPDATES_URL || '').trim().replace(/\/+$/, '');
 export const hvrUpdatesUrl = (): string => (process.env.HVR_UPDATES_URL || '').trim().replace(/\/+$/, '');
@@ -41,6 +51,12 @@ export const hvrStorage = (): string | null => {
   return base;
 };
 
+export interface MacosHistoryEntry {
+  tag: string;
+  published: string;
+  manifestSha256?: string;
+}
+
 /**
  * config/latest: the newest release and the guard around it. `tag` is what servers and the download link get (empty: none
  * offered). `highWaterTag` is the highest version ever offered; the package workflow can only go above it. `revision`
@@ -61,6 +77,14 @@ export interface LatestRelease {
   macosTag?: string;
   /** Publish timestamp of `macosTag` when it differs from `tag`. */
   macosPublished?: string;
+  /** SHA-256 of the verified `manifest-macos.json` for `macosTag` when per-OS macOS manifest is active. */
+  macosManifestSha256?: string;
+  /** Verified macOS tags ordered ascending so rollbacks clamp macosTag <= target without losing prior verified tags. */
+  macosHistory?: MacosHistoryEntry[];
+  /** Verified SHA-256 digests of non-macOS per-OS manifests for `tag`. */
+  targetManifestSha256?: Record<string, string>;
+  /** Transient read flag set by normalizeLatest when raw `macosTag` was present and malformed (never persisted). */
+  macosMalformed?: boolean;
 }
 
 // The offered package's build metadata (manifest.json "buildMetadata", written by HNMO's build-metadata.py): which
@@ -117,11 +141,11 @@ const cleanFiles = (files: unknown): ManifestFile[] | null =>
 
 type Fetched = { status: 'ok'; bytes: Uint8Array } | { status: 'missing' } | { status: 'error' };
 
-/** One object of the release storage (size limited): its bytes, 'missing' only for a 404, anything else an error. */
+/** One object of the release storage (size limited): its bytes, 'missing' only for 404/410, anything else an error. */
 async function fetchObject(url: string, limit: number): Promise<Fetched> {
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
-    if (res.status === 404) return { status: 'missing' };
+    if (res.status === 404 || res.status === 410) return { status: 'missing' };
     if (!res.ok) return { status: 'error' };
     const bytes = await readBounded(res, limit);
     return bytes ? { status: 'ok', bytes } : { status: 'error' };
@@ -153,86 +177,172 @@ const fromCache = (cached: StoredManifest, files: ManifestFile[]): ResolvedManif
     : {}),
 });
 
-/**
- * Reads releases/<tag>/manifest.json (size limited, must hash to `pinned` when known, name the tag and pass the shape
- * check) and, for a signed release, manifest.json.sig. The manifest is read first: the upload writes the signature
- * before the manifest and both are write-once, so a stored manifest of a signed release always has its signature next
- * to it. Only a 404 counts as "no signature"; a signature that can't be read or isn't the format makes it null: the hub
- * never offers a signed release without its pair.
- */
-export const VALID_OS_TARGETS = new Set(['win-x64', 'macos', 'linux-x64', 'linux-arm64']);
-
 export function cleanOsTarget(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
   return VALID_OS_TARGETS.has(trimmed) ? trimmed : undefined;
 }
 
-async function fetchManifest(base: string, tag: string, pinned?: string | null, fileName = 'manifest.json'): Promise<StoredManifest | null> {
+type FetchManifestOutcome =
+  | { kind: 'ok'; entry: StoredManifest }
+  | { kind: 'absent' }
+  | { kind: 'failure'; allowLegacyCacheFallback: boolean };
+
+/**
+ * Fetches and validates `releases/<tag>/<fileName>` and `<fileName>.sig`. Distinguishes genuine absence (`404`/`410`
+ * for both manifest and signature) from verification failures and storage errors so callers never fall back past
+ * a signature error or storage failure.
+ */
+async function fetchManifest(
+  base: string,
+  tag: string,
+  pinned: string | null | undefined,
+  fileName: string,
+  trustedKeys: ReadonlyMap<string, string>,
+  target: string | null,
+): Promise<FetchManifestOutcome> {
   const releaseUrl = `${base}/releases/${encodeURIComponent(tag)}`;
   const manifest = await fetchObject(`${releaseUrl}/${fileName}`, MAX_MANIFEST_BYTES);
-  if (manifest.status !== 'ok') return null;
-  const parsed = parseManifest(manifest.bytes, tag);
-  if (!parsed.ok || (pinned && parsed.sha256 !== pinned)) return null;
+  const signature = await fetchObject(`${releaseUrl}/${fileName}.sig`, MAX_SIGNATURE_BYTES);
+
+  if (manifest.status === 'error') return { kind: 'failure', allowLegacyCacheFallback: !pinned && target === null };
+  if (manifest.status === 'missing') {
+    // Only treat as absent when the paired .sig is also missing (404/410); a stray .sig or storage error is a failure.
+    if (signature.status === 'missing') return { kind: 'absent' };
+    return { kind: 'failure', allowLegacyCacheFallback: false };
+  }
+
+  const parsed = validateTargetManifest(manifest.bytes, tag, target);
+  if (!parsed.ok) {
+    return { kind: 'failure', allowLegacyCacheFallback: !pinned && target === null };
+  }
+  if (pinned && parsed.sha256 !== pinned) {
+    return { kind: 'failure', allowLegacyCacheFallback: false };
+  }
   const buildMetadata = cleanBuildMetadata((parseJson(manifest.bytes) as { buildMetadata?: unknown }).buildMetadata);
   const entry: StoredManifest = { format: CACHE_FORMAT, version: tag, sha256: parsed.sha256, files: parsed.files, buildMetadata };
 
-  const signature = await fetchObject(`${releaseUrl}/${fileName}.sig`, MAX_SIGNATURE_BYTES);
-  if (signature.status === 'error') return null;
-  if (signature.status === 'missing') return entry;
-  if (!looksLikeSignature(signature.bytes)) return null;
+  if (signature.status === 'error') return { kind: 'failure', allowLegacyCacheFallback: false };
+  if (signature.status === 'missing') {
+    // For macOS > 1.0.7 or whenever release keys exist for macOS per-OS manifests, an unsigned manifest is refused.
+    if (target === 'macos' && (!TAG.test(tag) || compareTags(tag, LEGACY_MACOS_CUTOFF_TAG) > 0 || trustedKeys.size > 0)) {
+      return { kind: 'failure', allowLegacyCacheFallback: false };
+    }
+    return { kind: 'ok', entry };
+  }
+  if (!looksLikeSignature(signature.bytes)) return { kind: 'failure', allowLegacyCacheFallback: false };
+  if (trustedKeys.size > 0 && !verifyManifestSignatureBytes(manifest.bytes, signature.bytes, trustedKeys).ok) {
+    return { kind: 'failure', allowLegacyCacheFallback: false };
+  }
   return {
-    ...entry,
-    signedManifest: Buffer.from(manifest.bytes).toString('base64'),
-    manifestSignature: Buffer.from(signature.bytes).toString('base64'),
+    kind: 'ok',
+    entry: {
+      ...entry,
+      signedManifest: Buffer.from(manifest.bytes).toString('base64'),
+      manifestSignature: Buffer.from(signature.bytes).toString('base64'),
+    },
   };
+}
+
+function cachedPairVerifies(cached: StoredManifest, trustedKeys: ReadonlyMap<string, string>): boolean {
+  if (typeof cached.signedManifest !== 'string' || typeof cached.manifestSignature !== 'string') return false;
+  if (trustedKeys.size === 0) return true;
+  const manifestBytes = Buffer.from(cached.signedManifest, 'base64');
+  const sigBytes = Buffer.from(cached.manifestSignature, 'base64');
+  return verifyManifestSignatureBytes(manifestBytes, sigBytes, trustedKeys).ok;
 }
 
 /**
  * A release's files, its build metadata (null when the manifest has none) and, for a signed release, the signed
- * manifest pair. The cached copy (releases/<tag>/manifest) is used only when the version inside is the tag and, when the
- * release's checked manifest hash is known (`pinned`), its hash is that one. A cache entry from before format 2 is read
- * again from the storage once; if the storage can't be read it is used as before (files only, unsigned).
+ * manifest pair. Legacy `<= 1.0.7` macOS falls back to `manifest.json` ONLY when `manifest-macos.json` is genuinely
+ * absent (`404`/`410`), never past a bad signature, pin mismatch, or storage error. Versions `> 1.0.7` never fall back
+ * from `manifest-macos.json` to `manifest.json`.
  */
-export async function resolveManifest(store: ReturnType<typeof hub>, tag: string, pinned?: string | null, target?: string): Promise<ResolvedManifest | null> {
+export async function resolveManifest(
+  store: ReturnType<typeof hub>,
+  tag: string,
+  pinned?: string | null,
+  target?: string,
+  targetPinned?: string | null,
+): Promise<ResolvedManifest | null> {
+  const keysRes = await readTrustedReleaseKeys(store);
+  if (!keysRes.ok) return null;
+  const trustedKeys = keysRes.keys;
+  const isNewerThanLegacy = !TAG.test(tag) || compareTags(tag, LEGACY_MACOS_CUTOFF_TAG) > 0;
+
   const cleanTarget = cleanOsTarget(target);
   if (cleanTarget) {
     const cacheKey = `releases/${tag}/manifest-${cleanTarget}`;
     const cachedOs = (await store.get(cacheKey, { type: 'json' })) as StoredManifest | null;
-    const cachedOsFiles = cachedOs?.version === tag ? cleanFiles(cachedOs.files) : null;
+    const cachedOsFiles = cachedOs?.version === tag && (!targetPinned || cachedOs.sha256 === targetPinned)
+      ? cleanFiles(cachedOs.files)
+      : null;
     const osWhole = cachedOs && (typeof cachedOs.signedManifest === 'string') === (typeof cachedOs.manifestSignature === 'string');
-    if (cachedOs && cachedOsFiles && cachedOs.format === CACHE_FORMAT && osWhole) return fromCache(cachedOs, cachedOsFiles);
+    const macCacheAllowed = cleanTarget !== 'macos'
+      || (cachedOsFiles !== null
+        && hasAllowedTargetFiles(cachedOsFiles, 'macos')
+        && (!isNewerThanLegacy || (Boolean(cachedOs?.signedManifest) && cachedPairVerifies(cachedOs!, trustedKeys))));
+    if (
+      cachedOs
+      && cachedOsFiles
+      && cachedOs.format === CACHE_FORMAT
+      && osWhole
+      && hasAllowedTargetFiles(cachedOsFiles, cleanTarget)
+      && macCacheAllowed
+      && (trustedKeys.size === 0 || !cachedOs.signedManifest || cachedPairVerifies(cachedOs, trustedKeys))
+    ) {
+      return fromCache(cachedOs, cachedOsFiles);
+    }
 
     const base = updatesUrl();
     if (base) {
-      const freshOs = await fetchManifest(base, tag, null, `manifest-${cleanTarget}.json`);
-      if (freshOs) {
-        await store.setJSON(cacheKey, freshOs);
-        return fromCache(freshOs, freshOs.files ?? []);
+      const freshOs = await fetchManifest(base, tag, targetPinned, `manifest-${cleanTarget}.json`, trustedKeys, cleanTarget);
+      if (freshOs.kind === 'ok') {
+        await store.setJSON(cacheKey, freshOs.entry);
+        return fromCache(freshOs.entry, freshOs.entry.files ?? []);
       }
+      if (freshOs.kind === 'failure') return null;
     }
     // Versions > 1.0.7 decouple macOS shipping cleanly: never fall back to portable/Windows/Linux manifest.json.
-    // Preserve portable fallback ONLY for already-published legacy versions (<= 1.0.7).
-    if (cleanTarget === 'macos' && (!TAG.test(tag) || compareTags(tag, '1.0.7') > 0)) return null;
+    // Preserve portable fallback ONLY for already-published legacy versions (<= 1.0.7) when manifest-macos is absent.
+    if (cleanTarget === 'macos' && isNewerThanLegacy) return null;
   }
 
   const cached = (await store.get(`releases/${tag}/manifest`, { type: 'json' })) as StoredManifest | null;
   const cachedFiles = cached?.version === tag && (!pinned || cached.sha256 === pinned) ? cleanFiles(cached.files) : null;
   const whole = cached && (typeof cached.signedManifest === 'string') === (typeof cached.manifestSignature === 'string');
-  if (cached && cachedFiles && cached.format === CACHE_FORMAT && whole) return fromCache(cached, cachedFiles);
+  if (
+    cached
+    && cachedFiles
+    && cached.format === CACHE_FORMAT
+    && whole
+    && (trustedKeys.size === 0 || !cached.signedManifest || cachedPairVerifies(cached, trustedKeys))
+  ) {
+    return fromCache(cached, cachedFiles);
+  }
 
   const older = cachedFiles && cached?.format === undefined ? { files: cachedFiles, buildMetadata: null } : null;
   const base = updatesUrl();
   if (!base) return older;
-  const fresh = await fetchManifest(base, tag, pinned);
-  if (!fresh) return older;
-  await store.setJSON(`releases/${tag}/manifest`, fresh);
-  return fromCache(fresh, fresh.files ?? []);
+  const fresh = await fetchManifest(base, tag, pinned, 'manifest.json', trustedKeys, null);
+  if (fresh.kind === 'ok') {
+    await store.setJSON(`releases/${tag}/manifest`, fresh.entry);
+    return fromCache(fresh.entry, fresh.entry.files ?? []);
+  }
+  if (!older || pinned) return null;
+  if (fresh.kind === 'absent') return older;
+  return fresh.allowLegacyCacheFallback ? older : null;
 }
 
 /** The files of a release's manifest (see resolveManifest). */
-export async function resolveManifestFiles(store: ReturnType<typeof hub>, tag: string, pinned?: string | null, target?: string): Promise<ManifestFile[] | null> {
-  return (await resolveManifest(store, tag, pinned, target))?.files ?? null;
+export async function resolveManifestFiles(
+  store: ReturnType<typeof hub>,
+  tag: string,
+  pinned?: string | null,
+  target?: string,
+  targetPinned?: string | null,
+): Promise<ManifestFile[] | null> {
+  return (await resolveManifest(store, tag, pinned, target, targetPinned))?.files ?? null;
 }
 
 export async function isLicenceWithdrawn(store: ReturnType<typeof hub>, licenceId: string): Promise<boolean> {

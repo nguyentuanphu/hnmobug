@@ -15,6 +15,7 @@ import {
   resolveDownloadStatus,
 } from '../lib/download-policy.mts';
 import { hub, json } from '../lib/hub.mts';
+import { effectiveMacosMetadata } from '../lib/latest-state.mts';
 import { recordDownloadSource } from '../lib/source.mts';
 import { releaseStorage, updatesUrl, type LatestRelease } from '../lib/updates.mts';
 
@@ -96,9 +97,9 @@ export default async (req: Request) => {
   const store = hub();
   const [{ policy, degraded: policyDegraded }, latestSafe] = await Promise.all([
     readDownloadPolicySafe(store),
-    status ? readLatestSafe(store) : Promise.resolve({ latest: null as LatestRelease | null, degraded: false }),
+    readLatestSafe(store),
   ]);
-  const latest = status ? latestSafe.latest : ((await store.get('config/latest', { type: 'json' })) as LatestRelease | null);
+  const latest = latestSafe.latest;
   const degraded = policyDegraded || latestSafe.degraded;
   const statusView = resolveDownloadStatus(policy, latest);
 
@@ -140,7 +141,8 @@ export default async (req: Request) => {
       const at = (name: string) => `${base}/releases/${encodeURIComponent(latest.tag)}/${name}`;
       let ok = true;
       if (client) ok = await stored(at(file), file.endsWith('.zip'));
-      else if (file !== 'HNMO.zip' && file !== 'HNMO-macos.zip' && await probe(at(file)) === 'missing') {
+      else if (isMacRequest) ok = await stored(at(file), true);
+      else if (file !== 'HNMO.zip' && await probe(at(file)) === 'missing') {
         // An older release without per-OS packages: its own name for the same system, or nothing.
         const older = LEGACY[file];
         ok = Boolean(older) && await probe(at(older)) !== 'missing';
@@ -162,7 +164,8 @@ export default async (req: Request) => {
   if (!latest || !latest.tag) return json({ error: 'none' }, 404, latestHeaders);
 
   if (isMacQuery) {
-    const macTag = statusView.macosTag;
+    const macMeta = effectiveMacosMetadata(latest);
+    const macTag = macMeta.tag;
     if (!macTag) {
       return json({
         error: 'none',
@@ -175,7 +178,7 @@ export default async (req: Request) => {
     const sameTag = macTag === latest.tag;
     return json({
       tag_name: macTag,
-      published_at: sameTag ? latest.published : (latest.macosPublished ?? ''),
+      published_at: sameTag ? latest.published : macMeta.published,
       body: sameTag ? latest.notes : '',
       html_url: (policy.server && policy.macos)
         ? (sameTag && latest.url ? latest.url : (macRelease ? `${macRelease}/HNMO-macos.zip` : ''))

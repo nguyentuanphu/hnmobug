@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sign as signSession } from '../netlify/lib/auth.mts';
 import consoleFn from '../netlify/functions/console.mts';
-import { latest, setup } from './release-fixtures.mts';
+import { latest, setup, signManifestBytes } from './release-fixtures.mts';
 
 process.env.SESSION_SECRET ??= 's'.repeat(40);
 process.env.LICENCE_KEY_SECRET ??= 'k'.repeat(40);
@@ -49,12 +49,19 @@ test('per-OS manifests in release check: accepts complete set, rejects missing t
   }), { ip: '203.0.113.9' });
 
   s.release('1.0.7');
+  const relKey = await s.seedReleaseKey();
   const dir = 'https://cdn.example/hnmo/releases/1.0.7';
   const macSha = 'e'.repeat(64);
   const makeTarget = (path: string, sha256: string) => JSON.stringify({ version: '1.0.7', files: [{ path, sha256, size: 10 }] });
-  s.objects.set(`${dir}/manifest-win-x64.json`, { body: makeTarget('server/win.dll', '0'.repeat(64)) });
-  s.objects.set(`${dir}/manifest-macos.json`, { body: makeTarget('server/mac.dylib', macSha) });
-  s.objects.set(`${dir}/manifest-linux-x64.json`, { body: makeTarget('server/linux.so', '0'.repeat(64)) });
+  const winBody = makeTarget('server/win.dll', '0'.repeat(64));
+  const macBody = makeTarget('server/mac.dylib', macSha);
+  const linuxBody = makeTarget('server/linux.so', '0'.repeat(64));
+  s.objects.set(`${dir}/manifest-win-x64.json`, { body: winBody });
+  s.objects.set(`${dir}/manifest-win-x64.json.sig`, { body: signManifestBytes(winBody, relKey) });
+  s.objects.set(`${dir}/manifest-macos.json`, { body: macBody });
+  s.objects.set(`${dir}/manifest-macos.json.sig`, { body: signManifestBytes(macBody, relKey) });
+  s.objects.set(`${dir}/manifest-linux-x64.json`, { body: linuxBody });
+  s.objects.set(`${dir}/manifest-linux-x64.json.sig`, { body: signManifestBytes(linuxBody, relKey) });
   s.objects.set('https://cdn.example/hnmo/files/' + '0'.repeat(64), { length: 10 });
 
   // Missing linux-arm64 manifest -> 409 manifest-missing.
@@ -63,13 +70,17 @@ test('per-OS manifests in release check: accepts complete set, rejects missing t
   assert.equal(((await missingTarget.json()) as { reason: string }).reason, 'manifest-missing');
 
   // Missing non-macOS per-OS file object (linux-arm64) -> 409 files-missing.
-  s.objects.set(`${dir}/manifest-linux-arm64.json`, { body: makeTarget('server/arm.so', 'f'.repeat(64)) });
+  const armBadBody = makeTarget('server/arm.so', 'f'.repeat(64));
+  s.objects.set(`${dir}/manifest-linux-arm64.json`, { body: armBadBody });
+  s.objects.set(`${dir}/manifest-linux-arm64.json.sig`, { body: signManifestBytes(armBadBody, relKey) });
   const missingLinuxFile = await postLatest('1.0.7');
   assert.equal(missingLinuxFile.status, 409);
   assert.equal(((await missingLinuxFile.json()) as { reason: string }).reason, 'files-missing');
 
   // Non-macOS files complete, while mac-only file object is still uploading -> 200 OK for Windows/Linux with macosTag='' (not blocked!).
-  s.objects.set(`${dir}/manifest-linux-arm64.json`, { body: makeTarget('server/arm.so', '0'.repeat(64)) });
+  const armGoodBody = makeTarget('server/arm.so', '0'.repeat(64));
+  s.objects.set(`${dir}/manifest-linux-arm64.json`, { body: armGoodBody });
+  s.objects.set(`${dir}/manifest-linux-arm64.json.sig`, { body: signManifestBytes(armGoodBody, relKey) });
   const partialMacRes = await postLatest('1.0.7');
   assert.equal(partialMacRes.status, 200);
   const partialLatest = (await s.store.get('config/latest', { type: 'json' })) as { macosTag?: string } | null;

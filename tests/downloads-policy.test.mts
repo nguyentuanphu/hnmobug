@@ -16,7 +16,7 @@ import releaseKeyFn from '../netlify/functions/release-key.mts';
 import updateCheckFn from '../netlify/functions/update-check.mts';
 import { handleUpdateFile } from '../netlify/functions/update-file.mts';
 import { memoryStore } from './memory-store.mts';
-import { BASE as REL_BASE, manifestOf, NOW as REL_NOW, send as sendPublish, setup as setupReleaseFixture, signed as signedPublish } from './release-fixtures.mts';
+import { BASE as REL_BASE, makeTestReleaseKey, manifestOf, NOW as REL_NOW, send as sendPublish, setup as setupReleaseFixture, signed as signedPublish, signManifestBytes } from './release-fixtures.mts';
 
 process.env.SESSION_SECRET ??= 's'.repeat(40);
 process.env.LICENCE_KEY_SECRET ??= 'k'.repeat(40);
@@ -455,38 +455,21 @@ test('Fail OPEN: Blobs read error on config/download-policy still allows /downlo
 test('macOS release decoupling: 1.0.8 without macOS serves 1.0.7 to macOS, blocks /download?os=macos with "macOS version coming soon", and re-enables once 1.0.8 macOS publishes', async (t) => {
   const s = setupReleaseFixture(t);
   const licKey = makeLicenceKey();
+  const relKey = makeTestReleaseKey();
   await s.store.setJSON('keys/licence', licKey);
-  await s.store.setJSON('keys/release', {
-    publicPem: licKey.publicPem,
-    iv: 'aQ==',
-    tag: 'dA==',
-    data: 'ZA==',
-    made: '2026-12-17T00:00:00Z',
-  });
+  await s.store.setJSON('keys/release', relKey.stored);
   const owner = await ownerCookie(s.store);
 
-  // Publish 1.0.7 with complete Windows/Linux/macOS assets and per-OS manifests.
+  // Publish 1.0.7 with complete Windows/Linux/macOS assets and signed per-OS manifests.
   const man7 = manifestOf('1.0.7');
   const man7Body = JSON.stringify(man7);
-  s.release('1.0.7');
-  for (const target of ['win-x64', 'linux-x64', 'linux-arm64', 'macos']) {
-    s.objects.set(`${REL_BASE}/releases/1.0.7/manifest-${target}.json`, {
-      length: man7Body.length,
-      body: man7Body,
-    });
-  }
+  s.stageSignedPerOs('1.0.7', relKey);
   assert.equal((await sendPublish(signedPublish('1.0.7', REL_NOW))).status, 200);
 
   // Prepare 1.0.8 WITHOUT HNMO-macos.zip or manifest-macos.json.
   const man8 = manifestOf('1.0.8');
   const man8Body = JSON.stringify(man8);
-  s.release('1.0.8', { omit: ['HNMO-macos.zip'] });
-  for (const target of ['win-x64', 'linux-x64', 'linux-arm64']) {
-    s.objects.set(`${REL_BASE}/releases/1.0.8/manifest-${target}.json`, {
-      length: man8Body.length,
-      body: man8Body,
-    });
-  }
+  s.stageSignedPerOs('1.0.8', relKey, { includeMacos: false });
   assert.equal((await sendPublish(signedPublish('1.0.8', REL_NOW + 1))).status, 200);
 
   // 1. resolveManifest(1.0.8, 'macos') must NEVER fall back to 1.0.8 portable manifest.json.
@@ -570,9 +553,10 @@ test('macOS release decoupling: 1.0.8 without macOS serves 1.0.7 to macOS, block
     assert.equal(macLatestJson.html_url, `${REL_BASE}/releases/1.0.7/HNMO-macos.zip`);
   }
 
-  // 5. Upload 1.0.8 macOS assets later and re-publish 1.0.8 -> flips macosTag=1.0.8 & re-enables macOS everywhere!
+  // 5. Upload 1.0.8 macOS assets later (with valid Ed25519 signature) and re-publish 1.0.8 -> flips macosTag=1.0.8 & re-enables macOS everywhere!
   s.objects.set(`${REL_BASE}/releases/1.0.8/HNMO-macos.zip`, { length: 4096 });
   s.objects.set(`${REL_BASE}/releases/1.0.8/manifest-macos.json`, { length: man8Body.length, body: man8Body });
+  s.objects.set(`${REL_BASE}/releases/1.0.8/manifest-macos.json.sig`, { length: 128, body: signManifestBytes(man8Body, relKey) });
   assert.equal((await sendPublish(signedPublish('1.0.8', REL_NOW + 2))).status, 200);
 
   const stReady = (await (await latestFn(new Request('https://hub.example/api/download-status'))).json()) as Record<string, unknown>;
@@ -601,12 +585,9 @@ test('macOS release decoupling: 1.0.8 without macOS serves 1.0.7 to macOS, block
   assert.equal(macUpReady.manifestVersion, '1.0.8');
   assert.equal((verifyUpdateToken(macUpReady.token) as { version: string } | null)?.version, '1.0.8');
 
-  // 5b. Console manual `latest` update without macOS preserves macosTag='1.0.8' and later accepts 1.0.9 macOS.
+  // 5b. Console manual `latest` update without macOS preserves macosTag='1.0.8' and later accepts signed 1.0.9 macOS.
   const man9Body = JSON.stringify(manifestOf('1.0.9'));
-  s.release('1.0.9', { omit: ['HNMO-macos.zip'] });
-  for (const target of ['win-x64', 'linux-x64', 'linux-arm64']) {
-    s.objects.set(`${REL_BASE}/releases/1.0.9/manifest-${target}.json`, { length: man9Body.length, body: man9Body });
-  }
+  s.stageSignedPerOs('1.0.9', relKey, { includeMacos: false });
   s.purged.length = 0;
   const conPending = await postConsole('latest', { tag: '1.0.9', url: '', notes: 'win/linux first' }, { Cookie: owner, 'X-Console': '1' });
   assert.equal(conPending.status, 200);
@@ -617,6 +598,7 @@ test('macOS release decoupling: 1.0.8 without macOS serves 1.0.7 to macOS, block
 
   s.objects.set(`${REL_BASE}/releases/1.0.9/HNMO-macos.zip`, { length: 4096 });
   s.objects.set(`${REL_BASE}/releases/1.0.9/manifest-macos.json`, { length: man9Body.length, body: man9Body });
+  s.objects.set(`${REL_BASE}/releases/1.0.9/manifest-macos.json.sig`, { length: 128, body: signManifestBytes(man9Body, relKey) });
   s.purged.length = 0;
   const conReady = await postConsole('latest', { tag: '1.0.9', url: '', notes: 'with macos' }, { Cookie: owner, 'X-Console': '1' });
   assert.equal(conReady.status, 200);
@@ -656,14 +638,9 @@ test('macOS release decoupling: 1.0.8 without macOS serves 1.0.7 to macOS, block
 test('upgrade from live config/latest lacking macosTag: 1.0.8 without macOS preserves 1.0.7 and serves 1.0.7 portable fallback cleanly (or 404 none when manifest absent)', async (t) => {
   const s = setupReleaseFixture(t);
   const licKey = makeLicenceKey();
+  const relKey = makeTestReleaseKey();
   await s.store.setJSON('keys/licence', licKey);
-  await s.store.setJSON('keys/release', {
-    publicPem: licKey.publicPem,
-    iv: 'aQ==',
-    tag: 'dA==',
-    data: 'ZA==',
-    made: '2026-12-17T00:00:00Z',
-  });
+  await s.store.setJSON('keys/release', relKey.stored);
 
   // Live pre-feature 1.0.7 config/latest record WITHOUT macosTag field, where R2 1.0.7 has HNMO-macos.zip + portable manifest.json (no manifest-macos.json).
   const man7 = manifestOf('1.0.7');
@@ -677,12 +654,8 @@ test('upgrade from live config/latest lacking macosTag: 1.0.8 without macOS pres
     revision: 12,
   });
 
-  // Publish 1.0.8 without macOS assets (and with per-OS manifests for win/linux only).
-  const man8Body = JSON.stringify(manifestOf('1.0.8'));
-  s.release('1.0.8', { omit: ['HNMO-macos.zip'] });
-  for (const target of ['win-x64', 'linux-x64', 'linux-arm64']) {
-    s.objects.set(`${REL_BASE}/releases/1.0.8/manifest-${target}.json`, { length: man8Body.length, body: man8Body });
-  }
+  // Publish 1.0.8 without macOS assets (and with signed per-OS manifests for win/linux only).
+  s.stageSignedPerOs('1.0.8', relKey, { includeMacos: false });
   assert.equal((await sendPublish(signedPublish('1.0.8', REL_NOW))).status, 200);
 
   const upgraded = (await s.store.get('config/latest', { type: 'json' })) as { tag: string; macosTag?: string; macosPublished?: string };
