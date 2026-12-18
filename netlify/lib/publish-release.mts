@@ -235,7 +235,7 @@ const respondFromCasOutcome = async (
     return answer(outcome.result as 'same' | 'held' | 'superseded' | 'manifest-mismatch', tag, outcome.previous);
   }
 
-  const purgeTags: ('latest' | 'download-policy')[] = outcome.result === 'commit-backfilled' ? [] : ['latest'];
+  const purgeTags: ('latest' | 'download-policy')[] = ['latest'];
   if (shouldPurgeDownloadPolicy(outcome.previous, outcome.committed)) {
     purgeTags.push('download-policy');
   }

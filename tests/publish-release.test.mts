@@ -737,6 +737,7 @@ test('synchronized macOS digest & commitSha binding: same build echoes digests, 
   assert.equal(backfilledLeg.macosCommitSha, commit8Build1);
   assert.equal(backfilledLeg.revision, 3);
   assert.equal(sLeg.calls.length, 0);
+  assert.deepEqual(sLeg.purged, [['latest']]);
 
   // Subsequent retry with a DIFFERENT commitSha (even with matching digest) fails closed with 409 not-uploaded.
   const legDiffCommit = await send(signed('1.0.8', NOW + 3, KEY, { macosManifestSha256: mac8ShaBuild1, commitSha: 'e'.repeat(40) }));
@@ -746,6 +747,7 @@ test('synchronized macOS digest & commitSha binding: same build echoes digests, 
   assert.equal((await latest(sLeg))!.revision, 3);
 
   // Subsequent retry with the SAME commitSha succeeds idempotently and echoes commitSha.
+  sLeg.purged.length = 0;
   const legSameCommit = await send(signed('1.0.8', NOW + 4, KEY, { macosManifestSha256: mac8ShaBuild1, commitSha: commit8Build1 }));
   assert.equal(legSameCommit.status, 200);
   assert.deepEqual(await legSameCommit.json(), {
@@ -757,6 +759,7 @@ test('synchronized macOS digest & commitSha binding: same build echoes digests, 
     commitSha: commit8Build1,
   });
   assert.equal((await latest(sLeg))!.revision, 3);
+  assert.deepEqual(sLeg.purged, []);
 
   // Concurrent CAS race during deferred promotion: another build commits 1.0.8 macOS first -> mismatched request returns 409 manifest-mismatch.
   const sRace = setup(t);
