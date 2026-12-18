@@ -680,7 +680,8 @@ test('synchronized macOS digest & commitSha binding: same build echoes digests, 
   }
 
   // Legacy record missing stored macosManifestSha256 -> fails closed (409 manifest-mismatch) when caller asserts macosManifestSha256;
-  // legacy record WITH matching macosManifestSha256 but missing macosCommitSha -> succeeds (does not break matching digest).
+  // legacy record WITH matching macosManifestSha256 but missing macosCommitSha -> backfills on first commitSha publish,
+  // stays no-op when commitSha is omitted, locks out different commitSha (409), and echoes commitSha idempotently on retry.
   const sLeg = setup(t);
   await sLeg.store.setJSON('config/latest', {
     tag: '1.0.7',
@@ -705,15 +706,57 @@ test('synchronized macOS digest & commitSha binding: same build echoes digests, 
     macosTag: '1.0.8',
     macosManifestSha256: mac8ShaBuild1,
   });
-  const legNoCommit = await send(signed('1.0.8', NOW + 1, KEY, { macosManifestSha256: mac8ShaBuild1, commitSha: commit8Build1 }));
-  assert.equal(legNoCommit.status, 200);
-  assert.deepEqual(await legNoCommit.json(), {
+  // Caller without commitSha preserves existing behavior without inventing a commit pin.
+  const legDigestOnly = await send(signed('1.0.8', NOW + 1, KEY, { macosManifestSha256: mac8ShaBuild1 }));
+  assert.equal(legDigestOnly.status, 200);
+  assert.deepEqual(await legDigestOnly.json(), {
     ok: true,
     tag: '1.0.8',
     changed: false,
     manifestSha256: man8Sha,
     macosManifestSha256: mac8ShaBuild1,
   });
+  assert.equal((await latest(sLeg))!.macosCommitSha, undefined);
+  assert.equal((await latest(sLeg))!.revision, 2);
+
+  // First digest-matching publish with valid commitSha (uppercase) backfills lowercase macosCommitSha and echoes it.
+  const legNoCommit = await send(signed('1.0.8', NOW + 2, KEY, {
+    macosManifestSha256: mac8ShaBuild1.toUpperCase(),
+    commitSha: commit8Build1.toUpperCase(),
+  }));
+  assert.equal(legNoCommit.status, 200);
+  assert.deepEqual(await legNoCommit.json(), {
+    ok: true,
+    tag: '1.0.8',
+    changed: true,
+    manifestSha256: man8Sha,
+    macosManifestSha256: mac8ShaBuild1,
+    commitSha: commit8Build1,
+  });
+  const backfilledLeg = (await latest(sLeg))!;
+  assert.equal(backfilledLeg.macosCommitSha, commit8Build1);
+  assert.equal(backfilledLeg.revision, 3);
+  assert.equal(sLeg.calls.length, 0);
+
+  // Subsequent retry with a DIFFERENT commitSha (even with matching digest) fails closed with 409 not-uploaded.
+  const legDiffCommit = await send(signed('1.0.8', NOW + 3, KEY, { macosManifestSha256: mac8ShaBuild1, commitSha: 'e'.repeat(40) }));
+  assert.equal(legDiffCommit.status, 409);
+  assert.deepEqual(await legDiffCommit.json(), { error: 'not-uploaded', reason: 'manifest-mismatch' });
+  assert.equal((await latest(sLeg))!.macosCommitSha, commit8Build1);
+  assert.equal((await latest(sLeg))!.revision, 3);
+
+  // Subsequent retry with the SAME commitSha succeeds idempotently and echoes commitSha.
+  const legSameCommit = await send(signed('1.0.8', NOW + 4, KEY, { macosManifestSha256: mac8ShaBuild1, commitSha: commit8Build1 }));
+  assert.equal(legSameCommit.status, 200);
+  assert.deepEqual(await legSameCommit.json(), {
+    ok: true,
+    tag: '1.0.8',
+    changed: false,
+    manifestSha256: man8Sha,
+    macosManifestSha256: mac8ShaBuild1,
+    commitSha: commit8Build1,
+  });
+  assert.equal((await latest(sLeg))!.revision, 3);
 
   // Concurrent CAS race during deferred promotion: another build commits 1.0.8 macOS first -> mismatched request returns 409 manifest-mismatch.
   const sRace = setup(t);
