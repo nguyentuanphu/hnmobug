@@ -170,7 +170,7 @@ test('clones migration: legacy ipHash/netHash records produce zero false flags o
     assert.equal(v6Ok.flagged, false, 'legacy IPv6 /64 should match un-hashed compressed/expanded IPv6');
     assert.equal(v6Ok.sightings.at(-1)!.ip, '2001:db8:0:1::99');
 
-    // IP change alone (same machine, completely different IP network) MUST NOT flag
+    // IP change alone & A -> B -> A over days MUST NOT flag
     const ipMoveOnly = await noteCloneSighting(
       store,
       licV6,
@@ -179,12 +179,20 @@ test('clones migration: legacy ipHash/netHash records produce zero false flags o
     );
     assert.equal(ipMoveOnly.flagged, false, 'single machine IP change alone must not trigger clone flag');
 
-    // Genuine clone #1: same machine VM running concurrently in two places at once (A -> B -> A within 7 days) DOES flag
-    const twoPlaces = await noteCloneSighting(
+    const returnDaysLater = await noteCloneSighting(
       store,
       licV6,
       { machine: '1111aaaa2222bbbb', ip: '2001:db8:0:1::99', os: 'linux', arch: 'x64', cpu: 'EPYC', cores: 16 },
-      new Date('2026-12-04T00:00:00Z'),
+      new Date('2026-12-06T00:00:00Z'),
+    );
+    assert.equal(returnDaysLater.flagged, false, 'A -> B -> A over days must not false-flag');
+
+    // Genuine clone #1: unrelated network pinging within minutes (real concurrency) DOES flag
+    const twoPlaces = await noteCloneSighting(
+      store,
+      licV6,
+      { machine: '1111aaaa2222bbbb', ip: '203.0.113.55', os: 'linux', arch: 'x64', cpu: 'EPYC', cores: 16 },
+      new Date('2026-12-06T00:05:00Z'),
     );
     assert.equal(twoPlaces.flagged, true);
     assert.match(twoPlaces.reason ?? '', /two places at once/);
@@ -538,7 +546,13 @@ test('delete-licence, delete-machine, and DELETE /api/account/me erase all IP st
     assert.match(pageHtml, /delete-machine/);
     assert.match(pageHtml, /credentials:'same-origin',\s*headers:\{\s*'X-Console':'1'\s*\}/);
 
-    // Console delete-licence erases licence, clone IPs, update-check IPs, host.lastIp, setup.ip, limit-addresses sightings, and linked sign-in IPs
+    // Console delete-licence erases IPs (clone, update-checks, host.lastIp, setup.ip, limit-addresses, tied signInHistory IP)
+    // while keeping licences/<id>, revocation/seen/account-licences, and linked sessions intact!
+    await store.setJSON('releases/1.0.8/manifest', { version: '1.0.8', files: [{ path: 'a', sha256: 'a'.repeat(64) }] });
+    await store.setJSON('config/latest', { tag: '1.0.8', url: '', notes: '', published: '2026-12-01T00:00:00Z' });
+    // Withdraw the licence first to verify erasing IPs does NOT make a withdrawn licence valid again!
+    await store.setJSON(`licences/${licId}`, { ...licRec, revoked: '2026-12-02T00:00:00Z', revokedReason: 'owner withdrawn' });
+
     const delLicRes = await consoleFn(
       new Request(`https://hnmo.au/c/${SLUG}/api/delete-licence`, {
         method: 'POST',
@@ -548,20 +562,66 @@ test('delete-licence, delete-machine, and DELETE /api/account/me erase all IP st
       { ip: '198.51.100.2' },
     );
     assert.equal(delLicRes.status, 200);
-    assert.equal(store.data.has(`licences/${licId}`), false);
+    assert.equal(store.data.has(`licences/${licId}`), true, 'licence record MUST remain intact');
+    assert.ok(((await store.get(`licences/${licId}`, { type: 'json' })) as LicenceRecord).revoked, 'revoked state MUST stay set');
+    assert.equal(store.data.has(`seen/${licId}`), true, 'seen record MUST remain intact');
+    assert.equal(store.data.has(`account-licences/${acct.id}`), true, 'account-licences MUST remain intact');
     assert.equal(store.data.has(`clones/${licId}`), false);
-    assert.equal(store.data.has(`seen/${licId}`), false);
     assert.equal([...store.data.keys()].some((k) => k.startsWith(`update-checks/${licId}/`)), false);
     assert.equal(((await store.get(`hosts/${machine}`, { type: 'json' })) as HostRecord).lastIp, undefined);
+    assert.equal(((await store.get(`hosts/${machine}`, { type: 'json' })) as HostRecord).licenceId, licId);
     assert.equal(((await store.get(`setups/${machine}`, { type: 'json' })) as SetupRecord).ip, '');
     assert.equal(store.data.has(`limit-addresses/${hostIp}`), false);
-    assert.deepEqual(((await store.get(`accounts/${acct.id}`, { type: 'json' })) as AccountRecord).signInHistory, []);
-    assert.equal([...store.data.keys()].some((k) => k.startsWith('account-sessions/')), false);
+    // Unrelated account session & sign-in history on different IP stay intact
+    assert.equal(((await store.get(`accounts/${acct.id}`, { type: 'json' })) as AccountRecord).signInHistory!.length, 1);
+    assert.equal([...store.data.keys()].some((k) => k.startsWith('account-sessions/')), true);
 
-    // Console delete-machine erases machine hosts, setups, clones sighting, limit-addresses, update-checks, and linked account sign-in IPs
+    // Withdrawn licence whose IPs were erased MUST still be refused in update-check AND flagged revoked in weekly!
+    const ucWithdrawn = await updateCheckFn(
+      new Request('https://hnmo.au/api/update-check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ machineId: machine, licence: Buffer.from(signed, 'utf8').toString('base64'), buildStamp: 'B' }),
+      }),
+      { ip: '198.51.100.3' },
+    );
+    assert.equal(ucWithdrawn.status, 403);
+    assert.equal(((await ucWithdrawn.json()) as { reason: string }).reason, 'withdrawn');
+
+    const hostRow = (await store.get(`hosts/${machine}`, { type: 'json' })) as HostRecord;
+    await store.setJSON(`hosts/${machine}`, { ...hostRow, lastSeen: new Date(Date.now() - 8 * 86400_000).toISOString() });
+    const wkWithdrawn = await weeklyFn(
+      new Request('https://hnmo.au/api/weekly', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ machine, version: '1.0.8', licence: signed, players: { peak: 5, limit: 50 } }),
+      }),
+      { ip: '198.51.100.3' },
+    );
+    assert.equal(wkWithdrawn.status, 200);
+    assert.equal(((await wkWithdrawn.json()) as { revoked: boolean }).revoked, true);
+
+    // forget kind=machine also requires trustedDevice (403 without hnmo_device cookie)
+    assert.equal(
+      (
+        await consoleFn(
+          new Request(`https://hnmo.au/c/${SLUG}/api/forget`, {
+            method: 'POST',
+            headers: { cookie: sessionOnlyCookie, 'X-Console': '1', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ kind: 'machine', id: machine }),
+          }),
+          { ip: '198.51.100.2' },
+        )
+      ).status,
+      403,
+    );
+
+    // Console delete-machine erases machine hosts, setups, clones sighting, limit-addresses, update-checks,
+    // scrubs ONLY the sign-in IP matching that machine, and NEVER logs out or wipes unrelated history of linked accounts!
     const machineDel = 'faceb00c11223344';
-    const machAcct = await upsertVerifiedAccount(store, { email: 'mach-del@example.com', method: 'google', ip: '198.51.100.55' });
-    await createSession(store, machAcct.id, 'web', '198.51.100.55');
+    await upsertVerifiedAccount(store, { email: 'mach-del@example.com', method: 'google', ip: '198.51.100.99' }, new Date('2026-12-01T00:00:00Z'));
+    const machAcct = await upsertVerifiedAccount(store, { email: 'mach-del@example.com', method: 'google', ip: '198.51.100.56' }, new Date('2026-12-02T00:00:00Z'));
+    const machSess = await createSession(store, machAcct.id, 'web', '198.51.100.99');
     await store.setJSON(`hosts/${machineDel}`, { machine: machineDel, firstSeen: '2026-12-01T00:00:00Z', lastSeen: '2026-12-02T00:00:00Z', lastIp: '198.51.100.56', licensee: null, licenceId: null, licenceExpires: null, licenceProblem: null, latest: { version: '1.0.8', os: 'Windows', uptimeHours: 1, players: { peak: 1, limit: 10, accounts: 1, characters: 1, online: 0, graceStarted: null }, health: { crashes: 0, errors: 0, integrity: 'ok' }, features: { season9: true, arena: false, expRate: 1, dropRate: 1, plugins: [] }, game: { name: 'M' }, host: { name: 'H', contact: 'C' }, test: false }, bugsSent: 0, weeks: [] });
     await store.setJSON(`setups/${machineDel}`, { machine: machineDel, legacyMachine: null, at: '2026-12-01T00:00:00Z', firstAt: '2026-12-01T00:00:00Z', times: 1, version: '1.0.8', licensee: null, ip: '198.51.100.56', country: 'AU', system: { os: 'Windows', arch: 'x64', cpu: 'i7', cores: 4, ramGb: 8, freeDiskGb: 50, dotnet: '.NET 8' }, game: { name: 'M', servers: [0], seasons: ['s6'], publicAddress: '', language: 'en' }, host: { name: 'H', contact: 'C' } });
     await store.setJSON('requests/req-mach-del', { id: 'req-mach-del', at: '2026-12-01T00:00:00Z', machine: machineDel, version: '1.0.8', licensee: null, name: 'M', contact: 'C', players: 10, message: '', tokenHash: 'h', status: 'open', accountId: machAcct.id });
@@ -583,15 +643,24 @@ test('delete-licence, delete-machine, and DELETE /api/account/me erase all IP st
     assert.equal(store.data.has('clones/L-UNBOUND-CLONE'), false);
     assert.equal(store.data.has('limit-addresses/198.51.100.56'), false);
     assert.equal(store.data.has(`update-checks/free/${machineDel}`), false);
-    assert.deepEqual(((await store.get(`accounts/${machAcct.id}`, { type: 'json' })) as AccountRecord).signInHistory, []);
+    const machAcctAfter = (await store.get(`accounts/${machAcct.id}`, { type: 'json' })) as AccountRecord;
+    assert.deepEqual(machAcctAfter.signInHistory!.map((e) => e.ip), ['198.51.100.99'], 'only machine-tied sign-in IP scrubbed; other history stays');
+    const stillSignedIn = await accountPortalFn(
+      new Request('https://hnmo.au/api/account/me', { headers: { cookie: `${ACCOUNT_COOKIE}=${machSess.cookieValue}` } }),
+      { ip: '198.51.100.99' },
+    );
+    assert.equal(((await stillSignedIn.json()) as { signedIn: boolean }).signedIn, true, 'machine delete must NOT log out linked account');
 
-    // Account self-delete erases signInHistory, sessions, AND linked licences/clones/limits/setups/hosts/update-checks
+    // Account self-delete erases signInHistory, its own sessions, AND linked host IPs (clones/limits/setups/hosts/update-checks)
+    // while keeping licences/<id>, revocation status, seen/, machine-licences/, and account-licences/ intact!
     const selfAcct = await upsertVerifiedAccount(store, { email: 'self-del@example.com', method: 'email', ip: '2001:db8::99' }, new Date());
     const selfSess = await createSession(store, selfAcct.id, 'web', '2001:db8::99');
     const selfMachine = 'cafebabe99887766';
-    const selfLicId = 'L-SELF-DELETE-IP';
+    const selfLicId = 'L-SELF-DELETE-WITHDRAWN';
     const selfLicFile = signLicence({ licensee: 'Self', maxPlayers: 20, expires: null, machine: selfMachine, issued: '2026-12-01T00:00:00Z', id: selfLicId }, privatePem(key));
-    await store.setJSON(`licences/${selfLicId}`, { id: selfLicId, licensee: 'Self', maxPlayers: 20, expires: null, machine: selfMachine, issued: '2026-12-01T00:00:00Z', requestId: null, accountId: selfAcct.id, revoked: null, file: selfLicFile });
+    await store.setJSON(`licences/${selfLicId}`, { id: selfLicId, licensee: 'Self', maxPlayers: 20, expires: null, machine: selfMachine, issued: '2026-12-01T00:00:00Z', requestId: null, accountId: selfAcct.id, revoked: '2026-12-02T00:00:00Z', revokedReason: 'refunded', file: selfLicFile });
+    await store.setJSON(`seen/${selfLicId}`, { licenceId: selfLicId, computers: [{ machine: selfMachine, legacy: null, first: '2026-12-01T00:00:00Z', last: '2026-12-01T00:00:00Z' }] });
+    await store.set(`machine-licences/${selfMachine}`, selfLicId);
     await store.setJSON(`account-licences/${selfAcct.id}`, { accountId: selfAcct.id, licenceIds: [selfLicId], updatedAt: '2026-12-01T00:00:00Z' });
     await store.setJSON(`setups/${selfMachine}`, { machine: selfMachine, legacyMachine: null, at: '2026-12-01T00:00:00Z', firstAt: '2026-12-01T00:00:00Z', times: 1, version: '1.0.8', licensee: 'Self', ip: '198.51.100.70', country: 'AU', system: { os: 'Linux', arch: 'x64', cpu: 'EPYC', cores: 4, ramGb: 8, freeDiskGb: 40, dotnet: '.NET 8' }, game: { name: 'Self', servers: [0], seasons: ['s6'], publicAddress: '', language: 'en' }, host: { name: 'H', contact: 'C' } });
     await noteCloneSighting(store, selfLicId, { machine: selfMachine, ip: '198.51.100.70', os: 'Linux', arch: 'x64', cpu: 'EPYC', cores: 4 }, new Date());
@@ -613,11 +682,37 @@ test('delete-licence, delete-machine, and DELETE /api/account/me erase all IP st
     const deletedAcct = (await store.get(`accounts/${selfAcct.id}`, { type: 'json' })) as AccountRecord;
     assert.ok(deletedAcct.deletedAt);
     assert.deepEqual(deletedAcct.signInHistory, []);
-    assert.equal(store.data.has(`licences/${selfLicId}`), false);
+    assert.equal(store.data.has(`licences/${selfLicId}`), true, 'account delete must preserve licences/<id>');
+    assert.equal(store.data.has(`seen/${selfLicId}`), true, 'account delete must preserve seen/<id>');
+    assert.equal(store.data.has(`machine-licences/${selfMachine}`), true, 'account delete must preserve machine-licences');
+    assert.equal(store.data.has(`account-licences/${selfAcct.id}`), true, 'account delete must preserve account-licences');
     assert.equal(store.data.has(`clones/${selfLicId}`), false);
     assert.equal(store.data.has('limit-addresses/198.51.100.70'), false);
     assert.equal(((await store.get(`setups/${selfMachine}`, { type: 'json' })) as SetupRecord).ip, '');
-    assert.equal([...store.data.keys()].some((k) => k.startsWith('account-sessions/')), false);
+    assert.equal(store.data.has(`account-sessions/${selfSess.session.id}`), false);
+
+    // Self-deleted account's withdrawn licence STILL returns 403 withdrawn in update-check AND revoked=true in weekly!
+    const selfUc = await updateCheckFn(
+      new Request('https://hnmo.au/api/update-check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ machineId: selfMachine, licence: Buffer.from(selfLicFile, 'utf8').toString('base64'), buildStamp: 'B' }),
+      }),
+      { ip: '198.51.100.71' },
+    );
+    assert.equal(selfUc.status, 403);
+    assert.equal(((await selfUc.json()) as { reason: string }).reason, 'withdrawn');
+
+    const selfWk = await weeklyFn(
+      new Request('https://hnmo.au/api/weekly', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ machine: selfMachine, version: '1.0.8', licence: selfLicFile, players: { peak: 5, limit: 20 } }),
+      }),
+      { ip: '198.51.100.71' },
+    );
+    assert.equal(selfWk.status, 200);
+    assert.equal(((await selfWk.json()) as { revoked: boolean }).revoked, true);
 
     // Calling deleteLicence / deleteMachine directly on missing/invalid inputs returns false
     assert.equal(await deleteLicence(store, 'UNKNOWN-ID'), false);
@@ -635,6 +730,8 @@ test('privacy page and account auth notices state real IP storage, retention unt
   assert.match(html, /địa chỉ IP thật/i);
   assert.match(html, /kept until that account or Server plan is deleted/i);
   assert.match(html, /lưu cho đến khi tài khoản hoặc Gói máy chủ đó bị xóa/i);
+  assert.match(html, /Free hosts’ stored IP addresses are kept until that machine is erased in the console/i);
+  assert.match(html, /Địa chỉ IP đã lưu của các máy chủ miễn phí được giữ cho đến khi máy đó bị xóa khỏi bảng điều khiển/i);
   assert.match(html, /\/account/);
   assert.match(html, /\/support\//);
 

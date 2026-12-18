@@ -359,6 +359,7 @@ export interface CloneSighting {
   netHash?: string;
   firstSeen: string;
   lastSeen: string;
+  pings?: string[];
 }
 
 export interface CloneRecord {
@@ -449,7 +450,7 @@ export async function noteCloneSighting(
   const legacy = info.legacyMachine && info.legacyMachine !== info.machine ? info.legacyMachine : null;
 
   if (!existing) {
-    const firstRun: CloneSighting = { fingerprint: fp, machine: info.machine, legacyMachine: legacy, ip: normIp, firstSeen: at, lastSeen: at };
+    const firstRun: CloneSighting = { fingerprint: fp, machine: info.machine, legacyMachine: legacy, ip: normIp, firstSeen: at, lastSeen: at, pings: [at] };
     const created: CloneRecord = { licenceId, firstRun, sightings: [firstRun], flagged: false, flaggedAt: null, reason: null };
     await store.setJSON(key, created);
     return created;
@@ -470,34 +471,98 @@ export async function noteCloneSighting(
     return false;
   };
 
+  const MAX_RECENT_PINGS = 16;
+  const pingsOf = (s: CloneSighting): string[] =>
+    Array.isArray(s.pings) && s.pings.length
+      ? s.pings
+      : (s.firstSeen === s.lastSeen ? [s.firstSeen] : [s.firstSeen, s.lastSeen]);
+
   const matchedIdx = existing.sightings.findIndex((s) => s.fingerprint === fp && sameNetwork(s));
   const matched = matchedIdx >= 0 ? existing.sightings[matchedIdx] : null;
   const sightings = matched
-    ? existing.sightings.map((s, idx) => (idx === matchedIdx ? { ...s, ...(normIp && !s.ip ? { ip: normIp } : {}), lastSeen: at } : s))
-    : [...existing.sightings, { fingerprint: fp, machine: info.machine, legacyMachine: legacy, ip: normIp, firstSeen: at, lastSeen: at }];
+    ? existing.sightings.map((s, idx) => (idx === matchedIdx
+      ? {
+          ...s,
+          ...(normIp && !s.ip ? { ip: normIp } : {}),
+          lastSeen: at,
+          pings: [...pingsOf(s), at].slice(-MAX_RECENT_PINGS),
+        }
+      : s))
+    : [...existing.sightings, { fingerprint: fp, machine: info.machine, legacyMachine: legacy, ip: normIp, firstSeen: at, lastSeen: at, pings: [at] }];
 
   let flagged = existing.flagged;
   let flaggedAt = existing.flaggedAt;
   let reason = existing.reason;
 
-  const CONCURRENT_CLONE_MS = 7 * 24 * 3600_000;
   const unrelatedFingerprint = !sameHardwareOrLegacy(existing.firstRun);
-  // Two places at once on the same machine/VM: an earlier network sighting receives a new ping after a
-  // newer unrelated-network sighting was active within the concurrency window (or their active spans overlap).
-  const nowMs = now.getTime();
-  const interleavedAfterMove = matchedIdx >= 0 && existing.sightings.slice(matchedIdx + 1).some((later) =>
-    !sameNetwork(later) && nowMs - Date.parse(later.lastSeen) <= CONCURRENT_CLONE_MS,
-  );
-  const overlappingSpans = sightings.some((a, i) => sightings.slice(i + 1).some((b) => {
-    if (!a.ip || !b.ip) return false;
-    const aNorm = normalizeIp(a.ip);
-    const bNorm = normalizeIp(b.ip);
-    if (!aNorm || !bNorm || aNorm === bNorm || ipPrefix(aNorm) === ipPrefix(bNorm)) return false;
-    const aStart = Date.parse(a.firstSeen), aEnd = Date.parse(a.lastSeen);
-    const bStart = Date.parse(b.firstSeen), bEnd = Date.parse(b.lastSeen);
-    return aStart < bEnd && bStart < aEnd && nowMs - Math.max(aEnd, bEnd) <= CONCURRENT_CLONE_MS;
-  }));
-  const twoPlacesAtOnce = !unrelatedFingerprint && (interleavedAfterMove || overlappingSpans);
+
+  // Assign each sighting an equivalence class by network (ip/prefix, or legacy netHash/ipHash)
+  const netGroupOf = new Array<number>(sightings.length);
+  const sameSightingNetwork = (a: CloneSighting, b: CloneSighting): boolean => {
+    if (a.ip && b.ip) {
+      const aNorm = normalizeIp(a.ip);
+      const bNorm = normalizeIp(b.ip);
+      if (aNorm && bNorm) return aNorm === bNorm || ipPrefix(aNorm) === ipPrefix(bNorm);
+    }
+    if (a.netHash && b.netHash && a.netHash === b.netHash) return true;
+    if (a.ipHash && b.ipHash && a.ipHash === b.ipHash) return true;
+    if (!a.ip && b.ip && sameNetwork(a) && b === sightings[matchedIdx >= 0 ? matchedIdx : sightings.length - 1]) return true;
+    if (!b.ip && a.ip && sameNetwork(b) && a === sightings[matchedIdx >= 0 ? matchedIdx : sightings.length - 1]) return true;
+    return false;
+  };
+  let nextGroup = 0;
+  for (let i = 0; i < sightings.length; i++) {
+    let assigned = -1;
+    for (let j = 0; j < i; j++) {
+      if (sameSightingNetwork(sightings[j], sightings[i])) {
+        assigned = netGroupOf[j];
+        break;
+      }
+    }
+    netGroupOf[i] = assigned >= 0 ? assigned : nextGroup++;
+  }
+
+  // Real concurrency requires either >= 2 alternations within 48h (A, B, A, B -> >= 3 network switches)
+  // OR 2 pings from different unrelated networks within minutes (<= 15 minutes apart).
+  const RAPID_PING_MS = 15 * 60_000;
+  const ALTERNATE_WINDOW_MS = 48 * 3600_000;
+  const events: { ts: number; net: number }[] = [];
+  for (let i = 0; i < sightings.length; i++) {
+    if (!sameHardwareOrLegacy(sightings[i]) && sightings[i].fingerprint !== fp) continue;
+    for (const p of pingsOf(sightings[i])) {
+      const ts = Date.parse(p);
+      if (Number.isFinite(ts)) events.push({ ts, net: netGroupOf[i] });
+    }
+  }
+  events.sort((a, b) => a.ts - b.ts);
+
+  let rapidConcurrent = false;
+  let alternatingConcurrent = false;
+  for (let i = 1; i < events.length; i++) {
+    if (events[i].net !== events[i - 1].net && events[i].ts - events[i - 1].ts <= RAPID_PING_MS) {
+      rapidConcurrent = true;
+      break;
+    }
+  }
+  if (!rapidConcurrent) {
+    for (let start = 0; start < events.length; start++) {
+      let switches = 0;
+      let prevNet = events[start].net;
+      for (let end = start + 1; end < events.length; end++) {
+        if (events[end].ts - events[start].ts > ALTERNATE_WINDOW_MS) break;
+        if (events[end].net !== prevNet) {
+          switches++;
+          prevNet = events[end].net;
+          if (switches >= 3) {
+            alternatingConcurrent = true;
+            break;
+          }
+        }
+      }
+      if (alternatingConcurrent) break;
+    }
+  }
+  const twoPlacesAtOnce = !unrelatedFingerprint && (rapidConcurrent || alternatingConcurrent);
 
   if (!flagged && (unrelatedFingerprint || twoPlacesAtOnce)) {
     flagged = true;

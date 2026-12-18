@@ -762,6 +762,7 @@ self.addEventListener('notificationclick', (event) => {
   if (action === 'forget') {
     const id = cleanText(body.id, 80);
     if (body.kind === 'machine') {
+      if (!(await trustedDevice(req, store))) return json({ error: 'device' }, 403);
       if (!/^[0-9a-f]{8,32}$/i.test(id)) return json({ error: 'machine' }, 400);
       const machine = id.toLowerCase();
       await deleteMachine(store, machine);

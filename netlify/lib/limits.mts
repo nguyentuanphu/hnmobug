@@ -340,45 +340,23 @@ interface SignInAccountLite {
 interface AccountSessionLite { id?: string; accountId?: string; ip?: string }
 interface ShopOrderLite { machine?: string; toMachine?: string | null; accountId?: string }
 
+/**
+ * Scrubs only sign-in history entries whose IP matches one of the erased machine/licence IPs.
+ * Never wipes unrelated sign-in history or deletes sessions of a linked account.
+ */
 async function scrubLinkedAccountSignInIps(
   store: Store,
   accountIds: Set<string>,
   erasedIps: Set<string>,
 ): Promise<void> {
-  if (!accountIds.size) return;
-  const remainingLicences = await listJson<LicenceRecord>(store, 'licences/');
-  const accountsWithRemainingLicence = new Set(
-    remainingLicences.map(l => l.accountId).filter((id): id is string => typeof id === 'string' && id.length > 0),
-  );
-  const fullWipeIds = new Set<string>();
-  const ipFilterIds = new Set<string>();
+  if (!accountIds.size || !erasedIps.size) return;
   for (const aid of accountIds) {
-    if (!accountsWithRemainingLicence.has(aid)) fullWipeIds.add(aid);
-    else if (erasedIps.size > 0) ipFilterIds.add(aid);
-  }
-
-  for (const aid of [...fullWipeIds, ...ipFilterIds]) {
-    const full = fullWipeIds.has(aid);
     await mutate<SignInAccountLite | null, void>(store, `accounts/${aid}`, async (cur) => {
       if (!cur || !Array.isArray(cur.signInHistory) || cur.signInHistory.length === 0) return { keep: undefined };
-      const nextHistory = full
-        ? []
-        : cur.signInHistory.filter(entry => !erasedIps.has(normalizeIp(entry.ip) || entry.ip));
+      const nextHistory = cur.signInHistory.filter(entry => !erasedIps.has(normalizeIp(entry.ip) || entry.ip));
       if (nextHistory.length === cur.signInHistory.length) return { keep: undefined };
       return { next: { ...cur, signInHistory: nextHistory }, result: undefined };
     });
-  }
-
-  const { blobs: sessBlobs } = await store.list({ prefix: 'account-sessions/' });
-  for (const blob of sessBlobs) {
-    const sess = (await store.get(blob.key, { type: 'json' })) as AccountSessionLite | null;
-    if (!sess?.accountId) continue;
-    if (fullWipeIds.has(sess.accountId)) {
-      await store.delete(blob.key);
-    } else if (ipFilterIds.has(sess.accountId)) {
-      const sIp = sess.ip ? (normalizeIp(sess.ip) || sess.ip) : '';
-      if (sIp && erasedIps.has(sIp)) await store.delete(blob.key);
-    }
   }
 }
 
@@ -416,7 +394,8 @@ export async function wipeMachineIps(store: Store, machine: string): Promise<str
 
 /**
  * Deletes a machine and erases all IP data associated with it across `hosts/`, `setups/`,
- * `clones/`, `limit-addresses/`, `update-checks/`, and linked `accounts/` sign-in IPs.
+ * `clones/`, `limit-addresses/`, `update-checks/`, and matching machine-tied `signInHistory` IPs.
+ * Preserves licence records, revocations, `seen/`, `machine-licences/`, `account-licences/`, and linked account sessions.
  */
 export async function deleteMachine(store: Store, machineId: string): Promise<boolean> {
   const machine = typeof machineId === 'string' ? machineId.trim().toLowerCase() : '';
@@ -466,8 +445,9 @@ export async function deleteMachine(store: Store, machineId: string): Promise<bo
 }
 
 /**
- * Deletes a licence and erases all stored IPs associated with it (`clones/`, `update-checks/`,
- * `limit-addresses/`, matching `hosts.lastIp`, `setups.ip`, and linked account `signInHistory`). Returns false if not found.
+ * Erases all stored IP data associated with a licence (`clones/`, `update-checks/`, `limit-addresses/`,
+ * `hosts.lastIp`, `setups.ip`, and matching `signInHistory` IPs) while keeping `licences/<id>`,
+ * revocation state, `seen/`, `machine-licences/`, `account-licences/`, and orders intact. Returns false if not found.
  */
 export async function deleteLicence(store: Store, licenceId: string): Promise<boolean> {
   if (!/^[A-Za-z0-9_-]{3,80}$/.test(licenceId)) return false;
@@ -489,11 +469,7 @@ export async function deleteLicence(store: Store, licenceId: string): Promise<bo
     if (req?.accountId) accountIds.add(req.accountId);
   }
 
-  await Promise.all([
-    store.delete(`licences/${licenceId}`),
-    store.delete(`clones/${licenceId}`),
-    store.delete(`seen/${licenceId}`),
-  ]);
+  await store.delete(`clones/${licenceId}`);
 
   const { blobs: updateBlobs } = await store.list({ prefix: `update-checks/${licenceId}/` });
   for (const blob of updateBlobs) {
@@ -502,34 +478,21 @@ export async function deleteLicence(store: Store, licenceId: string): Promise<bo
     await store.delete(blob.key);
   }
 
-  if (record.machine) {
-    const mapped = await store.get(`machine-licences/${record.machine}`, { type: 'text' });
-    if (mapped === licenceId) await store.delete(`machine-licences/${record.machine}`);
-  }
-
-  if (record.accountId) {
-    await mutate<{ licenceIds?: string[] } | null, void>(store, `account-licences/${record.accountId}`, async (cur) => {
-      if (!cur || !Array.isArray(cur.licenceIds)) return { keep: undefined };
-      return { next: { licenceIds: cur.licenceIds.filter((id) => id !== licenceId) }, result: undefined };
-    });
-  }
-
   const hosts = await listJson<HostRecord>(store, 'hosts/');
   for (const host of hosts) {
     if (host.licenceId !== licenceId && (!record.machine || host.machine !== record.machine)) continue;
-    if (host.licenceId === licenceId) {
-      if (host.lastIp) erasedIps.add(host.lastIp);
-      await mutate<HostRecord | null, void>(store, `hosts/${host.machine}`, async (cur) => {
-        if (!cur || cur.licenceId !== licenceId) return { keep: undefined };
-        const { lastIp: _droppedIp, ...rest } = cur;
-        return { next: { ...rest, licenceId: null, licensee: null }, result: undefined };
-      });
-      await mutate<SetupRecord | null, void>(store, `setups/${host.machine}`, async (cur) => {
-        if (!cur || !cur.ip) return { keep: undefined };
-        erasedIps.add(cur.ip);
-        return { next: { ...cur, ip: '' }, result: undefined };
-      });
-    }
+    if (host.lastIp) erasedIps.add(host.lastIp);
+    await mutate<HostRecord | null, void>(store, `hosts/${host.machine}`, async (cur) => {
+      if (!cur || (cur.licenceId !== licenceId && (!record.machine || cur.machine !== record.machine))) return { keep: undefined };
+      if (!cur.lastIp) return { keep: undefined };
+      const { lastIp: _droppedIp, ...rest } = cur;
+      return { next: rest, result: undefined };
+    });
+    await mutate<SetupRecord | null, void>(store, `setups/${host.machine}`, async (cur) => {
+      if (!cur || !cur.ip) return { keep: undefined };
+      erasedIps.add(cur.ip);
+      return { next: { ...cur, ip: '' }, result: undefined };
+    });
   }
   if (record.machine) {
     await mutate<SetupRecord | null, void>(store, `setups/${record.machine}`, async (cur) => {
@@ -546,7 +509,8 @@ export async function deleteLicence(store: Store, licenceId: string): Promise<bo
 
 /**
  * Erases IP data held across licences, hosts, setups, clones, limit-addresses, and update-checks
- * associated with a deleted Hub account while leaving non-IP trial tombstones untouched.
+ * associated with a deleted Hub account while preserving licence records, revocations, `seen/`,
+ * `machine-licences/`, `account-licences/`, and non-IP trial tombstones.
  */
 export async function wipeAccountHostIps(store: Store, accountId: string): Promise<void> {
   const [linked, allLicences, allRequests, allOrders] = await Promise.all([
@@ -585,7 +549,6 @@ export async function wipeAccountHostIps(store: Store, accountId: string): Promi
   for (const licId of licenceIds) {
     await deleteLicence(store, licId);
   }
-  await store.delete(`account-licences/${accountId}`);
 
   const wipedIps = new Set<string>();
   for (const machine of machines) {

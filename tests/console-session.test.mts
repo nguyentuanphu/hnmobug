@@ -46,7 +46,7 @@ test('forget: a computer or a request goes, an unpaid order goes, a paid order a
   useStoreForTests(store);
   t.after(() => useStoreForTests(null));
   await store.setJSON('devices/mine', { id: 'mine', name: 'browser', added: '', lastSeen: '' });
-  const cookie = 'hnmo_session=' + sign({ exp: Date.now() + 5 * DAY, d: 'mine' });
+  const cookie = 'hnmo_session=' + sign({ exp: Date.now() + 5 * DAY, d: 'mine' }) + '; hnmo_device=' + sign({ exp: Date.now() + 365 * DAY, d: 'mine' });
   const forget = (body: unknown) => consoleFn(new Request(`https://hub.example/c/${process.env.CONSOLE_SLUG}/api/forget`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-Console': '1' }, body: JSON.stringify(body),
   }), ctx);

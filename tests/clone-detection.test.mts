@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeLicenceKey, privatePem, signLicence } from '../netlify/lib/keys.mts';
-import { useStoreForTests, type CloneRecord } from '../netlify/lib/hub.mts';
+import { noteCloneSighting, useStoreForTests, type CloneRecord } from '../netlify/lib/hub.mts';
 import { memoryStore } from './memory-store.mts';
 import setupFn from '../netlify/functions/setup.mts';
 import weeklyFn from '../netlify/functions/weekly.mts';
@@ -119,7 +119,7 @@ test('Layer 4 passively flags two unrelated fingerprints/IPs in the hub with no 
   assert.equal(state.licences[0].clone?.flagged, true);
 });
 
-test('Layer 4 does not flag an IP change alone, and flags different machines or running in two places at once', async (t) => {
+test('Layer 4 does not flag an IP change alone or A->B->A over days, and flags different machines or real two-place concurrency', async (t) => {
   const store = memoryStore();
   useStoreForTests(store);
   t.after(() => useStoreForTests(null));
@@ -131,7 +131,10 @@ test('Layer 4 does not flag an IP change alone, and flags different machines or 
   await store.setJSON(`licences/${licId}`, { id: licId, licensee: 'RoamHost', maxPlayers: 30, expires: null, machine: null, issued: '2026-12-01T00:00:00Z', requestId: null, revoked: null, file });
 
   const machine = '5555666677778888';
-  // Same machine moves across completely different networks (ISP / datacenter IP change alone)
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-01T10:00:00Z') });
+  t.after(() => t.mock.timers.reset());
+
+  // Same machine moves across completely different networks (ISP / IPv6 / VPN fallback over days: A -> B -> A)
   await setupFn(post('/api/setup', {
     machine,
     licence: file,
@@ -140,6 +143,7 @@ test('Layer 4 does not flag an IP change alone, and flags different machines or 
     game: { name: 'RoamServer', servers: [0], seasons: ['s6'], publicAddress: '', language: 'en-US' },
   }), { ip: '203.0.113.10' });
 
+  t.mock.timers.tick(3 * 86400_000); // day +3: IP B
   await weeklyFn(post('/api/weekly', {
     machine,
     licence: file,
@@ -152,10 +156,8 @@ test('Layer 4 does not flag an IP change alone, and flags different machines or 
   let clone = JSON.parse(store.data.get(`clones/${licId}`)!) as CloneRecord;
   assert.equal(clone.flagged, false, 'IP network change alone on same machine must never flag');
 
-  // If that previous IP later pings AGAIN after moving away within the active window, two places are running at once
-  const host = JSON.parse(store.data.get(`hosts/${machine}`)!) as { lastSeen: string };
-  host.lastSeen = new Date(Date.now() - 8 * 86400_000).toISOString();
-  store.data.set(`hosts/${machine}`, JSON.stringify(host));
+  // Move back to IP A on day +9 (A -> B -> A over days): MUST NOT flag!
+  t.mock.timers.tick(6 * 86400_000);
   await weeklyFn(post('/api/weekly', {
     machine,
     licence: file,
@@ -166,6 +168,23 @@ test('Layer 4 does not flag an IP change alone, and flags different machines or 
   }), { ip: '203.0.113.10' });
 
   clone = JSON.parse(store.data.get(`clones/${licId}`)!) as CloneRecord;
-  assert.equal(clone.flagged, true, 'running simultaneously in two places must flag');
-  assert.match(clone.reason ?? '', /two places at once/);
+  assert.equal(clone.flagged, false, 'A -> B -> A over days must NOT trigger a clone flag');
+
+  // Real concurrency #1: >= 2 alternations between unrelated networks within 24-48h (A, B, A, B) flags
+  const licAlt = 'L-2026-12-18-alt48';
+  const tStart = Date.parse('2026-12-10T00:00:00Z');
+  for (const [offsetHours, ip] of [[0, '203.0.113.10'], [6, '198.51.100.77'], [12, '203.0.113.10'], [18, '198.51.100.77']] as const) {
+    await noteCloneSighting(store, licAlt, { machine, fingerprint: 'fp_alt', ip }, new Date(tStart + offsetHours * 3600_000));
+  }
+  const altClone = JSON.parse(store.data.get(`clones/${licAlt}`)!) as CloneRecord;
+  assert.equal(altClone.flagged, true, 'alternating A, B, A, B within 48h must flag');
+  assert.match(altClone.reason ?? '', /two places at once/);
+
+  // Real concurrency #2: 2 pings from unrelated networks within minutes (<= 15m) flags
+  const licRapid = 'L-2026-12-18-rapid';
+  await noteCloneSighting(store, licRapid, { machine, fingerprint: 'fp_rapid', ip: '203.0.113.10' }, new Date(tStart));
+  await noteCloneSighting(store, licRapid, { machine, fingerprint: 'fp_rapid', ip: '198.51.100.77' }, new Date(tStart + 5 * 60_000));
+  const rapidClone = JSON.parse(store.data.get(`clones/${licRapid}`)!) as CloneRecord;
+  assert.equal(rapidClone.flagged, true, 'pings from unrelated networks within 5 minutes must flag');
+  assert.match(rapidClone.reason ?? '', /two places at once/);
 });
