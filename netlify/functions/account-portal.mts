@@ -39,6 +39,9 @@ const html = (body: string, status = 200) =>
     },
   });
 
+/** Owner, 20 Dec 2026: self-service Hub account deletion is off (Support handles requests). Tests turn it on with HNMO_ACCOUNT_SELF_DELETE=1. */
+const selfDeleteEnabled = (): boolean => process.env.HNMO_ACCOUNT_SELF_DELETE === '1';
+
 export default async (req: Request, context: { ip?: string } = {}) => {
   const url = new URL(req.url);
   const path = url.pathname;
@@ -240,6 +243,8 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   }
 
   if (path === '/api/account/me' && req.method === 'DELETE') {
+    // Owner, 20 Dec 2026: hosts cannot delete their Hub account themselves; deletion is by request via Support.
+    if (!selfDeleteEnabled()) return json({ error: 'self-delete-disabled' }, 403);
     if (!passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
     const auth = await readAuthenticatedAccount(req, store, now);
     if (!auth) return json({ error: 'sign-in-required' }, 401);

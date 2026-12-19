@@ -572,7 +572,7 @@ test('every public page footer (static + SSR) includes unobtrusive /login link i
   assert.match(privacyTextEn, /Full IP addresses are visible only in the owner-only Console \(with audit logging\)/);
   assert.match(privacyTextEn, /Stored host IP addresses are kept until that machine is erased in the console/);
   assert.match(privacyTextEn, /Accounting order references for orders that already exist/);
-  assert.match(privacyTextEn, /permanently delete your Hub account/i);
+  assert.match(privacyTextEn, /To delete your Hub account .* contact us via Support/i);
   assert.doesNotMatch(privacyTextEn, /hashed IP|salted IP/i);
   privacyEnv.document.querySelector('[data-language]')!.click();
   const privacyTextVi = privacyEnv.document.querySelectorAll('li, p, h2').map(n => n.textContent).join(' ');
@@ -586,7 +586,7 @@ test('every public page footer (static + SSR) includes unobtrusive /login link i
   assert.doesNotMatch(privacyTextVi, /mã băm IP|băm IP/i);
 });
 
-test('AL-18: signed-in /account renders only Account (Sign out, Delete account) + concise privacy notice in EN & VI with zero 10-player / 14-day / Server plan text', async () => {
+test('AL-18: signed-in /account renders only Account (Sign out) + concise privacy notice in EN & VI with zero 10-player / 14-day / Server plan text', async () => {
   const portalHtml = accountPortalPage({ turnstileSiteKey: '1x', googleEnabled: true });
   const inlineMatch = portalHtml.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(inlineMatch, 'accountPortalPage must include inline portal script');
@@ -619,9 +619,8 @@ test('AL-18: signed-in /account renders only Account (Sign out, Delete account) 
   assert.equal(env.document.getElementById('account-plans'), null);
 
   const logoutBtn = env.document.getElementById('logout-btn')!;
-  const deleteBtn = env.document.getElementById('delete-account-btn')!;
+  assert.equal(env.document.getElementById('delete-account-btn'), null);
   assert.equal(logoutBtn.textContent, 'Sign out');
-  assert.equal(deleteBtn.textContent, 'Delete account');
 
   const collectText = (node: FakeElement): string => [node.textContent, ...node.children.map(collectText)].join(' ');
   const forbidden = /10 players|10 người chơi|14-day|14 days|14 ngày|Eligible for|Đủ điều kiện|already claimed|Đã sử dụng|Server plan|Gói máy chủ|See Server plans|View Server plans|Linked Server plans|Gói máy chủ đã liên kết|anti-abuse|chống nhận trùng|payment reference|mã đối soát/i;
@@ -633,17 +632,12 @@ test('AL-18: signed-in /account renders only Account (Sign out, Delete account) 
     assert.doesNotMatch(portalHtml, forbidden, `raw /account HTML must omit forbidden wording`);
     if (langCase === 'en') {
       assert.match(signedInText, /encrypted email/i);
-      assert.match(signedInText, /download history \(time, OS, version, and source\)/i);
-      assert.match(signedInText, /real IP address of your sign-ins/i);
-      assert.match(signedInText, /session cookie/i);
-      assert.match(signedInText, /Delete account/);
+      assert.doesNotMatch(signedInText, /session cookie|real IP address of your sign-ins/i);
+      assert.doesNotMatch(signedInText, /Delete account|You can delete your account/);
     } else {
       assert.equal(logoutBtn.textContent, 'Đăng xuất');
-      assert.equal(deleteBtn.textContent, 'Xóa tài khoản');
-      assert.match(signedInText, /email \(được mã hóa khi lưu trữ\)/i);
-      assert.match(signedInText, /lịch sử tải HNMO \(thời gian, hệ điều hành, phiên bản và nguồn giới thiệu\)/i);
-      assert.match(signedInText, /địa chỉ IP thật của các lần đăng nhập/i);
-      assert.match(signedInText, /cookie phiên/i);
+      assert.match(signedInText, /email của bạn ở dạng mã hóa/i);
+      assert.doesNotMatch(signedInText, /cookie phiên|địa chỉ IP thật/i);
     }
   }
 });

@@ -43,6 +43,8 @@ import setupFn from '../netlify/functions/setup.mts';
 import updateCheckFn from '../netlify/functions/update-check.mts';
 import weeklyFn from '../netlify/functions/weekly.mts';
 import { memoryStore } from './memory-store.mts';
+// Owner, 20 Dec 2026: self-delete is off in production; these tests exercise the wipe path behind the switch.
+process.env.HNMO_ACCOUNT_SELF_DELETE = '1';
 
 const SLUG = 'a1b2c3d4e5f6a7b8';
 const PASS = 'correct horse battery';
@@ -794,7 +796,7 @@ test('privacy page and account auth notices state real IP storage, retention unt
     clientAuthPage({ turnstileSiteKey: '1x', googleEnabled: true, pollId: 'p1', clientState: 's1', challenge: 'c1' }),
   ]) {
     assert.doesNotMatch(ssr, /salted IP|hashed IP|mã băm IP|băm IP/i);
-    assert.match(ssr, /real IP address of your sign-ins/i);
-    assert.match(ssr, /địa chỉ IP thật của các lần đăng nhập/i);
+    // Owner, 20 Dec 2026: the short sign-in note only points to the Privacy Policy, which states IP storage.
+    assert.match(ssr, /href="\/privacy\/"/);
   }
 });

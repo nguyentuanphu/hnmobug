@@ -23,6 +23,8 @@ import shopFn from '../netlify/functions/licence-packages.mts';
 import latestFn from '../netlify/functions/latest.mts';
 import requestFn from '../netlify/functions/report.mts';
 import { memoryStore } from './memory-store.mts';
+// Owner, 20 Dec 2026: self-delete is off in production; these tests exercise the wipe path behind the switch.
+process.env.HNMO_ACCOUNT_SELF_DELETE = '1';
 
 const ENV_DEFAULTS = {
   SESSION_SECRET: 's'.repeat(40),
@@ -517,7 +519,7 @@ test('7. Ephemeral cleanup & NC-7 privacy/wording integrity checks across accoun
   assert.equal(els['account-email'].textContent, 'h***@gmail.com');
   assert.equal(els['account-methods'].textContent, 'google');
   assert.ok((els['logout-btn'].listeners.click ?? []).length > 0, 'Sign out button wired');
-  assert.ok((els['delete-account-btn'].listeners.click ?? []).length > 0, 'Delete account button wired');
+  assert.ok(!accountPortalPage({ turnstileSiteKey: '1x', googleEnabled: true }).includes('delete-account-btn'), 'owner 20 Dec: no self-service Delete account button');
 });
 
 test('3c. A failed Google token exchange reports only Google\'s short error code', async () => {

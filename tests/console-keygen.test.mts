@@ -71,6 +71,8 @@ import releaseSignFn from '../netlify/functions/release-sign.mts';
 import setupFn from '../netlify/functions/setup.mts';
 import weeklyFn from '../netlify/functions/weekly.mts';
 import { memoryStore } from './memory-store.mts';
+// Owner, 20 Dec 2026: self-delete is off in production; these tests exercise the wipe path behind the switch.
+process.env.HNMO_ACCOUNT_SELF_DELETE = '1';
 
 const BASE_LICENCE_SECRET = 'k'.repeat(40);
 const CTX = { ip: '203.0.113.42' };
