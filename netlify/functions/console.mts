@@ -67,6 +67,7 @@ import { readNotifySettings, saveNotifySettings } from '../lib/notify.mts';
 import { deletePushSubscription, listPushSubscriptions, savePushSubscription, resolveVapid, sendPushToAll } from '../lib/push.mts';
 import { computeHubStats } from '../lib/stats.mts';
 import { amountText, bankSettings, cancelTransfer, listOrders, markTransferPaid, paymentStatus, providers, readCatalogue, saveBankSettings, saveCatalogue, savePayos, ShopError } from '../lib/shop.mts';
+import { cancelDonationTransfer, donationAmountText, listDonations, markDonationPaid, readDonateSettings, saveDonateSettings } from '../lib/donate.mts';
 import { licenceOrdersCsv, listLicenceOrders, parseLicenceOrderFilters } from '../lib/licence-orders.mts';
 
 interface Session { exp: number; d: string }
@@ -350,13 +351,20 @@ self.addEventListener('notificationclick', (event) => {
     }
     const results = listLicenceOrders(store, filters, Number(pageText));
     if (action === 'licence-orders') return json(await results);
-    const [packages, orderPage, shopOrders, bank, payWith, payStatus] = await Promise.all([readCatalogue(store), results, listOrders(store), bankSettings(store), providers(store), paymentStatus(store)]);
+    const [packages, orderPage, shopOrders, bank, payWith, payStatus, donate, donationRows] = await Promise.all([
+      readCatalogue(store), results, listOrders(store), bankSettings(store), providers(store), paymentStatus(store), readDonateSettings(store), listDonations(store),
+    ]);
     const shop = shopOrders.slice(0, 200).map(o => ({
       id: o.id, at: o.at, package: o.package.id, name: o.package.name, machine: o.machine, toMachine: o.toMachine, provider: o.provider,
       amount: amountText(o.amount, o.currency), status: o.status, transferCode: o.transferCode ?? null, licenceId: o.licenceId ?? null,
       review: o.reviews?.at(-1)?.reason ?? null, paidAt: o.paidAt ?? null, issuedAt: o.issuedAt ?? null, refundedAt: o.refundedAt ?? null, note: o.note ?? null,
     }));
-    const extra = { shopOrders: shop, bank, providers: payWith, payStatus };
+    const donations = donationRows.slice(0, 200).map(d => ({
+      id: d.id, at: d.at, machine: d.machine, hostName: d.hostName ?? null, provider: d.provider,
+      amount: donationAmountText(d), status: d.status, transferCode: d.transferCode ?? null,
+      orderCode: d.orderCode ?? null, paidAt: d.paidAt ?? null, refundedAt: d.refundedAt ?? null, note: d.note ?? null,
+    }));
+    const extra = { shopOrders: shop, bank, providers: payWith, payStatus, donate, donations };
     return url.searchParams.has('page') ? json({ packages, ...orderPage, ...extra }) : json({ packages, orders: orderPage.orders, ...extra });
   }
 
@@ -575,6 +583,27 @@ self.addEventListener('notificationclick', (event) => {
     if (!(await saveBankSettings(store, body?.bank ?? null))) return json({ error: 'bank' }, 400);
     await purge('licence-packages');
     return json({ ok: true, bank: await bankSettings(store) });
+  }
+
+  // Host donation strip settings (master toggle, methods, amounts, EN/VI texts).
+  if (action === 'shop-donate') {
+    const saved = await saveDonateSettings(store, body?.donate);
+    if (!saved) return json({ error: 'donate' }, 400);
+    await purge('licence-packages');
+    return json({ ok: true, donate: saved });
+  }
+
+  // A bank transfer donation seen on the statement or cancelled (never issues a licence).
+  if (action === 'shop-donation-paid' || action === 'shop-donation-cancel') {
+    try {
+      const donation = action === 'shop-donation-paid'
+        ? await markDonationPaid(store, body.donation, new Date(), { amount: body.amount, note: body.note })
+        : await cancelDonationTransfer(store, body.donation);
+      return json({ ok: true, status: donation.status });
+    } catch (error) {
+      if (error instanceof ShopError) return json({ error: error.code }, error.status);
+      throw error;
+    }
   }
 
   // A bank transfer seen on the statement: the licence is signed and goes to the server like after a webhook.
@@ -938,6 +967,13 @@ self.addEventListener('notificationclick', (event) => {
       if (!order) return json({ error: 'order' }, 404);
       if (!['pending', 'awaiting-transfer'].includes(order.status ?? '')) return json({ error: 'paid orders stay' }, 409);
       await store.delete(`shop-orders/${id}`);
+      return json({ ok: true });
+    }
+    if (body.kind === 'donation') {
+      const donation = /^[A-Za-z0-9_-]{1,60}$/.test(id) ? (await store.get(`donations/${id}`, { type: 'json' })) as { status?: string } | null : null;
+      if (!donation) return json({ error: 'donation' }, 404);
+      if (!['pending', 'awaiting-transfer', 'cancelled', 'expired', 'failed'].includes(donation.status ?? '')) return json({ error: 'paid donations stay' }, 409);
+      await store.delete(`donations/${id}`);
       return json({ ok: true });
     }
     return json({ error: 'kind' }, 400);

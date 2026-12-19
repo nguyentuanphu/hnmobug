@@ -12,6 +12,7 @@ import { cleanFolder } from '../lib/limits.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { CHECKOUTS_PER_DAY, forSale, providers, readCatalogue, ShopError, startCheckout, startTrial } from '../lib/shop.mts';
+import { publicDonateSettings, readDonateSettings, startDonationCheckout } from '../lib/donate.mts';
 
 export default async (req: Request, context: { ip?: string } = {}) => {
   const url = new URL(req.url);
@@ -22,12 +23,13 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const hasMachineFilter = url.searchParams.has('machine') || url.searchParams.has('legacyMachine');
     const machine = cleanMachine(url.searchParams.get('machine'));
     const legacyMachine = cleanMachine(url.searchParams.get('legacyMachine'));
-    const [catalogue, featurePolicy] = await Promise.all([readCatalogue(store), readFeaturePolicy(store)]);
+    const [catalogue, featurePolicy, donateSettings] = await Promise.all([readCatalogue(store), readFeaturePolicy(store), readDonateSettings(store)]);
     return json(
       {
         packages: forSale(catalogue, featurePolicy, machine || legacyMachine ? { machine, legacyMachine } : undefined),
         providers: await providers(store),
         enforceFeatureGates: featurePolicy.enforceFeatureGates,
+        donate: publicDonateSettings(donateSettings),
       },
       200,
       hasMachineFilter ? { 'Cache-Control': 'no-store' } : CDN_HEADERS('licence-packages'),
@@ -102,6 +104,16 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       const licence = await startTrial(store, request, claimCtx);
       return json({ status: 'issued', licence: licence.file });
     }
+    if (path === '/api/donate-checkout') {
+      if (!(await countOnce(store, `limits/${sydneyDay()}/donate/m-${machine}`, CHECKOUTS_PER_DAY))) return json({ error: 'limit' }, 429);
+      return json(await startDonationCheckout(store, {
+        machine,
+        request,
+        amount: body.amount,
+        currency: body.currency,
+        provider: body.provider,
+      }));
+    }
     if (!(await countOnce(store, `limits/${sydneyDay()}/checkout/m-${machine}`, CHECKOUTS_PER_DAY))) return json({ error: 'limit' }, 429);
     return json(await startCheckout(store, {
       machine, legacyMachine: legacy, request, packageId: body.packageId, currency: body.currency, provider: body.provider,
@@ -114,4 +126,4 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   }
 };
 
-export const config = { path: ['/api/licence-packages', '/api/licence-checkout', '/api/licence-trial'] };
+export const config = { path: ['/api/licence-packages', '/api/licence-checkout', '/api/licence-trial', '/api/donate-checkout'] };
