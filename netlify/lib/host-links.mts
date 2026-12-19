@@ -16,6 +16,7 @@ import { listJson, type HostRecord, type SetupRecord, type Store } from './hub.m
 import { HUB_LINK_KEY_PURPOSE, resolveHubLinkKey } from './hub-keys.mts';
 import { signPayload, type Ed25519SigningKey } from './keys.mts';
 import { mutate, readVersioned } from './ledger.mts';
+import { deleteAccountDownloads } from './gated-downloads.mts';
 import { wipeAccountHostIps } from './limits.mts';
 
 export const HOST_LINK_DOMAIN = 'HNMO-HOST-LINK-V1\n';
@@ -1038,6 +1039,7 @@ export async function deleteHostAccount(
 
   const at = now.toISOString();
   await wipeAccountHostIps(store, account.id);
+  await deleteAccountDownloads(store, account.id);
   await store.delete(`accounts-by-email/${account.emailHash}`);
   if (account.googleSubHash) await store.delete(`accounts-by-google/${account.googleSubHash}`);
 

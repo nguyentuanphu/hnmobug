@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { sign as signConsoleSession } from '../netlify/lib/auth.mts';
+import { createSession, upsertVerifiedAccount } from '../netlify/lib/accounts.mts';
 import { MACOS_COMING_SOON_MESSAGE } from '../netlify/lib/download-policy.mts';
 import { verifyUpdateToken } from '../netlify/lib/hub.mts';
 import { effectiveMacosTag, hasCurrentMacos, normalizeLatest, PURGE_PENDING_KEY } from '../netlify/lib/latest-state.mts';
@@ -47,6 +48,12 @@ async function ownerPost(s: Fixture) {
       }),
       CTX,
     );
+}
+
+async function hostAccountCookie(s: Fixture): Promise<string> {
+  const account = await upsertVerifiedAccount(s.store, { email: 'macgate@example.com', method: 'email' });
+  const { cookieValue } = await createSession(s.store, account.id, 'web', CTX.ip);
+  return `hnmo_account=${encodeURIComponent(cookieValue)}`;
 }
 
 const checkUpdate = (target?: string) =>
@@ -140,8 +147,9 @@ test('F1: effectiveMacosTag and endpoints distinguish legacy, missing field, mal
   assert.equal((await latestFn(new Request('https://hub.example/download?os=macos'))).status, 503);
 
   // 5c. Missing macOS archive or storage error on legacy 1.0.7 -> /download?os=macos fails closed with 503 (never 302).
+  const macHostCookie = await hostAccountCookie(s);
   await s.store.setJSON('config/latest', { tag: '1.0.7', url: '', notes: '', published: '2026-12-16T00:00:00Z' });
-  assert.equal((await latestFn(new Request('https://hub.example/download?os=macos'))).status, 302);
+  assert.equal((await latestFn(new Request('https://hub.example/download?os=macos', { headers: { Cookie: macHostCookie } }))).status, 302);
   s.objects.set(`${BASE}/releases/1.0.7/HNMO-macos.zip`, { length: 0 });
   assert.equal((await latestFn(new Request('https://hub.example/download?os=macos'))).status, 503);
   s.objects.delete(`${BASE}/releases/1.0.7/HNMO-macos.zip`);
@@ -199,7 +207,10 @@ test('F2 cases 1-8: deterministic state machine for deferred macOS, rollback, un
     assert.equal(((await (await checkUpdate('win-x64')).json()) as { manifestVersion: string }).manifestVersion, '1.0.8');
     assert.equal(((await (await checkUpdate('macos')).json()) as { manifestVersion: string }).manifestVersion, '1.0.7');
     assert.equal((await latestFn(new Request('https://hub.example/download?os=macos'))).status, 503);
-    assert.equal((await latestFn(new Request('https://hub.example/download?os=windows'))).status, 302);
+    const f2Cookie = await hostAccountCookie(s);
+    const winRes = await latestFn(new Request('https://hub.example/download?os=windows', { headers: { Cookie: f2Cookie } }));
+    assert.equal(winRes.status, 302);
+    assert.equal(winRes.headers.get('location'), `${BASE}/releases/1.0.8/HNMO-windows-x64.zip`);
   }
 
   // Case 2: Owner rollback while late macOS publish is in verification (barrier).

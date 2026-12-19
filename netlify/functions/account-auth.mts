@@ -20,6 +20,7 @@ import {
   otpCodeHash,
   passesAccountCsrf,
   readAuthenticatedAccount,
+  sanitizeNextPath,
   sealAccountText,
   upsertVerifiedAccount,
   verifyGoogleIdToken,
@@ -243,6 +244,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       if (!validFlow) return json({ error: 'invalid-client-session' }, 400);
       clientFlow = validFlow;
     }
+    const nextPath = !clientFlow ? sanitizeNextPath(body.next) : null;
 
     const stateId = randomBytes(24).toString('base64url');
     const nonce = randomBytes(24).toString('base64url');
@@ -252,6 +254,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       nonceHash: accountHash('nonce', nonce),
       webVerifierSealed: sealAccountText(codeVerifier),
       ...(clientFlow ? { clientFlow } : {}),
+      ...(nextPath ? { nextPath } : {}),
       createdAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + OAUTH_STATE_TTL_MS).toISOString(),
     };
@@ -353,11 +356,12 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       return Response.redirect(target, 302);
     }
 
+    const nextTarget = sanitizeNextPath(state.nextPath) || '/account';
     const { cookieValue } = await createSession(store, account.id, 'web', ip, now);
     return new Response(null, {
       status: 302,
       headers: {
-        Location: `${origin}/account`,
+        Location: `${origin}${nextTarget}`,
         'Set-Cookie': accountCookie(cookieValue, ACCOUNT_SESSION_DAYS * 86400, origin),
         'Cache-Control': 'no-store',
       },
@@ -383,6 +387,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       clientPollId = validFlow.pollId;
       clientState = validFlow.clientState;
     }
+    const nextPath = !clientPollId ? sanitizeNextPath(body.next) : null;
 
     const eHash = accountHash('email', email);
     const day = sydneyDay(now);
@@ -410,6 +415,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       attempts: 0,
       maxAttempts: 5,
       ...(clientPollId ? { clientAuthPollId: clientPollId, clientAuthState: clientState } : {}),
+      ...(nextPath ? { nextPath } : {}),
       createdAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + OTP_TTL_MS).toISOString(),
     };
@@ -502,9 +508,10 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       return json({ ok: true, redirectUrl: buildClientCallbackUrl(origin, client, authCode) });
     }
 
+    const nextTarget = sanitizeNextPath(outcome.record.nextPath) || sanitizeNextPath(body.next) || '/account';
     const { cookieValue } = await createSession(store, account.id, 'web', ip, now);
     return json(
-      { ok: true, redirectUrl: '/account' },
+      { ok: true, redirectUrl: nextTarget },
       200,
       { 'Set-Cookie': accountCookie(cookieValue, ACCOUNT_SESSION_DAYS * 86400, origin) },
     );
