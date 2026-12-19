@@ -238,6 +238,24 @@ test('3. Turnstile fails closed when secret missing, bad token, or replayed (NC-
   process.env.TURNSTILE_SECRET_KEY = prev;
 });
 
+test('3b. The sign-in widget action (hub_auth) is accepted for Google and email sign-in; other actions are not', async (t) => {
+  const { emailsSent } = setupEnv(t);
+  // The page renders ONE widget for both buttons, so its token carries data-action="hub_auth".
+  const html = accountPortalPage({ turnstileSiteKey: 'site-key-for-tests', googleEnabled: true });
+  assert.match(html, /class="cf-turnstile"[^>]*data-action="hub_auth"/);
+  assert.match(html, /turnstile\.reset\('#turnstile-widget'\)/);
+
+  const g = await authFn(postJson('/api/auth/google/start', { turnstileToken: 'ok:hub_auth:w1' }), CTX);
+  assert.equal(g.status, 200);
+  const e = await authFn(postJson('/api/auth/email/request', { email: 'w@example.com', turnstileToken: 'ok:hub_auth:w2' }), CTX);
+  assert.equal(e.status, 200);
+  assert.equal(emailsSent.length, 1);
+
+  // A token minted for another action (or none) still fails closed.
+  assert.equal((await authFn(postJson('/api/auth/google/start', { turnstileToken: 'ok:none:w3' }), CTX)).status, 403);
+  assert.equal((await authFn(postJson('/api/auth/email/request', { email: 'x@example.com', turnstileToken: 'ok:trial_claim:w4' }), CTX)).status, 403);
+});
+
 test('4. Email 6-digit OTP lifecycle, 5 wrong guesses invalidation, resend cooldown & expiry (NC-4a, NC-4b, NC-4c)', async (t) => {
   const { store, emailsSent } = setupEnv(t);
   const email = 'player.host@example.com';

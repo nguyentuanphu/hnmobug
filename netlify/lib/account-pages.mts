@@ -59,7 +59,7 @@ const authCardHtml = (opts: { turnstileSiteKey: string; clientPollId?: string; c
         <span data-vi="Địa chỉ email">Email address</span>
         <input id="auth-email" type="email" autocomplete="email" required maxlength="254" placeholder="host@example.com" style="min-height:2.75rem;padding:.55rem .75rem;border:1px solid var(--line);border-radius:.35rem;background:var(--background);color:var(--text);font:inherit">
       </label>
-      ${opts.turnstileSiteKey ? `<div id="turnstile-widget" class="cf-turnstile" data-sitekey="${escapeAttr(opts.turnstileSiteKey)}"></div>` : ''}
+      ${opts.turnstileSiteKey ? `<div id="turnstile-widget" class="cf-turnstile" data-sitekey="${escapeAttr(opts.turnstileSiteKey)}" data-action="hub_auth"></div>` : ''}
       <button type="submit" id="send-code-btn" class="button secondary" style="width:100%;cursor:pointer" data-vi="Gửi mã 6 chữ số">Send 6-digit code</button>
     </form>
     <form id="email-verify-form" hidden style="display:grid;gap:.75rem;margin-top:1rem">
@@ -130,6 +130,10 @@ const authClientScript = (opts: { mode: 'portal' | 'client'; pollId?: string; cl
     const inp = document.querySelector('input[name="cf-turnstile-response"]');
     return inp ? inp.value : '';
   };
+  // A Turnstile token is single-use on the server: get a fresh one after every request.
+  const resetTurnstile = () => {
+    try { if (window.turnstile) window.turnstile.reset('#turnstile-widget'); } catch {}
+  };
 
   let challengeId = '';
   let lastEmail = '';
@@ -145,11 +149,13 @@ const authClientScript = (opts: { mode: 'portal' | 'client'; pollId?: string; cl
       });
       const data = await res.json();
       if (!res.ok || !data.url) {
+        resetTurnstile();
         setStatus(S[lang()].errPrefix + (data.error || res.status), true);
         return;
       }
       location.href = data.url;
     } catch {
+      resetTurnstile();
       setStatus(S[lang()].errPrefix + 'network', true);
     }
   });
@@ -187,6 +193,7 @@ const authClientScript = (opts: { mode: 'portal' | 'client'; pollId?: string; cl
       }),
     });
     const data = await res.json();
+    resetTurnstile();
     if (!res.ok) {
       setStatus(S[lang()].errPrefix + (data.error || res.status), true);
       return;
