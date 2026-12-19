@@ -71,6 +71,7 @@ export interface EmailChallengeRecord {
   maxAttempts: number;
   clientAuthPollId?: string;
   clientAuthState?: string;
+  nextPath?: string;
   createdAt: string;
   expiresAt: string;
 }
@@ -227,6 +228,24 @@ export function canonicalHubOrigin(env: NodeJS.ProcessEnv = process.env): string
     }
   }
   return 'https://hnmo.au';
+}
+
+const ALLOWED_NEXT_PATHS = new Set(['/download', '/downloads', '/downloads/', '/setup.html', '/account', '/account/claim']);
+
+/** Validates an optional post-sign-in return URL to safe same-origin page/download routes (prevents open redirects). */
+export function sanitizeNextPath(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 256 || /[\s\r\n\0\\]/.test(trimmed)) return null;
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return null;
+  try {
+    const parsed = new URL(trimmed, 'https://hnmo.au');
+    if (parsed.origin !== 'https://hnmo.au') return null;
+    if (!ALLOWED_NEXT_PATHS.has(parsed.pathname)) return null;
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return null;
+  }
 }
 
 export function hubSiteOrigin(req: Request, env: NodeJS.ProcessEnv = process.env): string {

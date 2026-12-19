@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { memoryStore } from './memory-store.mts';
 import { useStoreForTests, type HostRecord, type SetupRecord } from '../netlify/lib/hub.mts';
+import { createSession, upsertVerifiedAccount } from '../netlify/lib/accounts.mts';
 import { cleanSource, readDownloadStats, recordDownloadSource } from '../netlify/lib/source.mts';
 import { deletePushSubscription, listPushSubscriptions, resolveVapid, savePushSubscription, sendPushToAll, vapidConfig } from '../netlify/lib/push.mts';
 import { notifyCrashSpike, notifyIntegrityModified, notifyNewHost, notifySharedLicence, saveNotifySettings, sendDailyDigest } from '../netlify/lib/notify.mts';
@@ -241,15 +242,31 @@ test('source allow-list normalizes tags and /download records daily counters wit
 
   const store = memoryStore();
   useStoreForTests(store);
+  const prevSecret = process.env.LICENCE_KEY_SECRET;
+  const prevUpdates = process.env.UPDATES_URL;
+  process.env.LICENCE_KEY_SECRET ??= 'k'.repeat(40);
+  process.env.UPDATES_URL = 'https://updates.example';
+  await store.setJSON('config/latest', { tag: '1.0.8', url: '', notes: '', published: '2026-12-19T00:00:00Z' });
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(null, { status: 200, headers: { 'content-length': '2048' } })) as typeof fetch;
   try {
-    await latestFn(new Request('https://hnmo.au/download?from=fb'));
-    await latestFn(new Request('https://hnmo.au/download?from=tiktok'));
+    const acc = await upsertVerifiedAccount(store, { email: 'stats@example.com', method: 'email' });
+    const { cookieValue } = await createSession(store, acc.id, 'web', '203.0.113.10');
+    const cookie = `hnmo_account=${encodeURIComponent(cookieValue)}`;
+    await latestFn(new Request('https://hnmo.au/download?from=fb', { headers: { Cookie: cookie } }));
+    await latestFn(new Request('https://hnmo.au/download?from=tiktok', { headers: { Cookie: cookie } }));
     const dl = await readDownloadStats(store);
     assert.deepEqual(dl.total, { fb: 1, yt: 0, google: 0, friend: 0, other: 1 });
     const stats = await computeHubStats(store);
     assert.equal(stats.downloads.total.fb, 1);
     assert.equal(stats.downloads.total.other, 1);
+    assert.equal(stats.gatedDownloads.total, 2);
   } finally {
+    globalThis.fetch = prevFetch;
+    if (prevUpdates === undefined) delete process.env.UPDATES_URL;
+    else process.env.UPDATES_URL = prevUpdates;
+    if (prevSecret === undefined) delete process.env.LICENCE_KEY_SECRET;
+    else process.env.LICENCE_KEY_SECRET = prevSecret;
     useStoreForTests(null);
   }
 });

@@ -65,6 +65,12 @@ async function ownerCookie(store: ReturnType<typeof memoryStore>, deviceId = 'ow
   return `hnmo_session=${tok}; hnmo_device=${tok}`;
 }
 
+async function hostAccountCookie(store: ReturnType<typeof memoryStore>, email = 'dlhost@example.com'): Promise<string> {
+  const account = await upsertVerifiedAccount(store, { email, method: 'email' });
+  const { cookieValue } = await createSession(store, account.id, 'web', CTX.ip);
+  return `hnmo_account=${encodeURIComponent(cookieValue)}`;
+}
+
 async function seedRelease(store: ReturnType<typeof memoryStore>) {
   const licKey = makeLicenceKey();
   await store.setJSON('keys/licence', licKey);
@@ -207,9 +213,11 @@ test('CDN headers: max-age=60 with SWR<=60 ONLY on latest & download-status; no-
   assert.match(statusRes.headers.get('netlify-cdn-cache-control') ?? '', /stale-while-revalidate=0/);
   assert.match(statusRes.headers.get('cloudflare-cdn-cache-control') ?? '', /max-age=60/);
 
-  // 3. /download -> no-store (both 302 and 503)
-  const dlOk = await latestFn(new Request('https://hub.example/download?os=windows'));
+  // 3. /download -> no-store (both 302 to R2 when signed in and 302 to /account?next=... when signed out)
+  const hostCookie = await hostAccountCookie(store);
+  const dlOk = await latestFn(new Request('https://hub.example/download?os=windows', { headers: { Cookie: hostCookie } }));
   assert.equal(dlOk.status, 302);
+  assert.equal(dlOk.headers.get('location'), `${BASE}/releases/1.0.8/HNMO-windows-x64.zip`);
   assert.equal(dlOk.headers.get('cache-control'), 'no-store');
   assert.equal(dlOk.headers.get('netlify-cdn-cache-control'), null);
 
@@ -275,13 +283,14 @@ test('/download & /api/latest respect Client/Server/Platform toggles while NEVER
   assert.equal(sigDl.status, 302);
   assert.equal(sigDl.headers.get('location'), `${BASE}/releases/1.0.8/HNMO-client.manifest.json.sig`);
 
-  // Per-platform toggle: macOS OFF blocks macos/mac (503) while keeping windows/linux/all ON
+  // Per-platform toggle: macOS OFF blocks macos/mac (503) while keeping windows/linux/all ON (when signed in)
+  const hostCookie = await hostAccountCookie(store);
   assert.equal((await postConsole('download-policy', { client: true, macos: false }, { Cookie: owner, 'X-Console': '1' })).status, 200);
-  assert.equal((await latestFn(new Request('https://hub.example/download?os=macos'))).status, 503);
-  assert.equal((await latestFn(new Request('https://hub.example/download?os=mac'))).status, 503);
-  assert.equal((await latestFn(new Request('https://hub.example/download?os=windows'))).status, 302);
-  assert.equal((await latestFn(new Request('https://hub.example/download?os=linux'))).status, 302);
-  assert.equal((await latestFn(new Request('https://hub.example/download?os=all'))).status, 302);
+  assert.equal((await latestFn(new Request('https://hub.example/download?os=macos', { headers: { Cookie: hostCookie } }))).status, 503);
+  assert.equal((await latestFn(new Request('https://hub.example/download?os=mac', { headers: { Cookie: hostCookie } }))).status, 503);
+  assert.equal((await latestFn(new Request('https://hub.example/download?os=windows', { headers: { Cookie: hostCookie } }))).headers.get('location'), `${BASE}/releases/1.0.8/HNMO-windows-x64.zip`);
+  assert.equal((await latestFn(new Request('https://hub.example/download?os=linux', { headers: { Cookie: hostCookie } }))).headers.get('location'), `${BASE}/releases/1.0.8/HNMO-linux-x64.deb`);
+  assert.equal((await latestFn(new Request('https://hub.example/download?os=all', { headers: { Cookie: hostCookie } }))).headers.get('location'), `${BASE}/releases/1.0.8/HNMO.zip`);
 
   // Server master OFF -> blocks all server & OS packages (503) and clears html_url on /api/latest,
   // while keeping client + client-manifest + client-signature working!
@@ -411,8 +420,11 @@ test('Fail OPEN: Blobs read error on config/download-policy still allows /downlo
   assert.equal(safe.policy.server, true);
   assert.equal(safe.policy.autoUpdates, true);
 
-  // /download still redirects 302 (both server and client)
-  assert.equal((await latestFn(new Request('https://hub.example/download?os=windows'))).status, 302);
+  // /download still redirects 302 to R2 (server when signed in, client without account)
+  const hostCookie = await hostAccountCookie(store);
+  const winFailOpen = await latestFn(new Request('https://hub.example/download?os=windows', { headers: { Cookie: hostCookie } }));
+  assert.equal(winFailOpen.status, 302);
+  assert.equal(winFailOpen.headers.get('location'), `${BASE}/releases/1.0.8/HNMO-windows-x64.zip`);
   assert.equal((await latestFn(new Request('https://hub.example/download?os=client'))).status, 302);
 
   // /api/latest still returns 200 with html_url & client_url (no-store during degraded read)
@@ -529,7 +541,10 @@ test('macOS release decoupling: 1.0.8 without macOS serves 1.0.7 to macOS, block
     assert.equal(dlMac.headers.get('cache-control'), 'no-store');
     assert.match(await dlMac.text(), /macOS version coming soon/);
   }
-  assert.equal((await latestFn(new Request('https://hub.example/download?os=windows'))).status, 302);
+  const hostCookie = await hostAccountCookie(s.store);
+  const winDlReady = await latestFn(new Request('https://hub.example/download?os=windows', { headers: { Cookie: hostCookie } }));
+  assert.equal(winDlReady.status, 302);
+  assert.equal(winDlReady.headers.get('location'), `${REL_BASE}/releases/1.0.8/HNMO-windows-x64.zip`);
 
   // 4. GET /api/latest?target=macos and ?os=macos return 1.0.7 (no-store), while default /api/latest returns 1.0.8.
   const defLatest = await latestFn(new Request('https://hub.example/api/latest'));
@@ -566,7 +581,7 @@ test('macOS release decoupling: 1.0.8 without macOS serves 1.0.7 to macOS, block
   assert.equal(stReady.macosMessage, undefined);
   assert.equal(stReady.macosTag, '1.0.8');
 
-  const dlReady = await latestFn(new Request('https://hub.example/download?os=macos'));
+  const dlReady = await latestFn(new Request('https://hub.example/download?os=macos', { headers: { Cookie: hostCookie } }));
   assert.equal(dlReady.status, 302);
   assert.equal(dlReady.headers.get('location'), `${REL_BASE}/releases/1.0.8/HNMO-macos.zip`);
 

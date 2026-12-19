@@ -4,6 +4,13 @@
 // link of their website read it, so no HNMO folder points at where HNMO is built. 404 while none is published. Both
 // answers stay on the CDN (tag `latest`, purged when the console publishes a release): one function call a day, not one
 // per visitor.
+import {
+  hubSiteOrigin,
+  readAuthenticatedAccount,
+  sanitizeNextPath,
+  type AccountRecord,
+  type AccountSession,
+} from '../lib/accounts.mts';
 import { CDN_HEADERS } from '../lib/cdn.mts';
 import { sydneyDay } from '../lib/day.mts';
 import {
@@ -14,9 +21,10 @@ import {
   readLatestSafe,
   resolveDownloadStatus,
 } from '../lib/download-policy.mts';
+import { recordAccountDownload, recordGatedDownloadDayCount } from '../lib/gated-downloads.mts';
 import { hub, json } from '../lib/hub.mts';
 import { effectiveMacosMetadata } from '../lib/latest-state.mts';
-import { recordDownloadSource } from '../lib/source.mts';
+import { cleanSource, recordDownloadSource } from '../lib/source.mts';
 import { releaseStorage, updatesUrl, type LatestRelease } from '../lib/updates.mts';
 
 export type { LatestRelease };
@@ -120,14 +128,7 @@ export default async (req: Request) => {
   const base = updatesUrl();
   if (download) {
     const rawFrom = req.method === 'GET' ? url.searchParams.get('from') : null;
-    if (rawFrom !== null && rawFrom.trim()) {
-      try {
-        await recordDownloadSource(store, sydneyDay(), rawFrom);
-      } catch {
-        // Source counting never blocks a download.
-      }
-    }
-    const os = (url.searchParams.get('os') || '').toLowerCase();
+    const os = (url.searchParams.get('os') || '').trim().toLowerCase();
     const client = Object.hasOwn(CLIENT_FILES, os);
     const isMacRequest = os === 'macos' || os === 'mac';
     if (!isDownloadAllowed(policy, os)) {
@@ -136,6 +137,7 @@ export default async (req: Request) => {
     if (isMacRequest && statusView.macosComingSoon) {
       return unavailable(req.method === 'HEAD', false, true, true);
     }
+
     if (latest?.tag && releaseStorage()) {
       let file = client ? CLIENT_FILES[os] : (Object.hasOwn(ARCHIVES, os) ? ARCHIVES[os] : 'HNMO-windows-x64.zip');
       const at = (name: string) => `${base}/releases/${encodeURIComponent(latest.tag)}/${name}`;
@@ -150,6 +152,52 @@ export default async (req: Request) => {
       }
       const archive = at(file);
       if (ok) {
+        // Host first-download archives require a verified hub account session; client files stay open without an account.
+        let auth: { account: AccountRecord; session: AccountSession } | null = null;
+        if (!client) {
+          auth = await readAuthenticatedAccount(req, store);
+          if (!auth) {
+            const siteOrigin = hubSiteOrigin(req);
+            const nextTarget = sanitizeNextPath(`${url.pathname}${url.search}`) || '/downloads/';
+            return new Response(null, {
+              status: 302,
+              headers: {
+                Location: `${siteOrigin}/account?next=${encodeURIComponent(nextTarget)}`,
+                'Cache-Control': 'no-store',
+              },
+            });
+          }
+        }
+        if (req.method === 'GET') {
+          const now = new Date();
+          const day = sydneyDay(now);
+          if (rawFrom !== null && rawFrom.trim()) {
+            try {
+              await recordDownloadSource(store, day, rawFrom);
+            } catch {
+              // Source counting never blocks a download.
+            }
+          }
+          if (!client && auth) {
+            const osLabel = os || 'windows';
+            await Promise.all([
+              recordAccountDownload(store, {
+                account: auth.account,
+                day,
+                at: now.toISOString(),
+                os: osLabel,
+                version: latest.tag,
+                rawFrom: cleanSource(rawFrom),
+              }),
+              recordGatedDownloadDayCount(store, {
+                day,
+                os: osLabel,
+                version: latest.tag,
+                rawFrom: cleanSource(rawFrom),
+              }),
+            ]);
+          }
+        }
         // Never cached at the edge (14 Dec 2026): the answer depends on ?os and on which files the release holds, and a
         // shared cache entry was seen sending Linux arm64 / .tar.gz visitors to another build's file.
         const headers: Record<string, string> = { Location: archive, 'Cache-Control': 'no-store' };

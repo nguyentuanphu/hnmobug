@@ -1,5 +1,6 @@
 // Hub statistics aggregation for the console Statistics view and the daily digest.
 import { isTestMachine, listJson, type HostRecord, type MachineMark, type SetupRecord, type Store } from './hub.mts';
+import { readGatedDownloadStats, type GatedDownloadStatsSummary } from './gated-downloads.mts';
 import { ALLOWED_SOURCES, readDownloadStats, type DownloadCounts, type SourceTag } from './source.mts';
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -34,6 +35,7 @@ export interface HubStats {
   bySource: Record<string, number>;
   newPerWeek: { week: string; count: number }[];
   downloads: { total: DownloadCounts; byDay: { day: string; counts: DownloadCounts }[] };
+  gatedDownloads: GatedDownloadStatsSummary;
   hosts: HostRunSummary[];
 }
 
@@ -56,11 +58,12 @@ function sydneyWeekKey(iso: string): string {
 }
 
 export async function computeHubStats(store: Store, now = new Date()): Promise<HubStats> {
-  const [hosts, setups, marks, downloads] = await Promise.all([
+  const [hosts, setups, marks, downloads, gatedDownloads] = await Promise.all([
     listJson<HostRecord>(store, 'hosts/'),
     listJson<SetupRecord>(store, 'setups/'),
     listJson<MachineMark>(store, 'marks/'),
     readDownloadStats(store),
+    readGatedDownloadStats(store),
   ]);
 
   const markOf = (machine: string) => marks.find((m) => m.machine === machine);
@@ -165,6 +168,7 @@ export async function computeHubStats(store: Store, now = new Date()): Promise<H
     bySource,
     newPerWeek,
     downloads,
+    gatedDownloads,
     hosts: hostSummaries,
   };
 }

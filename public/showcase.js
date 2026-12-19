@@ -167,3 +167,36 @@ if (downloadLinks.length || downloadNotices.length) {
     languageButton?.addEventListener('click', renderNotices);
   }).catch(() => {});
 }
+
+const downloadAuthBanner = document.querySelector('[data-account-download-banner]');
+if (downloadAuthBanner) {
+  const noteEl = downloadAuthBanner.querySelector('[data-download-auth-note]');
+  const actionsEl = downloadAuthBanner.querySelector('[data-download-auth-actions]');
+  const signInLink = actionsEl?.querySelector('a[href^="/account"]');
+  if (rawFrom && rawFrom.trim() && signInLink) {
+    const cleanFrom = ['fb', 'yt', 'google', 'friend', 'other'].includes(rawFrom.trim().toLowerCase())
+      ? rawFrom.trim().toLowerCase()
+      : 'other';
+    signInLink.setAttribute('href', `/account?next=${encodeURIComponent(`/downloads/?from=${cleanFrom}`)}`);
+  }
+  fetch('/api/account/me').then(async response => {
+    if (!response.ok) return;
+    const data = await response.json();
+    if (!data?.signedIn || !data.account) return;
+    const masked = String(data.account.maskedEmail || '');
+    const renderSignedIn = () => {
+      const vi = language === 'vi';
+      if (noteEl) {
+        noteEl.textContent = vi
+          ? ` — Đã đăng nhập (${masked}). Bạn có thể tải gói máy chủ ngay bên dưới.`
+          : ` — Signed in (${masked}). You can download the host server packages below.`;
+      }
+      if (signInLink) {
+        signInLink.setAttribute('href', '/account');
+        signInLink.textContent = vi ? 'Tài khoản' : 'My account';
+      }
+    };
+    renderSignedIn();
+    languageButton?.addEventListener('click', renderSignedIn);
+  }).catch(() => {});
+}

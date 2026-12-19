@@ -10,10 +10,12 @@ import {
   openAccountText,
   passesAccountCsrf,
   readAuthenticatedAccount,
+  sanitizeNextPath,
   type AccountRecord,
   type AccountSession,
 } from '../lib/accounts.mts';
 import { accountPortalPage, claimServerPage } from '../lib/account-pages.mts';
+import { deleteAccountDownloads } from '../lib/gated-downloads.mts';
 import { clientIp, hub, json, type LicenceRecord, type RequestRecord } from '../lib/hub.mts';
 import {
   issueAccountHostLinkReceipt,
@@ -48,7 +50,8 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   const googleEnabled = Boolean((process.env.GOOGLE_CLIENT_ID || '').trim() && (process.env.GOOGLE_CLIENT_SECRET || '').trim());
 
   if (path === '/account' && req.method === 'GET') {
-    return html(accountPortalPage({ turnstileSiteKey: turnstileSiteKey(), googleEnabled }));
+    const nextPath = sanitizeNextPath(url.searchParams.get('next')) ?? undefined;
+    return html(accountPortalPage({ turnstileSiteKey: turnstileSiteKey(), googleEnabled, nextPath }));
   }
 
   if (path === '/account/claim' && req.method === 'GET') {
@@ -257,6 +260,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
     const { account } = auth;
     await wipeAccountHostIps(store, account.id);
+    await deleteAccountDownloads(store, account.id);
     await store.delete(`accounts-by-email/${account.emailHash}`);
     if (account.googleSubHash) await store.delete(`accounts-by-google/${account.googleSubHash}`);
 

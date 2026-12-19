@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign as edSign } from 'node:crypto';
 import { checkLicence } from '../netlify/lib/license.mts';
+import { createSession, upsertVerifiedAccount } from '../netlify/lib/accounts.mts';
 import { checkPassword, checkTotp, hashPassword, sign, totpCode, unsign } from '../netlify/lib/auth.mts';
 import { makeLicenceKey, privatePem, signLicence } from '../netlify/lib/keys.mts';
 import { cleanRequest, cleanWeekly } from '../netlify/lib/report.mts';
@@ -356,8 +357,15 @@ test('the newest release: set in the console, read by HNMO servers at /api/lates
   assert.equal(latest.html_url, 'https://downloads.example/HNMO.zip');
   assert.equal(latest.body, 'Arena');
   assert.ok(latest.published_at);
+  // Signed-out server archive request redirects to /account?next=...
+  const gatedRedirect = await latestFn(new Request('https://hub.example/download'));
+  assert.equal(gatedRedirect.status, 302);
+  assert.equal(gatedRedirect.headers.get('location'), 'https://hub.example/account?next=%2Fdownload');
+  const hostAcc = await upsertVerifiedAccount(store, { email: 'dl-hub@example.com', method: 'email' });
+  const { cookieValue: hostSess } = await createSession(store, hostAcc.id, 'web', ctx.ip);
+  const hostCookieHeader = { Cookie: `hnmo_account=${encodeURIComponent(hostSess)}` };
   for (const method of ['GET', 'HEAD']) {
-    const download = await latestFn(new Request('https://hub.example/download', { method }));
+    const download = await latestFn(new Request('https://hub.example/download', { method, headers: hostCookieHeader }));
     assert.equal(download.status, 302);
     assert.equal(download.headers.get('location'), 'https://updates.example/releases/1.2.0/HNMO-windows-x64.zip', 'default /download serves Windows x64 per-OS package');
   }
@@ -371,7 +379,7 @@ test('the newest release: set in the console, read by HNMO servers at /api/lates
     ['all', 'HNMO.zip'],
     ['nonsense', 'HNMO-windows-x64.zip'],
   ]) {
-    const perSystem = await latestFn(new Request(`https://hub.example/download?os=${os}`));
+    const perSystem = await latestFn(new Request(`https://hub.example/download?os=${os}`, { headers: hostCookieHeader }));
     assert.equal(perSystem.status, 302);
     assert.equal(perSystem.headers.get('location'), `https://updates.example/releases/1.2.0/${file}`, `?os=${os}`);
   }
@@ -407,23 +415,23 @@ test('the newest release: set in the console, read by HNMO servers at /api/lates
     }) as typeof fetch;
     for (const [os, file] of [['', 'HNMO.zip'], ['windows', 'HNMO.zip'], ['nonsense', 'HNMO.zip'], ['linux', 'HNMO-linux.deb'], ['deb', 'HNMO-linux.deb'], ['macos', 'HNMO-macos.zip'], ['mac', 'HNMO-macos.zip'], ['all', 'HNMO.zip']]) {
       for (const method of ['GET', 'HEAD']) {
-        const res = await latestFn(new Request(`https://hub.example/download${os ? '?os=' + os : ''}`, { method }));
+        const res = await latestFn(new Request(`https://hub.example/download${os ? '?os=' + os : ''}`, { method, headers: hostCookieHeader }));
         assert.equal(res.status, 302, `legacy ${os || 'default'} ${method}`);
         assert.equal(res.headers.get('location'), `https://updates.example/releases/1.0.6/${file}`, `legacy ${os || 'default'}`);
       }
     }
     for (const os of ['linux-tar', 'linux-arm64', 'linux-arm64-tar']) {
-      assert.equal((await latestFn(new Request(`https://hub.example/download?os=${os}`))).status, 503, `legacy ${os}: none, not x64`);
+      assert.equal((await latestFn(new Request(`https://hub.example/download?os=${os}`, { headers: hostCookieHeader }))).status, 503, `legacy ${os}: none, not x64`);
     }
     await store.setJSON('config/latest', { tag: '1.2.0', url: 'https://downloads.example/HNMO.zip', notes: 'Arena', published: '2026-12-15T00:00:00Z', macosTag: '1.2.0' });
     // A per-OS release answers 200 for its own names: they are used as they are.
     globalThis.fetch = (async () => new Response(null, { status: 200, headers: { 'content-length': '900' } })) as typeof fetch;
     for (const [os, file] of [['windows', 'HNMO-windows-x64.zip'], ['linux', 'HNMO-linux-x64.deb'], ['linux-arm64', 'HNMO-linux-arm64.deb']]) {
-      assert.equal((await latestFn(new Request(`https://hub.example/download?os=${os}`))).headers.get('location'), `https://updates.example/releases/1.2.0/${file}`, `per-OS ${os}`);
+      assert.equal((await latestFn(new Request(`https://hub.example/download?os=${os}`, { headers: hostCookieHeader }))).headers.get('location'), `https://updates.example/releases/1.2.0/${file}`, `per-OS ${os}`);
     }
     // Storage not answering (not a 404): keep the per-OS name rather than guess.
     globalThis.fetch = (async () => new Response(null, { status: 503 })) as typeof fetch;
-    assert.equal((await latestFn(new Request('https://hub.example/download?os=windows'))).headers.get('location'), 'https://updates.example/releases/1.2.0/HNMO-windows-x64.zip', 'storage 503');
+    assert.equal((await latestFn(new Request('https://hub.example/download?os=windows', { headers: hostCookieHeader }))).headers.get('location'), 'https://updates.example/releases/1.2.0/HNMO-windows-x64.zip', 'storage 503');
     // J8: the signed manifest and its signature, the same way (only when stored).
     assert.equal(latest.client_manifest_url, 'https://hub.example/download?os=client-manifest');
     assert.equal(latest.client_signature_url, 'https://hub.example/download?os=client-signature');

@@ -341,7 +341,7 @@ test('all SSR pages include meta[name="description"] and toggle EN/VI cleanly wi
   const mobileHtml = await mobileRes.text();
 
   const pages: Array<[string, string, string]> = [
-    ['accountPortalPage', accountPortalPage({ turnstileSiteKey: '', googleEnabled: true }), 'Quản lý Gói máy chủ của bạn.'],
+    ['accountPortalPage', accountPortalPage({ turnstileSiteKey: '', googleEnabled: true }), 'Tài khoản chủ server HNMO.'],
     ['clientAuthPage', clientAuthPage({ turnstileSiteKey: '', googleEnabled: true, pollId: 'p1', clientState: 's1', challenge: 'c1' }), 'Tiếp tục với tài khoản HNMO.'],
     ['claimServerPage', claimServerPage({ machine: '1234', folder: 'abcd', requestId: 'r1', signedIn: false }), 'Liên kết máy chủ với tài khoản.'],
     ['mobileReturnPage', mobileHtml, 'Hoàn tất đăng nhập'],

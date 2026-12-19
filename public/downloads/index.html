@@ -31,7 +31,7 @@
     <header class="shell page-head">
       <p class="eyebrow" data-vi="Tải về">Download</p>
       <h1 data-vi="Tải HNMO và mở server đầu tiên.">Download HNMO and start your server.</h1>
-      <p class="section-lead" data-vi="Một gói tải có game chạy trên trình duyệt, server và bảng quản trị. Miễn phí đến 10 người chơi cùng lúc với hầu hết tính năng game và quản trị — không cần tạo tài khoản.">One download includes the browser game, the server and the admin panel. Free for up to 10 players online at once with almost every gameplay and admin feature — no account required.</p>
+      <p class="section-lead" data-vi="Một gói tải có game chạy trên trình duyệt, server và bảng quản trị. Miễn phí đến 10 người chơi cùng lúc với hầu hết tính năng game và quản trị — đăng nhập bằng Google hoặc mã email để tải gói máy chủ.">One download includes the browser game, the server and the admin panel. Free for up to 10 players online at once with almost every gameplay and admin feature — sign in with Google or an email code to download the host package.</p>
       <p class="tour-note" data-latest-release hidden></p>
       <nav class="page-nav" aria-label="On this page" data-vi-label="Trong trang này">
         <a href="#get" data-vi="Cho chủ server">For hosts</a>
@@ -43,6 +43,13 @@
 
     <section class="shell section" id="get" aria-labelledby="get-title" style="padding-top:1rem">
       <h2 id="get-title" data-vi="Cho chủ server: mở server">For hosts: run a server</h2>
+      <div class="player-note" id="download-auth-banner" data-account-download-banner style="margin-bottom:1.25rem">
+        <strong data-vi="Đăng nhập để tải">Sign in to download</strong>
+        <span data-download-auth-note data-vi=" — Chủ server cần đăng nhập bằng Google hoặc mã email 6 chữ số để tải gói Windows, macOS hoặc Linux. Nếu chưa đăng nhập, bấm nút tải bên dưới sẽ đưa bạn tới trang đăng nhập rồi quay lại đúng tệp tải."> — Hosts must sign in with Google or a 6-digit email code to download Windows, macOS, or Linux packages. If you are signed out, selecting any package below sends you to sign in and brings you right back to your download.</span>
+        <div class="actions" style="margin-top:.75rem" data-download-auth-actions>
+          <a class="button secondary" href="/account?next=%2Fdownloads%2F" data-vi="Đăng nhập để tải">Sign in to download</a>
+        </div>
+      </div>
       <div class="download-grid">
         <article>
           <h3>Windows <span class="sample-label">64-bit · .zip</span></h3>
