@@ -106,7 +106,7 @@ const T = {
     hostsDisableAccount:'Disable account', hostsDisableAsk:'Disable this host account? Its link receipts and host links will be revoked so servers fall back to 1 season on next check (running games stay running).',
     hostsEnableAccount:'Re-enable account', hostsEnableAsk:'Re-enable this host account so its owner can link servers again on next sign-in?',
     hostsDeleteAccount:'Delete account', hostsDeleteAsk:'Permanently delete this host account? Encrypted email, display name, Google index, and links will be erased immediately so machines become unowned.',
-    hostsAuditTitle:'Hosts view & owner action audit log', hostsAuditEmpty:'No views or owner actions recorded yet.', hostsAuditViewed:'viewed hosts ({n} servers)', hostsAuditDisabled:'disabled account', hostsAuditEnabled:'re-enabled account', hostsAuditDeleted:'deleted account' },
+    hostsAuditTitle:'Hosts view & owner action audit log', hostsAuditEmpty:'No views or owner actions recorded yet.', hostsAuditViewed:'viewed hosts ({n} servers)', hostsAuditDisabled:'disabled account', hostsAuditEnabled:'re-enabled account', hostsAuditDeleted:'deleted account', hostsAuditCount:'{n} entries · latest {t}', hostsAuditMore:'Show {n} more', hostsAuditColTime:'Time', hostsAuditColAction:'Action', hostsAuditColDevice:'Device' },
   vi: { console:'Quản lý HNMO', pendingRequests:'Yêu cầu giấy phép đang chờ', pendingReports:'Báo lỗi đang chờ', menu:'Các mục', trustHint:'Mỗi lần đăng nhập, trình duyệt được tin cậy thêm 365 ngày. Xóa một trình duyệt để hủy tin cậy và đăng xuất trình duyệt đó.', active:'Đang hoạt động', expired:'Đã hết hạn', unbound:'Bất kỳ máy nào', noExpiry:'Không hết hạn', setupTitle:'Lần đầu: đặt cách đăng nhập', setupHint:'Dán khoá hub (HUB_KEY trong cài đặt site) để chứng minh là anh, rồi chọn mật khẩu khu quản lý. Chỉ hỏi một lần.', hubKey:'Khoá hub (HUB_KEY)', newPassword:'Mật khẩu mới (12 ký tự trở lên)', again:'Nhập lại mật khẩu', setupSave:'Lưu', differ:'Hai mật khẩu khác nhau hoặc ngắn hơn 12 ký tự.', appTitle:'Thêm khu quản lý vào app xác thực', appHint:'Trong Google Authenticator hoặc Microsoft Authenticator: thêm tài khoản, chọn "Nhập khoá thiết lập", đặt tên HNMO console, gõ khoá bên dưới (theo thời gian). Rồi gõ mã 6 số app hiện ra.', appKey:'Khoá:', appLink:'hoặc mở link này trên điện thoại', password:'Mật khẩu', code:'Mã 6 số từ app xác thực (trình duyệt mới)', signIn:'Đăng nhập', wrong:'Sai mật khẩu hoặc mã.', wait:'Thử quá nhiều lần; đợi một giờ.', signOut:'Đăng xuất',
     kindPlan:'Gói', kindAddon:'Mua thêm', kindTrial:'Dùng thử miễn phí', bMonth:'Theo tháng', bYear:'Theo năm', bLifetime:'Mua một lần, vĩnh viễn', bOnce:'Mua một lần', aPlayers:'Thêm người chơi', aUpgrade:'Nâng lên gói khác', aMove:'Chuyển sang máy khác', aSecond:'Máy thứ hai', aFeature:'Gói tính năng', pkgFeatures:'Mã tính năng (phân cách dấu phẩy)', pkgId:'Mã (chữ, số, gạch ngang)', pkgKind:'Loại', pkgName:'Tên', pkgDesc:'Mô tả', pkgPlayers:'Người chơi cùng lúc', pkgBilling:'Cách trả tiền', pkgOrder:'Thứ tự (nhỏ trước)', seasonsLabel:'Season:', 'season-s6':'Season 6.3', 'season-s9':'Season 9', 'season-classic':'Classic 0.97d', 'season-arena':'Arena', pkgActive:'Đang bán', pkgHighlight:'Nổi bật', addonKind:'Mua thêm để', addPlayers:'Số người chơi thêm', upgradeTo:'Nâng lên gói', priceVnd:'VND (số đồng)', priceAud:'AUD (đô la, vd 19.90)', priceUsd:'USD (đô la, vd 12.50)', addPackage:'Thêm gói', removePackage:'Xoá gói này', removePackageAsk:'Xoá gói này? Gói sẽ mất khi anh bấm Lưu.', stripeLive:'Thanh toán thẻ: sẵn sàng (đã có khoá thật).', stripeTest:'Thanh toán thẻ: đang dùng khoá thử (không mất tiền thật).', stripeOff:'Thanh toán thẻ: chưa có khoá Stripe (đặt STRIPE_SECRET_KEY và STRIPE_WEBHOOK_SECRET trong cài đặt site rồi deploy).', webhookIs:'Địa chỉ webhook:', stripeMin:'Stripe không nhận thanh toán thẻ dưới khoảng 0,50 AUD hoặc USD, nên thử bằng tiền thật không thể chỉ 1-2 cent.', payosOn:'Đã lưu khoá PayOS', payosOff:'PayOS: chưa có khoá, nút PayOS đang ẩn', payosSite:'Khoá PayOS đang đặt trong cài đặt site', payosHint:'Dán ba khoá từ kênh PayOS của anh (Client ID, API Key, Checksum Key) rồi lưu. Khoá được lưu mã hoá và không hiện lại. Điền địa chỉ webhook bên dưới vào PayOS.', invalidPayos:'Không lưu được khoá PayOS. Kiểm tra lại ba giá trị.', pickBank:'Chọn ngân hàng',
     pkgIdAuto:'(tự đặt theo tên nếu để trống)', aFolders:'Thêm folder server', addFolders:'Số folder thêm', playersShort:'người chơi', daysShort:'ngày', stFree:'Miễn phí', stOff:'Tắt', stOn:'Đang bán', stNoPrice:'Chưa có giá', stHidden:'Đang ẩn (cổng tính năng/ngắt khẩn)', newPackage:'Gói mới', pricesTitle:'Giá', pricesHint:'Điền giá ở tiền tệ nào cũng được; để trống là không bán bằng tiền tệ đó. Stripe nhận thẻ từ khoảng 0,50 AUD hoặc USD. VND dành cho chuyển khoản (PayOS, VietQR).', advanced:'Nâng cao (mã, thứ tự)', copyPackage:'Nhân bản', statsLine:'{on} đang bán · {none} chưa có giá · {off} đang tắt', previewTitle:'Người mua thấy gì', previewHint:'Trang Gói máy chủ (/server-plan) của mọi server hiện đúng danh sách này sau khi anh bấm Lưu.', previewPlans:'Gói', previewExtras:'Mua thêm', previewNone:'Chưa gói nào được bán: hãy đặt giá cho một gói.', unsaved:'Có thay đổi chưa lưu', 'tpl-month':'Gói theo tháng', 'tpl-year':'Gói theo năm', 'tpl-lifetime':'Gói vĩnh viễn', 'tpl-players':'Thêm người chơi', 'tpl-folders':'Thêm folder server', 'tpl-second':'Máy thứ hai', 'tpl-upgrade':'Nâng cấp gói', 'tpl-move':'Chuyển sang máy khác', 'tpl-feature':'Mua thêm gói tính năng', createFromTemplate:'Tạo', newPackageTitle:'Tạo gói mới từ mẫu:', ready:'sẵn sàng', notReady:'chưa cài', paymentTitle:'Cách thanh toán',
@@ -148,7 +148,7 @@ const T = {
     hostsDisableAccount:'Vô hiệu hóa tài khoản', hostsDisableAsk:'Vô hiệu hóa tài khoản chủ server này? Mọi biên nhận/liên kết máy chủ sẽ bị thu hồi để lần kiểm tra kế tiếp quay về 1 season (game đang chạy vẫn tiếp tục).',
     hostsEnableAccount:'Mở lại tài khoản', hostsEnableAsk:'Mở lại tài khoản chủ server này để có thể liên kết máy chủ khi đăng nhập lại?',
     hostsDeleteAccount:'Xóa tài khoản', hostsDeleteAsk:'Xóa vĩnh viễn tài khoản chủ server này? Email mã hóa, tên hiển thị, chỉ mục Google và liên kết máy chủ sẽ bị xóa ngay.',
-    hostsAuditTitle:'Nhật ký xem email & thao tác tài khoản', hostsAuditEmpty:'Chưa có lượt xem hay thay đổi nào.', hostsAuditViewed:'đã xem danh sách máy chủ ({n} máy)', hostsAuditDisabled:'đã vô hiệu hóa tài khoản', hostsAuditEnabled:'đã mở lại tài khoản', hostsAuditDeleted:'đã xóa tài khoản' },
+    hostsAuditTitle:'Nhật ký xem email & thao tác tài khoản', hostsAuditEmpty:'Chưa có lượt xem hay thay đổi nào.', hostsAuditViewed:'đã xem danh sách máy chủ ({n} máy)', hostsAuditDisabled:'đã vô hiệu hóa tài khoản', hostsAuditEnabled:'đã mở lại tài khoản', hostsAuditDeleted:'đã xóa tài khoản', hostsAuditCount:'{n} mục · mới nhất {t}', hostsAuditMore:'Xem thêm {n} mục', hostsAuditColTime:'Thời gian', hostsAuditColAction:'Thao tác', hostsAuditColDevice:'Thiết bị' },
 };
 let lang = (() => { try { return localStorage.getItem('hnmo-console-lang') === 'en' ? 'en' : 'vi'; } catch { return 'vi'; } })();
 const t = (k) => T[lang][k] ?? T.en[k] ?? k;
@@ -1564,23 +1564,45 @@ function unifiedHostsView() {
 
   let enriched = state.hostsEnrichment || null;
 
+  // Collapsed by default (owner, 19 Dec): one summary line; open it for a compact table, 10 rows at a time.
+  let auditOpen = false;
+  let auditShown = 10;
   const drawAudit = (entries) => {
-    const kids = [el('h3', { text: t('hostsAuditTitle') })];
     const rows = Array.isArray(entries) ? entries : [];
-    if (!rows.length) kids.push(el('p', { class:'muted', text: t('hostsAuditEmpty') }));
+    const actionText = (a) => a.action === 'disable'
+      ? t('hostsAuditDisabled') + (a.accountId ? ' (' + a.accountId + ')' : '')
+      : a.action === 'enable'
+        ? t('hostsAuditEnabled') + (a.accountId ? ' (' + a.accountId + ')' : '')
+        : a.action === 'delete'
+          ? t('hostsAuditDeleted') + (a.accountId ? ' (' + a.accountId + ')' : '')
+          : t('hostsAuditViewed').replace('{n}', String(a.serversViewed ?? 0));
+    const head = el('summary', { style:'cursor:pointer;font-weight:700' }, t('hostsAuditTitle'));
+    if (rows.length) head.append(el('span', { class:'muted', style:'font-weight:400;margin-left:8px', text: '(' + t('hostsAuditCount').replace('{n}', String(rows.length)).replace('{t}', when(rows[0].timestamp)) + ')' }));
+    const box = el('details', {}, head);
+    if (auditOpen) box.open = true;
+    box.addEventListener('toggle', () => { auditOpen = box.open; });
+    if (!rows.length) box.append(el('p', { class:'muted', text: t('hostsAuditEmpty') }));
     else {
-      for (const a of rows) {
-        const txt = a.action === 'disable'
-          ? (t('hostsAuditDisabled') + (a.accountId ? ' (' + a.accountId + ')' : ''))
-          : a.action === 'enable'
-            ? (t('hostsAuditEnabled') + (a.accountId ? ' (' + a.accountId + ')' : ''))
-            : a.action === 'delete'
-              ? (t('hostsAuditDeleted') + (a.accountId ? ' (' + a.accountId + ')' : ''))
-              : t('hostsAuditViewed').replace('{n}', String(a.serversViewed ?? 0));
-        kids.push(el('p', { class:'muted', text: when(a.timestamp) + ' · ' + txt + ' · ' + t('managedKeyAuditDevice') + ': ' + a.deviceId }));
+      const th = (text) => el('th', { style:'text-align:left;padding:4px 8px' }, text);
+      const table = el('table', { style:'width:100%;border-collapse:collapse;font-size:.9em;margin-top:8px' },
+        el('thead', {}, el('tr', {}, th(t('hostsAuditColTime')), th(t('hostsAuditColAction')), th(t('hostsAuditColDevice')))));
+      const body = el('tbody');
+      for (const a of rows.slice(0, auditShown)) {
+        const dev = String(a.deviceId || '');
+        body.append(el('tr', { style:'border-top:1px solid rgba(255,255,255,.08)' },
+          el('td', { style:'padding:4px 8px;vertical-align:top;white-space:nowrap' }, when(a.timestamp)),
+          el('td', { style:'padding:4px 8px;vertical-align:top' }, actionText(a)),
+          el('td', { title: dev, class:'muted', style:'padding:4px 8px;vertical-align:top;font-family:monospace' }, dev.slice(0, 8))));
+      }
+      table.append(body);
+      box.append(el('div', { style:'overflow-x:auto' }, table));
+      if (rows.length > auditShown) {
+        const more = el('button', { class:'more', type:'button', style:'margin-top:8px' }, t('hostsAuditMore').replace('{n}', String(Math.min(10, rows.length - auditShown))));
+        more.addEventListener('click', () => { auditShown += 10; drawAudit(rows); });
+        box.append(more);
       }
     }
-    auditBox.replaceChildren(...kids);
+    auditBox.replaceChildren(box);
   };
 
   const draw = () => {
