@@ -414,7 +414,7 @@ export function claimServerPage(opts: { machine: string; folder: string; request
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Link your HNMO host folder to your account to activate your Server plan or 14-day free trial." data-vi-content="Liên kết máy chủ HNMO với tài khoản của bạn để áp dụng Gói máy chủ hoặc gói trải nghiệm 14 ngày.">
+  <meta name="description" content="Link your HNMO host folder to your account." data-vi-content="Liên kết máy chủ HNMO với tài khoản của bạn.">
   <meta name="robots" content="noindex">
   <title data-vi="Liên kết máy chủ — HNMO">Link server — HNMO</title>
   <link rel="stylesheet" href="/showcase.css">
@@ -423,7 +423,7 @@ export function claimServerPage(opts: { machine: string; folder: string; request
 <body>
 ${headerHtml(true)}
   <main id="main" class="shell section">
-    <p class="eyebrow" data-vi="Gói máy chủ">Server plan</p>
+    <p class="eyebrow" data-vi="Tài khoản chủ server">Host account</p>
     <h1 data-vi="Liên kết máy chủ với tài khoản.">Link server to your account.</h1>
     ${opts.signedIn ? `
       <div class="card" style="background:var(--panel);border:1px solid var(--line);border-radius:.65rem;padding:1.5rem;max-width:34rem">

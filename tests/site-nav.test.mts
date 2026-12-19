@@ -19,7 +19,6 @@ const pages: Record<string, string | null> = {
   'downloads/index.html': '/downloads/',
   'setup.html': '/setup.html',
   'support/index.html': '/support/',
-  'packages.html': null,
   'directory/index.html': null,
   'privacy/index.html': null,
   'terms/index.html': null,
@@ -75,10 +74,14 @@ test('the menu never offers prices or licences (owner, 10 Dec 2026)', () => {
   }
 });
 
-test('D1 & website hygiene: downloads use HNMO.exe, no stale notes/sizes, packages use Server plan, and netlify.toml sets security headers', () => {
+test('D1 & website hygiene: downloads use HNMO.exe, packages/plan/trial routes hidden, and netlify.toml sets security headers', () => {
   assert.equal(existsSync(join(root, 'notes', 'morning-walk.html')), false);
   assert.equal(existsSync(join(root, 'notes', 'pour-over.html')), false);
   assert.equal(existsSync(join(root, 'notes', 'rainy-days.html')), false);
+  assert.equal(existsSync(join(root, 'packages.html')), false);
+  assert.equal(existsSync(join(root, 'licence-packages.js')), false);
+  assert.equal(existsSync(join(root, 'demo', 'server-plan', 'index.html')), false);
+  assert.equal(existsSync(join(root, 'demo', 'en', 'server-plan', 'index.html')), false);
 
   const homeHtml = readFileSync(join(root, 'index.html'), 'utf8');
   assert.match(homeHtml, /href="\/downloads\/#players"[^>]*data-vi="[^"]+"/);
@@ -98,13 +101,11 @@ test('D1 & website hygiene: downloads use HNMO.exe, no stale notes/sizes, packag
   assert.doesNotMatch(setupHtml, /HNMO Launcher\.exe/);
   assert.doesNotMatch(setupHtml, /1\.1 GB/);
 
-  const packagesHtml = readFileSync(join(root, 'packages.html'), 'utf8');
-  assert.match(packagesHtml, /Server plan/i);
-  assert.doesNotMatch(packagesHtml, /License page|Gói giấy phép|trang License/i);
-  assert.doesNotMatch(packagesHtml, /<p[^>]*data-vi="[^"]*">[^<]*<a href="\/terms\/"/);
-
-  const packagesJs = readFileSync(join(root, 'licence-packages.js'), 'utf8');
-  assert.doesNotMatch(packagesJs, /License page|Gói giấy phép|trang License/i);
+  assert.match(netlifyToml, /from\s*=\s*"\/packages"\s*\r?\n\s*to\s*=\s*"\/downloads\/"\s*\r?\n\s*status\s*=\s*302\s*\r?\n\s*force\s*=\s*true/);
+  assert.match(netlifyToml, /from\s*=\s*"\/packages\.html"\s*\r?\n\s*to\s*=\s*"\/downloads\/"\s*\r?\n\s*status\s*=\s*302\s*\r?\n\s*force\s*=\s*true/);
+  assert.match(netlifyToml, /from\s*=\s*"\/licence-packages\.js"\s*\r?\n\s*to\s*=\s*"\/404\.html"\s*\r?\n\s*status\s*=\s*404\s*\r?\n\s*force\s*=\s*true/);
+  assert.match(netlifyToml, /from\s*=\s*"\/demo\/server-plan"\s*\r?\n\s*to\s*=\s*"\/404\.html"\s*\r?\n\s*status\s*=\s*404\s*\r?\n\s*force\s*=\s*true/);
+  assert.match(netlifyToml, /from\s*=\s*"\/demo\/en\/server-plan"\s*\r?\n\s*to\s*=\s*"\/404\.html"\s*\r?\n\s*status\s*=\s*404\s*\r?\n\s*force\s*=\s*true/);
 
   assert.match(netlifyToml, /X-Frame-Options\s*=\s*"DENY"/);
   assert.match(netlifyToml, /X-Content-Type-Options\s*=\s*"nosniff"/);

@@ -35,6 +35,54 @@
   status = 200
   force = true
 
+[[redirects]]
+  from = "/packages"
+  to = "/downloads/"
+  status = 302
+  force = true
+
+[[redirects]]
+  from = "/packages.html"
+  to = "/downloads/"
+  status = 302
+  force = true
+
+[[redirects]]
+  from = "/packages/*"
+  to = "/downloads/"
+  status = 302
+  force = true
+
+[[redirects]]
+  from = "/licence-packages.js"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/demo/server-plan"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/demo/server-plan/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/demo/en/server-plan"
+  to = "/404.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/demo/en/server-plan/*"
+  to = "/404.html"
+  status = 404
+  force = true
+
 # Prevent iPhone Safari / mobile browsers from serving stale HTML pages after hub updates (B3).
 [[headers]]
   for = "/*"
@@ -71,22 +119,12 @@
     Cache-Control = "public, max-age=300, stale-while-revalidate=86400"
 
 [[headers]]
-  for = "/licence-packages.js"
-  [headers.values]
-    Cache-Control = "public, max-age=300, stale-while-revalidate=86400"
-
-[[headers]]
   for = "/"
   [headers.values]
     Cache-Control = "no-store"
 
 [[headers]]
   for = "/*.html"
-  [headers.values]
-    Cache-Control = "no-store"
-
-[[headers]]
-  for = "/packages"
   [headers.values]
     Cache-Control = "no-store"
 

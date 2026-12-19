@@ -3,7 +3,7 @@
 // What works without a server: the menu button on small screens, opening and closing the menu groups, the page's tabs,
 // the EN/VI switch and moving between the pages of the demo. Everything else shows a notice.
 (() => {
-  const PAGES = new Set(["","server-control","logged-in","economy-dashboard","website-appearance","payments","server-plan","accounts","news","character-tools","guilds","leaderboards","anti-cheat","cash-shop-catalog","market","vip","timetable","castle-siege","s9-events","gift-codes","servers","rate-tuning","gameplay-rules","resets-relife","qol-settings","item-definitions","edit-item-drops","seasons","admin-guide"]);
+  const PAGES = new Set(["","server-control","logged-in","economy-dashboard","website-appearance","payments","accounts","news","character-tools","guilds","leaderboards","anti-cheat","cash-shop-catalog","market","vip","timetable","castle-siege","s9-events","gift-codes","servers","rate-tuning","gameplay-rules","resets-relife","qol-settings","item-definitions","edit-item-drops","seasons","admin-guide"]);
   const lang = location.pathname.startsWith('/demo/en/') || location.pathname === '/demo/en' ? 'en' : 'vi';
   const T = lang === 'en'
     ? { banner: 'HNMO admin panel demo: sample data, changes are not saved.', home: 'Back to HNMO', missing: 'This page is not in the demo. Install HNMO to use every page.', saved: 'Demo: changes are not saved.' }

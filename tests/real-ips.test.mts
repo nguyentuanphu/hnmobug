@@ -782,10 +782,10 @@ test('privacy page and account auth notices state real IP storage, retention unt
   assert.doesNotMatch(html, /\blicen[cs]e\b|Giấy phép/i);
   assert.match(html, /real IP address/i);
   assert.match(html, /địa chỉ IP thật/i);
-  assert.match(html, /kept until that account or Server plan is deleted/i);
-  assert.match(html, /lưu cho đến khi tài khoản hoặc Gói máy chủ đó bị xóa/i);
-  assert.match(html, /Free hosts’ stored IP addresses are kept until that machine is erased in the console/i);
-  assert.match(html, /Địa chỉ IP đã lưu của các máy chủ miễn phí được giữ cho đến khi máy đó bị xóa khỏi bảng điều khiển/i);
+  assert.match(html, /kept until that account is deleted/i);
+  assert.match(html, /lưu cho đến khi tài khoản đó bị xóa/i);
+  assert.match(html, /Stored host IP addresses are kept until that machine is erased in the console/i);
+  assert.match(html, /Địa chỉ IP đã lưu của máy chủ được giữ cho đến khi máy đó bị xóa khỏi bảng điều khiển/i);
   assert.match(html, /\/account/);
   assert.match(html, /\/support\//);
 
