@@ -5,6 +5,12 @@ import type { Store } from './hub.mts';
 
 export type TurnstileAction = 'auth_email' | 'auth_google' | 'trial_claim';
 
+/** The action the sign-in widget is rendered with (`data-action`): one widget serves both Google and email sign-in. */
+export const SIGN_IN_WIDGET_ACTION = 'hub_auth';
+
+const acceptedActions = (expected: TurnstileAction): readonly string[] =>
+  expected === 'auth_email' || expected === 'auth_google' ? [expected, SIGN_IN_WIDGET_ACTION] : [expected];
+
 export interface TurnstileVerification {
   ok: boolean;
   reason?: string;
@@ -72,7 +78,7 @@ export async function verifyTurnstile(
   }
 
   if (!verdict || verdict.success !== true) return { ok: false, reason: 'bot-check-failed' };
-  if (verdict.action !== expectedAction) return { ok: false, reason: 'bot-check-failed' };
+  if (!acceptedActions(expectedAction).includes(verdict.action ?? '')) return { ok: false, reason: 'bot-check-failed' };
 
   const expectedHost = normalizeHostname(expectedHostname);
   const actualHost = normalizeHostname(verdict.hostname);
