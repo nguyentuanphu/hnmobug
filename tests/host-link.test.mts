@@ -29,6 +29,8 @@ import hubLinkKeyFn from '../netlify/functions/hub-link-key.mts';
 import latestFn from '../netlify/functions/latest.mts';
 import requestFn from '../netlify/functions/report.mts';
 import { memoryStore } from './memory-store.mts';
+// Owner, 20 Dec 2026: self-delete is off in production; these tests exercise the wipe path behind the switch.
+process.env.HNMO_ACCOUNT_SELF_DELETE = '1';
 
 const DOMAIN = HOST_LINK_DOMAIN;
 const CTX = { ip: '203.0.113.66' };

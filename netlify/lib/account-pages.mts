@@ -44,8 +44,8 @@ const footerHtml = () => `
 const privacyNoticeHtml = () => `
   <section class="player-note" id="auth-privacy-notice" style="margin-top:1.5rem">
     <strong data-vi="HNMO lưu những gì khi bạn đăng nhập">What HNMO collects when you sign in</strong>
-    <p style="margin:.5rem 0" data-vi="Khi bạn đăng nhập bằng Google hoặc mã xác nhận email 6 chữ số, HNMO chỉ lưu email (được mã hóa khi lưu trữ), lịch sử tải HNMO (thời gian, hệ điều hành, phiên bản và nguồn giới thiệu), địa chỉ IP thật của các lần đăng nhập (lưu cho đến khi xóa) và cookie phiên ngắn hạn. HNMO không lưu mật khẩu Google và không thu thập tài khoản người chơi.">When you sign in with Google or a 6-digit email code, HNMO stores only your encrypted email, host download history (time, OS, version, and source), the real IP address of your sign-ins (kept until deleted), and a short-lived session cookie. HNMO never stores Google passwords or player accounts.</p>
-    <p style="margin:.5rem 0 0"><span data-vi="Bạn có thể tự xóa tài khoản, lịch sử tải, địa chỉ IP đăng nhập và các phiên bất cứ lúc nào bằng nút Xóa tài khoản. Xem chi tiết tại ">You can delete your account, download history, sign-in IP history, and sessions anytime with the Delete account button. Details: </span><a href="/privacy/" data-vi="Quyền riêng tư">Privacy Policy</a><span data-vi=" và "> &amp; </span><a href="/terms/" data-vi="Điều khoản">Terms</a>.</p>
+    <p style="margin:.5rem 0" data-vi="Khi bạn đăng nhập bằng Google hoặc mã xác nhận email 6 chữ số, HNMO lưu email của bạn ở dạng mã hóa. HNMO không lưu mật khẩu Google và không thu thập tài khoản người chơi.">When you sign in with Google or a 6-digit email code, HNMO stores your encrypted email. HNMO never stores Google passwords or player accounts.</p>
+    <p style="margin:.5rem 0 0"><span data-vi="Xem chi tiết tại ">Details: </span><a href="/privacy/" data-vi="Quyền riêng tư">Privacy Policy</a><span data-vi=" và "> &amp; </span><a href="/terms/" data-vi="Điều khoản">Terms</a>.</p>
   </section>`;
 
 const authCardHtml = (opts: { turnstileSiteKey: string; clientPollId?: string; clientState?: string; googleEnabled: boolean }) => `
@@ -91,8 +91,6 @@ const authClientScript = (opts: { mode: 'portal' | 'client'; pollId?: string; cl
       badCode: 'Enter a valid 6-digit code.',
       errPrefix: 'Sign-in error: ',
       signedOut: 'Signed out.',
-      deleted: 'Account personal details deleted.',
-      confirmDelete: 'Type DELETE to remove your email, sessions, sign-in IP history, and download records:',
     },
     vi: {
       needTurnstile: 'Vui lòng hoàn tất bước kiểm tra bảo mật trước.',
@@ -103,8 +101,6 @@ const authClientScript = (opts: { mode: 'portal' | 'client'; pollId?: string; cl
       badCode: 'Nhập đúng 6 chữ số.',
       errPrefix: 'Lỗi đăng nhập: ',
       signedOut: 'Đã đăng xuất.',
-      deleted: 'Đã xóa thông tin cá nhân khỏi tài khoản.',
-      confirmDelete: 'Gõ DELETE để xóa email, các phiên đăng nhập, lịch sử IP đăng nhập và bản ghi lượt tải khỏi tài khoản:',
     },
   };
   const lang = () => (document.documentElement.lang === 'vi' ? 'vi' : 'en');
@@ -262,22 +258,6 @@ const authClientScript = (opts: { mode: 'portal' | 'client'; pollId?: string; cl
       location.reload();
     });
 
-    document.getElementById('delete-account-btn')?.addEventListener('click', async () => {
-      const answer = prompt(S[lang()].confirmDelete);
-      if (answer !== 'DELETE') return;
-      const res = await fetch('/api/account/me', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ confirm: 'DELETE' }),
-      });
-      if (res.ok) {
-        alert(S[lang()].deleted);
-        location.reload();
-      } else {
-        const data = await res.json().catch(() => ({}));
-        setStatus(S[lang()].errPrefix + (data.error || res.status), true);
-      }
-    });
   }
 })();
 </script>`;
@@ -328,7 +308,6 @@ ${headerHtml(true)}
           <p><span data-vi="Phương thức xác thực: ">Verified with: </span><span id="account-methods"></span></p>
           <div class="actions" style="margin-top:.75rem">
             <button type="button" id="logout-btn" class="button secondary" style="cursor:pointer" data-vi="Đăng xuất">Sign out</button>
-            <button type="button" id="delete-account-btn" class="button secondary" style="cursor:pointer;color:var(--bad)" data-vi="Xóa tài khoản">Delete account</button>
           </div>
         </article>
       </div>
