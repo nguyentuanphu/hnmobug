@@ -427,3 +427,12 @@ test('the console page script parses and keeps valid regex escapes and feature U
     assert.ok(apiCalls.some((c) => c.action === 'host-account-action' && (c.body as { action?: string })?.action === 'enable'));
   });
 });
+
+test('the hosts audit log is a collapsed <details> with a compact table and a show-more button, EN and VI', () => {
+  const html = consolePage('/c/test-console-slug-1234');
+  assert.match(html, /el\('details', \{\}, head\)/);
+  assert.match(html, /hostsAuditCount:'\{n\} entries · latest \{t\}'/);
+  assert.match(html, /hostsAuditCount:'\{n\} mục · mới nhất \{t\}'/);
+  assert.match(html, /rows\.slice\(0, auditShown\)/);
+  assert.match(html, /hostsAuditMore:'Xem thêm \{n\} mục'/);
+});
