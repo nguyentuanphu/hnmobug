@@ -584,3 +584,65 @@ test('every public page footer (static + SSR) includes unobtrusive /login link i
   assert.match(privacyTextVi, /xóa tài khoản Hub/);
   assert.doesNotMatch(privacyTextVi, /mã băm IP|băm IP/i);
 });
+
+test('AL-18: signed-in /account renders only Account (Sign out, Delete account) + concise privacy notice in EN & VI with zero 10-player / 14-day / Server plan text', async () => {
+  const portalHtml = accountPortalPage({ turnstileSiteKey: '1x', googleEnabled: true });
+  const inlineMatch = portalHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(inlineMatch, 'accountPortalPage must include inline portal script');
+
+  const env = runScriptsInHtml(portalHtml, [SHOWCASE_JS, inlineMatch[1]], {
+    navigatorLang: 'en-US',
+    fetchMock: async (url: string) => {
+      if (url === '/api/account/me') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            signedIn: true,
+            account: { id: 'acc-1', maskedEmail: 'h***@gmail.com', authMethods: ['google'] },
+          }),
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+
+  const signedOutEl = env.document.getElementById('portal-signed-out')!;
+  const signedInEl = env.document.getElementById('portal-signed-in')!;
+  assert.equal(signedOutEl.hidden, true);
+  assert.equal(signedInEl.hidden, false);
+  assert.equal(env.document.getElementById('account-email')!.textContent, 'h***@gmail.com');
+  assert.equal(env.document.getElementById('account-methods')!.textContent, 'google');
+  assert.equal(env.document.getElementById('account-trial'), null);
+  assert.equal(env.document.getElementById('account-plans'), null);
+
+  const logoutBtn = env.document.getElementById('logout-btn')!;
+  const deleteBtn = env.document.getElementById('delete-account-btn')!;
+  assert.equal(logoutBtn.textContent, 'Sign out');
+  assert.equal(deleteBtn.textContent, 'Delete account');
+
+  const collectText = (node: FakeElement): string => [node.textContent, ...node.children.map(collectText)].join(' ');
+  const forbidden = /10 players|10 người chơi|14-day|14 days|14 ngày|Eligible for|Đủ điều kiện|already claimed|Đã sử dụng|Server plan|Gói máy chủ|See Server plans|View Server plans|Linked Server plans|Gói máy chủ đã liên kết|anti-abuse|chống nhận trùng|payment reference|mã đối soát/i;
+
+  for (const langCase of ['en', 'vi'] as const) {
+    if (langCase === 'vi') env.document.querySelector('[data-language]')!.click();
+    const signedInText = collectText(signedInEl);
+    assert.doesNotMatch(signedInText, forbidden, `signed-in /account (${langCase}) must omit forbidden wording`);
+    assert.doesNotMatch(portalHtml, forbidden, `raw /account HTML must omit forbidden wording`);
+    if (langCase === 'en') {
+      assert.match(signedInText, /encrypted email/i);
+      assert.match(signedInText, /download history \(time, OS, version, and source\)/i);
+      assert.match(signedInText, /real IP address of your sign-ins/i);
+      assert.match(signedInText, /session cookie/i);
+      assert.match(signedInText, /Delete account/);
+    } else {
+      assert.equal(logoutBtn.textContent, 'Đăng xuất');
+      assert.equal(deleteBtn.textContent, 'Xóa tài khoản');
+      assert.match(signedInText, /email \(được mã hóa khi lưu trữ\)/i);
+      assert.match(signedInText, /lịch sử tải HNMO \(thời gian, hệ điều hành, phiên bản và nguồn giới thiệu\)/i);
+      assert.match(signedInText, /địa chỉ IP thật của các lần đăng nhập/i);
+      assert.match(signedInText, /cookie phiên/i);
+    }
+  }
+});
