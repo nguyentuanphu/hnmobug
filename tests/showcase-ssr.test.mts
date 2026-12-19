@@ -1,7 +1,7 @@
 // Automated tests for public/showcase.js, public/directory.js, SSR pages, and EN/VI switching (B3/i122/A5).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import {
@@ -522,7 +522,6 @@ test('every public page footer (static + SSR) includes unobtrusive /login link i
     'downloads/index.html',
     'setup.html',
     'support/index.html',
-    'packages.html',
     'directory/index.html',
     'privacy/index.html',
     'terms/index.html',
@@ -566,12 +565,13 @@ test('every public page footer (static + SSR) includes unobtrusive /login link i
   const privacyTextEn = privacyEnv.document.querySelectorAll('li, p, h2').map(n => n.textContent).join(' ');
   assert.match(privacyTextEn, /Your email address \(encrypted at rest\)/);
   assert.match(privacyTextEn, /non-reversible Google account identifier/);
-  assert.match(privacyTextEn, /One-way cryptographic hashes/);
+  assert.match(privacyTextEn, /Host server download records linked to your account/);
   assert.match(privacyTextEn, /real IP address of your Hub account sign-ins/);
   assert.match(privacyTextEn, /sign-in history \(times and method\)/);
   assert.match(privacyTextEn, /Server reports, updates, and optional public directory/);
   assert.match(privacyTextEn, /Full IP addresses are visible only in the owner-only Console \(with audit logging\)/);
-  assert.match(privacyTextEn, /Free hosts’ stored IP addresses are kept until that machine is erased in the console/);
+  assert.match(privacyTextEn, /Stored host IP addresses are kept until that machine is erased in the console/);
+  assert.match(privacyTextEn, /Accounting order references for orders that already exist/);
   assert.match(privacyTextEn, /permanently delete your Hub account/i);
   assert.doesNotMatch(privacyTextEn, /hashed IP|salted IP/i);
   privacyEnv.document.querySelector('[data-language]')!.click();
@@ -580,7 +580,8 @@ test('every public page footer (static + SSR) includes unobtrusive /login link i
   assert.match(privacyTextVi, /địa chỉ IP thật của các lần đăng nhập tài khoản Hub/);
   assert.match(privacyTextVi, /Báo cáo máy chủ, cập nhật và thư mục công khai/);
   assert.match(privacyTextVi, /Chỉ bảng điều khiển riêng của chủ sở hữu/);
-  assert.match(privacyTextVi, /Địa chỉ IP đã lưu của các máy chủ miễn phí được giữ cho đến khi máy đó bị xóa khỏi bảng điều khiển/);
+  assert.match(privacyTextVi, /Địa chỉ IP đã lưu của máy chủ được giữ cho đến khi máy đó bị xóa khỏi bảng điều khiển/);
+  assert.match(privacyTextVi, /Các mã đơn hàng kế toán đối với các đơn hàng đã tồn tại/);
   assert.match(privacyTextVi, /xóa tài khoản Hub/);
   assert.doesNotMatch(privacyTextVi, /mã băm IP|băm IP/i);
 });
@@ -645,4 +646,29 @@ test('AL-18: signed-in /account renders only Account (Sign out, Delete account) 
       assert.match(signedInText, /cookie phiên/i);
     }
   }
+});
+
+test('AL-18b: every HTML file under public/ (including public/demo/**) and claimServerPage omit Server plan / trial / 10-player / packages links and demo hides server-plan', () => {
+  const htmlFiles: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith('.html')) htmlFiles.push(full);
+    }
+  };
+  walk(PUBLIC_ROOT);
+  assert.ok(htmlFiles.length >= 60, `expected all public and demo HTML files, saw ${htmlFiles.length}`);
+
+  const forbiddenPublic = /packages\.html|href="\/packages|licence-packages\.js|server-plan|Server plan|Gói máy chủ|14-day|14 days|14 ngày|10 players|10 người chơi|10 concurrent|host-licence|free trial|trải nghiệm miễn phí|paid plan|gói trả phí|Free host tier|See plans|Xem các gói/i;
+  for (const file of htmlFiles) {
+    const html = readFileSync(file, 'utf8');
+    assert.doesNotMatch(html, forbiddenPublic, `${file} must not expose plan, trial, 10-player, or hidden packages/server-plan links`);
+  }
+
+  const demoOverlayJs = readFileSync(join(PUBLIC_ROOT, 'demo', 'demo-overlay.js'), 'utf8');
+  assert.doesNotMatch(demoOverlayJs, /server-plan/i, 'demo-overlay.js must omit server-plan');
+
+  const claimHtml = claimServerPage({ machine: 'abc', folder: 'def', requestId: 'r1', signedIn: false });
+  assert.doesNotMatch(claimHtml, forbiddenPublic, 'claimServerPage must omit plan/trial wording');
 });

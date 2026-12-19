@@ -340,7 +340,7 @@ test('4. EN and VI copy across /privacy/, /downloads/, /, and /terms/ reflects h
   // /privacy/ drops old "Free downloads with no account" & explains stored download record + deletion in EN & VI
   assert.doesNotMatch(privacyHtml, /Free downloads with no account|Tải miễn phí không cần tài khoản/i);
   assert.match(privacyHtml, /Host server download records linked to your account/i);
-  assert.match(privacyHtml, /Bản ghi lượt tải gói máy chủ gắn với tài khoản của bạn/i);
+  assert.match(privacyHtml, /Bản ghi lượt tải máy chủ gắn với tài khoản của bạn/i);
   assert.match(privacyHtml, /delete your Hub account, stored download records/i);
   assert.match(privacyHtml, /xóa tài khoản Hub, bản ghi lượt tải/i);
 
@@ -352,8 +352,8 @@ test('4. EN and VI copy across /privacy/, /downloads/, /, and /terms/ reflects h
   }
 
   // /terms/ states hub account requirement in EN & VI
-  assert.match(termsHtml, /sign in with a free HNMO Hub account/i);
-  assert.match(termsHtml, /đăng nhập tài khoản Hub HNMO miễn phí/i);
+  assert.match(termsHtml, /sign in with an HNMO Hub account/i);
+  assert.match(termsHtml, /đăng nhập tài khoản Hub HNMO/i);
 
   // /downloads/ showcase.js propagates ?from= to sign-in link and flips notice when /api/account/me says signedIn
   const signedInNote = { textContent: '', attrs: {} as Record<string, string> };

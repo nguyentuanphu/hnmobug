@@ -116,7 +116,7 @@
       <ol class="guide-steps">
         <li data-vi="Đăng nhập SSH. Cài PostgreSQL 16 và giải nén HNMO vào thư mục của tài khoản đó. Dùng sudo để cài gói hệ thống và chạy HNMO bằng tài khoản thường.">Sign in over SSH. Install PostgreSQL 16 and extract HNMO under that user’s home folder. Use sudo for system packages and run HNMO as the regular user.</li>
       </ol>
-      <p class="tour-note" data-vi="Lưu ý: các gói máy chủ trên /downloads/ yêu cầu đăng nhập tài khoản chủ server trước khi tải. Hãy đăng nhập trên trình duyệt để tải rồi chép tệp sang VPS (tải trực tiếp bằng curl khi chưa đăng nhập sẽ chuyển hướng sang /account).">Note: host packages on /downloads/ require a signed-in hub account. Download via your browser after signing in and copy the archive to your VPS (an unauthenticated curl redirects to /account).</p>
+      <p class="tour-note" data-vi="Lưu ý: các gói cài đặt máy chủ trên /downloads/ yêu cầu đăng nhập tài khoản chủ server trước khi tải. Hãy đăng nhập trên trình duyệt để tải rồi chép tệp sang VPS (tải trực tiếp bằng curl khi chưa đăng nhập sẽ chuyển hướng sang /account).">Note: host packages on /downloads/ require a signed-in hub account. Download via your browser after signing in and copy the archive to your VPS (an unauthenticated curl redirects to /account).</p>
       <pre><code>sudo apt update
 sudo apt install postgresql-16 unzip curl
 mkdir -p ~/games
