@@ -128,6 +128,17 @@ async function sendOtpEmail(
   return res.ok;
 }
 
+/** The `error` field of a failed Google token answer, reduced to a short safe word for logs and the error page. */
+export async function googleTokenErrorCode(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { error?: unknown };
+    const code = typeof body.error === 'string' ? body.error : '';
+    return /^[a-z_]{1,40}$/.test(code) ? code : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
 export default async (req: Request, context: { ip?: string } = {}) => {
   const url = new URL(req.url);
   const path = url.pathname;
@@ -300,7 +311,12 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         }),
         signal: AbortSignal.timeout(8000),
       });
-      if (!tokenRes.ok) return json({ error: 'oauth-exchange-failed' }, 403);
+      if (!tokenRes.ok) {
+        // Google's own error code only (invalid_client, invalid_grant, redirect_uri_mismatch…): never the code, verifier or secret.
+        const reason = await googleTokenErrorCode(tokenRes);
+        console.warn(`[account-auth] google token exchange failed: http ${tokenRes.status} ${reason}`);
+        return json({ error: 'oauth-exchange-failed', reason }, 403);
+      }
       tokenPayload = (await tokenRes.json()) as { id_token?: string };
     } catch {
       return json({ error: 'oauth-exchange-failed' }, 502);

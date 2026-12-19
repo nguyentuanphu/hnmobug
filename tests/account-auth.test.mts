@@ -15,7 +15,7 @@ import { accountPortalPage, claimServerPage, clientAuthPage, mobileReturnPage } 
 import { sign as signConsoleCookie } from '../netlify/lib/auth.mts';
 import { useStoreForTests } from '../netlify/lib/hub.mts';
 import { useTurnstileVerifierForTests } from '../netlify/lib/turnstile.mts';
-import authFn from '../netlify/functions/account-auth.mts';
+import authFn, { googleTokenErrorCode } from '../netlify/functions/account-auth.mts';
 import portalFn from '../netlify/functions/account-portal.mts';
 import consoleFn from '../netlify/functions/console.mts';
 import shopFn from '../netlify/functions/licence-packages.mts';
@@ -456,4 +456,10 @@ test('7. Ephemeral cleanup & NC-7 privacy/wording integrity checks across accoun
   assert.doesNotMatch(portalHtml, /<p[^>]*data-vi="[^"]*">[^<]*<a href="\/privacy\/"/);
   assert.ok(existsSync(join(root, 'privacy', 'index.html')));
   assert.ok(existsSync(join(root, 'terms', 'index.html')));
+});
+
+test('3c. A failed Google token exchange reports only Google\'s short error code', async () => {
+  assert.equal(await googleTokenErrorCode(Response.json({ error: 'invalid_client', error_description: 'Unauthorized' }, { status: 401 })), 'invalid_client');
+  assert.equal(await googleTokenErrorCode(Response.json({ error: 'x<script>' }, { status: 400 })), 'unknown');
+  assert.equal(await googleTokenErrorCode(new Response('not json', { status: 500 })), 'unknown');
 });
