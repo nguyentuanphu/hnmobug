@@ -44,9 +44,8 @@ const footerHtml = () => `
 const privacyNoticeHtml = () => `
   <section class="player-note" id="auth-privacy-notice" style="margin-top:1.5rem">
     <strong data-vi="HNMO lưu những gì khi bạn đăng nhập">What HNMO collects when you sign in</strong>
-    <p style="margin:.5rem 0" data-vi="Bạn có thể mở server HNMO miễn phí cho tối đa 10 người chơi cùng lúc. Tài khoản HNMO được dùng khi bạn đăng nhập để tải gói máy chủ trên hnmo.au, nhận gói trải nghiệm miễn phí 14 ngày hoặc mua và quản lý Gói máy chủ trả phí.">You can host a free HNMO server for up to 10 players at once. An HNMO account is required to download host server packages from hnmo.au, claim the 14-day free trial, or buy and manage a paid Server plan.</p>
-    <p style="margin:.5rem 0" data-vi="Khi đăng nhập bằng Google hoặc mã xác nhận email 6 chữ số, HNMO chỉ lưu email (được mã hóa), lịch sử tải gói máy chủ gắn với tài khoản (email được mã hóa, thời gian, hệ điều hành, phiên bản và nguồn giới thiệu), mã định danh một chiều để mỗi máy/thư mục/tài khoản nhận tối đa một lần trải nghiệm miễn phí 14 ngày, địa chỉ IP thật của các lần đăng nhập (lưu cho đến khi xóa), cookie phiên và mã đối soát thanh toán. HNMO không lưu mật khẩu Google và không thu thập tài khoản người chơi.">When you sign in with Google or a 6-digit email code, HNMO stores only your encrypted email, host download records linked to your account (encrypted email, time, OS, version, and source), one-way hashes to enforce one 14-day trial per computer/folder/account, the real IP address of your sign-ins (kept until deleted), short-lived session cookies, and payment references. HNMO never stores Google passwords or player accounts.</p>
-    <p style="margin:.5rem 0 0"><span data-vi="Bạn có thể xóa tài khoản và bản ghi lượt tải bất cứ lúc nào tại mục Tài khoản của tôi -> Xóa tài khoản. Xem chi tiết tại ">You can delete your account and stored download records anytime under </span><a href="/privacy/" data-vi="Quyền riêng tư">Privacy Policy</a><span data-vi=" và "> &amp; </span><a href="/terms/" data-vi="Điều khoản">Terms</a>.</p>
+    <p style="margin:.5rem 0" data-vi="Khi bạn đăng nhập bằng Google hoặc mã xác nhận email 6 chữ số, HNMO chỉ lưu email (được mã hóa khi lưu trữ), lịch sử tải HNMO (thời gian, hệ điều hành, phiên bản và nguồn giới thiệu), địa chỉ IP thật của các lần đăng nhập (lưu cho đến khi xóa) và cookie phiên ngắn hạn. HNMO không lưu mật khẩu Google và không thu thập tài khoản người chơi.">When you sign in with Google or a 6-digit email code, HNMO stores only your encrypted email, host download history (time, OS, version, and source), the real IP address of your sign-ins (kept until deleted), and a short-lived session cookie. HNMO never stores Google passwords or player accounts.</p>
+    <p style="margin:.5rem 0 0"><span data-vi="Bạn có thể tự xóa tài khoản, lịch sử tải, địa chỉ IP đăng nhập và các phiên bất cứ lúc nào bằng nút Xóa tài khoản. Xem chi tiết tại ">You can delete your account, download history, sign-in IP history, and sessions anytime with the Delete account button. Details: </span><a href="/privacy/" data-vi="Quyền riêng tư">Privacy Policy</a><span data-vi=" và "> &amp; </span><a href="/terms/" data-vi="Điều khoản">Terms</a>.</p>
   </section>`;
 
 const authCardHtml = (opts: { turnstileSiteKey: string; clientPollId?: string; clientState?: string; googleEnabled: boolean }) => `
@@ -92,14 +91,8 @@ const authClientScript = (opts: { mode: 'portal' | 'client'; pollId?: string; cl
       badCode: 'Enter a valid 6-digit code.',
       errPrefix: 'Sign-in error: ',
       signedOut: 'Signed out.',
-      trialReady: 'Eligible for 14-day free trial',
-      trialUsed: '14-day free trial already claimed',
-      noPlans: 'No Server plans linked yet.',
       deleted: 'Account personal details deleted.',
-      confirmDelete: 'Type DELETE to remove your email, sessions, and download records (trial anti-abuse hashes and order records remain):',
-      downloadPlan: 'Download license.hnmo',
-      active: 'Active',
-      revoked: 'Withdrawn',
+      confirmDelete: 'Type DELETE to remove your email, sessions, sign-in IP history, and download records:',
     },
     vi: {
       needTurnstile: 'Vui lòng hoàn tất bước kiểm tra bảo mật trước.',
@@ -110,14 +103,8 @@ const authClientScript = (opts: { mode: 'portal' | 'client'; pollId?: string; cl
       badCode: 'Nhập đúng 6 chữ số.',
       errPrefix: 'Lỗi đăng nhập: ',
       signedOut: 'Đã đăng xuất.',
-      trialReady: 'Đủ điều kiện trải nghiệm miễn phí 14 ngày',
-      trialUsed: 'Đã sử dụng gói trải nghiệm 14 ngày',
-      noPlans: 'Chưa có Gói máy chủ nào được liên kết.',
       deleted: 'Đã xóa thông tin cá nhân khỏi tài khoản.',
-      confirmDelete: 'Gõ DELETE để xóa email, bản ghi lượt tải và mọi phiên đăng nhập (mã băm chống nhận trùng dùng thử và mã đơn hàng vẫn giữ lại):',
-      downloadPlan: 'Tải tệp kích hoạt',
-      active: 'Đang hoạt động',
-      revoked: 'Đã thu hồi',
+      confirmDelete: 'Gõ DELETE để xóa email, các phiên đăng nhập, lịch sử IP đăng nhập và bản ghi lượt tải khỏi tài khoản:',
     },
   };
   const lang = () => (document.documentElement.lang === 'vi' ? 'vi' : 'en');
@@ -267,28 +254,6 @@ const authClientScript = (opts: { mode: 'portal' | 'client'; pollId?: string; cl
       signedInEl.hidden = false;
       document.getElementById('account-email').textContent = data.account.maskedEmail;
       document.getElementById('account-methods').textContent = (data.account.authMethods || []).join(', ');
-      document.getElementById('account-trial').textContent = data.account.trialEligible ? S[lang()].trialReady : S[lang()].trialUsed;
-      const list = document.getElementById('account-plans');
-      list.replaceChildren();
-      if (!data.licences?.length) {
-        const p = document.createElement('p');
-        p.textContent = S[lang()].noPlans;
-        list.append(p);
-      } else {
-        for (const item of data.licences) {
-          const card = document.createElement('article');
-          const h3 = document.createElement('h3');
-          h3.textContent = (item.licensee || 'HNMO Server') + ' · ' + item.maxPlayers + ' players';
-          const meta = document.createElement('p');
-          meta.textContent = [item.id, item.expires || 'No expiry', item.revoked ? S[lang()].revoked : S[lang()].active].join(' · ');
-          const link = document.createElement('a');
-          link.className = 'button secondary';
-          link.href = '/api/account/licence/' + encodeURIComponent(item.id);
-          link.textContent = S[lang()].downloadPlan;
-          card.append(h3, meta, link);
-          list.append(card);
-        }
-      }
     };
     loadPortal();
 
@@ -336,7 +301,7 @@ export function accountPortalPage(opts: { turnstileSiteKey: string; googleEnable
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Sign in to your HNMO host account to download HNMO server packages, claim the 14-day free trial, or manage your paid Server plans." data-vi-content="Đăng nhập tài khoản chủ server HNMO để tải gói máy chủ HNMO, nhận gói trải nghiệm miễn phí 14 ngày hoặc quản lý Gói máy chủ trả phí.">
+  <meta name="description" content="Sign in to your HNMO host account to download HNMO server packages and manage your Hub account." data-vi-content="Đăng nhập tài khoản chủ server HNMO để tải phần mềm máy chủ HNMO và quản lý tài khoản Hub của bạn.">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#111411">
   <title data-vi="Tài khoản chủ server — HNMO">My account — HNMO</title>
@@ -351,7 +316,7 @@ ${headerHtml(true)}
     <h1 data-vi="Tài khoản chủ server HNMO.">Your HNMO host account.</h1>
     <div id="portal-signed-out">
       ${nextBanner}
-      <p class="section-lead" data-vi="Đăng nhập bằng Google hoặc mã email 6 chữ số để tải gói máy chủ HNMO, nhận trải nghiệm miễn phí 14 ngày hoặc quản lý Gói máy chủ trả phí.">Sign in with Google or a 6-digit email code to download HNMO server packages, claim the 14-day free trial, or manage your paid Server plans.</p>
+      <p class="section-lead" data-vi="Đăng nhập bằng Google hoặc mã email 6 chữ số để tải phần mềm máy chủ HNMO và quản lý tài khoản của bạn.">Sign in with Google or a 6-digit email code to download HNMO server packages and manage your account.</p>
       ${authCardHtml(opts)}
       ${privacyNoticeHtml()}
     </div>
@@ -361,20 +326,12 @@ ${headerHtml(true)}
           <h2 data-vi="Tài khoản">Account</h2>
           <p><strong id="account-email"></strong></p>
           <p><span data-vi="Phương thức xác thực: ">Verified with: </span><span id="account-methods"></span></p>
-          <p id="account-trial"></p>
           <div class="actions" style="margin-top:.75rem">
             <button type="button" id="logout-btn" class="button secondary" style="cursor:pointer" data-vi="Đăng xuất">Sign out</button>
             <button type="button" id="delete-account-btn" class="button secondary" style="cursor:pointer;color:var(--bad)" data-vi="Xóa tài khoản">Delete account</button>
           </div>
         </article>
-        <article>
-          <h2 data-vi="Gói máy chủ">Server plans</h2>
-          <p data-vi="Mở trang Gói máy chủ (/server-plan) trong bảng quản trị HNMO để liên kết máy chủ của bạn với tài khoản này.">Open the Server plan page (/server-plan) in your HNMO admin panel to link your server with this account.</p>
-          <a href="/packages.html" data-vi="Xem các Gói máy chủ">View Server plans</a>
-        </article>
       </div>
-      <h2 data-vi="Gói máy chủ đã liên kết">Linked Server plans</h2>
-      <div id="account-plans" class="package-grid"></div>
       ${privacyNoticeHtml()}
     </div>
   </main>

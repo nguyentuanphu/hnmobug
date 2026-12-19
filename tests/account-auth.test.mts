@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign as cryptoSign } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import vm from 'node:vm';
 import {
   clearJwksCacheForTests,
   cleanupAccountEphemera,
@@ -456,6 +457,67 @@ test('7. Ephemeral cleanup & NC-7 privacy/wording integrity checks across accoun
   assert.doesNotMatch(portalHtml, /<p[^>]*data-vi="[^"]*">[^<]*<a href="\/privacy\/"/);
   assert.ok(existsSync(join(root, 'privacy', 'index.html')));
   assert.ok(existsSync(join(root, 'terms', 'index.html')));
+
+  // AL-18: signed-in /account guard check (renders the signed-in account view and forbids 10-player / 14-day / Server plan text)
+  const forbiddenAccountText = /10 players|10 người chơi|14-day|14 days|14 ngày|Eligible for|Đủ điều kiện|already claimed|Đã sử dụng|Server plan|Gói máy chủ|See Server plans|View Server plans|Linked Server plans|Gói máy chủ đã liên kết|anti-abuse|payment reference/i;
+  assert.doesNotMatch(portalHtml, forbiddenAccountText, 'accountPortalPage must not render 10-player, 14-day, trial, or Server plan wording');
+  assert.equal(portalHtml.includes('id="account-trial"'), false);
+  assert.equal(portalHtml.includes('id="account-plans"'), false);
+
+  const inlineScriptMatch = portalHtml.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(inlineScriptMatch, 'accountPortalPage inline script present');
+  const els: Record<string, { hidden: boolean; textContent: string; listeners: Record<string, Array<() => void>> }> = {
+    'portal-signed-out': { hidden: false, textContent: '', listeners: {} },
+    'portal-signed-in': { hidden: true, textContent: '', listeners: {} },
+    'account-email': { hidden: false, textContent: '', listeners: {} },
+    'account-methods': { hidden: false, textContent: '', listeners: {} },
+    'logout-btn': { hidden: false, textContent: 'Sign out', listeners: {} },
+    'delete-account-btn': { hidden: false, textContent: 'Delete account', listeners: {} },
+    'auth-status': { hidden: false, textContent: '', listeners: {} },
+  };
+  const docMock = {
+    documentElement: { lang: 'en' },
+    getElementById(id: string) {
+      const target = els[id];
+      if (!target) return null;
+      return {
+        get hidden() { return target.hidden; },
+        set hidden(v: boolean) { target.hidden = v; },
+        get textContent() { return target.textContent; },
+        set textContent(v: string) { target.textContent = v; },
+        style: {},
+        addEventListener(type: string, fn: () => void) { (target.listeners[type] ??= []).push(fn); },
+      };
+    },
+    querySelector() { return null; },
+  };
+  vm.runInNewContext(inlineScriptMatch[1], {
+    document: docMock,
+    location: { href: '', reload() {} },
+    alert() {},
+    prompt: () => null,
+    setInterval: () => 0,
+    clearInterval() {},
+    fetch: async (url: string) => {
+      if (url === '/api/account/me') {
+        return {
+          ok: true,
+          json: async () => ({
+            signedIn: true,
+            account: { id: 'acc-guard', maskedEmail: 'h***@gmail.com', authMethods: ['google'] },
+          }),
+        };
+      }
+      return { ok: false, json: async () => ({}) };
+    },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(els['portal-signed-out'].hidden, true, 'signed-in /account hides signed-out view');
+  assert.equal(els['portal-signed-in'].hidden, false, 'signed-in /account shows signed-in view');
+  assert.equal(els['account-email'].textContent, 'h***@gmail.com');
+  assert.equal(els['account-methods'].textContent, 'google');
+  assert.ok((els['logout-btn'].listeners.click ?? []).length > 0, 'Sign out button wired');
+  assert.ok((els['delete-account-btn'].listeners.click ?? []).length > 0, 'Delete account button wired');
 });
 
 test('3c. A failed Google token exchange reports only Google\'s short error code', async () => {
