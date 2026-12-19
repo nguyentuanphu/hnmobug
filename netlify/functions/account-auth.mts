@@ -3,6 +3,8 @@
 // POST /api/auth/email/request, POST /api/auth/email/verify, POST /api/auth/client/start,
 // GET /api/auth/client/poll, POST /api/auth/client/exchange, POST /api/auth/logout.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { googleTokenErrorCode } from '../lib/accounts.mts';
+export { googleTokenErrorCode };
 import {
   ACCOUNT_SESSION_DAYS,
   CLIENT_AUTH_TTL_MS,
@@ -127,17 +129,6 @@ async function sendOtpEmail(
     signal: AbortSignal.timeout(8000),
   });
   return res.ok;
-}
-
-/** The `error` field of a failed Google token answer, reduced to a short safe word for logs and the error page. */
-export async function googleTokenErrorCode(res: Response): Promise<string> {
-  try {
-    const body = (await res.json()) as { error?: unknown };
-    const code = typeof body.error === 'string' ? body.error : '';
-    return /^[a-z_]{1,40}$/.test(code) ? code : 'unknown';
-  } catch {
-    return 'unknown';
-  }
 }
 
 export default async (req: Request, context: { ip?: string } = {}) => {

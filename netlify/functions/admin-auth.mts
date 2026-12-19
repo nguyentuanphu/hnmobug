@@ -5,7 +5,7 @@
 //   GET  /api/admin-auth/callback  -> verifies Google OAuth + ID token JWKS, issues single-use relayCode, 302 to AdminPanel
 //   POST /api/admin-auth/exchange  -> single-use PKCE/callback check, returns raw Ed25519-signed hnmo-admin-oidc-v1 assertion
 import { createHash, randomBytes, randomUUID, sign as edSign } from 'node:crypto';
-import { canonicalHubOrigin, hubSiteOrigin, verifyGoogleIdTokenWithMatcher } from '../lib/accounts.mts';
+import { canonicalHubOrigin, googleTokenErrorCode, hubSiteOrigin, verifyGoogleIdTokenWithMatcher } from '../lib/accounts.mts';
 import {
   ADMIN_ASSERTION_TTL_SEC,
   ADMIN_AUTH_ASSERTION_TYP,
@@ -339,7 +339,12 @@ export async function handleAdminAuth(
         }),
         signal: AbortSignal.timeout(8000),
       });
-      if (!tokenRes.ok) return json({ error: 'oauth-exchange-failed' }, 403, { ...NO_STORE_HEADERS, ...clearCookie });
+      if (!tokenRes.ok) {
+        // Google's short error code only (invalid_client, invalid_grant…): never the code, verifier or secret.
+        const reason = await googleTokenErrorCode(tokenRes);
+        console.warn(`[admin-auth] google token exchange failed: http ${tokenRes.status} ${reason}`);
+        return json({ error: 'oauth-exchange-failed', reason }, 403, { ...NO_STORE_HEADERS, ...clearCookie });
+      }
       tokenPayload = (await tokenRes.json()) as { id_token?: string };
     } catch {
       return json({ error: 'oauth-exchange-failed' }, 502, { ...NO_STORE_HEADERS, ...clearCookie });

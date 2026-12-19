@@ -605,3 +605,14 @@ export async function cleanupAccountEphemera(store: Store, now = new Date()): Pr
   }
   return removed;
 }
+
+/** The `error` field of a failed Google token answer, reduced to a short safe word for logs and the error page. */
+export async function googleTokenErrorCode(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { error?: unknown };
+    const code = typeof body.error === 'string' ? body.error : '';
+    return /^[a-z_]{1,40}$/.test(code) ? code : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
