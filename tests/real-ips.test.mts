@@ -130,7 +130,7 @@ test('clones migration: legacy ipHash/netHash records produce zero false flags o
       sightings: [legacySightingV4],
     });
 
-    // Same /24 via IPv4-mapped IPv6 on same host should NOT trigger a false clone flag
+    // Same /24 via IPv4-mapped IPv6 on same host should NOT trigger a false clone flag, and migrates sighting IP to salted hash
     const okRes = await noteCloneSighting(
       store,
       licV4,
@@ -138,7 +138,7 @@ test('clones migration: legacy ipHash/netHash records produce zero false flags o
       t1,
     );
     assert.equal(okRes.flagged, false, 'legacy IPv4 /24 should match mapped new IP cleanly');
-    assert.equal(okRes.sightings.at(-1)!.ip, '198.51.100.88');
+    assert.equal(okRes.sightings.at(-1)!.ip, ipHash('198.51.100.88'));
 
     // Legacy IPv6 /64 clone record (old Hub hashed zero-padded 4 hextets, new host arrives compressed)
     const licV6 = 'LIC-LEGACY-V6';
@@ -170,8 +170,8 @@ test('clones migration: legacy ipHash/netHash records produce zero false flags o
       { machine: '1111aaaa2222bbbb', ip: '2001:db8:0:1::99', os: 'linux', arch: 'x64', cpu: 'EPYC', cores: 16 },
       t1,
     );
-    assert.equal(v6Ok.flagged, false, 'legacy IPv6 /64 should match un-hashed compressed/expanded IPv6');
-    assert.equal(v6Ok.sightings.at(-1)!.ip, '2001:db8:0:1::99');
+    assert.equal(v6Ok.flagged, false, 'legacy IPv6 /64 should match compressed/expanded IPv6');
+    assert.equal(v6Ok.sightings.at(-1)!.ip, ipHash('2001:db8:0:1::99'));
 
     // IP change alone & A -> B -> A over days MUST NOT flag
     const ipMoveOnly = await noteCloneSighting(
@@ -234,7 +234,7 @@ test('clones migration: legacy ipHash/netHash records produce zero false flags o
     assert.equal(twoPlacesV6.flagged, true, 'two distinct IPv6 /64 prefixes within 15 minutes must flag');
     assert.match(twoPlacesV6.reason ?? '', /two places at once/);
 
-    // Genuine clone #2: different machine / unrelated fingerprint on another licence DOES flag and records real IP
+    // Genuine clone #2: different machine / unrelated fingerprint on another licence DOES flag and records hashed IP only
     const licDiff = 'LIC-DIFF-MACHINE';
     await noteCloneSighting(
       store,
@@ -250,39 +250,41 @@ test('clones migration: legacy ipHash/netHash records produce zero false flags o
     );
     assert.equal(flagged.flagged, true);
     assert.match(flagged.reason ?? '', /unrelated host fingerprint/);
-    assert.equal(flagged.sightings.at(-1)!.ip, '203.0.113.55');
+    assert.equal(flagged.sightings.at(-1)!.ip, ipHash('203.0.113.55'));
+    assert.equal(store.data.get(`clones/${licDiff}`)!.includes('203.0.113.55'), false);
   } finally {
     useStoreForTests(null);
   }
 });
 
-test('limit-addresses co-counts legacy hash records until expiry, keeps stable flag keys without raw IP, and preserves Set Aside across upgrade', async () => {
+test('limit-addresses hashes keys with ipHash, co-counts legacy plaintext & hash records until expiry, and preserves Set Aside', async () => {
   setTestEnv();
   const store = memoryStore();
   const day0 = new Date('2026-12-01T00:00:00Z');
   const day5 = new Date('2026-12-06T00:00:00Z');
   const day15 = new Date('2026-12-16T00:00:00Z');
 
-  // Seed legacy hash limit-addresses record for 198.51.100.77 at day0
-  const legacyHash = ipHash('limits|198.51.100.77');
-  const seededLegacy: AddressRecord = {
-    address: legacyHash,
+  // Seed legacy plaintext limit-addresses record for 198.51.100.77 at day0
+  const seededLegacyPlain: AddressRecord = {
+    address: '198.51.100.77',
     machines: { m000000000000001: { last: day0.toISOString(), licenceId: null } },
   };
-  await store.setJSON(`limit-addresses/${legacyHash}`, seededLegacy);
+  await store.setJSON('limit-addresses/198.51.100.77', seededLegacyPlain);
 
-  // New sighting with normalized real IP at day5
+  // New sighting with normalized IP at day5 writes ONLY to hashed key
   await noteFolder(
     store,
     { machine: 'm000000000000002', folder: 'aaaaaaaaaaaaaaaa', allowed: 1, licenceId: null, ip: '::ffff:198.51.100.77' },
     day5,
   );
+  const canonicalKey = `limit-addresses/${ipHash('limits|198.51.100.77')}`;
+  assert.ok(store.data.has(canonicalKey), 'must store under hashed limit-addresses key');
 
   const flags = await listLimitFlags(store, day5);
   assert.equal(flags.length, 1);
   assert.equal(flags[0].key, addressFlagKey('198.51.100.77'));
   assert.equal(flags[0].key.includes('198.51.100.77'), false, 'flag.key must never expose raw IP');
-  assert.equal(flags[0].subject, '198.51.100.77');
+  assert.equal(flags[0].subject, ipHash('limits|198.51.100.77').slice(0, 8));
   assert.equal(flags[0].count, 2);
 
   // Set aside works with stable hashed key and keeps raw IP out of limit-aside keys
@@ -291,11 +293,10 @@ test('limit-addresses co-counts legacy hash records until expiry, keeps stable f
   assert.equal(await setFlagAside(store, 'address-198.51.100.77', day5, flags[0].fingerprint), false, 'raw IP key rejected');
   assert.equal((await listLimitFlags(store, day5)).length, 0);
 
-  // Pre-migration "Set aside" dismissal survives coalescing after real-IP upgrade
+  // Pre-migration "Set aside" dismissal survives coalescing with legacy plaintext record
   const stableAsideKey = addressFlagKey('203.0.113.88');
-  const preUpgradeLegacyHash = ipHash('limits|203.0.113.88');
-  await store.setJSON(`limit-addresses/${preUpgradeLegacyHash}`, {
-    address: preUpgradeLegacyHash,
+  await store.setJSON('limit-addresses/203.0.113.88', {
+    address: '203.0.113.88',
     machines: {
       legm111111111111: { last: day0.toISOString(), licenceId: null },
       legm222222222222: { last: day0.toISOString(), licenceId: null },
@@ -304,7 +305,7 @@ test('limit-addresses co-counts legacy hash records until expiry, keeps stable f
   const preFlags = await listLimitFlags(store, day0);
   const preFlag = preFlags.find((f) => f.key === stableAsideKey)!;
   assert.equal(await setFlagAside(store, preFlag.key, day0, preFlag.fingerprint), true);
-  // Real IP report re-records legm222222222222 in real-IP blob without changing the machine set
+  // New hashed report re-records legm222222222222 without changing the machine set
   await noteFolder(
     store,
     { machine: 'legm222222222222', folder: 'dddddddddddddddd', allowed: 1, licenceId: null, ip: '203.0.113.88' },
@@ -313,7 +314,7 @@ test('limit-addresses co-counts legacy hash records until expiry, keeps stable f
   assert.equal(
     (await listLimitFlags(store, day5)).some((f) => f.key === stableAsideKey),
     false,
-    'existing Set aside dismissal must survive hashed-to-real-IP coalescing',
+    'existing Set aside dismissal must survive legacy-to-hashed coalescing',
   );
 
   // Once legacy day0 entries exceed ACTIVE_DAYS (14d) on day15, legacy machines age out leaving <= 1 free machine
@@ -334,7 +335,7 @@ test('limit-addresses co-counts legacy hash records until expiry, keeps stable f
   assert.equal(v6Flags.length, 1);
   assert.equal(v6Flags[0].key, addressFlagKey('2001:db8::42'));
   assert.equal(v6Flags[0].key.includes('2001:db8::42'), false, 'IPv6 flag.key must never expose raw IPv6');
-  assert.equal(v6Flags[0].subject, '2001:db8::42');
+  assert.equal(v6Flags[0].subject, ipHash('limits|2001:db8::42').slice(0, 8));
   assert.equal(await setFlagAside(store, v6Flags[0].key, day5, v6Flags[0].fingerprint), true);
   assert.equal((await listLimitFlags(store, day5)).length, 0);
 
@@ -374,8 +375,8 @@ test('signInHistory, seen/ computers, and clone sightings keep > 20 entries inde
     );
   }
   assert.equal(last!.signInHistory!.length, 25);
-  assert.equal(last!.signInHistory![0].ip, '198.51.100.25');
-  assert.equal(last!.signInHistory![24].ip, '198.51.100.1');
+  assert.equal(last!.signInHistory![0].ip, ipHash('198.51.100.25'));
+  assert.equal(last!.signInHistory![24].ip, ipHash('198.51.100.1'));
 
   const seen = (await store.get('seen/LIC-UNBOUNDED', { type: 'json' })) as { computers: unknown[] };
   assert.equal(seen.computers.length, 25);
@@ -397,9 +398,9 @@ test('delete-licence, delete-machine, and DELETE /api/account/me erase all IP st
       { email: 'owner-test@example.com', method: 'email', ip: '2001:0db8::88' },
       new Date(),
     );
-    assert.equal(acct.signInHistory![0].ip, '2001:db8::88');
+    assert.equal(acct.signInHistory![0].ip, ipHash('2001:db8::88'));
     const sess = await createSession(store, acct.id, 'web', '2001:0db8::88');
-    assert.equal(sess.session.ip, '2001:db8::88');
+    assert.equal(sess.session.ip, ipHash('2001:db8::88'));
 
     const licId = 'L-DELETE-IP-TEST';
     const machine = 'deadbeefcafebabe';
@@ -472,12 +473,14 @@ test('delete-licence, delete-machine, and DELETE /api/account/me erase all IP st
 
     const setupStored = await store.get(`setups/${machine}`, { type: 'json' }) as SetupRecord;
     const hostStored = await store.get(`hosts/${machine}`, { type: 'json' }) as HostRecord;
-    assert.equal(setupStored.ip, hostIp);
-    assert.equal(hostStored.lastIp, hostIp);
+    const hostIpHash = ipHash(hostIp);
+    const limitAddrKey = `limit-addresses/${ipHash(`limits|${hostIp}`)}`;
+    assert.equal(setupStored.ip, hostIpHash);
+    assert.equal(hostStored.lastIp, hostIpHash);
     assert.ok(store.data.has(`clones/${licId}`));
-    assert.ok(store.data.has(`limit-addresses/${hostIp}`));
-    // Ephemeral daily/rate-limit keys keep hashed IP rather than raw IP in blob key names
-    assert.equal([...store.data.keys()].some((k) => k.startsWith('limits/') && k.includes(hostIp)), false);
+    assert.ok(store.data.has(limitAddrKey));
+    // Zero raw IP stored anywhere in Blobs for this host!
+    assert.equal([...store.data.entries()].some(([k, v]) => k.includes(hostIp) || v.includes(hostIp)), false);
 
     // Public endpoints never expose real IPs
     const dirRes = await directoryFn(new Request('https://hnmo.au/api/directory'), { ip: '198.51.100.3' });
@@ -568,7 +571,7 @@ test('delete-licence, delete-machine, and DELETE /api/account/me erase all IP st
       hosts: HostRecord[];
       ipAudit: { action: string }[];
     };
-    assert.equal(stateJson.hosts[0].lastIp, hostIp);
+    assert.equal(stateJson.hosts[0].lastIp, hostIpHash);
     assert.ok(stateJson.ipAudit.some((e) => e.action === 'state'));
     assert.ok(stateJson.ipAudit.some((e) => e.action === 'limits'));
 
@@ -613,7 +616,7 @@ test('delete-licence, delete-machine, and DELETE /api/account/me erase all IP st
     assert.equal(((await store.get(`hosts/${machine}`, { type: 'json' })) as HostRecord).lastIp, undefined);
     assert.equal(((await store.get(`hosts/${machine}`, { type: 'json' })) as HostRecord).licenceId, licId);
     assert.equal(((await store.get(`setups/${machine}`, { type: 'json' })) as SetupRecord).ip, '');
-    assert.equal(store.data.has(`limit-addresses/${hostIp}`), false);
+    assert.equal(store.data.has(limitAddrKey), false);
     // Unrelated account session & sign-in history on different IP stay intact
     assert.equal(((await store.get(`accounts/${acct.id}`, { type: 'json' })) as AccountRecord).signInHistory!.length, 1);
     assert.equal([...store.data.keys()].some((k) => k.startsWith('account-sessions/')), true);
@@ -691,9 +694,10 @@ test('delete-licence, delete-machine, and DELETE /api/account/me erase all IP st
     assert.equal(store.data.has(`setups/${machineDel}`), false);
     assert.equal(store.data.has('clones/L-UNBOUND-CLONE'), false);
     assert.equal(store.data.has('limit-addresses/198.51.100.56'), false);
+    assert.equal(store.data.has(`limit-addresses/${ipHash('limits|198.51.100.56')}`), false);
     assert.equal(store.data.has(`update-checks/free/${machineDel}`), false);
     const machAcctAfter = (await store.get(`accounts/${machAcct.id}`, { type: 'json' })) as AccountRecord;
-    assert.deepEqual(machAcctAfter.signInHistory!.map((e) => e.ip), ['198.51.100.99'], 'only machine-tied sign-in IP scrubbed; other history stays');
+    assert.deepEqual(machAcctAfter.signInHistory!.map((e) => e.ip), [ipHash('198.51.100.99')], 'only machine-tied sign-in IP scrubbed; other history stays');
     const stillSignedIn = await accountPortalFn(
       new Request('https://hnmo.au/api/account/me', { headers: { cookie: `${ACCOUNT_COOKIE}=${machSess.cookieValue}` } }),
       { ip: '198.51.100.99' },
@@ -737,6 +741,7 @@ test('delete-licence, delete-machine, and DELETE /api/account/me erase all IP st
     assert.equal(store.data.has(`account-licences/${selfAcct.id}`), true, 'account delete must preserve account-licences');
     assert.equal(store.data.has(`clones/${selfLicId}`), false);
     assert.equal(store.data.has('limit-addresses/198.51.100.70'), false);
+    assert.equal(store.data.has(`limit-addresses/${ipHash('limits|198.51.100.70')}`), false);
     assert.equal(((await store.get(`setups/${selfMachine}`, { type: 'json' })) as SetupRecord).ip, '');
     assert.equal(store.data.has(`account-sessions/${selfSess.session.id}`), false);
 
@@ -778,25 +783,29 @@ test('delete-licence, delete-machine, and DELETE /api/account/me erase all IP st
   }
 });
 
-test('privacy page and account auth notices state real IP storage, retention until deletion, and removal instructions in EN and VI without hashed-IP or forbidden licence wording', () => {
+test('privacy page, support page, and account auth notices truthfully disclose salted IP hashing in EN and VI without raw-IP claims or forbidden licence wording', () => {
   const html = readFileSync(join(process.cwd(), 'public', 'privacy', 'index.html'), 'utf8');
-  assert.doesNotMatch(html, /salted IP|hashed IP|mã băm IP|băm IP/i);
+  assert.doesNotMatch(html, /real IP address|địa chỉ IP thật|Full IP addresses/i);
   assert.doesNotMatch(html, /\blicen[cs]e\b|Giấy phép/i);
-  assert.match(html, /real IP address/i);
-  assert.match(html, /địa chỉ IP thật/i);
+  assert.match(html, /salted one-way hash|one-way salted hashes/i);
+  assert.match(html, /mã băm một chiều có muối/i);
   assert.match(html, /kept until that account is deleted/i);
   assert.match(html, /lưu cho đến khi tài khoản đó bị xóa/i);
-  assert.match(html, /Stored host IP addresses are kept until that machine is erased in the console/i);
-  assert.match(html, /Địa chỉ IP đã lưu của máy chủ được giữ cho đến khi máy đó bị xóa khỏi bảng điều khiển/i);
+  assert.match(html, /Stored host records and hashed IP entries are kept until that machine is erased in the console/i);
+  assert.match(html, /Hồ sơ máy chủ và mã băm IP đã lưu của máy chủ được giữ cho đến khi máy đó bị xóa khỏi bảng điều khiển/i);
   assert.match(html, /\/account/);
   assert.match(html, /\/support\//);
+
+  const supportHtml = readFileSync(join(process.cwd(), 'public', 'support', 'index.html'), 'utf8');
+  assert.match(supportHtml, /salted one-way hash of the source IP/i);
+  assert.match(supportHtml, /mã băm một chiều có muối của IP nguồn/i);
 
   for (const ssr of [
     accountPortalPage({ turnstileSiteKey: '1x', googleEnabled: true }),
     clientAuthPage({ turnstileSiteKey: '1x', googleEnabled: true, pollId: 'p1', clientState: 's1', challenge: 'c1' }),
   ]) {
-    assert.doesNotMatch(ssr, /salted IP|hashed IP|mã băm IP|băm IP/i);
-    // Owner, 20 Dec 2026: the short sign-in note only points to the Privacy Policy, which states IP storage.
+    assert.doesNotMatch(ssr, /real IP address|địa chỉ IP thật/i);
+    // Owner, 20 Dec 2026: the short sign-in note only points to the Privacy Policy, which states hashed IP storage.
     assert.match(ssr, /href="\/privacy\/"/);
   }
 });

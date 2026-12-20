@@ -366,8 +366,8 @@ export async function buildKeysAndSecretsInventory(
       name: 'HUB_SALT',
       where: 'netlify',
       purpose: {
-        en: 'Optional salt override for ephemeral daily/rate-limit keys and pre-migration legacy IP/network comparisons (uses built-in default when unset; persisted records store normalized real IPs).',
-        vi: 'Muối băm tuỳ chọn cho khoá đếm/giới hạn tạm theo ngày và đối chiếu bản ghi IP cũ trước nâng cấp (dùng giá trị mặc định nếu không đặt; bản ghi lưu giữ IP thật chuẩn hoá).',
+        en: 'Optional salt override for salted IP/network hashes across rate-limit buckets, host/setup/clone/update-check/sign-in records (uses built-in default when unset; raw IPs are never stored).',
+        vi: 'Muối băm tuỳ chọn cho mã băm IP/mạng có muối tại các bộ đếm giới hạn và bản ghi máy chủ/cài đặt/nhân bản/cập nhật/đăng nhập (dùng giá trị mặc định nếu không đặt; không bao giờ lưu IP thô).',
       },
       dateKind: 'presence-only',
       timestamp: null,
@@ -376,8 +376,8 @@ export async function buildKeysAndSecretsInventory(
         ? { en: 'Env override', vi: 'Ghi đè bằng biến môi trường (Env override)' }
         : { en: 'Built-in legacy default', vi: 'Mặc định có sẵn (Built-in legacy default)' },
       leakSteps: {
-        en: 'Set or rotate HUB_SALT env override in Netlify; ephemeral daily & rate-limit bucket keys reset cleanly without affecting stored real IPs.',
-        vi: 'Đặt hoặc đổi biến ghi đè HUB_SALT trên Netlify; khoá đếm tạm theo ngày và giới hạn tốc độ sẽ làm mới mà không ảnh hưởng IP thật đã lưu.',
+        en: 'Set or rotate HUB_SALT env override in Netlify; rate-limit keys and future IP hashes use the new salt cleanly.',
+        vi: 'Đặt hoặc đổi biến ghi đè HUB_SALT trên Netlify; khoá giới hạn tốc độ và các mã băm IP mới sẽ dùng muối mới.',
       },
     },
     {

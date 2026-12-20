@@ -60,7 +60,7 @@
         </details>
         <details>
           <summary data-vi="Server gửi dữ liệu gì đến HNMO?">What does the server share with HNMO?</summary>
-          <p data-vi="Các phiên bản có tính năng báo cáo về HNMO gửi thông tin hệ thống và cấu hình game ở lần thiết lập đầu tiên. HNMO lưu địa chỉ IP nguồn và quốc gia của báo cáo đó. Báo cáo định kỳ gồm số liệu sử dụng, lỗi và các báo cáo lỗi do chủ server chuyển tiếp.">Builds with hub reporting send system and game configuration details on first setup. HNMO records the source IP and country for that report. Periodic reports include usage totals, errors, and bug reports the host forwards.</p>
+          <p data-vi="Các phiên bản có tính năng báo cáo về HNMO gửi thông tin hệ thống và cấu hình game ở lần thiết lập đầu tiên. HNMO lưu mã băm một chiều có muối của IP nguồn (không lưu địa chỉ IP thô) và quốc gia của báo cáo đó. Báo cáo định kỳ gồm số liệu sử dụng, lỗi, quốc gia và các báo cáo lỗi do chủ server chuyển tiếp.">Builds with hub reporting send system and game configuration details on first setup. HNMO records a salted one-way hash of the source IP (not the raw IP address) and the country for that report. Periodic reports include usage totals, errors, country, and bug reports the host forwards.</p>
         </details>
       </div>
     </section>

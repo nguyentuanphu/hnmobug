@@ -14,7 +14,7 @@ import {
   type JsonWebKey as CryptoJsonWebKey,
 } from 'node:crypto';
 import { cookies } from './auth.mts';
-import { hub, HUB_SECRET_SPECS, normalizeIp, resolveHubSecret, type Store } from './hub.mts';
+import { hub, HUB_SECRET_SPECS, ipHash, normalizeIp, resolveHubSecret, type Store } from './hub.mts';
 import { mutate } from './ledger.mts';
 
 export const ACCOUNT_COOKIE = 'hnmo_account';
@@ -296,6 +296,7 @@ export async function createSession(
   const id = randomUUID();
   const createdAt = now.toISOString();
   const expiresAt = new Date(now.getTime() + ACCOUNT_SESSION_DAYS * 86_400_000).toISOString();
+  const normIp = normalizeIp(ip);
   const session: AccountSession = {
     id,
     accountId,
@@ -303,7 +304,7 @@ export async function createSession(
     createdAt,
     expiresAt,
     lastSeenAt: createdAt,
-    ip: normalizeIp(ip) || 'unknown',
+    ip: normIp ? ipHash(normIp) : 'unknown',
   };
   await store.setJSON(`account-sessions/${id}`, session);
   const expMs = Date.parse(expiresAt);
@@ -343,8 +344,8 @@ export async function upsertVerifiedAccount(
   const cHash = accountHash('canon-email', canon, env);
   const gHash = input.googleSub ? accountHash('google', input.googleSub, env) : null;
   const at = now.toISOString();
-  const realIp = (input.ip ? normalizeIp(input.ip) : '') || 'unknown';
-  const historyEntry: SignInHistoryEntry = { at, method: input.method, ip: realIp };
+  const normIp = input.ip ? normalizeIp(input.ip) : '';
+  const historyEntry: SignInHistoryEntry = { at, method: input.method, ip: normIp ? ipHash(normIp) : 'unknown' };
 
   let existingId: string | null = null;
   if (gHash) {

@@ -111,7 +111,7 @@ export async function computeHubStats(store: Store, now = new Date()): Promise<H
       inc(weekCounts, sydneyWeekKey(firstSeen));
     }
 
-    const country = setup?.country || 'unknown';
+    const country = host?.lastCountry || host?.country || setup?.country || 'unknown';
     const os = host?.latest.os || setup?.system.os || 'unknown';
     const version = host?.latest.version || setup?.version || 'unknown';
     const source: SourceTag | 'unknown' = setup?.heardFrom && (ALLOWED_SOURCES as readonly string[]).includes(setup.heardFrom)

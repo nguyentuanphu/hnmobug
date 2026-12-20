@@ -2,7 +2,7 @@
 // and owner-only Console host account inspection, disabling (revoking link receipts -> 1 season on next check),
 // re-enabling, account linking/refresh/unlinking, and deletion.
 // Strict privacy: decrypted host emails are NEVER logged and are only returned over owner-only Console APIs.
-import { createPublicKey, verify as edVerify } from 'node:crypto';
+import { randomUUID, createPublicKey, verify as edVerify } from 'node:crypto';
 import {
   maskEmail,
   openAccountText,
@@ -12,12 +12,23 @@ import {
   type AuthMethod,
   type SignInHistoryEntry,
 } from './accounts.mts';
-import { listJson, type HostRecord, type SetupRecord, type Store } from './hub.mts';
+import {
+  listJson,
+  migrateLegacyHost,
+  migrateLegacySetup,
+  toIpHash,
+  toNetHash,
+  type HostRecord,
+  type SetupRecord,
+  type Store,
+} from './hub.mts';
+import { listConcurrencyFlags, type ConcurrencyFlag } from './concurrency.mts';
 import { HUB_LINK_KEY_PURPOSE, resolveHubLinkKey } from './hub-keys.mts';
 import { signPayload, type Ed25519SigningKey } from './keys.mts';
 import { mutate, readVersioned } from './ledger.mts';
 import { deleteAccountDownloads } from './gated-downloads.mts';
 import { wipeAccountHostIps } from './limits.mts';
+import { cleanMachine } from './report.mts';
 
 export const HOST_LINK_DOMAIN = 'HNMO-HOST-LINK-V1\n';
 export const HOST_LINK_SIGN_DOMAIN = HOST_LINK_DOMAIN;
@@ -28,6 +39,7 @@ export const HOST_LINK_PREFIX = 'host-links/';
 export const ACCOUNT_HOST_LINKS_PREFIX = 'account-host-links/';
 export const HOST_ACCOUNT_AUDIT_KEY = 'audit/host-accounts';
 export const MAX_HOST_ACCOUNT_AUDIT = 100;
+export const OWNER_MERGES_KEY = 'config/owner-merges';
 
 export interface HostLinkRecord {
   machine: string;
@@ -88,6 +100,7 @@ export type ConsolePlanKind = 'free-1-season' | 'free-all-seasons' | 'trial' | '
 export interface ConsoleHostOtherServer {
   machine: string;
   serverName: string;
+  machineNickname?: string | null;
   version: string;
   test: boolean;
 }
@@ -116,8 +129,47 @@ export interface ConsoleHostPlanInfo {
   expires?: string | null;
 }
 
+export type PossibleSameOwnerReason = 'same-ip' | 'same-subnet' | 'same-name';
+
+export interface PossibleSameOwnerHint {
+  machine: string;
+  serverName: string;
+  machineNickname: string | null;
+  groupKey: string;
+  reasons: PossibleSameOwnerReason[];
+}
+
+export interface OwnerMergeGroup {
+  id: string;
+  accountId: string | null;
+  machines: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OwnerMergesState {
+  groups: OwnerMergeGroup[];
+}
+
+export interface ConsoleOwnerGroup {
+  groupKey: string;
+  accountId: string | null;
+  kind: ConsoleOwnerKind | 'merged';
+  label: string;
+  email: string | null;
+  manual: boolean;
+  machines: string[];
+  lastReportAt: string;
+  possibleSameOwner: PossibleSameOwnerHint[];
+}
+
 export interface ConsoleHostEnrichedItem {
   machine: string;
+  ownerGroupKey: string;
+  mergedManually: boolean;
+  machineNickname: string | null;
+  lastReportAt: string;
+  possibleSameOwner: PossibleSameOwnerHint[];
   owner: ConsoleHostOwnerDetail;
   plan: ConsoleHostPlanInfo;
 }
@@ -212,12 +264,19 @@ export async function recordMachineAccountLink(
   const at = now.toISOString();
   const folderClean = input.folder?.trim() || null;
 
-  // Reject ownership hijack if an existing host/setup record already belongs to another Hub account.
-  const [curHost, curSetup] = await Promise.all([
+  // Reject ownership hijack if an existing host/setup (or legacy) record already belongs to another Hub account.
+  const legacyClean = cleanMachine(input.legacyMachine);
+  const effectiveLegacy = legacyClean && legacyClean !== input.machine ? legacyClean : null;
+  const [curHost, curSetup, legHost, legSetup] = await Promise.all([
     store.get(`hosts/${input.machine}`, { type: 'json' }) as Promise<HostRecord | null>,
     store.get(`setups/${input.machine}`, { type: 'json' }) as Promise<SetupRecord | null>,
+    effectiveLegacy ? store.get(`hosts/${effectiveLegacy}`, { type: 'json' }) as Promise<HostRecord | null> : Promise.resolve(null),
+    effectiveLegacy ? store.get(`setups/${effectiveLegacy}`, { type: 'json' }) as Promise<SetupRecord | null> : Promise.resolve(null),
   ]);
   if (checkHostOrSetupOwner(curHost, curSetup, input.accountId)) {
+    return { allowed: false, reason: 'machine-owned' };
+  }
+  if (effectiveLegacy && checkHostOrSetupOwner(legHost, legSetup, input.accountId)) {
     return { allowed: false, reason: 'machine-owned' };
   }
 
@@ -273,6 +332,12 @@ export async function recordMachineAccountLink(
       return { next: { machines: [...set] }, result: undefined };
     },
   );
+
+  // Move legacy host/setup records alongside the primary machine when migrating.
+  if (effectiveLegacy) {
+    await migrateLegacyHost(store, input.machine, effectiveLegacy, input.accountId);
+    await migrateLegacySetup(store, input.machine, effectiveLegacy, input.accountId);
+  }
 
   // Stamp accountId onto hosts/<machine> and setups/<machine> ONLY when unowned (never overwrite another owner).
   await mutate<HostRecord | null, void>(store, `hosts/${input.machine}`, async (cur) => {
@@ -582,6 +647,16 @@ export async function unlinkHostLink(
       const { accountId: _dropped, ...rest } = cur;
       return { next: rest, result: undefined };
     });
+    const rec = await readHostLink(store, machine);
+    if (rec?.legacyMachine && rec.legacyMachine !== machine) {
+      for (const prefix of ['hosts/', 'setups/'] as const) {
+        await mutate<HostRecord | SetupRecord | null, void>(store, `${prefix}${rec.legacyMachine}`, async (cur) => {
+          if (!cur || cur.accountId !== accountId) return { keep: undefined };
+          const { accountId: _dropped, ...rest } = cur;
+          return { next: rest as HostRecord | SetupRecord, result: undefined };
+        });
+      }
+    }
     await mutate<{ machines: string[] } | null, void>(store, `${ACCOUNT_HOST_LINKS_PREFIX}${accountId}`, async (cur) => {
       if (!cur || !Array.isArray(cur.machines)) return { keep: undefined };
       const filtered = cur.machines.filter((m) => m !== machine);
@@ -709,9 +784,156 @@ interface StoredShopLicenceFields {
   featureAddonOnly?: boolean;
 }
 
+export async function readOwnerMerges(store: Store): Promise<OwnerMergeGroup[]> {
+  const raw = (await store.get(OWNER_MERGES_KEY, { type: 'json' })) as OwnerMergesState | null;
+  if (!raw || !Array.isArray(raw.groups)) return [];
+  const out: OwnerMergeGroup[] = [];
+  for (const g of raw.groups) {
+    if (!g || typeof g !== 'object' || typeof g.id !== 'string' || !Array.isArray(g.machines)) continue;
+    const machines = [...new Set(g.machines.map((m) => cleanMachine(m)).filter((m): m is string => Boolean(m)))].sort();
+    if (machines.length < 2) continue;
+    out.push({
+      id: g.id,
+      accountId: typeof g.accountId === 'string' && g.accountId ? g.accountId : null,
+      machines,
+      createdAt: typeof g.createdAt === 'string' ? g.createdAt : '',
+      updatedAt: typeof g.updatedAt === 'string' ? g.updatedAt : '',
+    });
+  }
+  return out;
+}
+
+/** Manually merges 2+ machines into one owner group ("Gộp vào một chủ"), persisted durably in `config/owner-merges`. */
+export async function mergeOwnerMachines(
+  store: Store,
+  machinesInput: unknown,
+  opts: { accountId?: string | null; now?: Date } = {},
+): Promise<{ ok: true; group: OwnerMergeGroup; groups: OwnerMergeGroup[] } | { ok: false; error: string }> {
+  const arr = Array.isArray(machinesInput) ? machinesInput : [];
+  const cleaned = [...new Set(arr.map((m) => cleanMachine(m)).filter((m): m is string => Boolean(m)))].sort();
+  if (cleaned.length < 2) return { ok: false, error: 'at-least-two-machines' };
+
+  const now = opts.now ?? new Date();
+  const at = now.toISOString();
+
+  // Resolve an associated accountId if not supplied explicitly.
+  let resolvedAccountId: string | null = typeof opts.accountId === 'string' && opts.accountId.trim() ? opts.accountId.trim() : null;
+  if (!resolvedAccountId) {
+    for (const m of cleaned) {
+      const [link, host, setup] = await Promise.all([
+        readHostLink(store, m),
+        store.get(`hosts/${m}`, { type: 'json' }) as Promise<HostRecord | null>,
+        store.get(`setups/${m}`, { type: 'json' }) as Promise<SetupRecord | null>,
+      ]);
+      const aid = link && !link.deleted ? link.accountId : (host?.accountId ?? setup?.accountId ?? null);
+      if (aid) {
+        resolvedAccountId = aid;
+        break;
+      }
+    }
+  }
+
+  return mutate<OwnerMergesState | null, { ok: true; group: OwnerMergeGroup; groups: OwnerMergeGroup[] }>(
+    store,
+    OWNER_MERGES_KEY,
+    async (cur) => {
+      const existing = Array.isArray(cur?.groups) ? cur.groups : [];
+      const targetSet = new Set(cleaned);
+      const overlapping: OwnerMergeGroup[] = [];
+      const untouched: OwnerMergeGroup[] = [];
+      for (const g of existing) {
+        const gMachines = Array.isArray(g.machines) ? g.machines.map((m) => cleanMachine(m)).filter((m): m is string => Boolean(m)) : [];
+        if (gMachines.some((m) => targetSet.has(m))) overlapping.push({ ...g, machines: gMachines });
+        else if (gMachines.length >= 2) untouched.push({ ...g, machines: gMachines });
+      }
+      const mergedMachines = new Set<string>(cleaned);
+      let groupAccountId = resolvedAccountId;
+      let createdAt = at;
+      let id = `merge-${randomUUID().slice(0, 8)}`;
+      if (overlapping.length > 0) {
+        id = overlapping[0].id || id;
+        createdAt = overlapping[0].createdAt || at;
+        for (const g of overlapping) {
+          for (const m of g.machines) mergedMachines.add(m);
+          if (!groupAccountId && g.accountId) groupAccountId = g.accountId;
+        }
+      }
+      const group: OwnerMergeGroup = {
+        id,
+        accountId: groupAccountId ?? null,
+        machines: [...mergedMachines].sort(),
+        createdAt,
+        updatedAt: at,
+      };
+      const nextGroups = [...untouched, group];
+      return { next: { groups: nextGroups }, result: { ok: true, group, groups: nextGroups } };
+    },
+  );
+}
+
+/** Removes one or more machines from any manual owner merge group; drops groups that fall below 2 machines. */
+export async function unmergeOwnerMachines(
+  store: Store,
+  machinesInput: unknown,
+  now = new Date(),
+): Promise<{ ok: true; removed: boolean; groups: OwnerMergeGroup[] } | { ok: false; error: string }> {
+  const arr = Array.isArray(machinesInput) ? machinesInput : [machinesInput];
+  const toRemove = new Set(arr.map((m) => cleanMachine(m)).filter((m): m is string => Boolean(m)));
+  if (toRemove.size === 0) return { ok: false, error: 'machine-required' };
+  const at = now.toISOString();
+
+  return mutate<OwnerMergesState | null, { ok: true; removed: boolean; groups: OwnerMergeGroup[] }>(
+    store,
+    OWNER_MERGES_KEY,
+    async (cur) => {
+      const existing = Array.isArray(cur?.groups) ? cur.groups : [];
+      let removed = false;
+      const nextGroups: OwnerMergeGroup[] = [];
+      for (const g of existing) {
+        const prev = Array.isArray(g.machines) ? g.machines.map((m) => cleanMachine(m)).filter((m): m is string => Boolean(m)) : [];
+        const remaining = prev.filter((m) => !toRemove.has(m));
+        if (remaining.length !== prev.length) removed = true;
+        if (remaining.length >= 2) {
+          nextGroups.push({
+            ...g,
+            machines: remaining.sort(),
+            updatedAt: remaining.length !== prev.length ? at : g.updatedAt,
+          });
+        }
+      }
+      if (!removed) return { keep: { ok: true, removed: false, groups: nextGroups } };
+      return { next: { groups: nextGroups }, result: { ok: true, removed: true, groups: nextGroups } };
+    },
+  );
+}
+
+const GENERIC_SERVER_NAMES = new Set([
+  'unnamed',
+  'unnamedserver',
+  'serverchuacoten',
+  'hnmomuserver',
+  'muserver',
+  'hnmo',
+  'test',
+  'localhost',
+]);
+
+export function normalizeServerNameForHint(name: string | null | undefined): string {
+  if (typeof name !== 'string') return '';
+  const cleaned = name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^a-z0-9]+/g, '');
+  if (cleaned.length < 3 || GENERIC_SERVER_NAMES.has(cleaned)) return '';
+  return cleaned;
+}
+
 /**
  * Joins all servers (`hosts/` + `setups/`) with their linked owner accounts (`hosts/<m>.accountId` or
- * `host-links/<m>`), decrypting emails strictly for the authenticated owner response (never logged).
+ * `host-links/<m>`), manual owner merge groups, `"có thể cùng chủ"` hints, and L2 `concurrencyFlags`,
+ * decrypting emails strictly for the authenticated owner response (never logged).
  */
 export async function buildConsoleHostsEnrichment(
   store: Store,
@@ -721,16 +943,20 @@ export async function buildConsoleHostsEnrichment(
 ): Promise<{
   summary: ConsoleHostsSummary;
   byMachine: Record<string, ConsoleHostEnrichedItem>;
+  ownerGroups: ConsoleOwnerGroup[];
+  concurrencyFlags: ConcurrencyFlag[];
   decryptedEmailsViewed: number;
 }> {
-  const [hosts, setups, marks, accounts, hostLinks, licences] = await Promise.all([
+  const [hosts, setups, marks, accounts, hostLinks, licences, manualMerges] = await Promise.all([
     listJson<HostRecord>(store, 'hosts/'),
     listJson<SetupRecord>(store, 'setups/'),
     listJson<{ machine: string }>(store, 'marks/'),
     listJson<AccountRecord>(store, 'accounts/'),
     listJson<HostLinkRecord>(store, HOST_LINK_PREFIX),
     listJson<StoredShopLicenceFields>(store, 'licences/'),
+    readOwnerMerges(store),
   ]);
+  const concurrencyFlags = await listConcurrencyFlags(store, licences, now);
 
   const markSet = new Set(marks.map((m) => m.machine));
   const accountMap = new Map(accounts.filter((a) => !a.deletedAt).map((a) => [a.id, a]));
@@ -796,15 +1022,101 @@ export async function buildConsoleHostsEnrichment(
     resolvedAccountIdForMachine.set(m, aid);
     if (aid && accountMap.has(aid)) {
       const serverName = entry.host?.latest?.game?.name || entry.setup?.game?.name || '';
+      const machineNickname = entry.host?.latest?.machineNickname || entry.setup?.machineNickname || null;
       const version = entry.host?.latest?.version || entry.setup?.version || '';
       const arr = serversByAccount.get(aid) ?? [];
-      arr.push({ machine: m, serverName, version, test: entry.test });
+      arr.push({ machine: m, serverName, ...(machineNickname ? { machineNickname } : {}), version, test: entry.test });
       serversByAccount.set(aid, arr);
+    }
+  }
+
+  // Resolve manual merge group per machine (only counting machines still present in allMachines).
+  const manualGroupByMachine = new Map<string, OwnerMergeGroup>();
+  for (const g of manualMerges) {
+    const active = g.machines.filter((m) => allMachines.has(m));
+    if (active.length < 2) continue;
+    const normalizedGroup: OwnerMergeGroup = { ...g, machines: active };
+    for (const m of active) manualGroupByMachine.set(m, normalizedGroup);
+  }
+
+  const groupKeyOf = (m: string): string => {
+    const manual = manualGroupByMachine.get(m);
+    if (manual) return `manual:${manual.id}`;
+    const aid = resolvedAccountIdForMachine.get(m) ?? null;
+    if (aid && accountMap.has(aid)) return `acct:${aid}`;
+    return `machine:${m}`;
+  };
+
+  // Precompute signals for the "có thể cùng chủ" heuristic across different owner groups:
+  // same hashed IP, same /24 (/64) subnet prefix hash, or same normalized server name.
+  const signalsByMachine = new Map<
+    string,
+    {
+      ipHash: string;
+      netHash: string;
+      normName: string;
+      serverName: string;
+      machineNickname: string | null;
+      groupKey: string;
+    }
+  >();
+  for (const [m, entry] of allMachines) {
+    const h = entry.host;
+    const s = entry.setup;
+    const serverName = h?.latest?.game?.name || s?.game?.name || '';
+    const machineNickname = h?.latest?.machineNickname || s?.machineNickname || null;
+    const hashedIp = toIpHash(h?.lastIp) || toIpHash(s?.ip);
+    const hashedNet = h?.lastNetHash || s?.netHash || toNetHash(h?.lastIp) || toNetHash(s?.ip);
+    signalsByMachine.set(m, {
+      ipHash: hashedIp,
+      netHash: hashedNet,
+      normName: normalizeServerNameForHint(serverName),
+      serverName,
+      machineNickname,
+      groupKey: groupKeyOf(m),
+    });
+  }
+
+  const hintsByMachine = new Map<string, PossibleSameOwnerHint[]>();
+  const machineList = [...allMachines.keys()];
+  for (let i = 0; i < machineList.length; i++) {
+    const mA = machineList[i];
+    const sigA = signalsByMachine.get(mA)!;
+    for (let j = i + 1; j < machineList.length; j++) {
+      const mB = machineList[j];
+      const sigB = signalsByMachine.get(mB)!;
+      if (sigA.groupKey === sigB.groupKey) continue;
+      const reasons: PossibleSameOwnerReason[] = [];
+      if (sigA.ipHash && sigB.ipHash && sigA.ipHash === sigB.ipHash) reasons.push('same-ip');
+      if (sigA.netHash && sigB.netHash && sigA.netHash === sigB.netHash) reasons.push('same-subnet');
+      if (sigA.normName && sigB.normName && sigA.normName === sigB.normName) reasons.push('same-name');
+      if (reasons.length === 0) continue;
+
+      const listA = hintsByMachine.get(mA) ?? [];
+      listA.push({
+        machine: mB,
+        serverName: sigB.serverName,
+        machineNickname: sigB.machineNickname,
+        groupKey: sigB.groupKey,
+        reasons,
+      });
+      hintsByMachine.set(mA, listA);
+
+      const listB = hintsByMachine.get(mB) ?? [];
+      listB.push({
+        machine: mA,
+        serverName: sigA.serverName,
+        machineNickname: sigA.machineNickname,
+        groupKey: sigA.groupKey,
+        reasons,
+      });
+      hintsByMachine.set(mB, listB);
     }
   }
 
   const summary: ConsoleHostsSummary = { total: 0, google: 0, email: 0, offline: 0, test: 0 };
   const byMachine: Record<string, ConsoleHostEnrichedItem> = {};
+  const groupsMap = new Map<string, ConsoleOwnerGroup>();
   let decryptedEmailsViewed = 0;
 
   for (const [m, entry] of allMachines) {
@@ -865,8 +1177,18 @@ export async function buildConsoleHostsEnrichment(
     else summary.offline++;
     if (entry.test) summary.test++;
 
+    const sig = signalsByMachine.get(m)!;
+    const ownerGroupKey = sig.groupKey;
+    const manualGroup = manualGroupByMachine.get(m) ?? null;
+    const possibleSameOwner = hintsByMachine.get(m) ?? [];
+
     byMachine[m] = {
       machine: m,
+      ownerGroupKey,
+      mergedManually: Boolean(manualGroup),
+      machineNickname: sig.machineNickname,
+      lastReportAt: entry.at,
+      possibleSameOwner,
       owner: {
         kind: ownerKind,
         accountId: acc?.id ?? null,
@@ -885,9 +1207,42 @@ export async function buildConsoleHostsEnrichment(
       },
       plan,
     };
+
+    const existingGroup = groupsMap.get(ownerGroupKey);
+    if (!existingGroup) {
+      groupsMap.set(ownerGroupKey, {
+        groupKey: ownerGroupKey,
+        accountId: acc?.id ?? manualGroup?.accountId ?? null,
+        kind: manualGroup && !acc ? 'merged' : ownerKind,
+        label: email || acc?.displayName || sig.machineNickname || sig.serverName || m,
+        email,
+        manual: Boolean(manualGroup),
+        machines: [m],
+        lastReportAt: entry.at,
+        possibleSameOwner: [...possibleSameOwner],
+      });
+    } else {
+      existingGroup.machines.push(m);
+      if (entry.at > existingGroup.lastReportAt) existingGroup.lastReportAt = entry.at;
+      if (!existingGroup.email && email) {
+        existingGroup.email = email;
+        existingGroup.label = email;
+      }
+      if (!existingGroup.accountId && acc?.id) {
+        existingGroup.accountId = acc.id;
+        existingGroup.kind = ownerKind;
+      }
+      for (const hint of possibleSameOwner) {
+        if (!existingGroup.possibleSameOwner.some((x) => x.machine === hint.machine)) {
+          existingGroup.possibleSameOwner.push(hint);
+        }
+      }
+    }
   }
 
-  return { summary, byMachine, decryptedEmailsViewed };
+  const ownerGroups = [...groupsMap.values()].sort((a, b) => b.lastReportAt.localeCompare(a.lastReportAt));
+
+  return { summary, byMachine, ownerGroups, concurrencyFlags, decryptedEmailsViewed };
 }
 
 async function collectOwnedMachines(store: Store, accountId: string): Promise<Set<string>> {

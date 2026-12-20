@@ -566,24 +566,25 @@ test('every public page footer (static + SSR) includes unobtrusive /login link i
   assert.match(privacyTextEn, /Your email address \(encrypted at rest\)/);
   assert.match(privacyTextEn, /non-reversible Google account identifier/);
   assert.match(privacyTextEn, /Host server download records linked to your account/);
-  assert.match(privacyTextEn, /real IP address of your Hub account sign-ins/);
+  assert.match(privacyTextEn, /salted one-way hash of your IP address for Hub account sign-ins/);
   assert.match(privacyTextEn, /sign-in history \(times and method\)/);
   assert.match(privacyTextEn, /Server reports, updates, and optional public directory/);
-  assert.match(privacyTextEn, /Full IP addresses are visible only in the owner-only Console \(with audit logging\)/);
-  assert.match(privacyTextEn, /Stored host IP addresses are kept until that machine is erased in the console/);
+  assert.match(privacyTextEn, /stored only as one-way salted hashes \(never raw IP addresses\)/);
+  assert.match(privacyTextEn, /Visible host records and countries are shown only in the owner-only Console \(with audit logging\)/);
+  assert.match(privacyTextEn, /Stored host records and hashed IP entries are kept until that machine is erased in the console/);
   assert.match(privacyTextEn, /Accounting order references for orders that already exist/);
   assert.match(privacyTextEn, /To delete your Hub account .* contact us via Support/i);
-  assert.doesNotMatch(privacyTextEn, /hashed IP|salted IP/i);
+  assert.doesNotMatch(privacyTextEn, /real IP address/i);
   privacyEnv.document.querySelector('[data-language]')!.click();
   const privacyTextVi = privacyEnv.document.querySelectorAll('li, p, h2').map(n => n.textContent).join(' ');
   assert.match(privacyTextVi, /Địa chỉ email của bạn \(được mã hóa khi lưu trữ\)/);
-  assert.match(privacyTextVi, /địa chỉ IP thật của các lần đăng nhập tài khoản Hub/);
+  assert.match(privacyTextVi, /mã băm một chiều có muối của địa chỉ IP cho các lần đăng nhập tài khoản Hub/);
   assert.match(privacyTextVi, /Báo cáo máy chủ, cập nhật và thư mục công khai/);
-  assert.match(privacyTextVi, /Chỉ bảng điều khiển riêng của chủ sở hữu/);
-  assert.match(privacyTextVi, /Địa chỉ IP đã lưu của máy chủ được giữ cho đến khi máy đó bị xóa khỏi bảng điều khiển/);
+  assert.match(privacyTextVi, /chỉ được lưu dưới dạng mã băm một chiều có muối/);
+  assert.match(privacyTextVi, /Hồ sơ máy chủ và mã băm IP đã lưu của máy chủ được giữ cho đến khi máy đó bị xóa khỏi bảng điều khiển/);
   assert.match(privacyTextVi, /Các mã đơn hàng kế toán đối với các đơn hàng đã tồn tại/);
   assert.match(privacyTextVi, /xóa tài khoản Hub/);
-  assert.doesNotMatch(privacyTextVi, /mã băm IP|băm IP/i);
+  assert.doesNotMatch(privacyTextVi, /địa chỉ IP thật/i);
 });
 
 test('AL-18: signed-in /account renders only Account (Sign out) + concise privacy notice in EN & VI with zero 10-player / 14-day / Server plan text', async () => {

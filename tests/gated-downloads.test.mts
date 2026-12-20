@@ -343,8 +343,8 @@ test('4. EN and VI copy across /privacy/, /downloads/, /, and /terms/ reflects h
   assert.doesNotMatch(privacyHtml, /Free downloads with no account|Tải miễn phí không cần tài khoản/i);
   assert.match(privacyHtml, /Host server download records linked to your account/i);
   assert.match(privacyHtml, /Bản ghi lượt tải máy chủ gắn với tài khoản của bạn/i);
-  assert.match(privacyHtml, /To delete your Hub account and its stored IP addresses and download records, contact us via Support/i);
-  assert.match(privacyHtml, /Để xóa tài khoản Hub cùng các địa chỉ IP và bản ghi lượt tải đã lưu, hãy liên hệ qua trang Hỗ trợ/i);
+  assert.match(privacyHtml, /To delete your Hub account and its stored download records and hashed IP entries, contact us via Support/i);
+  assert.match(privacyHtml, /Để xóa tài khoản Hub cùng bản ghi lượt tải và các mã băm IP đã lưu, hãy liên hệ qua trang Hỗ trợ/i);
 
   // /downloads/ and home page both use "Sign in to download" / "Đăng nhập để tải" and drop "no account required"
   for (const [label, html] of [['downloads', downloadsHtml], ['home', homeHtml]]) {

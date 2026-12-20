@@ -4,6 +4,7 @@
 // lately is withdrawn by itself (owner, 2026-11-21); a server that moved to the real machine id sends its old id too
 // (legacyMachine), and its record moves to the new id.
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { isMachineExcludedFromLicence, noteLicenceBoot } from '../lib/concurrency.mts';
 import { activeMachineLicenceFeatures, buildSignedFeaturePolicy, verifiedLegacyMachine } from '../lib/features.mts';
 import { checkLicence } from '../lib/license.mts';
 import { cleanAutoError, cleanMachine, cleanWeekly, type Stored } from '../lib/report.mts';
@@ -12,7 +13,23 @@ import { sydneyDay } from '../lib/day.mts';
 import { checkAutoErrorKey } from '../lib/shop.mts';
 import { cleanFolder, folderEntitlement, noteFolder, readLimits } from '../lib/limits.mts';
 import { HOST_LINK_PREFIX, readHostLinkStatus, type HostLinkRecord } from '../lib/host-links.mts';
-import { clientIp, countOnce, hub, ipHash, json, licenceKeys, noteCloneSighting, noteLicenceUse, withdrawIfShared, type HostRecord, type LicenceRecord } from '../lib/hub.mts';
+import {
+  clientIp,
+  countOnce,
+  hub,
+  ipHash,
+  json,
+  licenceKeys,
+  migrateLegacySetup,
+  netlifyGeoCountry,
+  noteCloneSighting,
+  noteLicenceUse,
+  toIpHash,
+  toNetHash,
+  withdrawIfShared,
+  type HostRecord,
+  type LicenceRecord,
+} from '../lib/hub.mts';
 import { notifyCrashSpike, notifyIntegrityModified, notifySharedLicence } from '../lib/notify.mts';
 
 const DAY = 24 * 3600 * 1000;
@@ -28,7 +45,7 @@ function mayForwardWithSetting(machine: string, supplied: unknown): boolean {
   } catch { return false; }
 }
 
-export default async (req: Request, context: { ip?: string }) => {
+export default async (req: Request, context: { ip?: string; geo?: { country?: { code?: string; name?: string } } }) => {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
   const raw = await req.text();
   if (raw.length > 300_000) return json({ error: 'too big' }, 413);
@@ -84,9 +101,26 @@ export default async (req: Request, context: { ip?: string }) => {
   const licence = checkLicence(body.licence ?? null, today, keys);
   const issued = licence.valid && licence.id ? (await store.get(`licences/${licence.id}`, { type: 'json' })) as LicenceRecord | null : null;
   const wasRevoked = Boolean(issued?.revoked);
-  const computers = issued ? await noteLicenceUse(store, issued.id, machine, legacy && legacy !== machine ? legacy : null, now) : [];
-  const revoked = issued ? await withdrawIfShared(store, issued, computers, now) : false;
-  const newlyWithdrawn = Boolean(issued && revoked && !wasRevoked);
+  const excludedByConcurrency = licence.valid && licence.id
+    ? await isMachineExcludedFromLicence(store, licence.id, machine, legacy)
+    : false;
+  if (licence.valid && licence.id) {
+    await noteLicenceBoot(store, {
+      licenceId: licence.id,
+      machine,
+      legacyMachine: legacy,
+      bootId: body.bootId,
+      ip,
+      now,
+    });
+  }
+  const computers = issued && !excludedByConcurrency
+    ? await noteLicenceUse(store, issued.id, machine, legacy && legacy !== machine ? legacy : null, now)
+    : [];
+  const revoked = excludedByConcurrency
+    ? true
+    : (issued ? await withdrawIfShared(store, issued, computers, now) : false);
+  const newlyWithdrawn = Boolean(issued && revoked && !wasRevoked && !excludedByConcurrency);
   if (licence.valid && licence.id) {
     await noteCloneSighting(store, licence.id, {
       machine,
@@ -98,7 +132,10 @@ export default async (req: Request, context: { ip?: string }) => {
   }
   const entitlement = folderEntitlement(licence, issued, machine, legacy, today, keys, revoked);
   await noteFolder(store, { machine, folder, legacyFolder, ip, ...entitlement }, now);
-  const { bugs, ...latest } = weekly;
+  const { bugs, ...rawLatest } = weekly;
+  const latest = body.machineNickname === undefined && previous?.latest?.machineNickname && !rawLatest.machineNickname
+    ? { ...rawLatest, machineNickname: previous.latest.machineNickname }
+    : rawLatest;
   const prevLatestUptime = previous?.latest.uptimeHours ?? 0;
   const prevTotalUptime = previous ? (previous.totalUptimeHours ?? prevLatestUptime) : 0;
   const uptimeDelta = previous
@@ -106,11 +143,17 @@ export default async (req: Request, context: { ip?: string }) => {
     : latest.uptimeHours;
   const linkedRec = (await store.get(`${HOST_LINK_PREFIX}${machine}`, { type: 'json' })) as HostLinkRecord | null;
   const linkedAccountId = linkedRec ? (!linkedRec.deleted ? linkedRec.accountId : null) : (previous?.accountId ?? null);
+  const geoCountry = netlifyGeoCountry(req, context);
+  const resolvedCountry = geoCountry || previous?.lastCountry || previous?.country || '';
+  const hashedIp = ip ? ipHash(ip) : toIpHash(previous?.lastIp);
+  const hashedNet = ip ? toNetHash(ip) : (previous?.lastNetHash || toNetHash(previous?.lastIp));
   const record: HostRecord = {
     machine,
     firstSeen: previous?.firstSeen ?? now.toISOString(),
     lastSeen: now.toISOString(),
-    ...(ip ? { lastIp: ip } : previous?.lastIp ? { lastIp: previous.lastIp } : {}),
+    ...(hashedIp ? { lastIp: hashedIp } : {}),
+    ...(hashedNet ? { lastNetHash: hashedNet } : {}),
+    ...(resolvedCountry ? { country: resolvedCountry, lastCountry: resolvedCountry } : {}),
     ...(linkedAccountId ? { accountId: linkedAccountId } : {}),
     licensee: licence.valid ? licence.licensee : null,
     licenceId: licence.valid ? licence.id : null,
@@ -150,13 +193,20 @@ export default async (req: Request, context: { ip?: string }) => {
   await store.setJSON(key, record);
   if (folder) await store.set(sentKey, now.toISOString());
   if (legacySentKey) await store.delete(legacySentKey);
-  if (legacy && legacy !== machine && previous?.machine === legacy) await store.delete(`hosts/${legacy}`);
+  if (legacy && legacy !== machine) {
+    if (previous?.machine === legacy) await store.delete(`hosts/${legacy}`);
+    await migrateLegacySetup(store, machine, legacy, linkedAccountId);
+  }
 
   for (const bug of bugs) {
     const stored: Stored = { kind: 'bug', receivedAt: now.toISOString(), machine, version: latest.version, licensee: record.licensee, licenceProblem: record.licenceProblem, bug };
     await store.setJSON(`pending/${now.toISOString()}-${randomUUID().slice(0, 8)}`, stored);
   }
-  const effectiveIssued = revoked && issued ? { ...issued, revoked: now.toISOString() } : issued;
+  const effectiveIssued = revoked
+    ? (issued
+      ? { ...issued, revoked: now.toISOString() }
+      : (excludedByConcurrency && licence.valid && licence.id ? { id: licence.id, machine: licence.machine, revoked: now.toISOString() } : null))
+    : issued;
   const authenticatedLegacy = verifiedLegacyMachine(machine, legacy, licence, effectiveIssued, today);
   const activeFeatures = await activeMachineLicenceFeatures(store, machine, today, licence, effectiveIssued, authenticatedLegacy);
   const featurePolicy = await buildSignedFeaturePolicy(

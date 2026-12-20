@@ -2,6 +2,7 @@
 // A server without a licence file gets the update as a free host (owner, 2026-11-27: the free 10-player build updates
 // itself too; the player limit is the server's own business). A licence that is sent must be valid, bound to this
 // machine and not withdrawn. Stores { licenceId, machineId, buildStamp, lastSeen, ip? } — zero player data.
+import { isMachineExcludedFromLicence, noteLicenceBoot } from '../lib/concurrency.mts';
 import { activeMachineLicenceFeatures, buildSignedFeaturePolicy, verifiedLegacyMachine } from '../lib/features.mts';
 import { readDownloadPolicySafe } from '../lib/download-policy.mts';
 import { checkLicence } from '../lib/license.mts';
@@ -52,7 +53,11 @@ async function checkSentLicence(
   }
 
   const issued = (await store.get(`licences/${id}`, { type: 'json' })) as LicenceRecord | null;
-  if (issued?.revoked || await store.get(`withdrawn/${id}`)) {
+  if (
+    issued?.revoked
+    || await store.get(`withdrawn/${id}`)
+    || await isMachineExcludedFromLicence(store, id, machineId, legacyMachineId)
+  ) {
     return json({ error: 'forbidden', reason: 'withdrawn' }, 403);
   }
   const authenticatedLegacy = verifiedLegacyMachine(machineId, legacyMachineId, { ...parsed, id }, issued, today);
@@ -110,12 +115,23 @@ export default async (req: Request, context: { ip?: string }) => {
   if (checked instanceof Response) return checked;
   const licenceId = checked.licenceId;
 
+  if (licenceId !== FREE_HOST) {
+    await noteLicenceBoot(store, {
+      licenceId,
+      machine: machineId,
+      legacyMachine: legacyMachineId,
+      bootId: body.bootId,
+      ip,
+      now,
+    });
+  }
+
   const record: UpdateCheckRecord = {
     licenceId,
     machineId,
     buildStamp,
     lastSeen: now.toISOString(),
-    ...(ip ? { ip } : {}),
+    ...(ip ? { ip: ipHash(ip) } : {}),
   };
   await store.setJSON(`update-checks/${licenceId}/${machineId}`, record);
 

@@ -35,6 +35,9 @@ export interface HostRecord {
   firstSeen: string;
   lastSeen: string;
   lastIp?: string;
+  lastNetHash?: string;
+  country?: string;
+  lastCountry?: string;
   accountId?: string | null;
   licensee: string | null;
   licenceId: string | null;
@@ -94,7 +97,9 @@ export interface SetupRecord {
   version: string;
   licensee: string | null;
   ip: string;
+  netHash?: string;
   country: string;
+  machineNickname?: string;
   system: Setup['system'];
   game: Setup['game'];
   host: Setup['host'];
@@ -251,6 +256,125 @@ export function hubSecretStatuses(env: NodeJS.ProcessEnv = process.env): Record<
 
 export const ipHash = (ip: string): string => createHash('sha256').update((process.env.HUB_SALT || 'hnmo') + ip).digest('hex').slice(0, 16);
 
+/** Normalizes a raw IP to `ipHash(normIp)`, or keeps an already-hashed 16-hex token; returns `''` otherwise. */
+export function toIpHash(rawOrHash: string | undefined | null): string {
+  if (typeof rawOrHash !== 'string') return '';
+  const trimmed = rawOrHash.trim();
+  if (!trimmed) return '';
+  const norm = normalizeIp(trimmed);
+  if (norm) return ipHash(norm);
+  return /^[0-9a-f]{16}$/i.test(trimmed) ? trimmed.toLowerCase() : '';
+}
+
+/** Computes a salted subnet prefix hash (`/24` IPv4 or `/64` IPv6) from a raw IP; returns `''` if invalid. */
+export function toNetHash(rawIp: string | undefined | null): string {
+  if (typeof rawIp !== 'string') return '';
+  const norm = normalizeIp(rawIp);
+  if (!norm) return '';
+  return ipHash(`net|${ipPrefix(norm)}`);
+}
+
+const cleanGeoPart = (value: unknown, max: number): string =>
+  typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim().slice(0, max) : '';
+
+/**
+ * Extracts country exclusively from Netlify-provided geo (`context.geo` or Netlify `x-nf-geo` header).
+ * Never trusts client-supplied headers like `x-country`.
+ */
+export const netlifyGeoCountry = (
+  req: Request,
+  context: { geo?: { country?: { code?: string; name?: string } } },
+): string => {
+  let geoCountry = context.geo?.country;
+  if (!geoCountry?.code) {
+    const rawHeader = req.headers.get('x-nf-geo');
+    if (rawHeader && rawHeader.length <= 4096) {
+      try {
+        const trimmed = rawHeader.trim();
+        const decoded = trimmed.startsWith('{') ? trimmed : Buffer.from(trimmed, 'base64').toString('utf8');
+        const parsed = JSON.parse(decoded) as { country?: { code?: string; name?: string } } | null;
+        if (parsed && typeof parsed === 'object' && parsed.country && typeof parsed.country === 'object') {
+          geoCountry = parsed.country;
+        }
+      } catch {
+        geoCountry = undefined;
+      }
+    }
+  }
+  const code = cleanGeoPart(geoCountry?.code, 10).toUpperCase();
+  if (!/^[A-Z]{2,3}$/.test(code)) return '';
+  const name = cleanGeoPart(geoCountry?.name, 40);
+  return name ? `${code} · ${name}` : code;
+};
+
+/**
+ * Moves/associates `setups/<legacy>` into `setups/<machine>` (preserving `firstAt`, `accountId`, `heardFrom`,
+ * and `machineNickname` without crossing different account owners) and deletes `setups/<legacy>`.
+ */
+export async function migrateLegacySetup(
+  store: Store,
+  machine: string,
+  legacy: string | null | undefined,
+  expectedAccountId?: string | null,
+): Promise<SetupRecord | null> {
+  if (!legacy || legacy === machine) {
+    return (await store.get(`setups/${machine}`, { type: 'json' })) as SetupRecord | null;
+  }
+  const [cur, leg] = await Promise.all([
+    store.get(`setups/${machine}`, { type: 'json' }) as Promise<SetupRecord | null>,
+    store.get(`setups/${legacy}`, { type: 'json' }) as Promise<SetupRecord | null>,
+  ]);
+  if (!leg) return cur;
+  if (leg.accountId && expectedAccountId && leg.accountId !== expectedAccountId) return cur;
+  if (cur && cur.accountId && leg.accountId && cur.accountId !== leg.accountId) return cur;
+
+  if (!cur) {
+    const moved: SetupRecord = { ...leg, machine, legacyMachine: legacy };
+    await store.setJSON(`setups/${machine}`, moved);
+    await store.delete(`setups/${legacy}`);
+    return moved;
+  }
+
+  const firstAt = cur.firstAt && leg.firstAt && leg.firstAt < cur.firstAt ? leg.firstAt : cur.firstAt;
+  const merged: SetupRecord = {
+    ...cur,
+    firstAt,
+    legacyMachine: cur.legacyMachine ?? legacy,
+    ...(cur.accountId || leg.accountId ? { accountId: cur.accountId ?? leg.accountId } : {}),
+    ...(cur.machineNickname || leg.machineNickname ? { machineNickname: cur.machineNickname ?? leg.machineNickname } : {}),
+    heardFrom: cur.heardFrom ?? leg.heardFrom ?? null,
+  };
+  await store.setJSON(`setups/${machine}`, merged);
+  await store.delete(`setups/${legacy}`);
+  return merged;
+}
+
+/**
+ * Moves `hosts/<legacy>` to `hosts/<machine>` when `hosts/<machine>` does not yet exist and ownership does not
+ * conflict, deleting `hosts/<legacy>`.
+ */
+export async function migrateLegacyHost(
+  store: Store,
+  machine: string,
+  legacy: string | null | undefined,
+  expectedAccountId?: string | null,
+): Promise<HostRecord | null> {
+  if (!legacy || legacy === machine) {
+    return (await store.get(`hosts/${machine}`, { type: 'json' })) as HostRecord | null;
+  }
+  const [cur, leg] = await Promise.all([
+    store.get(`hosts/${machine}`, { type: 'json' }) as Promise<HostRecord | null>,
+    store.get(`hosts/${legacy}`, { type: 'json' }) as Promise<HostRecord | null>,
+  ]);
+  if (cur) return cur;
+  if (!leg) return null;
+  if (leg.accountId && expectedAccountId && leg.accountId !== expectedAccountId) return null;
+  const moved: HostRecord = { ...leg, machine };
+  await store.setJSON(`hosts/${machine}`, moved);
+  await store.delete(`hosts/${legacy}`);
+  return moved;
+}
+
 export async function licenceKey(store: Store): Promise<StoredKey | null> {
   return (await store.get('keys/licence', { type: 'json' })) as StoredKey | null;
 }
@@ -359,6 +483,7 @@ export interface CloneSighting {
   ip?: string;
   ipHash?: string;
   netHash?: string;
+  ipFamily?: 'v4' | 'v6';
   firstSeen: string;
   lastSeen: string;
   pings?: string[];
@@ -441,18 +566,63 @@ export async function noteCloneSighting(
   const at = now.toISOString();
   const fp = buildFingerprint(info);
   const normIp = normalizeIp(info.ip);
-  const normNet = ipPrefix(normIp || info.ip);
+  const normNet = normIp ? ipPrefix(normIp) : '';
+  const hashedIp = normIp ? ipHash(normIp) : '';
+  const hashedNet = normNet ? ipHash(`net|${normNet}`) : '';
+  const currentFamily: 'v4' | 'v6' | 'unknown' = normIp
+    ? (isIP(normIp) === 4 ? 'v4' : isIP(normIp) === 6 ? 'v6' : 'unknown')
+    : 'unknown';
   const v6Groups = normIp && isIP(normIp) === 6 ? expandIpv6Groups(normIp) : null;
-  const legacyIpHashes = new Set([ipHash(normIp || info.ip), ipHash(info.ip.trim())]);
+  const legacyIpHashes = new Set([
+    ...(hashedIp ? [hashedIp] : []),
+    ...(info.ip.trim() ? [ipHash(info.ip.trim())] : []),
+  ]);
   const legacyNetHashes = new Set([
-    ipHash(`net|${normNet}`),
-    ipHash(`net|${legacyRawPrefix(info.ip)}`),
+    ...(hashedNet ? [hashedNet] : []),
+    ...(info.ip.trim() ? [ipHash(`net|${legacyRawPrefix(info.ip)}`)] : []),
     ...(v6Groups ? [ipHash(`net|${v6Groups.slice(0, 4).map((g) => g.toString(16).padStart(4, '0')).join(':')}`)] : []),
   ]);
   const legacy = info.legacyMachine && info.legacyMachine !== info.machine ? info.legacyMachine : null;
 
+  const sightingTokens = (s: CloneSighting): { ipHashes: Set<string>; netHashes: Set<string>; family: 'v4' | 'v6' | 'unknown' } => {
+    const ipHashes = new Set<string>();
+    const netHashes = new Set<string>();
+    let family: 'v4' | 'v6' | 'unknown' = s.ipFamily === 'v4' || s.ipFamily === 'v6' ? s.ipFamily : 'unknown';
+    if (typeof s.ip === 'string' && s.ip.trim()) {
+      const sNorm = normalizeIp(s.ip);
+      if (sNorm) {
+        ipHashes.add(ipHash(sNorm));
+        ipHashes.add(ipHash(s.ip.trim()));
+        netHashes.add(ipHash(`net|${ipPrefix(sNorm)}`));
+        netHashes.add(ipHash(`net|${legacyRawPrefix(s.ip)}`));
+        if (isIP(sNorm) === 6) {
+          const g = expandIpv6Groups(sNorm);
+          if (g) netHashes.add(ipHash(`net|${g.slice(0, 4).map((x) => x.toString(16).padStart(4, '0')).join(':')}`));
+          family = 'v6';
+        } else if (isIP(sNorm) === 4) {
+          family = 'v4';
+        }
+      } else {
+        ipHashes.add(s.ip.trim().toLowerCase());
+      }
+    }
+    if (typeof s.ipHash === 'string' && s.ipHash.trim()) ipHashes.add(s.ipHash.trim().toLowerCase());
+    if (typeof s.netHash === 'string' && s.netHash.trim()) netHashes.add(s.netHash.trim().toLowerCase());
+    return { ipHashes, netHashes, family };
+  };
+
   if (!existing) {
-    const firstRun: CloneSighting = { fingerprint: fp, machine: info.machine, legacyMachine: legacy, ip: normIp, firstSeen: at, lastSeen: at, pings: [at] };
+    const firstRun: CloneSighting = {
+      fingerprint: fp,
+      machine: info.machine,
+      legacyMachine: legacy,
+      ...(hashedIp ? { ip: hashedIp, ipHash: hashedIp } : {}),
+      ...(hashedNet ? { netHash: hashedNet } : {}),
+      ...(currentFamily !== 'unknown' ? { ipFamily: currentFamily } : {}),
+      firstSeen: at,
+      lastSeen: at,
+      pings: [at],
+    };
     const created: CloneRecord = { licenceId, firstRun, sightings: [firstRun], flagged: false, flaggedAt: null, reason: null };
     await store.setJSON(key, created);
     return created;
@@ -464,12 +634,9 @@ export async function noteCloneSighting(
     || (legacy !== null && (s.machine === legacy || s.legacyMachine === legacy))
     || (s.legacyMachine !== null && s.legacyMachine === info.machine);
   const sameNetwork = (s: CloneSighting): boolean => {
-    if (typeof s.ip === 'string' && normIp) {
-      const sNorm = normalizeIp(s.ip);
-      if (sNorm && (sNorm === normIp || ipPrefix(sNorm) === normNet)) return true;
-    }
-    if (typeof s.netHash === 'string' && legacyNetHashes.has(s.netHash)) return true;
-    if (typeof s.ipHash === 'string' && legacyIpHashes.has(s.ipHash)) return true;
+    const tok = sightingTokens(s);
+    for (const h of tok.netHashes) if (legacyNetHashes.has(h)) return true;
+    for (const h of tok.ipHashes) if (legacyIpHashes.has(h)) return true;
     return false;
   };
 
@@ -481,16 +648,45 @@ export async function noteCloneSighting(
 
   const matchedIdx = existing.sightings.findIndex((s) => s.fingerprint === fp && sameNetwork(s));
   const matched = matchedIdx >= 0 ? existing.sightings[matchedIdx] : null;
+  const scrubLegacyIp = (s: CloneSighting): CloneSighting => {
+    const tok = sightingTokens(s);
+    const hasRawIp = typeof s.ip === 'string' && normalizeIp(s.ip) !== '';
+    if (!hasRawIp && !(hashedIp && !s.ip)) return s;
+    const nextIp = hashedIp || [...tok.ipHashes][0] || undefined;
+    const nextNet = hashedNet || [...tok.netHashes][0] || undefined;
+    const nextFam = currentFamily !== 'unknown' ? currentFamily : (tok.family !== 'unknown' ? tok.family : undefined);
+    return {
+      ...s,
+      ...(nextIp ? { ip: nextIp, ipHash: nextIp } : {}),
+      ...(nextNet ? { netHash: nextNet } : {}),
+      ...(nextFam ? { ipFamily: nextFam } : {}),
+    };
+  };
   const sightings = matched
     ? existing.sightings.map((s, idx) => (idx === matchedIdx
       ? {
-          ...s,
-          ...(normIp && !s.ip ? { ip: normIp } : {}),
+          ...scrubLegacyIp(s),
+          ...(hashedIp ? { ip: hashedIp, ipHash: hashedIp } : {}),
+          ...(hashedNet ? { netHash: hashedNet } : {}),
+          ...(currentFamily !== 'unknown' ? { ipFamily: currentFamily } : {}),
           lastSeen: at,
           pings: [...pingsOf(s), at].slice(-MAX_RECENT_PINGS),
         }
       : s))
-    : [...existing.sightings, { fingerprint: fp, machine: info.machine, legacyMachine: legacy, ip: normIp, firstSeen: at, lastSeen: at, pings: [at] }];
+    : [
+        ...existing.sightings,
+        {
+          fingerprint: fp,
+          machine: info.machine,
+          legacyMachine: legacy,
+          ...(hashedIp ? { ip: hashedIp, ipHash: hashedIp } : {}),
+          ...(hashedNet ? { netHash: hashedNet } : {}),
+          ...(currentFamily !== 'unknown' ? { ipFamily: currentFamily } : {}),
+          firstSeen: at,
+          lastSeen: at,
+          pings: [at],
+        },
+      ];
 
   let flagged = existing.flagged;
   let flaggedAt = existing.flaggedAt;
@@ -498,39 +694,29 @@ export async function noteCloneSighting(
 
   const unrelatedFingerprint = !sameHardwareOrLegacy(existing.firstRun);
 
-  // Assign each sighting an equivalence class by network (ip/prefix, or legacy netHash/ipHash)
+  // Assign each sighting an equivalence class by network (hashed netHash/ipHash, or legacy raw IP)
   const netGroupOf = new Array<number>(sightings.length);
-  const sameSightingNetwork = (a: CloneSighting, b: CloneSighting): boolean => {
-    if (a.ip && b.ip) {
-      const aNorm = normalizeIp(a.ip);
-      const bNorm = normalizeIp(b.ip);
-      if (aNorm && bNorm) return aNorm === bNorm || ipPrefix(aNorm) === ipPrefix(bNorm);
-    }
-    if (a.netHash && b.netHash && a.netHash === b.netHash) return true;
-    if (a.ipHash && b.ipHash && a.ipHash === b.ipHash) return true;
-    if (!a.ip && b.ip && sameNetwork(a) && b === sightings[matchedIdx >= 0 ? matchedIdx : sightings.length - 1]) return true;
-    if (!b.ip && a.ip && sameNetwork(b) && a === sightings[matchedIdx >= 0 ? matchedIdx : sightings.length - 1]) return true;
+  const sightingMeta = sightings.map(sightingTokens);
+  const sameSightingNetwork = (aIdx: number, bIdx: number): boolean => {
+    const a = sightingMeta[aIdx];
+    const b = sightingMeta[bIdx];
+    for (const h of a.netHashes) if (b.netHashes.has(h)) return true;
+    for (const h of a.ipHashes) if (b.ipHashes.has(h)) return true;
     return false;
   };
   let nextGroup = 0;
   const familyOfGroup: ('v4' | 'v6' | 'unknown')[] = [];
-  const ipFamily = (ip: string | null | undefined): 'v4' | 'v6' | 'unknown' => {
-    const norm = typeof ip === 'string' ? normalizeIp(ip) : null;
-    if (!norm) return 'unknown';
-    const ver = isIP(norm);
-    return ver === 4 ? 'v4' : ver === 6 ? 'v6' : 'unknown';
-  };
   for (let i = 0; i < sightings.length; i++) {
     let assigned = -1;
     for (let j = 0; j < i; j++) {
-      if (sameSightingNetwork(sightings[j], sightings[i])) {
+      if (sameSightingNetwork(j, i)) {
         assigned = netGroupOf[j];
         break;
       }
     }
     const groupId = assigned >= 0 ? assigned : nextGroup++;
     netGroupOf[i] = groupId;
-    const fam = ipFamily(sightings[i].ip);
+    const fam = sightingMeta[i].family;
     if (!familyOfGroup[groupId] || familyOfGroup[groupId] === 'unknown') {
       familyOfGroup[groupId] = fam;
     }

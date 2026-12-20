@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeLicenceKey, privatePem, signLicence } from '../netlify/lib/keys.mts';
-import { signUpdateToken, useStoreForTests, verifyUpdateToken } from '../netlify/lib/hub.mts';
+import { ipHash, signUpdateToken, useStoreForTests, verifyUpdateToken } from '../netlify/lib/hub.mts';
 import { memoryStore } from './memory-store.mts';
 import updateCheckFn, { updateDownloadBase } from '../netlify/functions/update-check.mts';
 import { handleUpdateFile } from '../netlify/functions/update-file.mts';
@@ -74,7 +74,7 @@ test('POST /api/update-check issues manifest + short-lived token for a valid hub
 
   const stored = JSON.parse(store.data.get(`update-checks/${licenceId}/${MACHINE}`)!) as Record<string, unknown>;
   assert.deepEqual(Object.keys(stored).sort(), ['buildStamp', 'ip', 'lastSeen', 'licenceId', 'machineId']);
-  assert.equal(stored.ip, '203.0.113.10');
+  assert.equal(stored.ip, ipHash('203.0.113.10'));
   assert.equal(stored.licenceId, licenceId);
   assert.equal(stored.machineId, MACHINE);
 

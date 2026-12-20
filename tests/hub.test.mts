@@ -8,7 +8,7 @@ import { createSession, upsertVerifiedAccount } from '../netlify/lib/accounts.mt
 import { checkPassword, checkTotp, hashPassword, sign, totpCode, unsign } from '../netlify/lib/auth.mts';
 import { makeLicenceKey, privatePem, signLicence } from '../netlify/lib/keys.mts';
 import { cleanRequest, cleanWeekly } from '../netlify/lib/report.mts';
-import { listJson, READ_AT_ONCE, useStoreForTests } from '../netlify/lib/hub.mts';
+import { ipHash, listJson, READ_AT_ONCE, useStoreForTests } from '../netlify/lib/hub.mts';
 import { addSeen, bugIssue, bugKey, noMention, readSeen, summaryBody, withSeen } from '../tools/reports-to-issues.mts';
 import { memoryStore } from './memory-store.mts';
 import consoleFn from '../netlify/functions/console.mts';
@@ -281,7 +281,7 @@ test('the first-setup report keeps the system, the game, the host and the IP wit
   assert.equal((await setupFn(post('/api/setup', { machine: 'x' }), geo)).status, 400);
   assert.equal((await setupFn(post('/api/setup', report), geo)).status, 200);
   const kept = JSON.parse(store.data.get('setups/dddddddddddddddd')!);
-  assert.equal(kept.ip, '203.0.113.9');
+  assert.equal(kept.ip, ipHash('203.0.113.9'));
   assert.equal(kept.country, 'VN · Vietnam');
   assert.equal(kept.legacyMachine, 'eeeeeeeeeeeeeeee');
   assert.equal(kept.system.ramGb, 15.9);

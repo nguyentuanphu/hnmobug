@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { checkLicence, type Licence } from './license.mts';
 import { mutate } from './ledger.mts';
+import { wipeConcurrencyLicenceIps, wipeConcurrencyMachine } from './concurrency.mts';
 import {
   ipHash,
   listJson,
@@ -141,18 +142,19 @@ export async function noteFolder(
   const canonicalHash = ipHash(`limits|${address}`);
   const rawHash = info.ip && info.ip !== address ? ipHash(`limits|${info.ip}`) : '';
   const extraLegacy = rawHash && rawHash !== canonicalHash ? rawHash : '';
-  await updateRecord<AddressRecord>(store, `limit-addresses/${address}`, previous => {
+  const mappedLegacy = isIP(address) === 4 ? ipHash(`limits|::ffff:${address}`) : '';
+  const allLegacyHashes = [extraLegacy, mappedLegacy].filter((h) => h && h !== canonicalHash);
+  await updateRecord<AddressRecord>(store, `limit-addresses/${canonicalHash}`, previous => {
     const machines = previous?.machines ?? {};
     const sighting = machines[info.machine];
-    const hasExtra = !extraLegacy || Boolean(previous?.legacyHashes?.includes(extraLegacy));
-    if (hasExtra && sighting && (sighting.last > at || (sighting.last === at && sighting.licenceId === info.licenceId))) return null;
+    const prevLegacy = previous?.legacyHashes ?? [];
+    const hasAllLegacy = allLegacyHashes.every((h) => prevLegacy.includes(h));
+    if (hasAllLegacy && sighting && (sighting.last > at || (sighting.last === at && sighting.licenceId === info.licenceId))) return null;
     const latest = Object.values(machines).reduce((last, value) => value.last > last ? value.last : last, at);
-    const legacyHashes = extraLegacy
-      ? [...new Set([...(previous?.legacyHashes ?? []), extraLegacy])]
-      : previous?.legacyHashes;
+    const legacyHashes = [...new Set([...prevLegacy, ...allLegacyHashes])];
     return {
-      address,
-      ...(legacyHashes?.length ? { legacyHashes } : {}),
+      address: canonicalHash,
+      ...(legacyHashes.length ? { legacyHashes } : {}),
       machines: prune({ ...machines, [info.machine]: { last: at, licenceId: info.licenceId } },
         value => value.last, new Date(latest), MAX_ADDRESS_SIGHTINGS),
     };
@@ -205,9 +207,10 @@ function mergeAddressMachines(
   return merged;
 }
 
-/** Stable address flag key without raw IP so Set Aside survives legacy-hash to real-IP coalescing. */
+/** Stable address flag key without raw IP so Set Aside survives legacy-to-hashed coalescing. */
 export function addressFlagKey(address: string): string {
-  const flagId = isIP(address) !== 0 ? ipHash(`limits|${address}`) : address;
+  const norm = normalizeIp(address);
+  const flagId = norm ? ipHash(`limits|${norm}`) : address;
   return `address-${flagId}`;
 }
 
@@ -216,7 +219,8 @@ function addressFlag(record: AddressRecord, now: Date): LimitFlag | null {
   const free = active.filter(([, value]) => value.licenceId === null);
   if (free.length <= 1) return null;
   const machines = free.map(([machine]) => machine);
-  const subject = isIP(record.address) ? record.address : record.address.slice(0, 8);
+  const norm = normalizeIp(record.address);
+  const subject = (norm ? ipHash(`limits|${norm}`) : record.address).slice(0, 8);
   return withFingerprint({
     key: addressFlagKey(record.address), kind: 'address', subject,
     count: free.length, capped: active.length >= MAX_ADDRESS_SIGHTINGS, allowed: 1,
@@ -225,34 +229,49 @@ function addressFlag(record: AddressRecord, now: Date): LimitFlag | null {
 }
 
 function coalesceAddressRecords(records: AddressRecord[]): AddressRecord[] {
-  const realRecords: AddressRecord[] = [];
-  const legacyByHash = new Map<string, AddressRecord>();
+  const byHash = new Map<string, AddressRecord>();
+  const legacyPlaintext: AddressRecord[] = [];
   for (const r of records) {
-    if (isIP(r.address)) realRecords.push(r);
-    else legacyByHash.set(r.address, r);
-  }
-  const consumedLegacy = new Set<string>();
-  const combined: AddressRecord[] = [];
-  for (const real of realRecords) {
-    const candidateHashes = new Set<string>([
-      ipHash(`limits|${real.address}`),
-      ...(Array.isArray(real.legacyHashes) ? real.legacyHashes : []),
-      ...(isIP(real.address) === 4 ? [ipHash(`limits|::ffff:${real.address}`)] : []),
-    ]);
-    let mergedMachines = real.machines;
-    for (const hashKey of candidateHashes) {
-      const leg = legacyByHash.get(hashKey);
-      if (!leg) continue;
-      consumedLegacy.add(hashKey);
-      mergedMachines = mergeAddressMachines(mergedMachines, leg.machines);
+    const norm = normalizeIp(r.address);
+    if (norm) {
+      legacyPlaintext.push(r);
+    } else {
+      const prev = byHash.get(r.address);
+      if (prev) {
+        byHash.set(r.address, {
+          address: r.address,
+          legacyHashes: [...new Set([...(prev.legacyHashes ?? []), ...(r.legacyHashes ?? [])])],
+          machines: mergeAddressMachines(r.machines, prev.machines),
+        });
+      } else {
+        byHash.set(r.address, r);
+      }
     }
-    combined.push({
-      address: real.address,
-      machines: mergedMachines,
+  }
+  for (const plain of legacyPlaintext) {
+    const norm = normalizeIp(plain.address);
+    const hash = ipHash(`limits|${norm}`);
+    const existing = byHash.get(hash);
+    byHash.set(hash, {
+      address: hash,
+      legacyHashes: existing?.legacyHashes,
+      machines: mergeAddressMachines(existing?.machines ?? {}, plain.machines),
     });
   }
-  for (const [hashKey, leg] of legacyByHash) {
-    if (!consumedLegacy.has(hashKey)) combined.push(leg);
+  // Also absorb any non-canonical legacy hash records listed in a canonical record's `legacyHashes`.
+  const consumed = new Set<string>();
+  const combined: AddressRecord[] = [];
+  for (const [key, rec] of byHash) {
+    if (consumed.has(key)) continue;
+    let mergedMachines = rec.machines;
+    for (const lh of rec.legacyHashes ?? []) {
+      if (lh === key || consumed.has(lh)) continue;
+      const leg = byHash.get(lh);
+      if (!leg) continue;
+      consumed.add(lh);
+      mergedMachines = mergeAddressMachines(mergedMachines, leg.machines);
+    }
+    combined.push({ address: rec.address, machines: mergedMachines });
   }
   return combined;
 }
@@ -322,7 +341,8 @@ async function pruneAddressSightings(store: Store, opts: { machine?: string; lic
         remaining[m] = sighting;
       }
       if (!changed) return { keep: { status: 'keep' } };
-      const ip = isIP(cur.address) ? cur.address : undefined;
+      const norm = normalizeIp(cur.address);
+      const ip = norm || cur.address || undefined;
       if (Object.keys(remaining).length === 0) return { next: { address: cur.address, machines: {} }, result: { status: 'delete', ip } };
       return { next: { address: cur.address, machines: remaining }, result: { status: 'updated', ip } };
     });
@@ -350,10 +370,25 @@ async function scrubLinkedAccountSignInIps(
   erasedIps: Set<string>,
 ): Promise<void> {
   if (!accountIds.size || !erasedIps.size) return;
+  const erasedTokens = new Set<string>();
+  for (const item of erasedIps) {
+    if (!item) continue;
+    erasedTokens.add(item);
+    const norm = normalizeIp(item);
+    if (norm) {
+      erasedTokens.add(norm);
+      erasedTokens.add(ipHash(norm));
+    }
+  }
   for (const aid of accountIds) {
     await mutate<SignInAccountLite | null, void>(store, `accounts/${aid}`, async (cur) => {
       if (!cur || !Array.isArray(cur.signInHistory) || cur.signInHistory.length === 0) return { keep: undefined };
-      const nextHistory = cur.signInHistory.filter(entry => !erasedIps.has(normalizeIp(entry.ip) || entry.ip));
+      const nextHistory = cur.signInHistory.filter((entry) => {
+        const normEntry = normalizeIp(entry.ip);
+        if (erasedTokens.has(entry.ip)) return false;
+        if (normEntry && (erasedTokens.has(normEntry) || erasedTokens.has(ipHash(normEntry)))) return false;
+        return true;
+      });
       if (nextHistory.length === cur.signInHistory.length) return { keep: undefined };
       return { next: { ...cur, signInHistory: nextHistory }, result: undefined };
     });
@@ -367,7 +402,10 @@ async function scrubMachineFromClones(store: Store, machine: string, wipedIps: S
     const anySightingMatches = clone.sightings.some(s => s.machine === machine || s.legacyMachine === machine);
     if (!firstMatches && !anySightingMatches) continue;
     for (const s of [clone.firstRun, ...clone.sightings]) {
-      if ((s.machine === machine || s.legacyMachine === machine) && s.ip) wipedIps.add(s.ip);
+      if (s.machine === machine || s.legacyMachine === machine) {
+        if (s.ip) wipedIps.add(s.ip);
+        if (s.ipHash) wipedIps.add(s.ipHash);
+      }
     }
     const remaining = clone.sightings.filter(s => s.machine !== machine && s.legacyMachine !== machine);
     if (remaining.length === 0) {
@@ -417,8 +455,19 @@ export async function deleteMachine(store: Store, machineId: string): Promise<bo
   for (const key of [`hosts/${machine}`, `setups/${machine}`, `marks/${machine}`, `limit-folders/${machine}`]) {
     await store.delete(key);
   }
+  if (setup?.legacyMachineVerified && setup.legacyMachine && setup.legacyMachine !== machine) {
+    for (const key of [
+      `hosts/${setup.legacyMachine}`,
+      `setups/${setup.legacyMachine}`,
+      `marks/${setup.legacyMachine}`,
+      `limit-folders/${setup.legacyMachine}`,
+    ]) {
+      await store.delete(key);
+    }
+  }
 
   for (const ip of await wipeMachineIps(store, machine)) erasedIps.add(ip);
+  for (const ip of await wipeConcurrencyMachine(store, machine)) erasedIps.add(ip);
   await scrubMachineFromClones(store, machine, erasedIps);
 
   const accountIds = new Set<string>();
@@ -460,6 +509,7 @@ export async function deleteLicence(store: Store, licenceId: string): Promise<bo
   if (clone) {
     for (const s of [clone.firstRun, ...(clone.sightings ?? [])]) {
       if (s.ip) erasedIps.add(s.ip);
+      if (s.ipHash) erasedIps.add(s.ipHash);
     }
   }
 
@@ -485,25 +535,28 @@ export async function deleteLicence(store: Store, licenceId: string): Promise<bo
     if (host.lastIp) erasedIps.add(host.lastIp);
     await mutate<HostRecord | null, void>(store, `hosts/${host.machine}`, async (cur) => {
       if (!cur || (cur.licenceId !== licenceId && (!record.machine || cur.machine !== record.machine))) return { keep: undefined };
-      if (!cur.lastIp) return { keep: undefined };
-      const { lastIp: _droppedIp, ...rest } = cur;
+      if (!cur.lastIp && !cur.lastNetHash) return { keep: undefined };
+      const { lastIp: _droppedIp, lastNetHash: _droppedNet, ...rest } = cur;
       return { next: rest, result: undefined };
     });
     await mutate<SetupRecord | null, void>(store, `setups/${host.machine}`, async (cur) => {
-      if (!cur || !cur.ip) return { keep: undefined };
-      erasedIps.add(cur.ip);
-      return { next: { ...cur, ip: '' }, result: undefined };
+      if (!cur || (!cur.ip && !cur.netHash)) return { keep: undefined };
+      if (cur.ip) erasedIps.add(cur.ip);
+      const { netHash: _droppedNet, ...rest } = cur;
+      return { next: { ...rest, ip: '' }, result: undefined };
     });
   }
   if (record.machine) {
     await mutate<SetupRecord | null, void>(store, `setups/${record.machine}`, async (cur) => {
-      if (!cur || !cur.ip) return { keep: undefined };
-      erasedIps.add(cur.ip);
-      return { next: { ...cur, ip: '' }, result: undefined };
+      if (!cur || (!cur.ip && !cur.netHash)) return { keep: undefined };
+      if (cur.ip) erasedIps.add(cur.ip);
+      const { netHash: _droppedNet, ...rest } = cur;
+      return { next: { ...rest, ip: '' }, result: undefined };
     });
   }
 
   for (const ip of await pruneAddressSightings(store, { licenceId })) erasedIps.add(ip);
+  for (const ip of await wipeConcurrencyLicenceIps(store, licenceId)) erasedIps.add(ip);
   await scrubLinkedAccountSignInIps(store, accountIds, erasedIps);
   return true;
 }
@@ -575,15 +628,17 @@ export async function wipeAccountHostIps(store: Store, accountId: string): Promi
   const wipedIps = new Set<string>();
   for (const machine of machines) {
     await mutate<HostRecord | null, void>(store, `hosts/${machine}`, async (cur) => {
-      if (!cur || !cur.lastIp) return { keep: undefined };
-      const { lastIp: _droppedIp, ...rest } = cur;
+      if (!cur || (!cur.lastIp && !cur.lastNetHash)) return { keep: undefined };
+      const { lastIp: _droppedIp, lastNetHash: _droppedNet, ...rest } = cur;
       return { next: rest, result: undefined };
     });
     await mutate<SetupRecord | null, void>(store, `setups/${machine}`, async (cur) => {
-      if (!cur || !cur.ip) return { keep: undefined };
-      return { next: { ...cur, ip: '' }, result: undefined };
+      if (!cur || (!cur.ip && !cur.netHash)) return { keep: undefined };
+      const { netHash: _droppedNet, ...rest } = cur;
+      return { next: { ...rest, ip: '' }, result: undefined };
     });
     await wipeMachineIps(store, machine);
+    await wipeConcurrencyMachine(store, machine);
     await scrubMachineFromClones(store, machine, wipedIps);
   }
 }

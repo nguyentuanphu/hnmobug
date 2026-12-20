@@ -1,6 +1,5 @@
-// What a game server may send, cleaned and cut to size. Nothing else is kept: no player login, e-mail or password. The IP
-// only as a salted hash for the limits, except the first-setup report, which keeps the IP it came from and its country
-// (owner's choice, 2026-11-21; the server's setup page tells the host).
+// What a game server may send, cleaned and cut to size. Nothing else is kept: no player login, e-mail or password.
+// Any stored IP address is kept only as a one-way salted hash (`ipHash`), alongside the report's country.
 import { normalizeSeasons, VALID_SEASONS, type Season } from './keys.mts';
 import { cleanSource, type SourceTag } from './source.mts';
 
@@ -9,6 +8,13 @@ export const CATEGORIES = ['display', 'skill', 'item', 'quest', 'connection', 'o
 const cut = (value: unknown, max: number): string => (typeof value === 'string' ? value.replace(/\u0000/g, '').trim().slice(0, max) : '');
 const num = (value: unknown, max = 1e9): number => (typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(max, Math.round(value))) : 0);
 const flag = (value: unknown): boolean => value === true;
+
+/** Cleans an optional explicit host-chosen machine nickname (max 60 chars, strips control chars). Never uses computer name. */
+export const cleanNickname = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null;
+  const cleaned = value.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim().slice(0, 60).trim();
+  return cleaned || null;
+};
 
 export const cleanMachine = (value: unknown): string | null => {
   const machine = cut(value, 32).toLowerCase();
@@ -96,6 +102,7 @@ export interface Weekly {
   /** The MU's name players see, and its host's name and contact (the host fills them in on the setup page). */
   game: { name: string };
   host: { name: string; contact: string };
+  machineNickname?: string | null;
   /** The server says it is one of the developer's test machines (HNMO_TEST_HOST=1). */
   test: boolean;
   bugs: Bug[];
@@ -109,6 +116,7 @@ export function cleanWeekly(value: unknown): Weekly | null {
   const health = (b.health ?? {}) as Record<string, unknown>;
   const features = (b.features ?? {}) as Record<string, unknown>;
   const integrity = cut(health.integrity, 20);
+  const machineNickname = cleanNickname(b.machineNickname);
   return {
     version: cut(b.version, 40),
     os: cut(b.os, 80),
@@ -128,6 +136,7 @@ export function cleanWeekly(value: unknown): Weekly | null {
     },
     game: { name: cut(((b.game ?? {}) as Record<string, unknown>).name, 80) },
     host: { name: cut(((b.host ?? {}) as Record<string, unknown>).name, 80), contact: cut(((b.host ?? {}) as Record<string, unknown>).contact, 120) },
+    ...(machineNickname ? { machineNickname } : {}),
     test: flag(b.test),
     bugs: Array.isArray(b.bugs) ? b.bugs.slice(0, 50).map(cleanBug).filter((x): x is Bug => x !== null) : [],
   };
@@ -137,6 +146,7 @@ export interface Setup {
   system: { os: string; arch: string; cpu: string; cores: number; ramGb: number; freeDiskGb: number | null; dotnet: string };
   game: { name: string; servers: number[]; seasons: string[]; publicAddress: string; language: string };
   host: { name: string; contact: string };
+  machineNickname?: string;
   heardFrom: SourceTag | null;
   test: boolean;
 }
@@ -151,6 +161,7 @@ export function cleanSetup(value: unknown): Setup | null {
   const system = b.system as Record<string, unknown>;
   const game = (b.game ?? {}) as Record<string, unknown>;
   const host = (b.host ?? {}) as Record<string, unknown>;
+  const machineNickname = cleanNickname(b.machineNickname);
   return {
     system: {
       os: cut(system.os, 120), arch: cut(system.arch, 20), cpu: cut(system.cpu, 120), cores: num(system.cores, 4096),
@@ -164,6 +175,7 @@ export function cleanSetup(value: unknown): Setup | null {
       language: cut(game.language, 20),
     },
     host: { name: cut(host.name, 80), contact: cut(host.contact, 120) },
+    ...(machineNickname ? { machineNickname } : {}),
     heardFrom: cleanSource(b.heardFrom),
     test: flag(b.test),
   };

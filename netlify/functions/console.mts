@@ -56,7 +56,10 @@ import {
   disableHostAccount,
   enableHostAccount,
   listHostAccountAuditSafe,
+  mergeOwnerMachines,
+  unmergeOwnerMachines,
 } from '../lib/host-links.mts';
+import { listConcurrencyFlags, withdrawExtraMachines } from '../lib/concurrency.mts';
 import { hvrStorage, releaseStorage, type LatestRelease } from '../lib/updates.mts';
 import { deleteLicence, deleteMachine, listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
 import { cleanShortCode, type DirectoryEntry } from '../lib/directory.mts';
@@ -310,6 +313,8 @@ self.addEventListener('notificationclick', (event) => {
     return json({
       summary: enriched.summary,
       byMachine: enriched.byMachine,
+      ownerGroups: enriched.ownerGroups,
+      concurrencyFlags: enriched.concurrencyFlags,
       audit: audit.slice(0, 30),
     });
   }
@@ -436,6 +441,7 @@ self.addEventListener('notificationclick', (event) => {
 
     const latestRaw = await store.get('config/latest', { type: 'json' });
     const downloadPolicy = await consoleDownloadPolicy(store, downloadPolicyRes.policy, normalizeLatest(latestRaw));
+    const concurrencyFlags = await listConcurrencyFlags(store, licences);
     const ipAudit = await appendIpViewAudit(store, {
       timestamp: new Date().toISOString(),
       deviceId: session.d,
@@ -471,6 +477,7 @@ self.addEventListener('notificationclick', (event) => {
       featurePolicy,
       featureCatalog: FEATURE_CATALOG,
       hostFeatures,
+      concurrencyFlags,
       ipAudit: ipAudit.slice(0, 20),
     }, 200, renewal);
   }
@@ -660,6 +667,41 @@ self.addEventListener('notificationclick', (event) => {
     if (!outcome.ok) return json({ error: 'not-found' }, outcome.status);
     const { ok: _ok, ...rest } = outcome;
     return json({ ok: true, action: acctAction, accountId, ...rest });
+  }
+
+  // Owner-only manual owner grouping ("Gộp vào một chủ" / unmerge) persisted in config/owner-merges.
+  if (action === 'owner-merge') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const isUnmerge = body.action === 'unmerge' || body.unmerge === true;
+    if (isUnmerge) {
+      const target = Array.isArray(body.machines) ? body.machines : body.machine;
+      const out = await unmergeOwnerMachines(store, target);
+      if (!out.ok) return json({ error: out.error }, 400);
+      return json({ ok: true, action: 'unmerge', removed: out.removed, groups: out.groups });
+    }
+    const machinesList = Array.isArray(body.machines)
+      ? body.machines
+      : [body.machine, body.targetMachine].filter(Boolean);
+    const out = await mergeOwnerMachines(store, machinesList, {
+      accountId: typeof body.accountId === 'string' ? body.accountId : null,
+    });
+    if (!out.ok) return json({ error: out.error }, 400);
+    return json({ ok: true, action: 'merge', group: out.group, groups: out.groups });
+  }
+
+  // Owner-only L2 Licence Concurrency action: withdraw extras back to free 10 while keeping primary active.
+  if (action === 'withdraw-extras') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const out = await withdrawExtraMachines(store, {
+      licenceId: body.licenceId ?? body.licence,
+      primaryMachine: body.primaryMachine,
+      extraMachines: body.extraMachines,
+      extraLicenceIds: body.extraLicenceIds,
+    });
+    if (!out.ok) return json({ error: out.error }, out.status);
+    return json(out);
   }
 
   if (action === 'issue') {

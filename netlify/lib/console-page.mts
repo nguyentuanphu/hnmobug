@@ -106,7 +106,9 @@ const T = {
     hostsDisableAccount:'Disable account', hostsDisableAsk:'Disable this host account? Its link receipts and host links will be revoked so servers fall back to 1 season on next check (running games stay running).',
     hostsEnableAccount:'Re-enable account', hostsEnableAsk:'Re-enable this host account so its owner can link servers again on next sign-in?',
     hostsDeleteAccount:'Delete account', hostsDeleteAsk:'Permanently delete this host account? Encrypted email, display name, Google index, and links will be erased immediately so machines become unowned.',
-    hostsAuditTitle:'Hosts view & owner action audit log', hostsAuditEmpty:'No views or owner actions recorded yet.', hostsAuditViewed:'viewed hosts ({n} servers)', hostsAuditDisabled:'disabled account', hostsAuditEnabled:'re-enabled account', hostsAuditDeleted:'deleted account', hostsAuditCount:'{n} entries · latest {t}', hostsAuditMore:'Show {n} more', hostsAuditColTime:'Time', hostsAuditColAction:'Action', hostsAuditColDevice:'Device' },
+    hostsAuditTitle:'Hosts view & owner action audit log', hostsAuditEmpty:'No views or owner actions recorded yet.', hostsAuditViewed:'viewed hosts ({n} servers)', hostsAuditDisabled:'disabled account', hostsAuditEnabled:'re-enabled account', hostsAuditDeleted:'deleted account', hostsAuditCount:'{n} entries · latest {t}', hostsAuditMore:'Show {n} more', hostsAuditColTime:'Time', hostsAuditColAction:'Action', hostsAuditColDevice:'Device',
+    hostsPossibleSameOwner:'possible same owner', hostsMergeOwner:'Merge into one owner', hostsUnmergeOwner:'Unmerge', hostsMergedOwner:'Merged owner', hostsGroupCount:'{n} servers', hostsReasonSameIp:'same IP', hostsReasonSameSubnet:'same /24 subnet', hostsReasonSameName:'same server name', hostsNickname:'Nickname',
+    concurrencyTitle:'Licence concurrency flags (L2)', concurrencyFlagged:'Concurrent active boots', concurrencyPrimary:'Primary', concurrencyExcluded:'Excluded to free 10', concurrencyWithdrawExtras:'Withdraw extras to free 10', concurrencyWithdrawAsk:'Drop extra machines back to free 10 while keeping the primary machine active?', concurrencyNone:'No concurrent boot flags.' },
   vi: { console:'Quản lý HNMO', pendingRequests:'Yêu cầu giấy phép đang chờ', pendingReports:'Báo lỗi đang chờ', menu:'Các mục', trustHint:'Mỗi lần đăng nhập, trình duyệt được tin cậy thêm 365 ngày. Xóa một trình duyệt để hủy tin cậy và đăng xuất trình duyệt đó.', active:'Đang hoạt động', expired:'Đã hết hạn', unbound:'Bất kỳ máy nào', noExpiry:'Không hết hạn', setupTitle:'Lần đầu: đặt cách đăng nhập', setupHint:'Dán khoá hub (HUB_KEY trong cài đặt site) để chứng minh là anh, rồi chọn mật khẩu khu quản lý. Chỉ hỏi một lần.', hubKey:'Khoá hub (HUB_KEY)', newPassword:'Mật khẩu mới (12 ký tự trở lên)', again:'Nhập lại mật khẩu', setupSave:'Lưu', differ:'Hai mật khẩu khác nhau hoặc ngắn hơn 12 ký tự.', appTitle:'Thêm khu quản lý vào app xác thực', appHint:'Trong Google Authenticator hoặc Microsoft Authenticator: thêm tài khoản, chọn "Nhập khoá thiết lập", đặt tên HNMO console, gõ khoá bên dưới (theo thời gian). Rồi gõ mã 6 số app hiện ra.', appKey:'Khoá:', appLink:'hoặc mở link này trên điện thoại', password:'Mật khẩu', code:'Mã 6 số từ app xác thực (trình duyệt mới)', signIn:'Đăng nhập', wrong:'Sai mật khẩu hoặc mã.', wait:'Thử quá nhiều lần; đợi một giờ.', signOut:'Đăng xuất',
     kindPlan:'Gói', kindAddon:'Mua thêm', kindTrial:'Dùng thử miễn phí', bMonth:'Theo tháng', bYear:'Theo năm', bLifetime:'Mua một lần, vĩnh viễn', bOnce:'Mua một lần', aPlayers:'Thêm người chơi', aUpgrade:'Nâng lên gói khác', aMove:'Chuyển sang máy khác', aSecond:'Máy thứ hai', aFeature:'Gói tính năng', pkgFeatures:'Mã tính năng (phân cách dấu phẩy)', pkgId:'Mã (chữ, số, gạch ngang)', pkgKind:'Loại', pkgName:'Tên', pkgDesc:'Mô tả', pkgPlayers:'Người chơi cùng lúc', pkgBilling:'Cách trả tiền', pkgOrder:'Thứ tự (nhỏ trước)', seasonsLabel:'Season:', 'season-s6':'Season 6.3', 'season-s9':'Season 9', 'season-classic':'Classic 0.97d', 'season-arena':'Arena', pkgActive:'Đang bán', pkgHighlight:'Nổi bật', addonKind:'Mua thêm để', addPlayers:'Số người chơi thêm', upgradeTo:'Nâng lên gói', priceVnd:'VND (số đồng)', priceAud:'AUD (đô la, vd 19.90)', priceUsd:'USD (đô la, vd 12.50)', addPackage:'Thêm gói', removePackage:'Xoá gói này', removePackageAsk:'Xoá gói này? Gói sẽ mất khi anh bấm Lưu.', stripeLive:'Thanh toán thẻ: sẵn sàng (đã có khoá thật).', stripeTest:'Thanh toán thẻ: đang dùng khoá thử (không mất tiền thật).', stripeOff:'Thanh toán thẻ: chưa có khoá Stripe (đặt STRIPE_SECRET_KEY và STRIPE_WEBHOOK_SECRET trong cài đặt site rồi deploy).', webhookIs:'Địa chỉ webhook:', stripeMin:'Stripe không nhận thanh toán thẻ dưới khoảng 0,50 AUD hoặc USD, nên thử bằng tiền thật không thể chỉ 1-2 cent.', payosOn:'Đã lưu khoá PayOS', payosOff:'PayOS: chưa có khoá, nút PayOS đang ẩn', payosSite:'Khoá PayOS đang đặt trong cài đặt site', payosHint:'Dán ba khoá từ kênh PayOS của anh (Client ID, API Key, Checksum Key) rồi lưu. Khoá được lưu mã hoá và không hiện lại. Điền địa chỉ webhook bên dưới vào PayOS.', invalidPayos:'Không lưu được khoá PayOS. Kiểm tra lại ba giá trị.', pickBank:'Chọn ngân hàng',
     pkgIdAuto:'(tự đặt theo tên nếu để trống)', aFolders:'Thêm folder server', addFolders:'Số folder thêm', playersShort:'người chơi', daysShort:'ngày', stFree:'Miễn phí', stOff:'Tắt', stOn:'Đang bán', stNoPrice:'Chưa có giá', stHidden:'Đang ẩn (cổng tính năng/ngắt khẩn)', newPackage:'Gói mới', pricesTitle:'Giá', pricesHint:'Điền giá ở tiền tệ nào cũng được; để trống là không bán bằng tiền tệ đó. Stripe nhận thẻ từ khoảng 0,50 AUD hoặc USD. VND dành cho chuyển khoản (PayOS, VietQR).', advanced:'Nâng cao (mã, thứ tự)', copyPackage:'Nhân bản', statsLine:'{on} đang bán · {none} chưa có giá · {off} đang tắt', previewTitle:'Người mua thấy gì', previewHint:'Trang Gói máy chủ (/server-plan) của mọi server hiện đúng danh sách này sau khi anh bấm Lưu.', previewPlans:'Gói', previewExtras:'Mua thêm', previewNone:'Chưa gói nào được bán: hãy đặt giá cho một gói.', unsaved:'Có thay đổi chưa lưu', 'tpl-month':'Gói theo tháng', 'tpl-year':'Gói theo năm', 'tpl-lifetime':'Gói vĩnh viễn', 'tpl-players':'Thêm người chơi', 'tpl-folders':'Thêm folder server', 'tpl-second':'Máy thứ hai', 'tpl-upgrade':'Nâng cấp gói', 'tpl-move':'Chuyển sang máy khác', 'tpl-feature':'Mua thêm gói tính năng', createFromTemplate:'Tạo', newPackageTitle:'Tạo gói mới từ mẫu:', ready:'sẵn sàng', notReady:'chưa cài', paymentTitle:'Cách thanh toán',
@@ -148,7 +150,9 @@ const T = {
     hostsDisableAccount:'Vô hiệu hóa tài khoản', hostsDisableAsk:'Vô hiệu hóa tài khoản chủ server này? Mọi biên nhận/liên kết máy chủ sẽ bị thu hồi để lần kiểm tra kế tiếp quay về 1 season (game đang chạy vẫn tiếp tục).',
     hostsEnableAccount:'Mở lại tài khoản', hostsEnableAsk:'Mở lại tài khoản chủ server này để có thể liên kết máy chủ khi đăng nhập lại?',
     hostsDeleteAccount:'Xóa tài khoản', hostsDeleteAsk:'Xóa vĩnh viễn tài khoản chủ server này? Email mã hóa, tên hiển thị, chỉ mục Google và liên kết máy chủ sẽ bị xóa ngay.',
-    hostsAuditTitle:'Nhật ký xem email & thao tác tài khoản', hostsAuditEmpty:'Chưa có lượt xem hay thay đổi nào.', hostsAuditViewed:'đã xem danh sách máy chủ ({n} máy)', hostsAuditDisabled:'đã vô hiệu hóa tài khoản', hostsAuditEnabled:'đã mở lại tài khoản', hostsAuditDeleted:'đã xóa tài khoản', hostsAuditCount:'{n} mục · mới nhất {t}', hostsAuditMore:'Xem thêm {n} mục', hostsAuditColTime:'Thời gian', hostsAuditColAction:'Thao tác', hostsAuditColDevice:'Thiết bị' },
+    hostsAuditTitle:'Nhật ký xem email & thao tác tài khoản', hostsAuditEmpty:'Chưa có lượt xem hay thay đổi nào.', hostsAuditViewed:'đã xem danh sách máy chủ ({n} máy)', hostsAuditDisabled:'đã vô hiệu hóa tài khoản', hostsAuditEnabled:'đã mở lại tài khoản', hostsAuditDeleted:'đã xóa tài khoản', hostsAuditCount:'{n} mục · mới nhất {t}', hostsAuditMore:'Xem thêm {n} mục', hostsAuditColTime:'Thời gian', hostsAuditColAction:'Thao tác', hostsAuditColDevice:'Thiết bị',
+    hostsPossibleSameOwner:'có thể cùng chủ', hostsMergeOwner:'Gộp vào một chủ', hostsUnmergeOwner:'Tách chủ', hostsMergedOwner:'Chủ đã gộp', hostsGroupCount:'{n} máy chủ', hostsReasonSameIp:'cùng IP', hostsReasonSameSubnet:'cùng dải /24', hostsReasonSameName:'cùng tên server', hostsNickname:'Tên gợi nhớ',
+    concurrencyTitle:'Cảnh báo chạy đồng thời giấy phép (L2)', concurrencyFlagged:'Đang chạy đồng thời', concurrencyPrimary:'Máy chính', concurrencyExcluded:'Đã thu hồi về miễn phí 10', concurrencyWithdrawExtras:'Thu hồi máy phụ về bản miễn phí 10 người', concurrencyWithdrawAsk:'Đưa các máy phụ về bản miễn phí 10 người và giữ máy chính tiếp tục hoạt động?', concurrencyNone:'Không có cảnh báo chạy đồng thời.' },
 };
 let lang = (() => { try { return localStorage.getItem('hnmo-console-lang') === 'en' ? 'en' : 'vi'; } catch { return 'vi'; } })();
 const t = (k) => T[lang][k] ?? T.en[k] ?? k;
@@ -697,7 +701,30 @@ const VIEWS = {
   licences() {
     // Requests and licences on one tab (owner, 14 Dec 2026): requests first, then the issue form and every licence.
     const open = state.requests.filter((r) => r.status === 'open').length;
+    const cfList = Array.isArray(state.concurrencyFlags) ? state.concurrencyFlags : [];
+    const cfByLic = new Map(cfList.map((cf) => [cf.licenceId, cf]));
+    const withdrawBtn = (cf) => el('button', {
+      type:'button',
+      class:'danger',
+      text: t('concurrencyWithdrawExtras'),
+      on:{ click: async () => {
+        if (!confirm(t('concurrencyWithdrawAsk'))) return;
+        await api('withdraw-extras', { licenceId: cf.licenceId, primaryMachine: cf.primaryMachine });
+        await load();
+      } },
+    });
+    const concurrencyCard = el('div', { class:'card' },
+      el('h2', { text: t('concurrencyTitle') + (cfList.length ? ' (' + cfList.length + ')' : '') }),
+      cfList.length
+        ? el('ul', { class:'list' }, ...cfList.map((cf) => el('li', {},
+            el('div', {},
+              el('strong', { text: (cf.licensee || cf.licenceId) + ' (' + cf.licenceId + ') ' }),
+              el('span', { class:'badge warn', text: t('concurrencyFlagged') })),
+            el('div', { class:'muted', text: t('concurrencyPrimary') + ': ' + (cf.primaryMachine || '-') + ' · ' + t('computers') + ': ' + cf.activeMachines.join(', ') + ' · bootId: ' + cf.activeBootIds.join(', ') }),
+            el('div', { class:'row', style:'margin-top:6px' }, withdrawBtn(cf)))))
+        : el('p', { class:'muted', text: t('concurrencyNone') }));
     const wrap = el('div', {}, el('h2', { text: t('requests') + ' (' + open + ')' }), VIEWS.requests(),
+      concurrencyCard,
       el('h2', { text: t('licences') }), el('div', { class:'card' }, el('h2', { text: t('issue') }), issueForm({})));
     wrap.append(grow('licences', state.licences, (l) => {
       const copy = el('button', { type:'button', text: t('copy'), on:{ click: async () => { await navigator.clipboard.writeText(l.file); copy.textContent = t('copied'); } } });
@@ -705,8 +732,9 @@ const VIEWS = {
       const status = l.revoked ? (l.revokedReason ? 'autoWithdrawn' : 'withdrawn') : expired ? 'expired' : 'active';
       const licFeatures = [...new Set([...(l.features || []), ...(l.bonusFeatures || [])])].sort();
       const cloneIps = l.clone
-        ? [...new Set([l.clone.firstRun && l.clone.firstRun.ip, ...(l.clone.sightings || []).map((x) => x.ip)].filter(Boolean))]
+        ? [...new Set([l.clone.firstRun && (l.clone.firstRun.ip || l.clone.firstRun.ipHash), ...(l.clone.sightings || []).map((x) => x.ip || x.ipHash)].filter(Boolean))]
         : [];
+      const cf = cfByLic.get(l.id) || null;
       return el('article', { class:'card manage-card' },
         el('div', { class:'host-head' }, el('h3', { text:l.licensee }),
           el('span', { class:'badge ' + (l.revoked ? 'bad' : expired ? 'warn' : 'ok'), text:t(status) })),
@@ -716,9 +744,10 @@ const VIEWS = {
         l.revoked ? el('div', { class:'muted', text:when(l.revoked) }) : null,
         l.revokedReason ? el('div', { class:'bad', text:l.revokedReason }) : null,
         l.clone && l.clone.flagged ? el('div', { class:'warn', text:t('cloneFlagged') + (l.clone.reason ? ': ' + l.clone.reason : '') + (cloneIps.length ? ' · IP: ' + cloneIps.join(', ') : '') }) : null,
+        cf ? el('div', { class:'warn', text:t('concurrencyFlagged') + ': ' + cf.activeMachines.join(', ') + ' (' + cf.activeBootIds.join(', ') + ')' }) : null,
         l.manyComputers ? el('div', { class:'muted', text:t('manyOk') }) : null,
         l.computers.length ? el('div', { class:'muted', text:t('computers') + ': ' + l.computers.map((c) => c.machine + (c.legacy ? ' (' + t('oldId') + ' ' + c.legacy + ')' : '') + ' ' + when(c.last)).join(' · ') }) : null,
-        el('div', { class:'row' }, copy, el('button', { type:'button', class:l.revoked ? '' : 'danger', text:t(l.revoked ? 'undo' : 'revoke'), on:{ click:async () => { await api('revoke', { licence:l.id, undo:!!l.revoked }); await load(); } } }), el('button', { type:'button', class:'danger', text:t('deleteLicence'), on:{ click:async () => { if (!confirm(t('deleteLicenceAsk'))) return; await api('delete-licence', { licence:l.id }); await load(); } } })));
+        el('div', { class:'row' }, copy, cf ? withdrawBtn(cf) : null, el('button', { type:'button', class:l.revoked ? '' : 'danger', text:t(l.revoked ? 'undo' : 'revoke'), on:{ click:async () => { await api('revoke', { licence:l.id, undo:!!l.revoked }); await load(); } } }), el('button', { type:'button', class:'danger', text:t('deleteLicence'), on:{ click:async () => { if (!confirm(t('deleteLicenceAsk'))) return; await api('delete-licence', { licence:l.id }); await load(); } } })));
     }, (l) => JSON.stringify(l)));
     return wrap;
   },
@@ -1394,9 +1423,16 @@ function planDisplayText(plan, h, s) {
   if (s && s.licensee) return t('hostsPlanPaid') + ' · ' + s.licensee;
   return t('hostsPlanFree1');
 }
-function machineCard(m, enriched, onOwnerChanged) {
+function hintReasonText(reason) {
+  if (reason === 'same-ip') return t('hostsReasonSameIp');
+  if (reason === 'same-subnet') return t('hostsReasonSameSubnet');
+  if (reason === 'same-name') return t('hostsReasonSameName');
+  return String(reason || '');
+}
+function machineCard(m, enriched, onOwnerChanged, concurrencyFlags) {
   const h = m.host, s = m.setup, latest = h ? h.latest : null;
   const muName = (latest && latest.game && latest.game.name) || (s && s.game.name) || '';
+  const nickname = (enriched && enriched.machineNickname) || (latest && latest.machineNickname) || (s && s.machineNickname) || '';
   const hostName = (latest && latest.host && latest.host.name) || (s && s.host.name) || '';
   const contact = (latest && latest.host && latest.host.contact) || (s && s.host.contact) || '';
   const owner = enriched && enriched.owner ? enriched.owner : { kind: 'offline', accountId: null, email: null, displayName: null, authMethods: [], createdAt: null, lastLoginAt: null, disabledAt: null, signInHistory: [], otherServers: [], linkActive: false };
@@ -1406,12 +1442,18 @@ function machineCard(m, enriched, onOwnerChanged) {
   const planCls = h && h.licenceProblem ? 'bad' : (plan && (plan.kind === 'paid' || plan.kind === 'free-all-seasons')) ? 'ok' : (plan && plan.kind === 'trial') ? 'warn' : '';
   const seasonsArr = (latest && latest.game && latest.game.seasons) || (s && s.game && s.game.seasons) || [];
   const seasonsText = Array.isArray(seasonsArr) && seasonsArr.length ? seasonsArr.join(', ') : 's6';
+  const lastReportAt = (h && h.lastSeen) || (s && s.at) || m.at || '';
+  const cfList = Array.isArray(concurrencyFlags) ? concurrencyFlags : (Array.isArray(state.concurrencyFlags) ? state.concurrencyFlags : []);
+  const activeCf = cfList.find((cf) => (h && h.licenceId && cf.licenceId === h.licenceId) || (cf.activeMachines || []).includes(m.machine)) || null;
   const card = el('div', { class:'card host', 'data-machine': m.machine });
   card.append(el('div', { class:'host-head' },
-    el('div', {}, el('h3', { class:'host-name', text: muName || t('noMuName') }),
+    el('div', {},
+      nickname ? el('div', { class:'badge ok', style:'margin-bottom:4px', text: t('hostsNickname') + ': ' + nickname }) : null,
+      el('h3', { class:'host-name', text: muName || t('noMuName') }),
       el('div', { class: hostName ? '' : 'warn', text: hostName ? '👤 ' + hostName + (contact ? ' · ' + contact : '') : t('noHost') })),
     el('div', { class:'row' },
       m.test ? el('span', { class:'badge warn', text: t('hostsFilterTest') }) : null,
+      activeCf ? el('span', { class:'badge warn', text: t('concurrencyFlagged') }) : null,
       el('span', { class:'badge ' + planCls, text: planText }))));
   card.append(el('div', { class:'stats' },
     el('div', {}, el('span', { class:'k', text: t('hostsColOwner') }), el('span', { class: owner.disabledAt ? 'bad' : owner.kind === 'offline' ? 'muted' : 'ok', text: ownerText })),
@@ -1419,8 +1461,8 @@ function machineCard(m, enriched, onOwnerChanged) {
     el('div', {}, el('span', { class:'k', text: t('hostsColServer') }), el('span', { text: m.machine + ' · ' + seasonsText + (latest && latest.version ? (' · v' + latest.version) : (s && s.version ? (' · v' + s.version) : '')) })),
     el('div', {}, el('span', { class:'k', text: t('hostsColRealTest') }), el('span', { text: m.test ? t('test') : t('real') }))));
   const machineIp = (s && s.ip) || (h && h.lastIp) || '';
-  const machineCountry = (s && s.country) || '';
-  if (s || machineIp) card.append(el('div', { class:'muted', text: '🌐 ' + (machineIp || '-') + (machineCountry ? ' · ' + machineCountry : '') }));
+  const machineCountry = (h && (h.lastCountry || h.country)) || (s && s.country) || '';
+  if (s || machineIp || machineCountry) card.append(el('div', { class:'muted', text: '🌐 ' + (machineIp || '-') + (machineCountry ? ' · ' + machineCountry : '') }));
   if (h) {
     const p = latest.players, hl = latest.health;
     card.append(el('div', { class:'stats' },
@@ -1429,10 +1471,44 @@ function machineCard(m, enriched, onOwnerChanged) {
       stat('health', hl.crashes + ' / ' + hl.errors, hl.crashes ? 'warn' : ''),
       stat('files', t('integrity')[hl.integrity] ?? hl.integrity, hl.integrity === 'modified' ? 'bad' : hl.integrity === 'ok' ? 'ok' : ''),
       stat('version', latest.version || '-'),
-      stat('lastSeen', short(h.lastSeen))));
+      stat('lastSeen', short(h.lastSeen || lastReportAt))));
     if (p.graceStarted) card.append(el('div', { class:'warn', text: t('grace') + ' ' + when(p.graceStarted) }));
     if (h.licenceProblem) card.append(el('div', { class:'bad', text: h.licenceProblem }));
-  } else card.append(el('div', { class:'muted', text: t('noReport') }));
+  } else {
+    card.append(el('div', { class:'stats' }, stat('lastSeen', short(lastReportAt))));
+    card.append(el('div', { class:'muted', text: t('noReport') }));
+  }
+  const hints = enriched && Array.isArray(enriched.possibleSameOwner) ? enriched.possibleSameOwner : [];
+  if (hints.length) {
+    for (const hint of hints) {
+      const targetLabel = (hint.machineNickname ? hint.machineNickname + ' · ' : '') + (hint.serverName || t('noMuName')) + ' (' + hint.machine + ')';
+      const reasonsStr = (hint.reasons || []).map(hintReasonText).join(', ');
+      const hintRow = el('div', { class:'row', style:'margin-top:6px;padding:6px 8px;border:1px dashed var(--line);border-radius:6px' },
+        el('span', { class:'badge warn', text: t('hostsPossibleSameOwner') }),
+        el('span', { class:'muted', text: targetLabel + (reasonsStr ? ' · ' + reasonsStr : '') }),
+        el('button', {
+          type:'button',
+          text: t('hostsMergeOwner'),
+          on:{ click: async () => {
+            await api('owner-merge', { machines: [m.machine, hint.machine] });
+            if (onOwnerChanged) await onOwnerChanged(); else await load();
+          } },
+        }));
+      card.append(hintRow);
+    }
+  }
+  if (enriched && enriched.mergedManually) {
+    card.append(el('div', { class:'row', style:'margin-top:6px' },
+      el('span', { class:'badge ok', text: t('hostsMergedOwner') }),
+      el('button', {
+        type:'button',
+        text: t('hostsUnmergeOwner'),
+        on:{ click: async () => {
+          await api('owner-merge', { action: 'unmerge', machine: m.machine });
+          if (onOwnerChanged) await onOwnerChanged(); else await load();
+        } },
+      })));
+  }
   const info = [];
   if (h) {
     const f = latest.features;
@@ -1648,6 +1724,23 @@ function unifiedHostsView() {
 
     const listKids = [];
     const realHosts = base.filter((m) => !m.test);
+    const cfList = (enriched && enriched.concurrencyFlags) || state.concurrencyFlags || [];
+    if (cfList.length) {
+      listKids.push(el('div', { class:'card' },
+        el('strong', { text: t('concurrencyTitle') + ' (' + cfList.length + ')' }),
+        ...cfList.map((cf) => el('div', { class:'row', style:'margin-top:6px' },
+          el('span', { class:'warn', text: (cf.licensee || cf.licenceId) + ' · ' + cf.activeMachines.join(', ') + ' (' + cf.activeBootIds.join(', ') + ')' }),
+          el('button', {
+            type:'button',
+            class:'danger',
+            text: t('concurrencyWithdrawExtras'),
+            on:{ click: async () => {
+              if (!confirm(t('concurrencyWithdrawAsk'))) return;
+              await api('withdraw-extras', { licenceId: cf.licenceId, primaryMachine: cf.primaryMachine });
+              await load();
+            } },
+          })))));
+    }
     if (!filtered.length) {
       listKids.push(el('p', { class:'muted', text: hostFilter === 'test' ? t('none2') : t('none') }));
     } else {
@@ -1655,10 +1748,38 @@ function unifiedHostsView() {
         listKids.push(el('div', { class:'row', style:'margin-bottom:12px' }, el('button', { type:'button', text: t('allTest'), on:{ click: async () => { if (!confirm(t('allTestAsk'))) return; await api('mark', { machines: realHosts.map((m) => m.machine), test: true }); await load(); } } })));
       }
       listKids.push(el('p', { class:'muted', text: t('swipeHint') }));
-      listKids.push(grow('hosts-' + hostFilter, filtered, (m) => {
+      // Group machines by linked account / manual merge group without ever hiding offline hosts.
+      const groupMap = new Map();
+      for (const m of filtered) {
         const meta = byM[m.machine] || null;
-        return swipeable(machineCard(m, meta, refreshHosts), t('askMachine'), () => forget('machine', m.machine));
-      }, (m) => JSON.stringify({ m, meta: byM[m.machine] || null })));
+        const gKey = (meta && meta.ownerGroupKey) || (meta && meta.owner && meta.owner.accountId ? 'acct:' + meta.owner.accountId : 'machine:' + m.machine);
+        let g = groupMap.get(gKey);
+        if (!g) {
+          const gMeta = enriched && Array.isArray(enriched.ownerGroups) ? enriched.ownerGroups.find((x) => x.groupKey === gKey) : null;
+          const label = (gMeta && gMeta.label) || (meta && meta.owner && (meta.owner.email || meta.owner.displayName)) || m.machine;
+          g = { groupKey: gKey, label, manual: Boolean(gMeta && gMeta.manual) || Boolean(meta && meta.mergedManually), items: [] };
+          groupMap.set(gKey, g);
+        }
+        g.items.push(m);
+      }
+      const grouped = [...groupMap.values()];
+      listKids.push(grow('hosts-' + hostFilter, grouped, (g) => {
+        if (g.items.length === 1) {
+          const m = g.items[0];
+          const meta = byM[m.machine] || null;
+          return swipeable(machineCard(m, meta, refreshHosts, cfList), t('askMachine'), () => forget('machine', m.machine));
+        }
+        return el('section', { class:'card owner-group' },
+          el('div', { class:'host-head', style:'margin-bottom:8px' },
+            el('strong', { text: g.label }),
+            el('div', { class:'row' },
+              g.manual ? el('span', { class:'badge ok', text: t('hostsMergedOwner') }) : null,
+              el('span', { class:'badge', text: t('hostsGroupCount').replace('{n}', String(g.items.length)) }))),
+          ...g.items.map((m) => {
+            const meta = byM[m.machine] || null;
+            return swipeable(machineCard(m, meta, refreshHosts, cfList), t('askMachine'), () => forget('machine', m.machine));
+          }));
+      }, (g) => JSON.stringify({ g, metas: g.items.map((m) => byM[m.machine] || null) })));
     }
     listWrap.replaceChildren(...listKids);
     drawAudit((enriched && enriched.audit) || []);

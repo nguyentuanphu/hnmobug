@@ -79,7 +79,8 @@ test('free computers sharing one public address are flagged; licensed ones are n
   assert.equal(flags.length, 1);
   assert.deepEqual([flags[0].kind, flags[0].count], ['address', 3]);
   assert.equal(flags[0].machines.length, 3);
-  assert.equal(flags[0].subject, '198.51.100.7', 'keeps and shows normalized IP address to console');
+  assert.equal(flags[0].subject, ipHash('limits|198.51.100.7').slice(0, 8), 'stores and shows hashed IP prefix without raw IP');
+  assert.equal(flags[0].subject.includes('198.51.100.7'), false);
 });
 
 test('the weekly and setup answers carry the switch, off by default', async (t) => {
@@ -120,7 +121,7 @@ const machine = '1122334455667788';
 const ip = '203.0.113.10';
 const folderId = (n: number) => n.toString(16).padStart(16, '0');
 const folderKey = `limit-folders/${machine}`;
-const addressKey = `limit-addresses/${ip}`;
+const addressKey = `limit-addresses/${ipHash(`limits|${ip}`)}`;
 const weekly = (folder: string, licence?: string) => ({
   machine, folder, ...(licence ? { licence } : {}), os: 'Windows 11', version: '1.0.0', players: { peak: 3, limit: 10 },
 });
@@ -193,7 +194,7 @@ test('concurrent workers merge new and existing keys, including multiple seasons
   assert.deepEqual(Object.keys(folders).sort(), [1, 2, 3, 4, 5].map(folderId));
   const address = await store.get(addressKey, { type: 'json' }) as AddressRecord;
   assert.deepEqual(Object.keys(address.machines).sort(), [machine, ...[6, 7, 8].map(folderId)].sort());
-  assert.equal(address.address, ip);
+  assert.equal(address.address, ipHash(`limits|${ip}`));
 });
 
 test('the pinned Blobs SDK uses one GET and conditional PUT per key when there is no conflict', async () => {
