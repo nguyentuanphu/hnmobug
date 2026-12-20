@@ -21,6 +21,7 @@ import { sydneyDay } from './day.mts';
 import { hostDisabledFeatures, isFeatureDisabledInSet, readFeaturePolicy, type FeaturePolicyConfig } from './features.mts';
 import { cleanFolder } from './limits.mts';
 import { ensureLicenceKey, listJson, type LicenceRecord, type RequestRecord, type Store } from './hub.mts';
+import { countAllowedConcurrentBootsFromList } from './licence-concurrency.mts';
 import { mutate, readVersioned } from './ledger.mts';
 import { clampFolders, mergeFeatureIds, normalizeFeatureIds, normalizeSeasons, openText, privatePem, sealText, signLicence, VALID_SEASONS, type LicenceBody, type SealedText, type Season } from './keys.mts';
 
@@ -655,10 +656,11 @@ type Fields = Omit<LicenceBody, 'issued' | 'folders' | 'revision' | 'features'> 
   bonusFeatures?: string[];
   lifetimePlan?: boolean;
   featureAddonOnly?: boolean;
+  parentLicenceId?: string | null;
 };
 
 function buildRecord(fields: Fields, requestId: string | null, previous: ShopLicenceRecord | null, now: Date, rev: number, pem: string): ShopLicenceRecord {
-  const { seasons, package: packageId, bonusPlayers, bonusFolders, bonusFeatures, lifetimePlan, featureAddonOnly, ...body } = fields;
+  const { seasons, package: packageId, bonusPlayers, bonusFolders, bonusFeatures, lifetimePlan, featureAddonOnly, parentLicenceId, ...body } = fields;
   const folders = bonusFolders ? clampFolders(1 + bonusFolders) : undefined;
   const features = mergeFeatureIds(bonusFeatures);
   const licence: LicenceBody & { seasons: Season[] } = {
@@ -670,6 +672,7 @@ function buildRecord(fields: Fields, requestId: string | null, previous: ShopLic
     ...(features.length > 0 ? { features } : {}),
   };
   const file = signLicence(licence as LicenceBody, pem);
+  const linkedParent = parentLicenceId !== undefined ? parentLicenceId : previous?.parentLicenceId;
   return {
     ...licence,
     requestId: requestId ?? previous?.requestId ?? null,
@@ -682,6 +685,16 @@ function buildRecord(fields: Fields, requestId: string | null, previous: ShopLic
     ...(features.length > 0 ? { bonusFeatures: features } : {}),
     ...(lifetimePlan !== undefined ? { lifetimePlan } : {}),
     ...(featureAddonOnly !== undefined ? { featureAddonOnly } : {}),
+    ...(linkedParent ? { parentLicenceId: linkedParent } : {}),
+    ...(previous?.allowedConcurrentBoots !== undefined ? { allowedConcurrentBoots: previous.allowedConcurrentBoots } : {}),
+    ...(previous?.legacyAllowed !== undefined ? { legacyAllowed: previous.legacyAllowed } : {}),
+    ...(previous?.legacyRetired !== undefined ? { legacyRetired: previous.legacyRetired } : {}),
+    ...(previous?.migratedToMachine !== undefined ? { migratedToMachine: previous.migratedToMachine } : {}),
+    ...(previous?.migratedFromLegacy !== undefined ? { migratedFromLegacy: previous.migratedFromLegacy } : {}),
+    ...(previous?.migratedAt !== undefined ? { migratedAt: previous.migratedAt } : {}),
+    ...(previous?.clientPubKeySpki ? { clientPubKeySpki: previous.clientPubKeySpki } : {}),
+    ...(previous?.sharedFlaggedAt !== undefined ? { sharedFlaggedAt: previous.sharedFlaggedAt } : {}),
+    ...(previous?.sharedFlagReason !== undefined ? { sharedFlagReason: previous.sharedFlagReason } : {}),
     ...(previous?.manyComputers ? { manyComputers: true } : {}),
   };
 }
@@ -749,11 +762,29 @@ async function readRequest(store: Store, id: string): Promise<RequestRecord | nu
   return (await store.get(`requests/${id}`, { type: 'json' })) as RequestRecord | null;
 }
 
+/** Recomputes and stores `allowedConcurrentBoots` (`1 + active linked second-machine add-ons`) on a parent licence. */
+export async function syncParentAllowedBoots(store: Store, parentLicenceId: string, today = sydneyDay()): Promise<number> {
+  const allLicences = await listJson<LicenceRecord>(store, 'licences/');
+  const allowed = countAllowedConcurrentBootsFromList(parentLicenceId, allLicences, today);
+  await mutate<ShopLicenceRecord, void>(store, `licences/${parentLicenceId}`, async (cur) => {
+    if (!cur || cur.allowedConcurrentBoots === allowed) return { keep: undefined };
+    return { next: { ...cur, allowedConcurrentBoots: allowed }, result: undefined };
+  });
+  await mutate<Ledger, void>(store, ledgerKey(parentLicenceId), async (cur) => {
+    if (!cur?.entitlement || cur.entitlement.allowedConcurrentBoots === allowed) return { keep: undefined };
+    return { next: { ...cur, entitlement: { ...cur.entitlement, allowedConcurrentBoots: allowed } }, result: undefined };
+  });
+  return allowed;
+}
+
 /** Withdraws a licence (a refund, a dispute): once per key; nothing to do when it is gone or already withdrawn. */
 async function revokeLicence(store: Store, id: string | undefined, reason: string, key: string, now: Date): Promise<void> {
   if (!id) return;
-  await commitEffect(store, id, key, now, async base => base && !base.revoked
+  const applied = await commitEffect(store, id, key, now, async base => base && !base.revoked
     ? { record: { ...base, revoked: now.toISOString(), revokedReason: reason } } : { noop: true });
+  if ((applied.state === 'applied' || applied.state === 'already') && applied.record?.parentLicenceId) {
+    await syncParentAllowedBoots(store, applied.record.parentLicenceId, sydneyDay(now));
+  }
 }
 
 // ---------- checkout ----------
@@ -1168,7 +1199,7 @@ async function runEffect(store: Store, order: ShopOrder, key: string, renewal: b
             ...(snapshot.featureAddonOnly !== undefined ? { featureAddonOnly: snapshot.featureAddonOnly } : {}),
             ...(snapshot.bonusFeatures?.length ? { bonusFeatures: snapshot.bonusFeatures } : {}),
           }
-        : { licensee: snapshot.licensee, id: order.newLicence!, machine: toMachine, maxPlayers: item.maxPlayers ?? 20, expires: snapshot.expires, seasons: snapshot.seasons, package: item.id, lifetimePlan: snapshot.lifetimePlan, featureAddonOnly: false };
+        : { licensee: snapshot.licensee, id: order.newLicence!, machine: toMachine, maxPlayers: item.maxPlayers ?? 20, expires: snapshot.expires, seasons: snapshot.seasons, package: item.id, lifetimePlan: snapshot.lifetimePlan, featureAddonOnly: false, parentLicenceId: target };
       const deliver = await deliveryFor(ctx, toMachine);
       return { deliver, record: buildRecord(fields, deliver?.request ?? null, null, now, rev, pem(ctx)) };
     });
@@ -1210,6 +1241,9 @@ async function runEffect(store: Store, order: ShopOrder, key: string, renewal: b
     }
     if (!snapshot) return { review: 'licence-missing' };
     const done = await fromOld(snapshot);
+    if (item.addon === 'second-machine' && (done.state === 'applied' || done.state === 'already')) {
+      await syncParentAllowedBoots(store, target, sydneyDay(now));
+    }
     return done.state === 'review' ? { review: done.reason } : { record: done.state === 'noop' ? null : done.record };
   }
 

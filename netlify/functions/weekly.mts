@@ -1,8 +1,8 @@
 // POST /api/weekly: an HNMO server's weekly report (once in 6 days per server folder; the developer sets the days): its licence, version, players, health,
 // features and up to 50 bug reports its owner forwarded. The answer tells the server whether its licence was withdrawn.
 // The bug reports wait for the daily GitHub Action (tools/reports-to-issues.mts). A licence seen on 2 or more computers
-// lately is withdrawn by itself (owner, 2026-11-21); a server that moved to the real machine id sends its old id too
-// (legacyMachine), and its record moves to the new id.
+// lately is flagged for owner review (never withdrawn automatically); a server that moved to the real machine id sends
+// its old id too (legacyMachine), and its record moves to the new id.
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { activeMachineLicenceFeatures, buildSignedFeaturePolicy, verifiedLegacyMachine } from '../lib/features.mts';
 import { checkLicence } from '../lib/license.mts';
@@ -93,7 +93,6 @@ export default async (req: Request, context: { ip?: string }) => {
       legacyMachine: legacy,
       fingerprint: body.fingerprint,
       os: weekly.os,
-      ip,
     }, now);
   }
   const entitlement = folderEntitlement(licence, issued, machine, legacy, today, keys, revoked);
