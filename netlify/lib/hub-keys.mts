@@ -14,7 +14,7 @@ import { keyIdOf, normalizePemEnv, parseEd25519PrivatePem, publicSpkiHex, type E
 import { mutate, TransientError } from './ledger.mts';
 import { buildKey } from './license.mts';
 
-export const ED25519_MANAGED_PURPOSES = ['hvr', 'admin-auth', 'hub-link'] as const;
+export const ED25519_MANAGED_PURPOSES = ['hvr', 'admin-auth', 'hub-link', 'hvr-auth'] as const;
 export type ManagedEd25519Purpose = (typeof ED25519_MANAGED_PURPOSES)[number];
 
 export const ALL_MANAGED_PURPOSES = ED25519_MANAGED_PURPOSES;
@@ -23,29 +23,35 @@ export type ManagedKeyPurpose = ManagedEd25519Purpose;
 export const HVR_KEY_PURPOSE = 'hnmo-hvr-release';
 export const ADMIN_AUTH_KEY_PURPOSE = 'admin';
 export const HUB_LINK_KEY_PURPOSE = 'hnmo-host-link';
+export const HVR_AUTH_KEY_PURPOSE = 'hvr-google-signin-v1';
 
 export const WRAP_INFO_PREFIX = 'hnmo-hub-wrap-v1/';
 export const MANAGED_KEY_AUDIT_KEY = 'audit/hub-keys';
 export const HVR_HISTORY_KEY = 'keys/hvr-history';
+export const HVR_AUTH_HISTORY_KEY = 'keys/hvr-auth-history';
 export const MAX_MANAGED_KEY_AUDIT = 60;
 export const MAX_HVR_HISTORY = 50;
+export const MAX_HVR_AUTH_HISTORY = 10;
 
 export const MANAGED_BLOB_PATHS: Record<ManagedEd25519Purpose, string> = {
   'hvr': 'keys/hvr',
   'admin-auth': 'keys/admin-auth',
   'hub-link': 'keys/hub-link',
+  'hvr-auth': 'keys/hvr-auth',
 };
 
 export const MANAGED_ENV_NAMES: Record<ManagedEd25519Purpose, string> = {
   'hvr': 'HUB_HVR_SIGNING_PRIVATE_KEY_PEM',
   'admin-auth': 'HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM',
   'hub-link': 'HUB_LINK_SIGNING_PRIVATE_KEY_PEM',
+  'hvr-auth': 'HUB_HVR_AUTH_SIGNING_PRIVATE_KEY_PEM',
 };
 
 const PURPOSE_LABELS: Record<ManagedEd25519Purpose, string> = {
   'hvr': HVR_KEY_PURPOSE,
   'admin-auth': ADMIN_AUTH_KEY_PURPOSE,
   'hub-link': HUB_LINK_KEY_PURPOSE,
+  'hvr-auth': HVR_AUTH_KEY_PURPOSE,
 };
 
 export interface SealedPurposeSecret {
@@ -101,6 +107,7 @@ export interface ManagedKeysStatusMap {
   hvr: ManagedKeyPublicInfo;
   'admin-auth': ManagedKeyPublicInfo;
   'hub-link': ManagedKeyPublicInfo;
+  'hvr-auth': ManagedKeyPublicInfo;
 }
 
 export type KeyAuditTarget = ManagedEd25519Purpose | 'keys-secrets' | 'release-publish';
@@ -317,13 +324,19 @@ export async function forbiddenSpkiForPurpose(
       add(publicSpkiHex(entry.pem, false));
     }
   }
+  if (targetPurpose !== 'hvr-auth') {
+    add(publicSpkiHex(env.HUB_HVR_AUTH_SIGNING_PUBLIC_KEY_PEM, false));
+  }
 
   const otherBlobPurposes = ED25519_MANAGED_PURPOSES.filter((p) => p !== targetPurpose);
-  const [lic, rel, hvrHistoryRaw, ...otherBlobs] = await Promise.all([
+  const [lic, rel, hvrHistoryRaw, hvrAuthHistoryRaw, ...otherBlobs] = await Promise.all([
     licenceKey(store).catch(() => null),
     (store.get('keys/release', { type: 'json' }) as Promise<{ publicPem?: string } | null>).catch(() => null),
     targetPurpose !== 'hvr'
       ? (store.get(HVR_HISTORY_KEY, { type: 'json' }).catch(() => null))
+      : Promise.resolve(null),
+    targetPurpose !== 'hvr-auth'
+      ? (store.get(HVR_AUTH_HISTORY_KEY, { type: 'json' }).catch(() => null))
       : Promise.resolve(null),
     ...otherBlobPurposes.map((p) => readStoredEd25519Record(store, p)),
   ]);
@@ -338,6 +351,11 @@ export async function forbiddenSpkiForPurpose(
       add(publicSpkiHex(retired.publicPem, false));
     }
   }
+  if (targetPurpose !== 'hvr-auth') {
+    for (const retired of normalizeRetiredHvrEntries(hvrAuthHistoryRaw)) {
+      add(publicSpkiHex(retired.publicPem, false));
+    }
+  }
 
   return forbidden;
 }
@@ -345,6 +363,7 @@ export async function forbiddenSpkiForPurpose(
 const OPTIONAL_PUBLIC_ENV_NAMES: Partial<Record<ManagedEd25519Purpose, string>> = {
   'hvr': 'HUB_HVR_SIGNING_PUBLIC_KEY_PEM',
   'hub-link': 'HUB_LINK_SIGNING_PUBLIC_KEY_PEM',
+  'hvr-auth': 'HUB_HVR_AUTH_SIGNING_PUBLIC_KEY_PEM',
 };
 
 function validateEnvEd25519Key(
@@ -481,6 +500,9 @@ export const resolveAdminAuthKey = (store: Store, env: NodeJS.ProcessEnv = proce
 export const resolveHubLinkKey = (store: Store, env: NodeJS.ProcessEnv = process.env, now = new Date()) =>
   resolveManagedEd25519Key(store, 'hub-link', env, now);
 
+export const resolveHvrAuthKey = (store: Store, env: NodeJS.ProcessEnv = process.env, now = new Date()) =>
+  resolveManagedEd25519Key(store, 'hvr-auth', env, now);
+
 export const publicManagedKey = (purpose: ManagedEd25519Purpose, key: Ed25519SigningKey): PublicPurposeKey => ({
   publicPem: key.publicPem,
   keyId: key.keyId,
@@ -507,11 +529,27 @@ export async function resolveRetiredHvrPublicKeys(
   }
 }
 
+/** Lists retired HVR-auth public keys archived in Blobs during Console rotations (never includes private keys). */
+export async function resolveRetiredHvrAuthPublicKeys(
+  store: Store,
+  forbidden: Set<string>,
+): Promise<HvrRetiredKeyEntry[]> {
+  try {
+    const raw = await store.get(HVR_AUTH_HISTORY_KEY, { type: 'json' });
+    return normalizeRetiredHvrEntries(raw).filter((entry) => {
+      const spki = publicSpkiHex(entry.publicPem, false);
+      return spki !== null && !forbidden.has(spki);
+    });
+  } catch {
+    return [];
+  }
+}
+
 export async function listManagedKeyAuditSafe(store: Store, limit = 30): Promise<ManagedKeyAuditEntry[]> {
   try {
     const raw = await store.get(MANAGED_KEY_AUDIT_KEY, { type: 'json' });
     if (!Array.isArray(raw)) return [];
-    const allowedTargets = new Set(['hvr', 'admin-auth', 'hub-link', 'keys-secrets', 'release-publish']);
+    const allowedTargets = new Set(['hvr', 'admin-auth', 'hub-link', 'hvr-auth', 'keys-secrets', 'release-publish']);
     const allowedActions = new Set(['auto-create', 'rotate', 'view-secrets', 'retire-hmac', 'create']);
     const out: ManagedKeyAuditEntry[] = [];
     for (const item of raw) {
@@ -554,8 +592,10 @@ export async function appendManagedKeyAudit(store: Store, entry: ManagedKeyAudit
   );
 }
 
-async function archiveRetiredHvrPublicKey(
+async function archiveRetiredPublicKey(
   store: Store,
+  historyKey: string,
+  maxEntries: number,
   oldKey: StoredManagedEd25519Key,
   retiredAt: string,
 ): Promise<void> {
@@ -573,12 +613,12 @@ async function archiveRetiredHvrPublicKey(
   }
   await mutate<HvrRetiredKeyEntry[], HvrRetiredKeyEntry[]>(
     store,
-    HVR_HISTORY_KEY,
+    historyKey,
     async (stored) => {
       const existing = normalizeRetiredHvrEntries(stored).filter((e) => e.keyId !== kid);
       const next = [{ keyId: kid, publicPem: canonicalPem, made: oldKey.made || retiredAt, retiredAt }, ...existing].slice(
         0,
-        MAX_HVR_HISTORY,
+        maxEntries,
       );
       return { next, result: next };
     },
@@ -588,6 +628,7 @@ async function archiveRetiredHvrPublicKey(
 /**
  * Rotates a managed Hub Ed25519 key in Blobs (if none exists yet, auto-generates cleanly first then rotates or creates once).
  * Rotating `'hvr'` archives the outgoing Blob public key in `keys/hvr-history` so older HVR releases keep verifying.
+ * Rotating `'hvr-auth'` archives the outgoing Blob public key in `keys/hvr-auth-history` for brief rotation grace.
  */
 export async function rotateManagedEd25519Key(
   store: Store,
@@ -603,6 +644,11 @@ export async function rotateManagedEd25519Key(
   const forbidden = await forbiddenSpkiForPurpose(store, purpose, env);
   if (purpose === 'hvr') {
     for (const retired of await resolveRetiredHvrPublicKeys(store, forbidden)) {
+      const spki = publicSpkiHex(retired.publicPem, false);
+      if (spki) forbidden.add(spki);
+    }
+  } else if (purpose === 'hvr-auth') {
+    for (const retired of await resolveRetiredHvrAuthPublicKeys(store, forbidden)) {
       const spki = publicSpkiHex(retired.publicPem, false);
       if (spki) forbidden.add(spki);
     }
@@ -628,7 +674,9 @@ export async function rotateManagedEd25519Key(
 
   const { stored, retired } = outcome;
   if (purpose === 'hvr' && retired) {
-    await archiveRetiredHvrPublicKey(store, retired, now.toISOString());
+    await archiveRetiredPublicKey(store, HVR_HISTORY_KEY, MAX_HVR_HISTORY, retired, now.toISOString());
+  } else if (purpose === 'hvr-auth' && retired) {
+    await archiveRetiredPublicKey(store, HVR_AUTH_HISTORY_KEY, MAX_HVR_AUTH_HISTORY, retired, now.toISOString());
   }
 
   const entry: ManagedKeyAuditEntry = {
@@ -648,16 +696,19 @@ export async function listManagedKeysStatus(
   env: NodeJS.ProcessEnv = process.env,
   now = new Date(),
 ): Promise<ManagedKeysStatusMap> {
-  const [hvrActive, adminActive, hubLinkActive] = await Promise.all([
+  const [hvrActive, adminActive, hubLinkActive, hvrAuthActive] = await Promise.all([
     resolveHvrKey(store, env, now),
     resolveAdminAuthKey(store, env, now),
     resolveHubLinkKey(store, env, now),
+    resolveHvrAuthKey(store, env, now),
   ]);
-  const [hvrBlob, adminBlob, hubLinkBlob, hvrHistRaw] = await Promise.all([
+  const [hvrBlob, adminBlob, hubLinkBlob, hvrAuthBlob, hvrHistRaw, hvrAuthHistRaw] = await Promise.all([
     readStoredEd25519Record(store, 'hvr'),
     readStoredEd25519Record(store, 'admin-auth'),
     readStoredEd25519Record(store, 'hub-link'),
+    readStoredEd25519Record(store, 'hvr-auth'),
     store.get(HVR_HISTORY_KEY, { type: 'json' }).catch(() => null),
+    store.get(HVR_AUTH_HISTORY_KEY, { type: 'json' }).catch(() => null),
   ]);
 
   const edStatus = (
@@ -685,9 +736,11 @@ export async function listManagedKeysStatus(
   };
 
   const retiredCount = normalizeRetiredHvrEntries(hvrHistRaw).length;
+  const hvrAuthRetiredCount = normalizeRetiredHvrEntries(hvrAuthHistRaw).length;
   return {
     'hvr': edStatus('hvr', hvrActive, hvrBlob, { retiredCount }),
     'admin-auth': edStatus('admin-auth', adminActive, adminBlob),
     'hub-link': edStatus('hub-link', hubLinkActive, hubLinkBlob),
+    'hvr-auth': edStatus('hvr-auth', hvrAuthActive, hvrAuthBlob, { retiredCount: hvrAuthRetiredCount }),
   };
 }

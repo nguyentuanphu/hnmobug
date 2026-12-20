@@ -1,0 +1,473 @@
+// Netlify Function: HVR (dktx) Google Sign-In Hub Relay (aligned with #506 contract 7896757984).
+// Strictly isolated from /api/admin-auth/*: dedicated Ed25519 key (keys/hvr-auth), domain HNMO-HVR-IDENTITY-V1\n,
+// purpose hvr-google-signin-v1. Reuses the same Hub account (upsertVerifiedAccount) and NEVER emits hostLink receipts.
+// Endpoints:
+//   GET  /api/hvr-auth/public-key -> active public key + recent retired keys for rotation grace (cached 60s)
+//   GET  /api/hvr-auth/start      -> validates callback/state/nonce (+ optional PKCE S256), binds cookie, 302 to Google OAuth
+//   GET  /api/hvr-auth/callback   -> verifies Google OAuth + ID token JWKS, refuses disabled accounts, 302 <callback>?code=...&state=...
+//   POST /api/hvr-auth/exchange   -> single-use server-to-server check { code, callback, nonce, verifier? }, returns Ed25519 assertion
+import { createHash, randomBytes, randomUUID, sign as edSign } from 'node:crypto';
+import {
+  accountHash,
+  canonicalHubOrigin,
+  googleTokenErrorCode,
+  hubSiteOrigin,
+  normalizeEmail,
+  upsertVerifiedAccount,
+  verifyGoogleIdTokenWithMatcher,
+  type AccountRecord,
+} from '../lib/accounts.mts';
+import { cookies } from '../lib/auth.mts';
+import { clientIp, hub, ipHash, json } from '../lib/hub.mts';
+import {
+  forbiddenSpkiForPurpose,
+  resolveRetiredHvrAuthPublicKeys,
+  unwrapPurposeSecret,
+  wrapPurposeSecret,
+} from '../lib/hub-keys.mts';
+import {
+  HVR_ASSERTION_TTL_SEC,
+  HVR_AUTH_PURPOSE,
+  HVR_AUTH_RETIRED_GRACE_MS,
+  HVR_AUTH_SIGN_DOMAIN,
+  HVR_CODE_TTL_MS,
+  HVR_RELAY_COOKIE,
+  HVR_SCHEMA_VERSION,
+  HVR_STATE_TTL_MS,
+  hvrAuthBaseSettings,
+  hvrDigest,
+  hvrRelayCookieHeader,
+  resolveHvrAuthSigningKey,
+  safeEqualUtf8,
+  signHvrCookieValue,
+  unsignHvrCookieValue,
+  validateHvrCallbackUrl,
+  type HvrAuthAssertionClaims,
+  type HvrOAuthStateRecord,
+  type HvrRelayCodeRecord,
+} from '../lib/hvr-auth.mts';
+import { mutate } from '../lib/ledger.mts';
+import { consumeRateLimit } from '../lib/rate-limit.mts';
+
+const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
+const STATE_RE = /^[A-Za-z0-9._~-]{16,256}$/;
+const NONCE_RE = /^[A-Za-z0-9._~-]{16,256}$/;
+const PKCE_VERIFIER_RE = /^[A-Za-z0-9._~-]{43,128}$/;
+const GOOGLE_STATE_RE = /^[A-Za-z0-9_-]{16,80}$/;
+const SAFE_OAUTH_ERR_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+const NO_STORE_HEADERS = {
+  'Cache-Control': 'no-store',
+  'X-Robots-Tag': 'noindex',
+  'Referrer-Policy': 'no-referrer',
+} as const;
+
+const PUBLIC_KEY_HEADERS = {
+  'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+  'X-Content-Type-Options': 'nosniff',
+} as const;
+
+const pkceS256 = (verifier: string): string =>
+  createHash('sha256').update(verifier, 'ascii').digest('base64url');
+
+async function parseJson(req: Request, maxBytes = 8192): Promise<Record<string, unknown> | null> {
+  const raw = await req.text();
+  if (Buffer.byteLength(raw, 'utf8') > maxBytes) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
+const redirect302 = (location: string, headers: Record<string, string> = {}) =>
+  new Response(null, { status: 302, headers: { Location: location, ...NO_STORE_HEADERS, ...headers } });
+
+const hasAllowedOrigin = (req: Request, hubOrigin: string, callback: string): boolean => {
+  const reqOrigin = req.headers.get('origin');
+  if (!reqOrigin) return true;
+  return reqOrigin === hubOrigin || reqOrigin === new URL(callback).origin;
+};
+
+async function isExistingAccountDisabled(
+  store: ReturnType<typeof hub>,
+  email: string,
+  googleSub: string,
+): Promise<boolean> {
+  const normalized = normalizeEmail(email);
+  if (!normalized) return false;
+  const gHash = accountHash('google', googleSub);
+  const eHash = accountHash('email', normalized);
+  const gPtr = (await store.get(`accounts-by-google/${gHash}`, { type: 'json' })) as { accountId?: string } | null;
+  const ePtr = gPtr?.accountId
+    ? null
+    : (await store.get(`accounts-by-email/${eHash}`, { type: 'json' })) as { accountId?: string } | null;
+  const existingId = gPtr?.accountId ?? ePtr?.accountId;
+  if (!existingId) return false;
+  const existing = (await store.get(`accounts/${existingId}`, { type: 'json' })) as AccountRecord | null;
+  return Boolean(existing && !existing.deletedAt && existing.disabledAt);
+}
+
+export async function handleHvrAuth(
+  req: Request,
+  context: { ip?: string } = {},
+  send: typeof fetch = fetch,
+): Promise<Response> {
+  const url = new URL(req.url);
+  const path = url.pathname;
+  const store = hub();
+  const now = new Date();
+  const origin = hubSiteOrigin(req);
+  const ip = clientIp(req, context);
+  const ipKey = ipHash(ip || 'unknown');
+
+  // Public metadata for the dedicated hvr-auth verification key (never exposes any private key).
+  if (path === '/api/hvr-auth/public-key') {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      return json({ ok: false, error: 'GET only' }, 405, NO_STORE_HEADERS);
+    }
+    const signingKey = await resolveHvrAuthSigningKey(store);
+    if (!signingKey) return json({ ok: false, error: 'none' }, 404, NO_STORE_HEADERS);
+    if (req.method === 'HEAD') {
+      return new Response(null, {
+        status: 200,
+        headers: { ...PUBLIC_KEY_HEADERS, 'Content-Type': 'application/json; charset=utf-8' },
+      });
+    }
+    const forbidden = await forbiddenSpkiForPurpose(store, 'hvr-auth');
+    const cutoffMs = now.getTime() - HVR_AUTH_RETIRED_GRACE_MS;
+    const retired = (await resolveRetiredHvrAuthPublicKeys(store, forbidden)).filter((entry) => {
+      if (entry.keyId.toLowerCase() === signingKey.keyId.toLowerCase()) return false;
+      const retiredMs = Date.parse(entry.retiredAt);
+      return Number.isFinite(retiredMs) && retiredMs >= cutoffMs;
+    });
+    const keys = [
+      {
+        keyId: signingKey.keyId,
+        publicKeyPem: signingKey.publicPem,
+        purpose: HVR_AUTH_PURPOSE,
+        algorithm: 'Ed25519' as const,
+        active: true,
+        made: (signingKey as { made?: string | null }).made ?? null,
+      },
+      ...retired.map((entry) => ({
+        keyId: entry.keyId,
+        publicKeyPem: entry.publicPem,
+        purpose: HVR_AUTH_PURPOSE,
+        algorithm: 'Ed25519' as const,
+        active: false,
+        made: entry.made || null,
+        retiredAt: entry.retiredAt,
+      })),
+    ];
+    const previous = retired[0]
+      ? { keyId: retired[0].keyId, publicKeyPem: retired[0].publicPem, retiredAt: retired[0].retiredAt }
+      : null;
+
+    return json({
+      ok: true,
+      keyId: signingKey.keyId,
+      algorithm: 'Ed25519',
+      purpose: HVR_AUTH_PURPOSE,
+      domainPrefix: HVR_AUTH_SIGN_DOMAIN,
+      publicKeyPem: signingKey.publicPem,
+      keys,
+      previous,
+    }, 200, PUBLIC_KEY_HEADERS);
+  }
+
+  const baseSettings = hvrAuthBaseSettings();
+  const signingKey = baseSettings ? await resolveHvrAuthSigningKey(store) : null;
+  if (!baseSettings || !signingKey) {
+    return json({ ok: false, error: 'hvr-auth-unavailable' }, 503, NO_STORE_HEADERS);
+  }
+  const settings = { ...baseSettings, signingKey };
+
+  // 1. GET /api/hvr-auth/start?callback=<encoded>&state=<state>&nonce=<nonce>[&code_challenge=<b64url>&code_challenge_method=S256]
+  if (path === '/api/hvr-auth/start') {
+    if (req.method !== 'GET') return json({ ok: false, error: 'GET only' }, 405, NO_STORE_HEADERS);
+    const rate = await consumeRateLimit(store, `hvr-auth-start/ip-${ipKey}`, 30, 15 * 60_000, now);
+    if (!rate.allowed) {
+      return json({ ok: false, error: 'limit' }, 429, { ...NO_STORE_HEADERS, 'Retry-After': String(rate.retryAfterSeconds) });
+    }
+
+    const callback = validateHvrCallbackUrl(url.searchParams.get('callback'));
+    const clientState = (url.searchParams.get('state') || '').trim();
+    const nonce = (url.searchParams.get('nonce') || '').trim();
+    const rawChallenge = url.searchParams.get('code_challenge');
+    const rawMethod = url.searchParams.get('code_challenge_method');
+
+    if (!callback || !STATE_RE.test(clientState) || !NONCE_RE.test(nonce)) {
+      return json({ ok: false, error: 'invalid-hvr-auth-params' }, 400, NO_STORE_HEADERS);
+    }
+
+    let codeChallenge: string | null = null;
+    if (rawChallenge !== null || rawMethod !== null) {
+      const cleanChallenge = (rawChallenge || '').trim();
+      if (rawMethod !== 'S256' || !CHALLENGE_RE.test(cleanChallenge)) {
+        return json({ ok: false, error: 'invalid-pkce-params' }, 400, NO_STORE_HEADERS);
+      }
+      codeChallenge = cleanChallenge;
+    }
+
+    const googleState = randomBytes(24).toString('base64url');
+    const googleNonce = randomBytes(24).toString('base64url');
+    const googleVerifier = randomBytes(32).toString('base64url');
+    const browserSecret = randomBytes(24).toString('base64url');
+    const expiresAt = new Date(now.getTime() + HVR_STATE_TTL_MS).toISOString();
+
+    const stateRec: HvrOAuthStateRecord = {
+      id: googleState,
+      callback,
+      clientState,
+      nonce,
+      codeChallenge,
+      googleNonceHash: hvrDigest('google-nonce', googleNonce),
+      browserSecretHash: hvrDigest('browser', browserSecret),
+      googleVerifierSealed: wrapPurposeSecret('hvr-auth', googleVerifier),
+      createdAt: now.toISOString(),
+      expiresAt,
+    };
+    await store.setJSON(`hvr-auth-state/${googleState}`, stateRec, { onlyIfNew: true });
+
+    const cookieVal = signHvrCookieValue({ s: googleState, b: browserSecret, exp: Date.parse(expiresAt) });
+    const googleParams = new URLSearchParams({
+      client_id: settings.googleClientId,
+      redirect_uri: `${origin}/api/hvr-auth/callback`,
+      response_type: 'code',
+      scope: 'openid email profile',
+      state: googleState,
+      nonce: googleNonce,
+      code_challenge: pkceS256(googleVerifier),
+      code_challenge_method: 'S256',
+      prompt: 'select_account',
+    });
+
+    return redirect302(`https://accounts.google.com/o/oauth2/v2/auth?${googleParams.toString()}`, {
+      'Set-Cookie': hvrRelayCookieHeader(cookieVal, Math.floor(HVR_STATE_TTL_MS / 1000), origin),
+    });
+  }
+
+  // 2. GET /api/hvr-auth/callback
+  if (path === '/api/hvr-auth/callback') {
+    if (req.method !== 'GET') return json({ ok: false, error: 'GET only' }, 405, NO_STORE_HEADERS);
+    const clearCookie = { 'Set-Cookie': hvrRelayCookieHeader('', 0, origin) };
+    const rate = await consumeRateLimit(store, `hvr-auth-cb/ip-${ipKey}`, 30, 15 * 60_000, now);
+    if (!rate.allowed) {
+      return json({ ok: false, error: 'limit' }, 429, { ...NO_STORE_HEADERS, ...clearCookie, 'Retry-After': String(rate.retryAfterSeconds) });
+    }
+
+    const googleState = url.searchParams.get('state') || '';
+    const googleCode = url.searchParams.get('code') || '';
+    const googleError = url.searchParams.get('error') || '';
+    const cookiePayload = unsignHvrCookieValue<{ s?: string; b?: string; exp?: number }>(cookies(req)[HVR_RELAY_COOKIE]);
+
+    if (
+      !GOOGLE_STATE_RE.test(googleState)
+      || !cookiePayload?.s
+      || !cookiePayload.b
+      || typeof cookiePayload.exp !== 'number'
+      || cookiePayload.exp <= now.getTime()
+      || !safeEqualUtf8(cookiePayload.s, googleState)
+    ) {
+      return json({ ok: false, error: 'invalid-state' }, 403, { ...NO_STORE_HEADERS, ...clearCookie });
+    }
+
+    // Atomically consume Hub-to-Google OAuth state (single-use).
+    const stateRec = await mutate<HvrOAuthStateRecord, HvrOAuthStateRecord | null>(store, `hvr-auth-state/${googleState}`, async (current) => {
+      if (!current || Date.parse(current.expiresAt) <= now.getTime()) return { keep: null };
+      return { next: { ...current, expiresAt: new Date(0).toISOString() }, result: current };
+    });
+    await store.delete(`hvr-auth-state/${googleState}`);
+
+    if (!stateRec || !safeEqualUtf8(hvrDigest('browser', cookiePayload.b), stateRec.browserSecretHash)) {
+      return json({ ok: false, error: 'invalid-state' }, 403, { ...NO_STORE_HEADERS, ...clearCookie });
+    }
+
+    // Re-validate stored callback defensively before issuing any redirect.
+    const callback = validateHvrCallbackUrl(stateRec.callback);
+    if (!callback) {
+      return json({ ok: false, error: 'invalid-callback' }, 403, { ...NO_STORE_HEADERS, ...clearCookie });
+    }
+
+    if (googleError) {
+      const safeErr = SAFE_OAUTH_ERR_RE.test(googleError) ? googleError : 'oauth_error';
+      const target = `${callback}?${new URLSearchParams({ error: safeErr, state: stateRec.clientState }).toString()}`;
+      return redirect302(target, clearCookie);
+    }
+
+    if (!googleCode || googleCode.length > 2048) {
+      return json({ ok: false, error: 'missing-code' }, 403, { ...NO_STORE_HEADERS, ...clearCookie });
+    }
+
+    const googleVerifier = unwrapPurposeSecret('hvr-auth', stateRec.googleVerifierSealed);
+    let tokenPayload: { id_token?: string } = {};
+    try {
+      const tokenRes = await send('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: settings.googleClientId,
+          client_secret: settings.googleClientSecret,
+          code: googleCode,
+          code_verifier: googleVerifier,
+          grant_type: 'authorization_code',
+          redirect_uri: `${origin}/api/hvr-auth/callback`,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!tokenRes.ok) {
+        const reason = await googleTokenErrorCode(tokenRes);
+        console.warn(`[hvr-auth] google token exchange failed: http ${tokenRes.status} ${reason}`);
+        return json({ ok: false, error: 'oauth-exchange-failed', reason }, 403, { ...NO_STORE_HEADERS, ...clearCookie });
+      }
+      tokenPayload = (await tokenRes.json()) as { id_token?: string };
+    } catch {
+      return json({ ok: false, error: 'oauth-exchange-failed' }, 502, { ...NO_STORE_HEADERS, ...clearCookie });
+    }
+
+    const verified = await verifyGoogleIdTokenWithMatcher(
+      tokenPayload.id_token,
+      settings.googleClientId,
+      (rawNonce) => safeEqualUtf8(hvrDigest('google-nonce', rawNonce), stateRec.googleNonceHash),
+      send,
+      now,
+    );
+    if (!verified) {
+      return json({ ok: false, error: 'invalid-id-token' }, 403, { ...NO_STORE_HEADERS, ...clearCookie });
+    }
+
+    // Disabled Hub account: redirect cleanly with error=account_disabled (no code, no PII, no signInHistory mutation).
+    if (await isExistingAccountDisabled(store, verified.email, verified.sub)) {
+      const disabledTarget = `${callback}?${new URLSearchParams({ error: 'account_disabled', state: stateRec.clientState }).toString()}`;
+      return redirect302(disabledTarget, clearCookie);
+    }
+
+    const relayCode = randomBytes(24).toString('base64url');
+    const codeHash = hvrDigest('relay-code', relayCode);
+    const codeRec: HvrRelayCodeRecord = {
+      codeHash,
+      callback,
+      nonce: stateRec.nonce,
+      codeChallenge: stateRec.codeChallenge,
+      sub: verified.sub,
+      email: verified.email,
+      name: verified.name ?? null,
+      emailVerified: true,
+      createdAt: now.toISOString(),
+      expiresAt: new Date(now.getTime() + HVR_CODE_TTL_MS).toISOString(),
+      consumedAt: null,
+    };
+    await store.setJSON(`hvr-auth-code/${codeHash}`, codeRec, { onlyIfNew: true });
+
+    const backUrl = `${callback}?${new URLSearchParams({ code: relayCode, state: stateRec.clientState }).toString()}`;
+    return redirect302(backUrl, clearCookie);
+  }
+
+  // 3. POST /api/hvr-auth/exchange { code, callback, nonce, verifier? }
+  if (path === '/api/hvr-auth/exchange') {
+    if (req.method !== 'POST') return json({ ok: false, error: 'POST only' }, 405, NO_STORE_HEADERS);
+    const rate = await consumeRateLimit(store, `hvr-auth-exchange/ip-${ipKey}`, 30, 15 * 60_000, now);
+    if (!rate.allowed) {
+      return json({ ok: false, error: 'limit' }, 429, { ...NO_STORE_HEADERS, 'Retry-After': String(rate.retryAfterSeconds) });
+    }
+
+    const body = await parseJson(req);
+    if (!body) return json({ ok: false, error: 'invalid-json' }, 400, NO_STORE_HEADERS);
+
+    const relayCode = typeof body.code === 'string' ? body.code.trim() : '';
+    const callback = validateHvrCallbackUrl(body.callback);
+    const nonce = typeof body.nonce === 'string' ? body.nonce.trim() : '';
+    const verifier = typeof body.verifier === 'string' ? body.verifier : '';
+
+    if (!callback) return json({ ok: false, error: 'invalid-callback' }, 400, NO_STORE_HEADERS);
+    if (!hasAllowedOrigin(req, origin, callback)) {
+      return json({ ok: false, error: 'invalid-origin' }, 403, NO_STORE_HEADERS);
+    }
+    if (!relayCode || relayCode.length < 16 || relayCode.length > 256 || !NONCE_RE.test(nonce)) {
+      return json({ ok: false, error: 'invalid-exchange' }, 403, NO_STORE_HEADERS);
+    }
+
+    const codeHash = hvrDigest('relay-code', relayCode);
+    type ExchangeResult = { ok: true; record: HvrRelayCodeRecord } | { ok: false };
+    const outcome = await mutate<HvrRelayCodeRecord, ExchangeResult>(store, `hvr-auth-code/${codeHash}`, async (current) => {
+      if (!current || current.consumedAt || Date.parse(current.expiresAt) <= now.getTime()) {
+        return { keep: { ok: false } };
+      }
+      // Single-use invalidation on first presentation regardless of callback/nonce/PKCE match.
+      const invalidated: HvrRelayCodeRecord = { ...current, consumedAt: now.toISOString() };
+      if (!safeEqualUtf8(callback, current.callback) || !safeEqualUtf8(nonce, current.nonce)) {
+        return { next: invalidated, result: { ok: false } };
+      }
+      if (current.codeChallenge) {
+        if (!PKCE_VERIFIER_RE.test(verifier) || !safeEqualUtf8(pkceS256(verifier), current.codeChallenge)) {
+          return { next: invalidated, result: { ok: false } };
+        }
+      }
+      return { next: invalidated, result: { ok: true, record: current } };
+    });
+
+    await store.delete(`hvr-auth-code/${codeHash}`);
+    if (!outcome.ok) {
+      return json({ ok: false, error: 'invalid-exchange' }, 403, NO_STORE_HEADERS);
+    }
+
+    const rec = outcome.record;
+    if (await isExistingAccountDisabled(store, rec.email, rec.sub)) {
+      return json({ ok: false, error: 'account_disabled' }, 403, NO_STORE_HEADERS);
+    }
+
+    // Reuse the SAME Hub account keyed by verified email / Google sub without emitting hostLink receipts or browser sessions.
+    const account = await upsertVerifiedAccount(
+      store,
+      {
+        email: rec.email,
+        displayName: rec.name ?? null,
+        method: 'google',
+        googleSub: rec.sub,
+        ip,
+      },
+      now,
+    );
+    if (account.disabledAt || account.deletedAt) {
+      return json({ ok: false, error: 'account_disabled' }, 403, NO_STORE_HEADERS);
+    }
+
+    const iat = Math.floor(now.getTime() / 1000);
+    const payloadObj: HvrAuthAssertionClaims = {
+      schemaVersion: HVR_SCHEMA_VERSION,
+      purpose: HVR_AUTH_PURPOSE,
+      keyId: signingKey.keyId,
+      iss: canonicalHubOrigin(),
+      aud: rec.callback,
+      nonce: rec.nonce,
+      jti: randomUUID(),
+      iat,
+      nbf: iat,
+      exp: iat + HVR_ASSERTION_TTL_SEC,
+      sub: rec.sub,
+      email: rec.email,
+      emailVerified: true,
+      ...(rec.name ? { name: rec.name } : {}),
+    };
+
+    const payloadBytes = Buffer.from(JSON.stringify(payloadObj), 'utf8');
+    // Domain-separated Ed25519 signature over `HNMO-HVR-IDENTITY-V1\n` + UTF-8 payloadBytes with dedicated hvr-auth key only.
+    const message = Buffer.concat([Buffer.from(HVR_AUTH_SIGN_DOMAIN, 'utf8'), payloadBytes]);
+    const signature = edSign(null, message, signingKey.privateKey);
+
+    return json({
+      ok: true,
+      keyId: signingKey.keyId,
+      payloadB64: payloadBytes.toString('base64url'),
+      signatureB64: signature.toString('base64url'),
+    }, 200, NO_STORE_HEADERS);
+  }
+
+  return json({ ok: false, error: 'not-found' }, 404, NO_STORE_HEADERS);
+}
+
+export default async (req: Request, context: { ip?: string } = {}) => handleHvrAuth(req, context);
+
+export const config = { path: '/api/hvr-auth/*' };

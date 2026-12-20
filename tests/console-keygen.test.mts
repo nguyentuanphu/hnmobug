@@ -61,6 +61,7 @@ import accountPortalFn from '../netlify/functions/account-portal.mts';
 import adminAuthFn from '../netlify/functions/admin-auth.mts';
 import consoleFn from '../netlify/functions/console.mts';
 import hubLinkKeyFn from '../netlify/functions/hub-link-key.mts';
+import hvrAuthFn from '../netlify/functions/hvr-auth.mts';
 import hvrLatestFn from '../netlify/functions/hvr-latest.mts';
 import hvrPublishFn from '../netlify/functions/hvr-publish.mts';
 import hvrReleaseKeyFn from '../netlify/functions/hvr-release-key.mts';
@@ -187,6 +188,8 @@ function setupEnv(t: { after: (fn: () => void) => void }, envOverrides: Record<s
   delete process.env.HUB_HVR_SIGNING_PUBLIC_KEY_PEM;
   delete process.env.HUB_HVR_SIGNING_KEY_MAP;
   delete process.env.HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM;
+  delete process.env.HUB_HVR_AUTH_SIGNING_PRIVATE_KEY_PEM;
+  delete process.env.HUB_HVR_AUTH_SIGNING_PUBLIC_KEY_PEM;
   delete process.env.HUB_LINK_SIGNING_PRIVATE_KEY_PEM;
   delete process.env.HUB_LINK_SIGNING_PUBLIC_KEY_PEM;
   delete process.env.HVR_PUBLISH_KEY;
@@ -281,6 +284,7 @@ test('First-use auto-gen + Rotate-only lifecycle works for HVR (with OIDC + hist
   delete process.env.LICENCE_KEY_SECRET;
   assert.equal((await hvrReleaseKeyFn(new Request('https://hub.example/api/hvr/release-key'))).status, 404);
   assert.equal((await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/public-key'), CTX)).status, 404);
+  assert.equal((await hvrAuthFn(new Request('https://hnmo.au/api/hvr-auth/public-key'), CTX)).status, 404);
   assert.equal((await hubLinkKeyFn(new Request('https://hnmo.au/api/hub-link/key'))).status, 404);
 
   // Restore LICENCE_KEY_SECRET -> first call to each public key endpoint auto-creates its own HKDF-wrapped Blob key!
@@ -288,17 +292,19 @@ test('First-use auto-gen + Rotate-only lifecycle works for HVR (with OIDC + hist
 
   const relKey1Res = await hvrReleaseKeyFn(new Request('https://hub.example/api/hvr/release-key'));
   const admKey1Res = await adminAuthFn(new Request('https://hnmo.au/api/admin-auth/public-key'), CTX);
+  const hvrAuthKey1Res = await hvrAuthFn(new Request('https://hnmo.au/api/hvr-auth/public-key'), CTX);
   const hlKey1Res = await hubLinkKeyFn(new Request('https://hnmo.au/api/hub-link/key'));
   assert.equal(relKey1Res.status, 200);
   assert.equal(admKey1Res.status, 200);
+  assert.equal(hvrAuthKey1Res.status, 200);
   assert.equal(hlKey1Res.status, 200);
   const relKey1 = (await relKey1Res.json()) as { keyId: string; publicPem: string };
   const admKey1 = (await admKey1Res.json()) as { keyId: string; publicPem: string };
+  const hvrAuthKey1 = (await hvrAuthKey1Res.json()) as { keyId: string; publicKeyPem: string; purpose: string };
   const hlKey1 = (await hlKey1Res.json()) as { keyId: string; publicPem: string; purpose: string };
+  assert.equal(hvrAuthKey1.purpose, 'hvr-google-signin-v1');
   assert.equal(hlKey1.purpose, 'hnmo-host-link');
-  assert.notEqual(relKey1.keyId, admKey1.keyId);
-  assert.notEqual(relKey1.keyId, hlKey1.keyId);
-  assert.notEqual(admKey1.keyId, hlKey1.keyId);
+  assert.equal(new Set([relKey1.keyId, admKey1.keyId, hvrAuthKey1.keyId, hlKey1.keyId]).size, 4);
   for (const purpose of ALL_MANAGED_PURPOSES) {
     assert.notEqual(await store.get(MANAGED_BLOB_PATHS[purpose]), null);
   }
@@ -425,6 +431,8 @@ test('Env override strictly wins over Blob key, and key collisions across Hub/HN
   // Clear env vars -> Blob keys take back over seamlessly.
   delete process.env.HUB_HVR_SIGNING_PRIVATE_KEY_PEM;
   delete process.env.HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM;
+  delete process.env.HUB_HVR_AUTH_SIGNING_PRIVATE_KEY_PEM;
+  delete process.env.HUB_HVR_AUTH_SIGNING_PUBLIC_KEY_PEM;
   delete process.env.HUB_LINK_SIGNING_PRIVATE_KEY_PEM;
   assert.equal((await resolveHvrKey(store))?.keyId, blobHvr.keyId);
   assert.equal((await resolveAdminAuthKey(store))?.keyId, blobAdm.keyId);

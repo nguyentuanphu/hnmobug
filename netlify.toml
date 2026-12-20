@@ -189,6 +189,16 @@
     Cache-Control = "no-store"
 
 [[headers]]
+  for = "/api/hvr-auth/*"
+  [headers.values]
+    Cache-Control = "no-store"
+
+[[headers]]
+  for = "/api/hvr-auth/public-key"
+  [headers.values]
+    Cache-Control = "public, max-age=60, stale-while-revalidate=300"
+
+[[headers]]
   for = "/api/hub-link/*"
   [headers.values]
     Cache-Control = "no-store"
