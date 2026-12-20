@@ -8,12 +8,12 @@ import { isPrivateOrReservedIPv4, isUnsafeNonLoopbackHost } from './directory.mt
 import { clientIp, normalizeIp } from './hub.mts';
 import { VALID_SEASONS, type Season } from './keys.mts';
 
-export const TCP_PROBE_TIMEOUT_MS = 2500;
-export const HTTPS_PROBE_TIMEOUT_MS = 3000;
+export const TCP_PROBE_TIMEOUT_MS = 1800;
+export const HTTPS_PROBE_TIMEOUT_MS = 2500;
 export const MAX_TOTAL_CHECK_MS = 8500;
 export const MAX_HTTPS_BODY_BYTES = 65_536;
 export const MAX_HTTPS_REDIRECTS = 5;
-export const PROBE_CONCURRENCY = 6;
+export const PROBE_CONCURRENCY = 16;
 
 export const DEFAULT_WEB_PORT = 8080;
 export const DEFAULT_CONNECT_PORT = 44406;
@@ -229,7 +229,7 @@ export function isAllowedHnmoPublicPort(port: number, role?: PlannedTcpProbe['ro
   const isChat = [0, 100, 200, 300].some((off) => port >= 45980 + off && port <= 45999 + off);
 
   if (role === 'web') return isWeb;
-  if (role === 'connect') return isConnect && ![44405, 44505, 44605, 44705].includes(port);
+  if (role === 'connect') return isConnect;
   if (role === 'classicConnect') return isConnect;
   if (role === 'game') return isGame;
   if (role === 'chat') return isChat;
@@ -326,7 +326,7 @@ export function parseReachabilityRequest(body: Record<string, unknown>): { ok: t
 
   let connectBase = DEFAULT_CONNECT_PORT;
   if (body.connectPort !== undefined) {
-    if (typeof body.connectPort !== 'number' || !Number.isInteger(body.connectPort) || body.connectPort < 44406 || body.connectPort > 44499) {
+    if (typeof body.connectPort !== 'number' || !Number.isInteger(body.connectPort) || body.connectPort < 44405 || body.connectPort > 44499) {
       return { ok: false, error: 'invalid-port' };
     }
     connectBase = body.connectPort;
@@ -485,7 +485,7 @@ export async function resolveAndVerifyDomainTarget(
   resolveDns: (hostname: string) => Promise<string[]> = defaultResolveDns,
 ): Promise<
   | { ok: true; ips: string[]; mode: 'direct' | 'cloudflare' }
-  | { ok: false; reason: 'dns-unresolved' | 'unsafe-ip' | 'ip-mismatch' }
+  | { ok: false; reason: 'dns-unresolved' | 'unsafe-ip' | 'ip-mismatch' | 'ip-family-mismatch' }
 > {
   let rawIps: string[];
   try {
@@ -499,6 +499,9 @@ export async function resolveAndVerifyDomainTarget(
   }
 
   let sawCloudflare = false;
+  let sawSameFamilyMismatch = false;
+  let sawFamilyMismatch = false;
+  const requesterFamily = isIP(requesterIp);
   for (const ip of ips) {
     if (!isPublicReachableIp(ip)) {
       return { ok: false, reason: 'unsafe-ip' };
@@ -508,7 +511,18 @@ export async function resolveAndVerifyDomainTarget(
       sawCloudflare = true;
       continue;
     }
+    // Keep dual-stack mismatches strictly fail-closed, but distinguish IPv4 vs IPv6 mismatch for clear EN+VI feedback.
+    if (requesterFamily !== 0 && isIP(ip) !== requesterFamily) {
+      sawFamilyMismatch = true;
+    } else {
+      sawSameFamilyMismatch = true;
+    }
+  }
+  if (sawSameFamilyMismatch) {
     return { ok: false, reason: 'ip-mismatch' };
+  }
+  if (sawFamilyMismatch) {
+    return { ok: false, reason: 'ip-family-mismatch' };
   }
 
   return { ok: true, ips, mode: sawCloudflare ? 'cloudflare' : 'direct' };
@@ -716,7 +730,13 @@ export async function defaultProbeHttps(opts: {
             redirectTargetHost: nextUrl.hostname,
           };
         }
-        if (nextUrl.hostname.toLowerCase() !== opts.hostname.toLowerCase() || (nextUrl.port && nextUrl.port !== '443')) {
+        // Reject credentialed redirects (`user:pass@host`) as well as cross-host or non-443 redirects.
+        if (
+          nextUrl.username ||
+          nextUrl.password ||
+          nextUrl.hostname.toLowerCase() !== opts.hostname.toLowerCase() ||
+          (nextUrl.port && nextUrl.port !== '443')
+        ) {
           return {
             ok: false,
             statusCode: res.statusCode,
@@ -1000,7 +1020,10 @@ export async function runReachabilityCheck(
   machine: string,
   requesterIp: string,
   deps: ReachabilityDeps = {},
-): Promise<{ ok: true; report: ReachabilityReport } | { ok: false; status: number; error: string }> {
+): Promise<
+  | { ok: true; report: ReachabilityReport }
+  | { ok: false; status: number; error: string; detailEn?: string; detailVi?: string }
+> {
   const resolveDns = deps.resolveDns ?? defaultResolveDns;
   const probeTcp = deps.probeTcp ?? defaultProbeTcp;
   const probeHttps = deps.probeHttps ?? defaultProbeHttps;
@@ -1014,6 +1037,17 @@ export async function runReachabilityCheck(
   if (input.domain && input.hostname) {
     const dnsVerdict = await resolveAndVerifyDomainTarget(input.hostname, requesterIp, resolveDns);
     if (!dnsVerdict.ok) {
+      if (dnsVerdict.reason === 'ip-family-mismatch') {
+        const reqFam = isIP(requesterIp) === 6 ? 'IPv6' : 'IPv4';
+        const dnsFam = reqFam === 'IPv6' ? 'IPv4' : 'IPv6';
+        return {
+          ok: false,
+          status: 403,
+          error: 'domain-target-forbidden',
+          detailEn: `Your request reached the Hub over ${reqFam}, but this domain resolves to a ${dnsFam} address. Direct domain checks require matching IPv4/IPv6 family, or proxy the domain through Cloudflare.`,
+          detailVi: `Yêu cầu tới Hub dùng ${reqFam}, nhưng tên miền phân giải ra địa chỉ ${dnsFam}. Kiểm tra tên miền trực tiếp yêu cầu khớp cùng họ IPv4/IPv6, hoặc bật proxy tên miền qua Cloudflare.`,
+        };
+      }
       if (dnsVerdict.reason === 'unsafe-ip' || dnsVerdict.reason === 'ip-mismatch') {
         return { ok: false, status: 403, error: 'domain-target-forbidden' };
       }
@@ -1025,7 +1059,8 @@ export async function runReachabilityCheck(
   }
 
   const tcpItems: ReachabilityCheckItem[] = new Array(input.tcpProbes.length);
-  if (input.tcpProbes.length > 0) {
+  const tcpTask = async (): Promise<void> => {
+    if (input.tcpProbes.length === 0) return;
     let nextIdx = 0;
     const worker = async (): Promise<void> => {
       while (nextIdx < input.tcpProbes.length) {
@@ -1042,10 +1077,12 @@ export async function runReachabilityCheck(
     };
     const workers = Math.min(PROBE_CONCURRENCY, input.tcpProbes.length);
     await Promise.all(Array.from({ length: workers }, worker));
-  }
+  };
 
+  // Run HTTPS probes concurrently with the TCP worker pool so closed/dropping TCP ports never starve `/` or `/data/seasons.json`.
   const httpsItems: ReachabilityCheckItem[] = [];
-  if (input.domain && input.hostname) {
+  const httpsTask = async (): Promise<void> => {
+    if (!input.domain || !input.hostname) return;
     const rootTarget = `${input.domain}/`;
     const seasonsTarget = `${input.domain}/data/seasons.json`;
     if (dnsUnresolved) {
@@ -1091,115 +1128,118 @@ export async function runReachabilityCheck(
           remediationVi: 'Hãy cấu hình DNS trước để truy cập được /data/seasons.json qua HTTPS.',
         },
       );
-    } else {
-      const remaining = Math.max(400, deadlineMs - Date.now());
-      const [rootOutcome, seasonsOutcome] = await Promise.all([
-        probeHttps({
-          origin: input.domain,
-          hostname: input.hostname,
-          path: '/',
-          pinnedIps: pinnedDomainIps,
-          followSameOriginRedirects: true,
-          timeoutMs: Math.min(HTTPS_PROBE_TIMEOUT_MS, remaining),
-        }),
-        probeHttps({
-          origin: input.domain,
-          hostname: input.hostname,
-          path: '/data/seasons.json',
-          pinnedIps: pinnedDomainIps,
-          followSameOriginRedirects: false,
-          timeoutMs: Math.min(HTTPS_PROBE_TIMEOUT_MS, remaining),
-        }),
-      ]);
+      return;
+    }
 
-      if (rootOutcome.ok) {
+    const remaining = Math.max(400, Math.min(HTTPS_PROBE_TIMEOUT_MS, deadlineMs - Date.now()));
+    const [rootOutcome, seasonsOutcome] = await Promise.all([
+      probeHttps({
+        origin: input.domain,
+        hostname: input.hostname,
+        path: '/',
+        pinnedIps: pinnedDomainIps,
+        followSameOriginRedirects: true,
+        timeoutMs: remaining,
+      }),
+      probeHttps({
+        origin: input.domain,
+        hostname: input.hostname,
+        path: '/data/seasons.json',
+        pinnedIps: pinnedDomainIps,
+        followSameOriginRedirects: false,
+        timeoutMs: remaining,
+      }),
+    ]);
+
+    if (rootOutcome.ok) {
+      httpsItems.push({
+        key: 'https:root',
+        kind: 'https',
+        realm: null,
+        role: 'httpsRoot',
+        port: 443,
+        target: rootTarget,
+        status: 'pass',
+        ok: true,
+        latencyMs: rootOutcome.latencyMs,
+        httpStatus: rootOutcome.statusCode ?? 200,
+        redirected: rootOutcome.redirected,
+        titleEn: 'HTTPS Website (/)',
+        titleVi: 'Website HTTPS (/)',
+        detailEn: rootOutcome.redirected ? 'HTTP 200 OK (same-origin HTTPS redirect).' : 'HTTP 200 OK (/).',
+        detailVi: rootOutcome.redirected ? 'HTTP 200 OK (chuyển hướng HTTPS cùng tên miền).' : 'HTTP 200 OK (/).',
+        remediationEn: null,
+        remediationVi: null,
+      });
+    } else {
+      httpsItems.push(buildHttpsFailureItem('https:root', 'httpsRoot', rootTarget, 'HTTPS Website (/)', 'Website HTTPS (/)', rootOutcome));
+    }
+
+    if (!seasonsOutcome.ok) {
+      httpsItems.push(
+        buildHttpsFailureItem(
+          'https:seasonsJson',
+          'seasonsJson',
+          seasonsTarget,
+          'Realm list (/data/seasons.json)',
+          'Danh sách cụm (/data/seasons.json)',
+          seasonsOutcome,
+        ),
+      );
+    } else {
+      let validJsonObject = false;
+      try {
+        const parsed = JSON.parse(seasonsOutcome.bodyText ?? '') as unknown;
+        validJsonObject = Boolean(parsed && typeof parsed === 'object' && !Array.isArray(parsed));
+      } catch {
+        validJsonObject = false;
+      }
+      if (validJsonObject) {
         httpsItems.push({
-          key: 'https:root',
+          key: 'https:seasonsJson',
           kind: 'https',
           realm: null,
-          role: 'httpsRoot',
+          role: 'seasonsJson',
           port: 443,
-          target: rootTarget,
+          target: seasonsTarget,
           status: 'pass',
           ok: true,
-          latencyMs: rootOutcome.latencyMs,
-          httpStatus: rootOutcome.statusCode ?? 200,
-          redirected: rootOutcome.redirected,
-          titleEn: 'HTTPS Website (/)',
-          titleVi: 'Website HTTPS (/)',
-          detailEn: rootOutcome.redirected ? 'HTTP 200 OK (same-origin HTTPS redirect).' : 'HTTP 200 OK (/).',
-          detailVi: rootOutcome.redirected ? 'HTTP 200 OK (chuyển hướng HTTPS cùng tên miền).' : 'HTTP 200 OK (/).',
+          latencyMs: seasonsOutcome.latencyMs,
+          httpStatus: seasonsOutcome.statusCode ?? 200,
+          redirected: false,
+          titleEn: 'Realm list (/data/seasons.json)',
+          titleVi: 'Danh sách cụm (/data/seasons.json)',
+          detailEn: 'HTTP 200 JSON (no 3xx redirect).',
+          detailVi: 'HTTP 200 JSON (không chuyển hướng 3xx).',
           remediationEn: null,
           remediationVi: null,
         });
       } else {
-        httpsItems.push(buildHttpsFailureItem('https:root', 'httpsRoot', rootTarget, 'HTTPS Website (/)', 'Website HTTPS (/)', rootOutcome));
-      }
-
-      if (!seasonsOutcome.ok) {
-        httpsItems.push(
-          buildHttpsFailureItem(
-            'https:seasonsJson',
-            'seasonsJson',
-            seasonsTarget,
-            'Realm list (/data/seasons.json)',
-            'Danh sách cụm (/data/seasons.json)',
-            seasonsOutcome,
-          ),
-        );
-      } else {
-        let validJsonObject = false;
-        try {
-          const parsed = JSON.parse(seasonsOutcome.bodyText ?? '') as unknown;
-          validJsonObject = Boolean(parsed && typeof parsed === 'object' && !Array.isArray(parsed));
-        } catch {
-          validJsonObject = false;
-        }
-        if (validJsonObject) {
-          httpsItems.push({
-            key: 'https:seasonsJson',
-            kind: 'https',
-            realm: null,
-            role: 'seasonsJson',
-            port: 443,
-            target: seasonsTarget,
-            status: 'pass',
-            ok: true,
-            latencyMs: seasonsOutcome.latencyMs,
-            httpStatus: seasonsOutcome.statusCode ?? 200,
-            redirected: false,
-            titleEn: 'Realm list (/data/seasons.json)',
-            titleVi: 'Danh sách cụm (/data/seasons.json)',
-            detailEn: 'HTTP 200 JSON (no 3xx redirect).',
-            detailVi: 'HTTP 200 JSON (không chuyển hướng 3xx).',
-            remediationEn: null,
-            remediationVi: null,
-          });
-        } else {
-          httpsItems.push({
-            key: 'https:seasonsJson',
-            kind: 'https',
-            realm: null,
-            role: 'seasonsJson',
-            port: 443,
-            target: seasonsTarget,
-            status: 'fail',
-            ok: false,
-            latencyMs: seasonsOutcome.latencyMs,
-            httpStatus: seasonsOutcome.statusCode ?? 200,
-            redirected: false,
-            errorCode: 'invalid-json',
-            titleEn: 'Realm list (/data/seasons.json)',
-            titleVi: 'Danh sách cụm (/data/seasons.json)',
-            detailEn: '/data/seasons.json did not return a valid JSON object.',
-            detailVi: '/data/seasons.json không trả về đối tượng JSON hợp lệ.',
-            remediationEn: 'Ensure Cloudflare Access/WAF is not serving an HTML challenge page on /data/seasons.json and the origin serves valid JSON.',
-            remediationVi: 'Kiểm tra Cloudflare Access/WAF không chặn /data/seasons.json bằng trang HTML và máy chủ nguồn trả về JSON hợp lệ.',
-          });
-        }
+        httpsItems.push({
+          key: 'https:seasonsJson',
+          kind: 'https',
+          realm: null,
+          role: 'seasonsJson',
+          port: 443,
+          target: seasonsTarget,
+          status: 'fail',
+          ok: false,
+          latencyMs: seasonsOutcome.latencyMs,
+          httpStatus: seasonsOutcome.statusCode ?? 200,
+          redirected: false,
+          errorCode: 'invalid-json',
+          titleEn: 'Realm list (/data/seasons.json)',
+          titleVi: 'Danh sách cụm (/data/seasons.json)',
+          detailEn: '/data/seasons.json did not return a valid JSON object.',
+          detailVi: '/data/seasons.json không trả về đối tượng JSON hợp lệ.',
+          remediationEn: 'Ensure Cloudflare Access/WAF is not serving an HTML challenge page on /data/seasons.json and the origin serves valid JSON.',
+          remediationVi: 'Kiểm tra Cloudflare Access/WAF không chặn /data/seasons.json bằng trang HTML và máy chủ nguồn trả về JSON hợp lệ.',
+        });
       }
     }
-  }
+  };
+
+  await Promise.all([tcpTask(), httpsTask()]);
 
   const items = [...tcpItems, ...httpsItems];
   const passed = items.filter((item) => item.ok).length;

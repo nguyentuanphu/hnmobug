@@ -615,6 +615,9 @@ export async function verifyHostLinkReceiptProof(
   }
   const key = await resolveHubLinkKey(store, env);
   if (!key) return { valid: false };
+  if (typeof r.keyId !== 'string' || !r.keyId || r.keyId.toLowerCase() !== key.keyId.toLowerCase()) {
+    return { valid: false };
+  }
   try {
     const payloadBytes = Buffer.from(r.payload, 'base64');
     const sigBytes = Buffer.from(r.signature, 'base64');

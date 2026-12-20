@@ -57,7 +57,7 @@ export async function handleReachability(
   }
 
   const raw = await req.text();
-  if (raw.length > MAX_BODY_BYTES) {
+  if (Buffer.byteLength(raw, 'utf8') > MAX_BODY_BYTES) {
     return json({ error: 'too-big' }, 413, NO_STORE_HEADERS);
   }
   let body: Record<string, unknown>;
@@ -96,7 +96,13 @@ export async function handleReachability(
   if (!active || revoked) {
     const reason =
       status.reason ??
-      (missingForReceipt || wrongAccountForReceipt ? 'account-deleted' : staleRev ? 'superseded' : 'link-revoked');
+      (missingForReceipt
+        ? 'not-linked'
+        : wrongAccountForReceipt
+          ? 'account-deleted'
+          : staleRev
+            ? 'superseded'
+            : 'link-revoked');
     return json({ error: reason }, 403, NO_STORE_HEADERS);
   }
 
@@ -117,7 +123,15 @@ export async function handleReachability(
 
   const outcome = await runReachabilityCheck(parsedInput.value, machine, requester.ip, deps);
   if (!outcome.ok) {
-    return json({ error: outcome.error }, outcome.status, NO_STORE_HEADERS);
+    return json(
+      {
+        error: outcome.error,
+        ...(outcome.detailEn ? { detailEn: outcome.detailEn } : {}),
+        ...(outcome.detailVi ? { detailVi: outcome.detailVi } : {}),
+      },
+      outcome.status,
+      NO_STORE_HEADERS,
+    );
   }
 
   return json(outcome.report, 200, NO_STORE_HEADERS);

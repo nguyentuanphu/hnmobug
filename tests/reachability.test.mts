@@ -19,6 +19,9 @@ import {
 import { useStoreForTests } from '../netlify/lib/hub.mts';
 import { keyIdOf } from '../netlify/lib/keys.mts';
 import {
+  MAX_TOTAL_CHECK_MS,
+  PROBE_CONCURRENCY,
+  TCP_PROBE_TIMEOUT_MS,
   defaultProbeTcp,
   isAllowedHnmoPublicPort,
   isCloudflareIp,
@@ -568,4 +571,155 @@ test('defaultProbeTcp performs real TCP connect with zero payload written and de
   const closedOutcome = await defaultProbeTcp('127.0.0.1', addr.port, 1000);
   assert.equal(closedOutcome.ok, false);
   assert.equal(closedOutcome.errorCode, 'refused');
+});
+
+test('reachability audit fixes: UTF-8 body limit, keyId/rotation, not-linked, connectPort 44405, dual-stack detail, and 4-realm concurrency', async (t) => {
+  const { store, otherPair, seedLinkedHost } = setupEnv(t);
+  const { receipt } = await seedLinkedHost(MACHINE_A);
+
+  // 0. Multi-byte UTF-8 body (length <= 8192 but byteLength > 8192) -> 413 too-big
+  const bigUtf8 = 'é'.repeat(5000);
+  assert.ok(bigUtf8.length < 8192 && Buffer.byteLength(bigUtf8, 'utf8') > 8192);
+  const bigUtf8Res = await reachabilityFn(postJson(bigUtf8), { ip: PUBLIC_HOST_IP });
+  assert.equal(bigUtf8Res.status, 413);
+  assert.deepEqual(await bigUtf8Res.json(), { error: 'too-big' });
+
+  // 0b. Mismatched or missing receipt keyId -> 401 proof-required
+  const wrongKeyIdReceipt: HostLinkReceiptEnvelope = { ...receipt, keyId: '0123456789abcdef' };
+  const wrongKeyIdRes = await reachabilityFn(postJson({ machine: MACHINE_A, receipt: wrongKeyIdReceipt }), { ip: PUBLIC_HOST_IP });
+  assert.equal(wrongKeyIdRes.status, 401);
+  assert.deepEqual(await wrongKeyIdRes.json(), { error: 'proof-required' });
+
+  const missingKeyIdRes = await reachabilityFn(
+    postJson({ machine: MACHINE_A, receipt: { payload: receipt.payload, signature: receipt.signature } }),
+    { ip: PUBLIC_HOST_IP },
+  );
+  assert.equal(missingKeyIdRes.status, 401);
+  assert.deepEqual(await missingKeyIdRes.json(), { error: 'proof-required' });
+
+  // 0c. Valid receipt when host-links/<machine> record is absent -> 403 not-linked (distinct from account-deleted)
+  const { receipt: orphanReceipt } = await seedLinkedHost(MACHINE_B, 'orphan-reach@example.com');
+  await store.delete(`${HOST_LINK_PREFIX}${MACHINE_B}`);
+  const notLinkedRes = await reachabilityFn(postJson({ machine: MACHINE_B, receipt: orphanReceipt }), { ip: PUBLIC_HOST_IP });
+  assert.equal(notLinkedRes.status, 403);
+  assert.deepEqual(await notLinkedRes.json(), { error: 'not-linked' });
+
+  // 0d. Rotated hub-link key invalidates receipts signed by prior key -> 401 proof-required
+  const savedKeyPem = process.env.HUB_LINK_SIGNING_PRIVATE_KEY_PEM;
+  process.env.HUB_LINK_SIGNING_PRIVATE_KEY_PEM = otherPair.privatePem;
+  const rotatedRes = await reachabilityFn(postJson({ machine: MACHINE_A, receipt }), { ip: PUBLIC_HOST_IP });
+  assert.equal(rotatedRes.status, 401);
+  assert.deepEqual(await rotatedRes.json(), { error: 'proof-required' });
+  process.env.HUB_LINK_SIGNING_PRIVATE_KEY_PEM = savedKeyPem;
+
+  // 1. connectPort 44405 is accepted and deduplicated with includeClassicConnect: true; 44404 and 44500 rejected 400
+  assert.equal(isAllowedHnmoPublicPort(44405, 'connect'), true);
+  assert.equal(isAllowedHnmoPublicPort(44505, 'connect'), true);
+  assert.equal(
+    (await handleReachability(postJson({ machine: MACHINE_A, receipt, connectPort: 44404 }), { ip: PUBLIC_HOST_IP })).status,
+    400,
+  );
+  assert.equal(
+    (await handleReachability(postJson({ machine: MACHINE_A, receipt, connectPort: 44500 }), { ip: PUBLIC_HOST_IP })).status,
+    400,
+  );
+  const legacyPorts: number[] = [];
+  const legacyRes = await handleReachability(
+    postJson({
+      machine: MACHINE_A,
+      receipt,
+      seasons: ['s6', 'classic'],
+      connectPort: 44405,
+      includeClassicConnect: true,
+      webPort: null,
+      chatPort: null,
+    }),
+    { ip: PUBLIC_HOST_IP },
+    {
+      probeTcp: async (_ip, port) => {
+        legacyPorts.push(port);
+        return { ok: true, latencyMs: 3 };
+      },
+    },
+  );
+  assert.equal(legacyRes.status, 200);
+  assert.deepEqual(legacyPorts, [44405, 45901, 44705, 46201]);
+
+  // 2. Dual-stack mismatch (IPv6 caller + IPv4-only A record) stays fail-closed 403 with EN+VI explanation and zero probes
+  let dualStackProbed = false;
+  const v6ToV4Res = await handleReachability(
+    postJson({ machine: MACHINE_A, receipt, domain: 'https://v4only.my-mu.example' }),
+    { ip: PUBLIC_HOST_IPV6 },
+    {
+      resolveDns: async () => [PUBLIC_HOST_IP],
+      probeTcp: async () => {
+        dualStackProbed = true;
+        return { ok: true, latencyMs: 1 };
+      },
+      probeHttps: async () => {
+        dualStackProbed = true;
+        return { ok: true, statusCode: 200, redirected: false, bodyText: '{}', latencyMs: 1 };
+      },
+    },
+  );
+  assert.equal(v6ToV4Res.status, 403);
+  const v6ToV4Body = (await v6ToV4Res.json()) as { error: string; detailEn?: string; detailVi?: string };
+  assert.equal(v6ToV4Body.error, 'domain-target-forbidden');
+  assert.match(v6ToV4Body.detailEn ?? '', /IPv6.*IPv4/);
+  assert.match(v6ToV4Body.detailVi ?? '', /IPv6.*IPv4/);
+  assert.equal(dualStackProbed, false);
+
+  // 3. Budget sanity + 4 full realms (37 TCP probes) run concurrently with HTTPS so closed TCP ports never starve `/` or `/data/seasons.json`
+  assert.ok(TCP_PROBE_TIMEOUT_MS <= 2000);
+  assert.ok(PROBE_CONCURRENCY >= 12 && PROBE_CONCURRENCY <= 16);
+  assert.ok(Math.ceil(37 / PROBE_CONCURRENCY) * TCP_PROBE_TIMEOUT_MS < MAX_TOTAL_CHECK_MS);
+
+  let activeTcp = 0;
+  let maxActiveTcp = 0;
+  let firstHttpsStartAt = 0;
+  let lastTcpEndAt = 0;
+  const allRes = await handleReachability(
+    postJson({
+      machine: MACHINE_A,
+      receipt,
+      seasons: ['s6', 's9', 'arena', 'classic'],
+      includeClassicConnect: true,
+      gameServerCount: 6,
+      webPort: 8080,
+      domain: 'https://full.my-mu.example',
+    }),
+    { ip: PUBLIC_HOST_IP },
+    {
+      resolveDns: async () => [PUBLIC_HOST_IP],
+      probeTcp: async () => {
+        activeTcp++;
+        if (activeTcp > maxActiveTcp) maxActiveTcp = activeTcp;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        activeTcp--;
+        lastTcpEndAt = Date.now();
+        return { ok: false, latencyMs: 25, errorCode: 'timeout' };
+      },
+      probeHttps: async ({ path }) => {
+        if (!firstHttpsStartAt) firstHttpsStartAt = Date.now();
+        return {
+          ok: true,
+          statusCode: 200,
+          redirected: false,
+          bodyText: path === '/data/seasons.json' ? '{"seasons":[]}' : '<html>ok</html>',
+          latencyMs: 5,
+        };
+      },
+    },
+  );
+  assert.equal(allRes.status, 200);
+  const allReport = (await allRes.json()) as ReachabilityReport;
+  assert.equal(allReport.summary.total, 39);
+  assert.equal(allReport.summary.passed, 2);
+  assert.equal(allReport.summary.failed, 37);
+  assert.ok(maxActiveTcp >= 12, `expected high bounded TCP concurrency, got ${maxActiveTcp}`);
+  assert.ok(firstHttpsStartAt > 0 && firstHttpsStartAt < lastTcpEndAt, 'HTTPS probes must start without waiting for all TCP probes');
+  assert.equal(allReport.items[37].key, 'https:root');
+  assert.equal(allReport.items[37].ok, true);
+  assert.equal(allReport.items[38].key, 'https:seasonsJson');
+  assert.equal(allReport.items[38].ok, true);
 });
