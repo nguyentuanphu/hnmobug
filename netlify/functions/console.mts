@@ -8,6 +8,7 @@ import { base32Encode, checkPassword, checkTotp, cookie, cookies, hashPassword, 
 import { makeLicenceKey, mergeFeatureIds, normalizeFeatureIds, privatePem, signLicence, type LicenceBody } from '../lib/keys.mts';
 import { sydneyDay } from '../lib/day.mts';
 import {
+  appendClientKeyResetAudit,
   appendIpViewAudit,
   clientIp,
   consoleCredentials,
@@ -66,7 +67,7 @@ import { readReportSettings, saveReportSettings } from '../lib/report-settings.m
 import { readNotifySettings, saveNotifySettings } from '../lib/notify.mts';
 import { deletePushSubscription, listPushSubscriptions, savePushSubscription, resolveVapid, sendPushToAll } from '../lib/push.mts';
 import { computeHubStats } from '../lib/stats.mts';
-import { amountText, bankSettings, cancelTransfer, listOrders, markTransferPaid, paymentStatus, providers, readCatalogue, saveBankSettings, saveCatalogue, savePayos, ShopError, syncParentAllowedBoots } from '../lib/shop.mts';
+import { amountText, bankSettings, cancelTransfer, clearLedgerClientPubKey, listOrders, markTransferPaid, paymentStatus, providers, readCatalogue, saveBankSettings, saveCatalogue, savePayos, ShopError, syncParentAllowedBoots } from '../lib/shop.mts';
 import { mutate } from '../lib/ledger.mts';
 import {
   countAllowedConcurrentBootsFromList,
@@ -474,7 +475,7 @@ self.addEventListener('notificationclick', (event) => {
       releaseSigns,
       hosts: hosts.sort((a, b) => b.lastSeen.localeCompare(a.lastSeen)).map((h) => ({ ...h, test: isTestMachine(h.latest.test, markOf(h.machine)), marked: !!markOf(h.machine) })),
       requests: requests.map(({ tokenHash: _hidden, ...r }) => r).sort((a, b) => b.at.localeCompare(a.at)),
-      licences: licences.sort((a, b) => b.issued.localeCompare(a.issued)).map(({ file, clientPubKeySpki: _pubKeys, ...l }) => {
+      licences: licences.sort((a, b) => b.issued.localeCompare(a.issued)).map(({ file, clientPubKeySpki, ...l }) => {
         const allowedConcurrentBoots = countAllowedConcurrentBootsFromList(l.id, licences, today);
         const boots = toPublicBoots(bootsByLicence.get(l.id)?.boots ?? [], now);
         return {
@@ -486,6 +487,7 @@ self.addEventListener('notificationclick', (event) => {
           observedConcurrentBoots: boots.length,
           concurrentFlag: boots.length > allowedConcurrentBoots,
           boots,
+          pinnedKeyMachines: Object.keys(clientPubKeySpki ?? {}),
         };
       }),
       clones: clones.filter((c) => c.flagged).map((c) => stripCloneIps(c)!),
@@ -714,15 +716,24 @@ self.addEventListener('notificationclick', (event) => {
     const licensee = cleanText(body.licensee, 100);
     const maxPlayers = typeof body.maxPlayers === 'number' ? Math.round(body.maxPlayers) : 0;
     const expires = cleanText(body.expires, 10) || null;
-    const machine = cleanText(body.machine, 32).toLowerCase();
+    const machine = cleanText(body.machine, 32);
     if (!licensee || maxPlayers < 1 || maxPlayers > 100000) return json({ error: 'A name and 1 or more players are needed.' }, 400);
     if (expires && !/^\d{4}-\d{2}-\d{2}$/.test(expires)) return json({ error: 'The end date is YYYY-MM-DD.' }, 400);
-    if (!EXACT_MACHINE_RE.test(machine)) return json({ error: 'The computer id must be exactly 16 hex characters.' }, 400);
+    if (!EXACT_MACHINE_RE.test(machine)) return json({ error: 'The computer id must be exactly 16 lowercase hex characters.' }, 400);
     const id = `L-${sydneyDay()}-${randomUUID().slice(0, 6)}`;
     const features = normalizeFeatureIds(body.features);
-    const licence: LicenceBody = { licensee, maxPlayers, expires, machine, issued: new Date().toISOString(), id, ...(features.length ? { features } : {}) };
+    const licence: LicenceBody = {
+      licensee,
+      maxPlayers,
+      expires,
+      machine,
+      issued: new Date().toISOString(),
+      id,
+      legacyAllowed: false,
+      ...(features.length ? { features } : {}),
+    };
     const file = signLicence(licence, privatePem(key));
-    const record: LicenceRecord = { ...licence, requestId, revoked: null, legacyAllowed: false, file };
+    const record: LicenceRecord = { ...licence, requestId, revoked: null, allowedConcurrentBoots: 1, file };
     await store.setJSON(`licences/${id}`, record);
     if (request) await store.setJSON(`requests/${request.id}`, { ...request, status: 'issued', licenceId: id, licence: file, decidedAt: new Date().toISOString() });
     return json({ ok: true, licence: record });
@@ -770,6 +781,38 @@ self.addEventListener('notificationclick', (event) => {
       await syncParentAllowedBoots(store, updated.parentLicenceId, sydneyDay());
     }
     return json({ ok: true, revoked: updated.revoked, revokedScope: updated.revokedScope ?? null, revokedReason: updated.revokedReason ?? null });
+  }
+
+  // Owner-only: clears the TOFU-pinned heartbeat Ed25519 key for a machine when a legitimate host loses its beat key file.
+  if (action === 'reset-client-key') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const id = cleanText(body.licence, 80);
+    if (!/^[A-Za-z0-9_-]{3,80}$/.test(id)) return json({ error: 'licence' }, 400);
+    const machine = cleanMachine(body.machine);
+    if (!machine) return json({ error: 'machine' }, 400);
+    const result = await mutate<LicenceRecord, { found: boolean; removed: boolean }>(store, `licences/${id}`, async (cur) => {
+      if (!cur) return { keep: { found: false, removed: false } };
+      if (!cur.clientPubKeySpki || !(machine in cur.clientPubKeySpki)) {
+        return { keep: { found: true, removed: false } };
+      }
+      const { [machine]: _gone, ...rest } = cur.clientPubKeySpki;
+      const { clientPubKeySpki: _drop, ...withoutPins } = cur;
+      const next: LicenceRecord = Object.keys(rest).length > 0
+        ? { ...withoutPins, clientPubKeySpki: rest }
+        : withoutPins;
+      return { next, result: { found: true, removed: true } };
+    });
+    if (!result.found) return json({ error: 'unknown licence' }, 404);
+    await clearLedgerClientPubKey(store, id, machine);
+    await appendClientKeyResetAudit(store, {
+      timestamp: new Date().toISOString(),
+      deviceId: trusted,
+      licenceId: id,
+      machine,
+      removed: result.removed,
+    });
+    return json({ ok: true, licence: id, machine, removed: result.removed });
   }
 
   // The developer marks computers as test machines or real hosts (one, or several at once).

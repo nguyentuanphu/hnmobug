@@ -7,11 +7,13 @@
 import { checkLicence } from '../lib/license.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { sydneyDay } from '../lib/day.mts';
-import { clampFolders, mergeFeatureIds, privatePem, signLicence, type LicenceBody, type Season } from '../lib/keys.mts';
-import { mutate } from '../lib/ledger.mts';
+import { type Season } from '../lib/keys.mts';
+import { mutate, TransientError } from '../lib/ledger.mts';
 import { ensureLicenceKey, hub, json, licenceKeys, listJson, type LicenceRecord, type Store } from '../lib/hub.mts';
+import { migrateLicenceWithLedger, reconcileMigratedMachinePointers } from '../lib/shop.mts';
 import {
   buildHeartbeatProofMessage,
+  claimHeartbeatReplay,
   countAllowedConcurrentBootsFromList,
   ensureLegacyCutoverUtc,
   EXACT_MACHINE_RE,
@@ -19,6 +21,7 @@ import {
   GRACE_TTL_MS,
   HEARTBEAT_NOTICES,
   isLegacyEligible,
+  isSentAtFresh,
   parseIsoUtc,
   pubKeysEqual,
   recordLicenceBoot,
@@ -45,6 +48,7 @@ async function countHeartbeatLimit(store: Store, key: string, limit: number): Pr
 type PinOrMoveResult =
   | { kind: 'ok'; record: LicenceRecord; legacyMoved: boolean; migratedLicence?: string; prunedMachine?: string }
   | { kind: 'key-mismatch' }
+  | { kind: 'machine-mismatch' }
   | { kind: 'legacy-rejected'; record: LicenceRecord };
 
 type StoredShopFields = LicenceRecord & {
@@ -103,47 +107,222 @@ export default async (req: Request) => {
     return json({ error: proofCheck.reason }, proofCheck.reason === 'broken' ? 400 : 403);
   }
 
-  const store = hub();
   const now = new Date();
+  if (!isSentAtFresh(sentAtUtc, now)) {
+    return json({ error: 'stale-timestamp' }, 403);
+  }
+
+  const store = hub();
   const nowIso = now.toISOString();
   const today = sydneyDay(now);
   const graceExpiresUtc = new Date(now.getTime() + GRACE_TTL_MS).toISOString();
   const hourBucket = nowIso.slice(0, 13);
 
-  const keys = await licenceKeys(store);
-  const parsed = checkLicence(licenceRaw, today, keys);
-  if (!parsed.valid) return json({ error: parsed.reason }, 403);
-  if (parsed.id !== licenceId) return json({ error: 'licence-id-mismatch' }, 403);
-
-  const issued = (await store.get(`licences/${licenceId}`, { type: 'json', consistency: 'strong' })) as StoredShopFields | null;
-  if (!issued) return json({ error: 'unknown-licence' }, 404);
-
-  // Check pinned per-(licenceId, machine) Ed25519 key BEFORE rate limiting so spoofed keys cannot exhaust quota.
-  const existingPin = issued.clientPubKeySpki?.[machine];
-  if (existingPin && !pubKeysEqual(existingPin, proofCheck.canonicalPubKeyB64)) {
-    return json({ error: 'proof-key-mismatch' }, 403);
-  }
-
-  // Rate limit strictly by (licenceId, bootId) and (licenceId, machine) — NEVER by client IP.
-  const bootOk = await countHeartbeatLimit(store, `limits/${today}/hb/b-${licenceId}-${bootId}-${hourBucket}`, BOOT_LIMIT_PER_HOUR);
-  if (!bootOk) return json({ error: 'rate-limited', retryAfterSeconds: 300 }, 429);
-  const machineOk = await countHeartbeatLimit(store, `limits/${today}/hb/m-${licenceId}-${machine}-${hourBucket}`, MACHINE_LIMIT_PER_HOUR);
-  if (!machineOk) return json({ error: 'rate-limited', retryAfterSeconds: 300 }, 429);
-
-  let signingKey;
   try {
-    signingKey = await ensureLicenceKey(store);
-  } catch {
-    return json({ error: 'signing-unavailable' }, 503);
-  }
+    const keys = await licenceKeys(store);
+    const parsed = checkLicence(licenceRaw, today, keys);
+    if (!parsed.valid) return json({ error: parsed.reason }, 403);
+    if (parsed.id !== licenceId) return json({ error: 'licence-id-mismatch' }, 403);
 
-  const cutoverUtc = await ensureLegacyCutoverUtc(store, now);
-  const allLicences = await listJson<LicenceRecord>(store, 'licences/');
-  const allowedConcurrentBoots = countAllowedConcurrentBootsFromList(licenceId, allLicences, today);
+    const issued = (await store.get(`licences/${licenceId}`, { type: 'json', consistency: 'strong' })) as StoredShopFields | null;
+    if (!issued) return json({ error: 'unknown-licence' }, 404);
 
-  const buildLegacyRejected = async (rec: StoredShopFields) => {
-    const existingBoots = (await store.get(`licence-boots/${licenceId}`, { type: 'json' })) as LicenceBootsRecord | null;
-    const observed = filterActiveBoots(existingBoots?.boots, now).length;
+    // Check pinned per-(licenceId, machine) Ed25519 key BEFORE rate limiting / replay table so spoofed keys cannot exhaust quota.
+    const existingPin = issued.clientPubKeySpki?.[machine];
+    if (existingPin && !pubKeysEqual(existingPin, proofCheck.canonicalPubKeyB64)) {
+      return json({ error: 'proof-key-mismatch' }, 403);
+    }
+
+    // Rate limit strictly by (licenceId, bootId) and (licenceId, machine) — NEVER by client IP.
+    const bootOk = await countHeartbeatLimit(store, `limits/${today}/hb/b-${licenceId}-${bootId}-${hourBucket}`, BOOT_LIMIT_PER_HOUR);
+    if (!bootOk) return json({ error: 'rate-limited', retryAfterSeconds: 300 }, 429);
+    const machineOk = await countHeartbeatLimit(store, `limits/${today}/hb/m-${licenceId}-${machine}-${hourBucket}`, MACHINE_LIMIT_PER_HOUR);
+    if (!machineOk) return json({ error: 'rate-limited', retryAfterSeconds: 300 }, 429);
+
+    let signingKey;
+    try {
+      signingKey = await ensureLicenceKey(store);
+    } catch {
+      return json({ error: 'signing-unavailable' }, 503);
+    }
+
+    // Reject exact `(licenceId, machine, bootId, sentAtUtc)` replays within the ±15 min window.
+    const freshReplay = await claimHeartbeatReplay(store, { licenceId, machine, bootId, sentAtUtc, now });
+    if (!freshReplay) {
+      return json({ error: 'replay-detected' }, 403);
+    }
+
+    const cutoverUtc = await ensureLegacyCutoverUtc(store, now);
+    const allowedConcurrentBoots =
+      typeof issued.allowedConcurrentBoots === 'number' && Number.isInteger(issued.allowedConcurrentBoots) && issued.allowedConcurrentBoots >= 1
+        ? issued.allowedConcurrentBoots
+        : countAllowedConcurrentBootsFromList(licenceId, await listJson<LicenceRecord>(store, 'licences/'), today);
+
+    const buildLegacyRejected = async (rec: StoredShopFields) => {
+      const existingBoots = (await store.get(`licence-boots/${licenceId}`, { type: 'json' })) as LicenceBootsRecord | null;
+      const observed = filterActiveBoots(existingBoots?.boots, now).length;
+      const lease = signHeartbeatLease({
+        version: 1,
+        licenceId,
+        machine,
+        bootId,
+        hubUtc: nowIso,
+        graceExpiresUtc,
+        status: 'legacy-rejected',
+        withdrawnExtras: false,
+        allowedConcurrentBoots,
+        observedConcurrentBoots: observed,
+        concurrentFlag: false,
+        legacyMoved: false,
+        legacyRetired: Boolean(rec.legacyRetired),
+        noticeEn: HEARTBEAT_NOTICES.legacyRejected.en,
+        noticeVi: HEARTBEAT_NOTICES.legacyRejected.vi,
+        revision: Math.max(rec.revision ?? 0, rec.shopRev ?? 0, parsed.revision ?? 1),
+      }, signingKey);
+      return json(lease, 200);
+    };
+
+    const boundMachine = cleanMachine(issued.machine);
+    const parsedBound = cleanMachine(parsed.machine);
+    const eligibleLegacy = isLegacyEligible(issued, parsed.issued, cutoverUtc);
+
+    let outcome: PinOrMoveResult | null = null;
+
+    // Retired legacy binding: idempotently re-deliver `migratedLicence` to the verified winning machine retrying
+    // with its pre-migration licence; reject all other machines/keys/replays.
+    if (issued.legacyRetired === true) {
+      const retiredFrom = cleanMachine(issued.migratedFromLegacy);
+      const migratedTo = cleanMachine(issued.migratedToMachine);
+      const isRetryOfCompletedMove =
+        Boolean(migratedTo && machine === migratedTo)
+        && Boolean(existingPin && pubKeysEqual(existingPin, proofCheck.canonicalPubKeyB64))
+        && Boolean(retiredFrom && parsedBound === retiredFrom)
+        && (parsed.revision ?? 0) < (issued.revision ?? 0)
+        && typeof issued.file === 'string'
+        && issued.file.length > 0;
+
+      if (isRetryOfCompletedMove) {
+        await reconcileMigratedMachinePointers(store, {
+          licenceId,
+          machine,
+          legacyMachine: retiredFrom,
+          today,
+          nowIso,
+        });
+        outcome = {
+          kind: 'ok',
+          record: issued,
+          legacyMoved: false,
+          migratedLicence: issued.file,
+          ...(retiredFrom ? { prunedMachine: retiredFrom } : {}),
+        };
+      } else {
+        const presentedRetired =
+          (retiredFrom !== null && (machine === retiredFrom || legacyMachine === retiredFrom || parsedBound === retiredFrom));
+        if (presentedRetired) return buildLegacyRejected(issued);
+        if (migratedTo && machine !== migratedTo) return json({ error: 'machine-mismatch' }, 403);
+      }
+    }
+
+    if (outcome === null) {
+      // L4 atomic one-time move: pre-switch licence bound to legacyMachine moves once to real machine ID.
+      const canAttemptLegacyMove =
+        !issued.legacyRetired
+        && !issued.revoked
+        && legacyMachine !== null
+        && hasRealMachineId === true
+        && parsedBound === legacyMachine
+        && boundMachine === legacyMachine
+        && eligibleLegacy;
+
+      if (canAttemptLegacyMove && legacyMachine) {
+        outcome = await migrateLicenceWithLedger(store, {
+          licenceId,
+          machine,
+          legacyMachine,
+          pubKeyB64: proofCheck.canonicalPubKeyB64,
+          parsedIssued: parsed.issued,
+          parsedRevision: parsed.revision ?? 0,
+          parsedFeatures: parsed.features,
+          cutoverUtc,
+          signingKey,
+          fallbackIssued: issued,
+          today,
+          nowIso,
+        });
+      } else {
+        // Reject post-cutover / disallowed legacy claims cleanly with signed `legacy-rejected`.
+        if (legacyMachine && !eligibleLegacy && (!boundMachine || boundMachine !== machine)) {
+          return buildLegacyRejected(issued);
+        }
+        if (hasRealMachineId === false && !eligibleLegacy) {
+          return buildLegacyRejected(issued);
+        }
+        // Check canonical binding before pinning any new key.
+        if (boundMachine && boundMachine !== machine) {
+          if (legacyMachine && boundMachine === legacyMachine && !eligibleLegacy) {
+            return buildLegacyRejected(issued);
+          }
+          return json({ error: 'machine-mismatch' }, 403);
+        }
+        if (parsedBound && parsedBound !== machine && !(eligibleLegacy && legacyMachine && parsedBound === legacyMachine)) {
+          return json({ error: 'machine-mismatch' }, 403);
+        }
+
+        // TOFU-pin client proof key per (licenceId, machine) atomically (re-verifying binding inside mutate).
+        outcome = await mutate<StoredShopFields, PinOrMoveResult>(store, `licences/${licenceId}`, async (cur) => {
+          if (!cur) return { keep: { kind: 'legacy-rejected', record: issued } };
+          const curBound = cleanMachine(cur.machine);
+          if (curBound && curBound !== machine) {
+            return { keep: cur.revoked || cur.legacyRetired ? { kind: 'legacy-rejected', record: cur } : { kind: 'machine-mismatch' } };
+          }
+          const curPin = cur.clientPubKeySpki?.[machine];
+          if (curPin) {
+            if (!pubKeysEqual(curPin, proofCheck.canonicalPubKeyB64)) return { keep: { kind: 'key-mismatch' } };
+            return { keep: { kind: 'ok', record: cur, legacyMoved: false } };
+          }
+          const nextRec: StoredShopFields = {
+            ...cur,
+            clientPubKeySpki: { ...(cur.clientPubKeySpki ?? {}), [machine]: proofCheck.canonicalPubKeyB64 },
+          };
+          return { next: nextRec, result: { kind: 'ok', record: nextRec, legacyMoved: false } };
+        });
+      }
+    }
+
+    if (outcome.kind === 'key-mismatch') return json({ error: 'proof-key-mismatch' }, 403);
+    if (outcome.kind === 'machine-mismatch') return json({ error: 'machine-mismatch' }, 403);
+    if (outcome.kind === 'legacy-rejected') return buildLegacyRejected(outcome.record);
+
+    const latestRecord = outcome.record as StoredShopFields;
+    const effectiveAllowed =
+      typeof latestRecord.allowedConcurrentBoots === 'number' && Number.isInteger(latestRecord.allowedConcurrentBoots) && latestRecord.allowedConcurrentBoots >= 1
+        ? latestRecord.allowedConcurrentBoots
+        : allowedConcurrentBoots;
+    const bootsRec = await recordLicenceBoot(store, {
+      licenceId,
+      machine,
+      bootId,
+      allowedConcurrentBoots: effectiveAllowed,
+      pruneMachine: outcome.prunedMachine ?? null,
+      now,
+    });
+
+    const withdrawnExtras = Boolean(latestRecord.revoked);
+    const concurrentFlag = bootsRec.observedConcurrentBoots > effectiveAllowed;
+    let status: HeartbeatStatus = 'active';
+    let noticeEn = '';
+    let noticeVi = '';
+    if (withdrawnExtras) {
+      status = 'withdrawn-extras';
+      noticeEn = HEARTBEAT_NOTICES.withdrawnExtras.en;
+      noticeVi = HEARTBEAT_NOTICES.withdrawnExtras.vi;
+    } else if (concurrentFlag) {
+      status = 'concurrent-flagged';
+      noticeEn = HEARTBEAT_NOTICES.concurrent.en;
+      noticeVi = HEARTBEAT_NOTICES.concurrent.vi;
+    }
+
     const lease = signHeartbeatLease({
       version: 1,
       licenceId,
@@ -151,190 +330,26 @@ export default async (req: Request) => {
       bootId,
       hubUtc: nowIso,
       graceExpiresUtc,
-      status: 'legacy-rejected',
-      withdrawnExtras: false,
-      allowedConcurrentBoots,
-      observedConcurrentBoots: observed,
-      concurrentFlag: false,
-      legacyMoved: false,
-      legacyRetired: Boolean(rec.legacyRetired),
-      noticeEn: HEARTBEAT_NOTICES.legacyRejected.en,
-      noticeVi: HEARTBEAT_NOTICES.legacyRejected.vi,
-      revision: Math.max(rec.revision ?? 0, rec.shopRev ?? 0, parsed.revision ?? 1),
+      status,
+      withdrawnExtras,
+      allowedConcurrentBoots: effectiveAllowed,
+      observedConcurrentBoots: bootsRec.observedConcurrentBoots,
+      concurrentFlag,
+      legacyMoved: outcome.legacyMoved,
+      legacyRetired: Boolean(latestRecord.legacyRetired),
+      noticeEn,
+      noticeVi,
+      revision: Math.max(latestRecord.revision ?? 0, latestRecord.shopRev ?? 0, parsed.revision ?? 1),
+      ...(outcome.migratedLicence ? { migratedLicence: outcome.migratedLicence } : {}),
     }, signingKey);
+
     return json(lease, 200);
-  };
-
-  const boundMachine = cleanMachine(issued.machine);
-  const parsedBound = cleanMachine(parsed.machine);
-  const eligibleLegacy = isLegacyEligible(issued, parsed.issued, cutoverUtc);
-
-  // Retired legacy binding: any subsequent request presenting the retired legacy ID returns signed `legacy-rejected`.
-  if (issued.legacyRetired === true) {
-    const retiredFrom = cleanMachine(issued.migratedFromLegacy);
-    const migratedTo = cleanMachine(issued.migratedToMachine);
-    const presentedRetired =
-      (retiredFrom !== null && (machine === retiredFrom || legacyMachine === retiredFrom))
-      || (retiredFrom !== null && parsedBound === retiredFrom && machine !== migratedTo);
-    if (presentedRetired) return buildLegacyRejected(issued);
-    if (migratedTo && machine !== migratedTo) return json({ error: 'machine-mismatch' }, 403);
+  } catch (err) {
+    if (err instanceof TransientError) {
+      return json({ error: 'busy', retryAfterSeconds: 30 }, 503, { 'Retry-After': '30' });
+    }
+    throw err;
   }
-
-  let outcome: PinOrMoveResult;
-
-  // L4 atomic one-time move: pre-switch licence bound to legacyMachine moves once to real machine ID.
-  const canAttemptLegacyMove =
-    !issued.legacyRetired
-    && !issued.revoked
-    && legacyMachine !== null
-    && hasRealMachineId === true
-    && parsedBound === legacyMachine
-    && boundMachine === legacyMachine
-    && eligibleLegacy;
-
-  if (canAttemptLegacyMove && legacyMachine) {
-    outcome = await mutate<StoredShopFields, PinOrMoveResult>(store, `licences/${licenceId}`, async (cur) => {
-      if (!cur) return { keep: { kind: 'legacy-rejected', record: issued } };
-      const curPin = cur.clientPubKeySpki?.[machine];
-      if (curPin && !pubKeysEqual(curPin, proofCheck.canonicalPubKeyB64)) {
-        return { keep: { kind: 'key-mismatch' } };
-      }
-      if (cur.legacyRetired === true) return { keep: { kind: 'legacy-rejected', record: cur } };
-      if (cur.revoked) {
-        if (curPin) return { keep: { kind: 'ok', record: cur, legacyMoved: false } };
-        const nextRec: StoredShopFields = {
-          ...cur,
-          clientPubKeySpki: { ...(cur.clientPubKeySpki ?? {}), [machine]: proofCheck.canonicalPubKeyB64 },
-        };
-        return { next: nextRec, result: { kind: 'ok', record: nextRec, legacyMoved: false } };
-      }
-      if (!isLegacyEligible(cur, parsed.issued, cutoverUtc) || cleanMachine(cur.machine) !== legacyMachine) {
-        return { keep: { kind: 'legacy-rejected', record: cur } };
-      }
-
-      const nextRev = Math.max(cur.revision ?? 0, cur.shopRev ?? 0, parsed.revision ?? 0) + 1;
-      const mergedFeatures = mergeFeatureIds(cur.features, cur.bonusFeatures, parsed.features);
-      const nextBody: LicenceBody = {
-        licensee: cur.licensee,
-        maxPlayers: cur.maxPlayers,
-        expires: cur.expires,
-        machine,
-        issued: nowIso,
-        id: cur.id,
-        revision: nextRev,
-        ...(cur.folders !== undefined ? { folders: clampFolders(cur.folders) } : {}),
-        ...(mergedFeatures.length > 0 ? { features: mergedFeatures } : {}),
-        ...(cur.seasons ? { seasons: cur.seasons } : {}),
-      };
-      const migratedLicence = signLicence(nextBody, privatePem(signingKey));
-      const nextRec: StoredShopFields = {
-        ...cur,
-        machine,
-        issued: nowIso,
-        revision: nextRev,
-        file: migratedLicence,
-        legacyRetired: true,
-        legacyAllowed: false,
-        migratedToMachine: machine,
-        migratedFromLegacy: legacyMachine,
-        migratedAt: nowIso,
-        clientPubKeySpki: { ...(cur.clientPubKeySpki ?? {}), [machine]: proofCheck.canonicalPubKeyB64 },
-      };
-      return {
-        next: nextRec,
-        result: { kind: 'ok', record: nextRec, legacyMoved: true, migratedLicence, prunedMachine: legacyMachine },
-      };
-    });
-
-    if (outcome.kind === 'ok' && outcome.legacyMoved) {
-      await store.set(`machine-licences/${machine}`, licenceId);
-      const oldPointer = await store.get(`machine-licences/${legacyMachine}`, { type: 'text' });
-      if (oldPointer === licenceId) await store.delete(`machine-licences/${legacyMachine}`);
-    }
-  } else {
-    // Reject post-cutover / disallowed legacy claims cleanly with signed `legacy-rejected`.
-    if (legacyMachine && !eligibleLegacy && (!boundMachine || boundMachine !== machine)) {
-      return buildLegacyRejected(issued);
-    }
-    if (hasRealMachineId === false && !eligibleLegacy) {
-      return buildLegacyRejected(issued);
-    }
-    // Check canonical binding before pinning any new key.
-    if (boundMachine && boundMachine !== machine) {
-      if (legacyMachine && boundMachine === legacyMachine && !eligibleLegacy) {
-        return buildLegacyRejected(issued);
-      }
-      return json({ error: 'machine-mismatch' }, 403);
-    }
-    if (parsedBound && parsedBound !== machine && !(eligibleLegacy && legacyMachine && parsedBound === legacyMachine)) {
-      return json({ error: 'machine-mismatch' }, 403);
-    }
-
-    // TOFU-pin client proof key per (licenceId, machine) atomically.
-    outcome = await mutate<StoredShopFields, PinOrMoveResult>(store, `licences/${licenceId}`, async (cur) => {
-      if (!cur) return { keep: { kind: 'legacy-rejected', record: issued } };
-      const curPin = cur.clientPubKeySpki?.[machine];
-      if (curPin) {
-        if (!pubKeysEqual(curPin, proofCheck.canonicalPubKeyB64)) return { keep: { kind: 'key-mismatch' } };
-        return { keep: { kind: 'ok', record: cur, legacyMoved: false } };
-      }
-      const nextRec: StoredShopFields = {
-        ...cur,
-        clientPubKeySpki: { ...(cur.clientPubKeySpki ?? {}), [machine]: proofCheck.canonicalPubKeyB64 },
-      };
-      return { next: nextRec, result: { kind: 'ok', record: nextRec, legacyMoved: false } };
-    });
-  }
-
-  if (outcome.kind === 'key-mismatch') return json({ error: 'proof-key-mismatch' }, 403);
-  if (outcome.kind === 'legacy-rejected') return buildLegacyRejected(outcome.record);
-
-  const latestRecord = outcome.record as StoredShopFields;
-  const bootsRec = await recordLicenceBoot(store, {
-    licenceId,
-    machine,
-    bootId,
-    allowedConcurrentBoots,
-    pruneMachine: outcome.prunedMachine ?? null,
-    now,
-  });
-
-  const withdrawnExtras = Boolean(latestRecord.revoked);
-  const concurrentFlag = bootsRec.observedConcurrentBoots > allowedConcurrentBoots;
-  let status: HeartbeatStatus = 'active';
-  let noticeEn = '';
-  let noticeVi = '';
-  if (withdrawnExtras) {
-    status = 'withdrawn-extras';
-    noticeEn = HEARTBEAT_NOTICES.withdrawnExtras.en;
-    noticeVi = HEARTBEAT_NOTICES.withdrawnExtras.vi;
-  } else if (concurrentFlag) {
-    status = 'concurrent-flagged';
-    noticeEn = HEARTBEAT_NOTICES.concurrent.en;
-    noticeVi = HEARTBEAT_NOTICES.concurrent.vi;
-  }
-
-  const lease = signHeartbeatLease({
-    version: 1,
-    licenceId,
-    machine,
-    bootId,
-    hubUtc: nowIso,
-    graceExpiresUtc,
-    status,
-    withdrawnExtras,
-    allowedConcurrentBoots,
-    observedConcurrentBoots: bootsRec.observedConcurrentBoots,
-    concurrentFlag,
-    legacyMoved: outcome.legacyMoved,
-    legacyRetired: Boolean(latestRecord.legacyRetired),
-    noticeEn,
-    noticeVi,
-    revision: Math.max(latestRecord.revision ?? 0, latestRecord.shopRev ?? 0, parsed.revision ?? 1),
-    ...(outcome.migratedLicence ? { migratedLicence: outcome.migratedLicence } : {}),
-  }, signingKey);
-
-  return json(lease, 200);
 };
 
 export const config = { path: '/api/licence-heartbeat' };

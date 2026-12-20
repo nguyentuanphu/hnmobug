@@ -8,7 +8,6 @@ import { consolePage } from '../netlify/lib/console-page.mts';
 import {
   clientIp,
   ipHash,
-  ipPrefix,
   normalizeIp,
   noteCloneSighting,
   noteLicenceUse,
@@ -76,7 +75,7 @@ async function signInOwner(store: ReturnType<typeof memoryStore>): Promise<strin
   return res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
 }
 
-test('normalizeIp and ipPrefix canonicalize IPv6, unwrap IPv4-mapped IPv6, and reject invalid input', () => {
+test('normalizeIp canonicalizes IPv6, unwraps IPv4-mapped IPv6, and rejects invalid input', () => {
   assert.equal(normalizeIp('192.0.2.5'), '192.0.2.5');
   assert.equal(normalizeIp(' 2001:0db8:0000:0000::1 '), '2001:db8::1');
   assert.equal(normalizeIp('[2001:0db8:0:0:0:0:0:1%eth0]'), '2001:db8::1');
@@ -85,11 +84,6 @@ test('normalizeIp and ipPrefix canonicalize IPv6, unwrap IPv4-mapped IPv6, and r
   assert.equal(normalizeIp('../etc/passwd'), '');
   assert.equal(normalizeIp('192.0.2.5/../../x'), '');
   assert.equal(normalizeIp('not-an-ip'), '');
-
-  assert.equal(ipPrefix('::ffff:192.0.2.99'), '192.0.2');
-  assert.equal(ipPrefix('192.0.2.10'), '192.0.2');
-  assert.equal(ipPrefix('2001:db8:0:1::42'), '2001:db8:0:1');
-  assert.equal(ipPrefix('2001:0db8:0000:0001:abcd::99'), '2001:db8:0:1');
 
   const req = new Request('https://hnmo.au/api/setup', {
     headers: { 'x-nf-client-connection-ip': '[2001:0db8:0:0::9%en0]' },

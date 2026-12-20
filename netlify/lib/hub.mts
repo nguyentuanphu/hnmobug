@@ -373,19 +373,6 @@ export function normalizeIp(raw: string): string {
   return inner;
 }
 
-const expandIpv6Groups = (ip: string): number[] | null => {
-  const halves = ip.split('::');
-  if (halves.length > 2) return null;
-  const parsePart = (part: string) => (part ? part.split(':').map((g) => parseInt(g, 16)) : []);
-  const left = parsePart(halves[0]);
-  const right = halves.length === 2 ? parsePart(halves[1]) : [];
-  if (left.some(Number.isNaN) || right.some(Number.isNaN)) return null;
-  const missing = 8 - (left.length + right.length);
-  if (halves.length === 1 && missing !== 0) return null;
-  if (missing < 0) return null;
-  return [...left, ...new Array<number>(missing).fill(0), ...right];
-};
-
 export interface CloneSighting {
   fingerprint: string;
   machine: string;
@@ -406,24 +393,6 @@ export interface CloneRecord {
   flaggedAt: string | null;
   reason: string | null;
 }
-
-const legacyRawPrefix = (ip: string): string => {
-  const clean = ip.trim();
-  const v4 = /^(\d+\.\d+\.\d+)\.\d+$/.exec(clean);
-  if (v4) return v4[1];
-  if (clean.includes(':')) return clean.split(':').slice(0, 4).join(':');
-  return clean;
-};
-
-export const ipPrefix = (ip: string): string => {
-  const norm = normalizeIp(ip);
-  if (!norm) return legacyRawPrefix(ip);
-  const v4 = /^(\d+\.\d+\.\d+)\.\d+$/.exec(norm);
-  if (v4) return v4[1];
-  const groups = expandIpv6Groups(norm);
-  if (groups) return groups.slice(0, 4).map((g) => g.toString(16)).join(':');
-  return norm;
-};
 
 export const buildFingerprint = (info: {
   machine: string;
@@ -526,6 +495,26 @@ export async function noteCloneSighting(
 
 export const IP_VIEW_AUDIT_KEY = 'audit/ip-views';
 const MAX_IP_VIEW_AUDIT = 100;
+
+export const CLIENT_KEY_RESET_AUDIT_KEY = 'audit/client-key-resets';
+const MAX_CLIENT_KEY_RESET_AUDIT = 100;
+
+export interface ClientKeyResetAuditEntry {
+  timestamp: string;
+  deviceId: string;
+  licenceId: string;
+  machine: string;
+  removed: boolean;
+}
+
+/** Records every owner-initiated heartbeat key reset into a capped durable audit list. */
+export async function appendClientKeyResetAudit(store: Store, entry: ClientKeyResetAuditEntry): Promise<ClientKeyResetAuditEntry[]> {
+  return mutate<ClientKeyResetAuditEntry[], ClientKeyResetAuditEntry[]>(store, CLIENT_KEY_RESET_AUDIT_KEY, async (cur) => {
+    const existing = Array.isArray(cur) ? cur : [];
+    const next = [entry, ...existing].slice(0, MAX_CLIENT_KEY_RESET_AUDIT);
+    return { next, result: next };
+  });
+}
 
 export interface IpViewAuditEntry {
   timestamp: string;
