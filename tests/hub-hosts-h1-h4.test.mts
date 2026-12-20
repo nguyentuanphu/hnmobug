@@ -2,7 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { hashPassword, sign, totpCode } from '../netlify/lib/auth.mts';
-import { cleanBootId, isMachineExcludedFromLicence, listConcurrencyFlags, noteLicenceBoot } from '../netlify/lib/concurrency.mts';
+import {
+  cleanBootId,
+  CONCURRENCY_PREFIX,
+  isMachineExcludedFromLicence,
+  listConcurrencyFlags,
+  noteLicenceBoot,
+  withdrawExtraMachines,
+  type LicenceConcurrencyRecord,
+} from '../netlify/lib/concurrency.mts';
 import { consolePage } from '../netlify/lib/console-page.mts';
 import {
   buildConsoleHostsEnrichment,
@@ -11,7 +19,7 @@ import {
   recordMachineAccountLink,
   unmergeOwnerMachines,
 } from '../netlify/lib/host-links.mts';
-import { ipHash, netlifyGeoCountry, useStoreForTests, type HostRecord, type LicenceRecord, type SetupRecord } from '../netlify/lib/hub.mts';
+import { ipHash, netlifyGeoCountry, useStoreForTests, type HostRecord, type LicenceRecord, type SeenRecord, type SetupRecord } from '../netlify/lib/hub.mts';
 import { makeLicenceKey, privatePem, signLicence } from '../netlify/lib/keys.mts';
 import { deleteMachine } from '../netlify/lib/limits.mts';
 import { cleanNickname, cleanSetup, cleanWeekly } from '../netlify/lib/report.mts';
@@ -497,10 +505,10 @@ test('H4: L2 bootId concurrency tracking, console flags, and withdraw-extras dro
     403,
   );
 
-  // Also seed an extra issued licence to verify extraLicenceIds revocation works too.
+  // Also seed an extra issued licence (same licensee scope) to verify extraLicenceIds revocation works too.
   const extraLicId = 'L-EXTRA-2';
   await store.setJSON(`licences/${extraLicId}`, {
-    id: extraLicId, licensee: 'ConcHost Extra', maxPlayers: 30, expires: '2028-01-01', machine: extra,
+    id: extraLicId, licensee: 'ConcHost', maxPlayers: 30, expires: '2028-01-01', machine: extra,
     issued: '2026-12-01T00:00:00Z', requestId: null, revoked: null, file,
   } satisfies LicenceRecord);
 
@@ -801,4 +809,302 @@ test('H3+H4 Console UI renders Vietnamese labels ("có thể cùng chủ", "Gộ
   assert.ok(withdrawBtn);
   await Promise.resolve((withdrawBtn.listeners.click ?? [])[0]?.({ preventDefault: () => {} }));
   assert.ok(calls.some((c) => c.action === 'withdraw-extras' && (c.body as { licenceId?: string })?.licenceId === 'L-CONC-UI'));
+});
+
+test('H4 regression: withdrawExtraMachines prunes seen/ so primary stays active on next weekly, while new third machine still withdraws', async (t) => {
+  const store = setupTestEnv(t);
+  const { bothCookies } = await loginConsole();
+
+  const key = makeLicenceKey();
+  await store.setJSON('keys/licence', key);
+  const licId = 'L-REWITHDRAW-1';
+  const primary = 'aaaa333300003331';
+  const extra = 'bbbb333300003332';
+  const third = 'cccc333300003333';
+  const file = signLicence(
+    { licensee: 'ReWithdrawHost', maxPlayers: 50, expires: '2028-01-01', machine: null, issued: '2026-12-01T00:00:00Z', id: licId, features: ['payments-vip'] },
+    privatePem(key),
+  );
+  await store.setJSON(`licences/${licId}`, {
+    id: licId, licensee: 'ReWithdrawHost', maxPlayers: 50, expires: '2028-01-01', machine: null,
+    issued: '2026-12-01T00:00:00Z', requestId: null, revoked: null, file, features: ['payments-vip'],
+  } satisfies LicenceRecord & { features: string[] });
+  await store.setJSON('config/features', { enforceFeatureGates: true, globalDisable: [], hostOverrides: {}, revision: 1, updatedAt: '2026-12-01T00:00:00Z' });
+
+  // Primary reports weekly (active), then extra reports weekly (auto-withdraws with `seen on 2 computers: ...`).
+  const wkP1 = await weeklyFn(new Request('https://hnmo.au/api/weekly', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ machine: primary, version: '1.0.9', licence: file, bootId: 'boot-p-1', game: { name: 'Primary' } }),
+  }), { ip: '203.0.113.11' });
+  assert.equal(wkP1.status, 200);
+  assert.equal(((await wkP1.json()) as { revoked: boolean }).revoked, false);
+
+  const wkE1 = await weeklyFn(new Request('https://hnmo.au/api/weekly', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ machine: extra, version: '1.0.9', licence: file, bootId: 'boot-e-1', game: { name: 'Extra' } }),
+  }), { ip: '198.51.100.81' });
+  assert.equal(wkE1.status, 200);
+  assert.equal(((await wkE1.json()) as { revoked: boolean }).revoked, true);
+  const withdrawnLic = (await store.get(`licences/${licId}`, { type: 'json' })) as LicenceRecord;
+  assert.match(withdrawnLic.revokedReason ?? '', /^seen on 2 computers:/);
+
+  // Owner withdraws extras -> restores primary AND prunes excluded machine from seen/<licenceId>.
+  const wRes = await consoleFn(new Request(`https://hnmo.au/c/${SLUG}/api/withdraw-extras`, {
+    method: 'POST',
+    headers: { Cookie: bothCookies, 'X-Console': '1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ licenceId: licId, primaryMachine: primary }),
+  }), { ip: '198.51.100.2' });
+  assert.equal(wRes.status, 200);
+  const wJson = (await wRes.json()) as { ok: boolean; restoredPrimary: boolean; excludedMachines: string[] };
+  assert.equal(wJson.ok, true);
+  assert.equal(wJson.restoredPrimary, true);
+  assert.deepEqual(wJson.excludedMachines, [extra]);
+  assert.equal(((await store.get(`licences/${licId}`, { type: 'json' })) as LicenceRecord).revoked, null);
+  const seenAfter = (await store.get(`seen/${licId}`, { type: 'json' })) as SeenRecord;
+  assert.deepEqual(seenAfter.computers.map((c) => c.machine), [primary]);
+
+  // Subsequent POST /api/weekly from primary keeps the licence active (no immediate re-withdrawal).
+  const pHost = (await store.get(`hosts/${primary}`, { type: 'json' })) as HostRecord;
+  await store.setJSON(`hosts/${primary}`, { ...pHost, lastSeen: '2020-01-01T00:00:00Z' });
+  const wkP2 = await weeklyFn(new Request('https://hnmo.au/api/weekly', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ machine: primary, version: '1.0.9', licence: file, bootId: 'boot-p-1', game: { name: 'Primary' } }),
+  }), { ip: '203.0.113.11' });
+  assert.equal(wkP2.status, 200);
+  const wkP2Json = (await wkP2.json()) as { revoked: boolean; featurePolicy: { enabledFeatures: string[] } };
+  assert.equal(wkP2Json.revoked, false);
+  assert.deepEqual(wkP2Json.featurePolicy.enabledFeatures, ['payments-vip']);
+  assert.equal(((await store.get(`licences/${licId}`, { type: 'json' })) as LicenceRecord).revoked, null);
+
+  // Even if an excluded machine lingered in seen/<licenceId> from pre-fix state, primary weekly still stays active.
+  await store.setJSON(`seen/${licId}`, {
+    licenceId: licId,
+    computers: [
+      { machine: primary, legacy: null, first: new Date().toISOString(), last: new Date().toISOString() },
+      { machine: extra, legacy: null, first: new Date().toISOString(), last: new Date().toISOString() },
+    ],
+  } satisfies SeenRecord);
+  const pHost2 = (await store.get(`hosts/${primary}`, { type: 'json' })) as HostRecord;
+  await store.setJSON(`hosts/${primary}`, { ...pHost2, lastSeen: '2020-01-01T00:00:00Z' });
+  const wkP3 = await weeklyFn(new Request('https://hnmo.au/api/weekly', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ machine: primary, version: '1.0.9', licence: file, bootId: 'boot-p-1', game: { name: 'Primary' } }),
+  }), { ip: '203.0.113.11' });
+  assert.equal(wkP3.status, 200);
+  assert.equal(((await wkP3.json()) as { revoked: boolean }).revoked, false);
+  assert.equal(((await store.get(`licences/${licId}`, { type: 'json' })) as LicenceRecord).revoked, null);
+
+  // Excluded machine still gets revoked: true without touching the primary licence.
+  const eHost = (await store.get(`hosts/${extra}`, { type: 'json' })) as HostRecord;
+  await store.setJSON(`hosts/${extra}`, { ...eHost, lastSeen: '2020-01-01T00:00:00Z' });
+  const wkE2 = await weeklyFn(new Request('https://hnmo.au/api/weekly', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ machine: extra, version: '1.0.9', licence: file, bootId: 'boot-e-2', game: { name: 'Extra' } }),
+  }), { ip: '198.51.100.81' });
+  assert.equal(wkE2.status, 200);
+  assert.equal(((await wkE2.json()) as { revoked: boolean }).revoked, true);
+  assert.equal(((await store.get(`licences/${licId}`, { type: 'json' })) as LicenceRecord).revoked, null);
+
+  // Brand-new third machine STILL triggers detection and auto-withdraws the licence.
+  const wkT = await weeklyFn(new Request('https://hnmo.au/api/weekly', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ machine: third, version: '1.0.9', licence: file, bootId: 'boot-t-1', game: { name: 'Third' } }),
+  }), { ip: '192.0.2.91' });
+  assert.equal(wkT.status, 200);
+  assert.equal(((await wkT.json()) as { revoked: boolean }).revoked, true);
+  const reWithdrawn = (await store.get(`licences/${licId}`, { type: 'json' })) as LicenceRecord;
+  assert.ok(reWithdrawn.revoked);
+  assert.match(reWithdrawn.revokedReason ?? '', new RegExp(`^seen on 2 computers: ${primary}, ${third}$`));
+});
+
+test('H4 regression: excluded machines cannot evict primary bootId sightings (MAX_BOOT_SIGHTINGS = 32)', async (t) => {
+  const store = setupTestEnv(t);
+
+  const key = makeLicenceKey();
+  await store.setJSON('keys/licence', key);
+  const licId = 'L-BOOT-EVICT-1';
+  const primary = 'aaaa444400004441';
+  const extra = 'bbbb444400004442';
+  const file = signLicence(
+    { licensee: 'BootHost', maxPlayers: 50, expires: '2028-01-01', machine: null, issued: '2026-12-01T00:00:00Z', id: licId },
+    privatePem(key),
+  );
+  await store.setJSON(`licences/${licId}`, {
+    id: licId, licensee: 'BootHost', maxPlayers: 50, expires: '2028-01-01', machine: null,
+    issued: '2026-12-01T00:00:00Z', requestId: null, revoked: null, file,
+  } satisfies LicenceRecord);
+  await store.setJSON('config/latest', { tag: '1.0.9', url: '', notes: '', published: '2026-12-01T00:00:00Z' });
+  await store.setJSON('releases/1.0.9/manifest', { version: '1.0.9', files: [{ path: 'server/HNMO.dll', sha256: 'a'.repeat(64) }] });
+
+  // Seed 31 primary boots + 1 pre-exclusion extra boot = 32 (cap).
+  const baseMs = Date.parse('2026-12-20T00:00:00Z');
+  for (let i = 0; i < 31; i++) {
+    await noteLicenceBoot(store, {
+      licenceId: licId,
+      machine: primary,
+      bootId: `p-boot-${String(i).padStart(2, '0')}`,
+      ip: '203.0.113.40',
+      now: new Date(baseMs + i * 1000),
+    });
+  }
+  await noteLicenceBoot(store, {
+    licenceId: licId,
+    machine: extra,
+    bootId: 'e-stale-boot',
+    ip: '198.51.100.40',
+    now: new Date(baseMs + 50_000),
+  });
+
+  // Exclude extra machine.
+  const out = await withdrawExtraMachines(store, { licenceId: licId, primaryMachine: primary, extraMachines: [extra] });
+  assert.equal(out.ok, true);
+
+  // Attempt flood from excluded machine via weekly, update-check, and direct noteLicenceBoot.
+  const wkEx = await weeklyFn(new Request('https://hnmo.au/api/weekly', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ machine: extra, version: '1.0.9', licence: file, bootId: 'e-weekly-flood', game: { name: 'Extra' } }),
+  }), { ip: '198.51.100.40' });
+  assert.equal(wkEx.status, 200);
+  assert.equal(((await wkEx.json()) as { revoked: boolean }).revoked, true);
+
+  const ucEx = await updateCheckFn(new Request('https://hnmo.au/api/update-check', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      machineId: extra,
+      licenceId: licId,
+      licence: Buffer.from(file, 'utf8').toString('base64'),
+      buildStamp: 'B1',
+      bootId: 'e-uc-flood',
+    }),
+  }), { ip: '198.51.100.40' });
+  assert.equal(ucEx.status, 403);
+
+  for (let i = 0; i < 40; i++) {
+    await noteLicenceBoot(store, {
+      licenceId: licId,
+      machine: extra,
+      bootId: `e-direct-${String(i).padStart(2, '0')}`,
+      ip: '198.51.100.40',
+      now: new Date(baseMs + 100_000 + i * 1000),
+    });
+  }
+
+  const afterFlood = (await store.get(`${CONCURRENCY_PREFIX}${licId}`, { type: 'json' })) as LicenceConcurrencyRecord;
+  assert.equal(afterFlood.boots.filter((b) => b.machine === primary).length, 31, 'all 31 primary boots remain intact');
+  assert.equal(afterFlood.boots.some((b) => b.bootId.startsWith('e-weekly-') || b.bootId.startsWith('e-uc-') || b.bootId.startsWith('e-direct-')), false);
+
+  // Adding a 32nd primary boot evicts the stale excluded sighting rather than any primary sighting.
+  await noteLicenceBoot(store, {
+    licenceId: licId,
+    machine: primary,
+    bootId: 'p-boot-31',
+    ip: '203.0.113.40',
+    now: new Date(baseMs + 200_000),
+  });
+  const afterPrimary = (await store.get(`${CONCURRENCY_PREFIX}${licId}`, { type: 'json' })) as LicenceConcurrencyRecord;
+  assert.equal(afterPrimary.boots.length, 32);
+  assert.equal(afterPrimary.boots.filter((b) => b.machine === primary).length, 32, 'stale excluded boot evicted before primary');
+  assert.equal(afterPrimary.boots.some((b) => b.bootId === 'e-stale-boot'), false);
+});
+
+test('H4 regression: withdrawExtraMachines enforces same-licensee/account scope on extraLicenceIds unless owner overrides', async (t) => {
+  const store = setupTestEnv(t);
+  const { bothCookies } = await loginConsole();
+
+  const key = makeLicenceKey();
+  await store.setJSON('keys/licence', key);
+  const file = signLicence(
+    { licensee: 'OwnerA', maxPlayers: 50, expires: '2028-01-01', machine: null, issued: '2026-12-01T00:00:00Z', id: 'L-SCOPE-MAIN' },
+    privatePem(key),
+  );
+  const primary = 'aaaa555500005551';
+  const extra = 'bbbb555500005552';
+
+  await store.setJSON('licences/L-SCOPE-MAIN', {
+    id: 'L-SCOPE-MAIN', licensee: 'OwnerA', accountId: undefined, maxPlayers: 50, expires: '2028-01-01', machine: primary,
+    issued: '2026-12-01T00:00:00Z', requestId: null, revoked: '2026-12-10T00:00:00Z',
+    revokedReason: `seen on 2 computers: ${primary}, ${extra}`, file,
+  } satisfies LicenceRecord);
+  await store.setJSON('seen/L-SCOPE-MAIN', {
+    licenceId: 'L-SCOPE-MAIN',
+    computers: [
+      { machine: primary, legacy: null, first: '2026-12-01T00:00:00Z', last: '2026-12-10T00:00:00Z' },
+      { machine: extra, legacy: null, first: '2026-12-02T00:00:00Z', last: '2026-12-10T00:00:00Z' },
+    ],
+  } satisfies SeenRecord);
+  await store.setJSON('licences/L-OTHER-LIC', {
+    id: 'L-OTHER-LIC', licensee: 'OwnerB', maxPlayers: 30, expires: '2028-01-01', machine: extra,
+    issued: '2026-12-01T00:00:00Z', requestId: null, revoked: null, file,
+  } satisfies LicenceRecord);
+
+  // 1. Mismatched licensee (no accountId) rejected atomically without mutating primary, seen/, or extra licence.
+  const mismatchRes = await consoleFn(new Request(`https://hnmo.au/c/${SLUG}/api/withdraw-extras`, {
+    method: 'POST',
+    headers: { Cookie: bothCookies, 'X-Console': '1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ licenceId: 'L-SCOPE-MAIN', primaryMachine: primary, extraLicenceIds: ['L-OTHER-LIC'] }),
+  }), { ip: '198.51.100.2' });
+  assert.equal(mismatchRes.status, 400);
+  assert.equal(((await mismatchRes.json()) as { error: string }).error, 'extra-licence-scope-mismatch');
+  assert.equal(((await store.get('licences/L-OTHER-LIC', { type: 'json' })) as LicenceRecord).revoked, null);
+  assert.ok(((await store.get('licences/L-SCOPE-MAIN', { type: 'json' })) as LicenceRecord).revoked, 'primary unchanged on reject');
+  assert.equal(((await store.get('seen/L-SCOPE-MAIN', { type: 'json' })) as SeenRecord).computers.length, 2, 'seen unchanged on reject');
+  assert.equal(store.data.has(`${CONCURRENCY_PREFIX}L-SCOPE-MAIN`), false, 'concurrency unchanged on reject');
+
+  // 2. Mismatched accountId rejected even when licensee matches.
+  await store.setJSON('licences/L-ACC-MAIN', {
+    id: 'L-ACC-MAIN', licensee: 'SameName', accountId: 'acc-1', maxPlayers: 50, expires: '2028-01-01', machine: primary,
+    issued: '2026-12-01T00:00:00Z', requestId: null, revoked: null, file,
+  } satisfies LicenceRecord);
+  await store.setJSON('licences/L-ACC-DIFF', {
+    id: 'L-ACC-DIFF', licensee: 'SameName', accountId: 'acc-2', maxPlayers: 30, expires: '2028-01-01', machine: extra,
+    issued: '2026-12-01T00:00:00Z', requestId: null, revoked: null, file,
+  } satisfies LicenceRecord);
+  await store.setJSON('licences/L-ACC-SAME', {
+    id: 'L-ACC-SAME', licensee: 'DifferentDisplayName', accountId: 'acc-1', maxPlayers: 30, expires: '2028-01-01', machine: extra,
+    issued: '2026-12-01T00:00:00Z', requestId: null, revoked: null, file,
+  } satisfies LicenceRecord);
+
+  const accMismatch = await withdrawExtraMachines(store, {
+    licenceId: 'L-ACC-MAIN',
+    primaryMachine: primary,
+    extraLicenceIds: ['L-ACC-DIFF'],
+  });
+  assert.deepEqual(accMismatch, { ok: false, status: 400, error: 'extra-licence-scope-mismatch' });
+  assert.equal(((await store.get('licences/L-ACC-DIFF', { type: 'json' })) as LicenceRecord).revoked, null);
+
+  // 3. Same accountId succeeds even if display licensee differs.
+  const accMatch = await withdrawExtraMachines(store, {
+    licenceId: 'L-ACC-MAIN',
+    primaryMachine: primary,
+    extraLicenceIds: ['L-ACC-SAME'],
+  });
+  assert.equal(accMatch.ok, true);
+  if (accMatch.ok) assert.deepEqual(accMatch.revokedExtraLicences, ['L-ACC-SAME']);
+  assert.ok(((await store.get('licences/L-ACC-SAME', { type: 'json' })) as LicenceRecord).revoked);
+
+  // 4. Explicit owner override allows cross-scope revocation.
+  const overrideRes = await consoleFn(new Request(`https://hnmo.au/c/${SLUG}/api/withdraw-extras`, {
+    method: 'POST',
+    headers: { Cookie: bothCookies, 'X-Console': '1', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      licenceId: 'L-SCOPE-MAIN',
+      primaryMachine: primary,
+      extraLicenceIds: ['L-OTHER-LIC'],
+      allowMismatchedExtraLicences: true,
+    }),
+  }), { ip: '198.51.100.2' });
+  assert.equal(overrideRes.status, 200);
+  const overrideJson = (await overrideRes.json()) as { ok: boolean; revokedExtraLicences: string[]; restoredPrimary: boolean };
+  assert.equal(overrideJson.ok, true);
+  assert.equal(overrideJson.restoredPrimary, true);
+  assert.deepEqual(overrideJson.revokedExtraLicences, ['L-OTHER-LIC']);
+  assert.ok(((await store.get('licences/L-OTHER-LIC', { type: 'json' })) as LicenceRecord).revoked);
 });

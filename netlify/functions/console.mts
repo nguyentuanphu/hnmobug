@@ -699,6 +699,7 @@ self.addEventListener('notificationclick', (event) => {
       primaryMachine: body.primaryMachine,
       extraMachines: body.extraMachines,
       extraLicenceIds: body.extraLicenceIds,
+      allowMismatchedExtraLicences: body.allowMismatchedExtraLicences === true,
     });
     if (!out.ok) return json({ error: out.error }, out.status);
     return json(out);

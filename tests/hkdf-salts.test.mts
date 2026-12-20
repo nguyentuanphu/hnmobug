@@ -1,5 +1,5 @@
-// HKDF-SHA256 derivation of the three ACCOUNT_* secrets/salts from LICENCE_KEY_SECRET with explicit env overrides,
-// deterministic cold-start behavior, unchanged HUB_SALT ipHash base fallback, and fail-closed missing-secret guards.
+// HKDF-SHA256 derivation of ACCOUNT_* secrets/salts and HUB_SALT ipHash salt from LICENCE_KEY_SECRET with explicit env overrides,
+// deterministic cold-start behavior, no hardcoded 'hnmo' fallback, and fail-closed missing-secret guards.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -19,7 +19,7 @@ import {
   unsignAccountValue,
 } from '../netlify/lib/accounts.mts';
 import { usePurgerForTests } from '../netlify/lib/cdn.mts';
-import { hubSecretStatuses, ipHash, useStoreForTests } from '../netlify/lib/hub.mts';
+import { hubSecretStatuses, ipHash, resolveIpHashSalt, useStoreForTests } from '../netlify/lib/hub.mts';
 import { makeLicenceKey, privatePem } from '../netlify/lib/keys.mts';
 import { useTurnstileVerifierForTests } from '../netlify/lib/turnstile.mts';
 import authFn from '../netlify/functions/account-auth.mts';
@@ -238,7 +238,7 @@ test('with NO ACCOUNT_* env vars (only LICENCE_KEY_SECRET), /api/directory, /j/:
   assert.ok(trialBody.licence.length > 20);
 });
 
-test('explicit ACCOUNT_* env overrides strictly win over HKDF and ipHash keeps base HUB_SALT || hnmo behavior', (t) => {
+test('explicit ACCOUNT_* env overrides strictly win over HKDF and ipHash derives/fails closed without hardcoded hnmo fallback', (t) => {
   const baseEnv: NodeJS.ProcessEnv = { LICENCE_KEY_SECRET: MASTER };
   const overrideEnv: NodeJS.ProcessEnv = {
     LICENCE_KEY_SECRET: MASTER,
@@ -291,12 +291,33 @@ test('explicit ACCOUNT_* env overrides strictly win over HKDF and ipHash keeps b
   });
   assert.deepEqual(piiKey(partialEnv), piiKey(baseEnv));
 
-  // 5. ipHash remains 100% unchanged from base (HUB_SALT || 'hnmo'), even when LICENCE_KEY_SECRET is unset
-  withEnv(t, {});
+  // 5. ipHash removes the weak hardcoded 'hnmo' fallback: derives via HKDF from LICENCE_KEY_SECRET when HUB_SALT is unset,
+  // fails closed in production when both are missing, uses a process-random ephemeral salt in dev/test when both are missing,
+  // and keeps exact HUB_SALT behavior when configured.
+  const weakLegacy = createHash('sha256').update('hnmo203.0.113.42').digest('hex').slice(0, 16);
+  withEnv(t, { LICENCE_KEY_SECRET: MASTER });
+  const derivedSalt = Buffer.from(
+    hkdfSync('sha256', Buffer.from(MASTER, 'utf8'), Buffer.alloc(0), Buffer.from('hnmo-hub-ip-hash-v1', 'utf8'), 32),
+  ).toString('hex');
+  assert.equal(resolveIpHashSalt(), derivedSalt);
   assert.equal(
     ipHash('203.0.113.42'),
-    createHash('sha256').update('hnmo203.0.113.42').digest('hex').slice(0, 16),
+    createHash('sha256').update(derivedSalt + '203.0.113.42').digest('hex').slice(0, 16),
   );
+  assert.notEqual(ipHash('203.0.113.42'), weakLegacy);
+
+  withEnv(t, { NODE_ENV: 'production', NETLIFY: undefined, CONTEXT: undefined });
+  assert.throws(() => ipHash('203.0.113.42'));
+  withEnv(t, { NODE_ENV: undefined, NETLIFY: 'true', CONTEXT: undefined });
+  assert.throws(() => ipHash('203.0.113.42'));
+
+  withEnv(t, { NODE_ENV: undefined, NETLIFY: undefined, CONTEXT: undefined });
+  const ephA = ipHash('203.0.113.42');
+  const ephB = ipHash('203.0.113.42');
+  assert.match(ephA, /^[0-9a-f]{16}$/);
+  assert.equal(ephA, ephB, 'ephemeral salt stays consistent within one process');
+  assert.notEqual(ephA, weakLegacy, 'never falls back to hardcoded hnmo salt');
+
   process.env.HUB_SALT = 'custom-salt';
   assert.equal(
     ipHash('203.0.113.42'),

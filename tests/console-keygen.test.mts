@@ -726,12 +726,17 @@ test('Auth guards enforce 401/403, X-Console: 1 on sensitive GETs & Keys/secrets
   const accDerived = derivedInv.inventory.find((r) => r.id === 'env-account-secrets');
   const updateTokRow = derivedInv.inventory.find((r) => r.id === 'env-update-token-secret');
   assert.equal(hubSaltDerived?.status, 'ok');
-  assert.equal(hubSaltDerived?.dateKind, 'presence-only');
-  assert.equal(hubSaltDerived?.statusDetail?.en, 'Built-in legacy default');
+  assert.equal(hubSaltDerived?.dateKind, 'derived');
+  assert.equal(hubSaltDerived?.statusDetail?.en, 'Derived (HKDF-SHA256 from LICENCE_KEY_SECRET)');
   assert.equal(accDerived?.status, 'ok');
   assert.equal(accDerived?.dateKind, 'derived');
   assert.match(accDerived?.statusDetail?.en ?? '', /^Derived \(HKDF-SHA256 from LICENCE_KEY_SECRET\)/);
   assert.equal(updateTokRow?.status, 'ok');
+
+  const missingInv = await buildKeysAndSecretsInventory(store, {
+    UPDATE_TOKEN_SECRET: 'u'.repeat(32),
+  });
+  assert.equal(missingInv.inventory.find((r) => r.id === 'env-hub-salt')?.status, 'missing');
 
   // When HUB_SALT env IS set, it honestly reports Env override.
   const overrideInv = await buildKeysAndSecretsInventory(store, {

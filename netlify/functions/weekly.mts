@@ -4,7 +4,7 @@
 // lately is withdrawn by itself (owner, 2026-11-21); a server that moved to the real machine id sends its old id too
 // (legacyMachine), and its record moves to the new id.
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
-import { isMachineExcludedFromLicence, noteLicenceBoot } from '../lib/concurrency.mts';
+import { getExcludedMachines, isMachineInExcludedSet, noteLicenceBoot } from '../lib/concurrency.mts';
 import { activeMachineLicenceFeatures, buildSignedFeaturePolicy, verifiedLegacyMachine } from '../lib/features.mts';
 import { checkLicence } from '../lib/license.mts';
 import { cleanAutoError, cleanMachine, cleanWeekly, type Stored } from '../lib/report.mts';
@@ -101,10 +101,13 @@ export default async (req: Request, context: { ip?: string; geo?: { country?: { 
   const licence = checkLicence(body.licence ?? null, today, keys);
   const issued = licence.valid && licence.id ? (await store.get(`licences/${licence.id}`, { type: 'json' })) as LicenceRecord | null : null;
   const wasRevoked = Boolean(issued?.revoked);
+  const excludedMachines = licence.valid && licence.id
+    ? await getExcludedMachines(store, licence.id)
+    : new Set<string>();
   const excludedByConcurrency = licence.valid && licence.id
-    ? await isMachineExcludedFromLicence(store, licence.id, machine, legacy)
+    ? isMachineInExcludedSet(excludedMachines, machine, legacy)
     : false;
-  if (licence.valid && licence.id) {
+  if (licence.valid && licence.id && !excludedByConcurrency) {
     await noteLicenceBoot(store, {
       licenceId: licence.id,
       machine,
@@ -114,9 +117,12 @@ export default async (req: Request, context: { ip?: string; geo?: { country?: { 
       now,
     });
   }
-  const computers = issued && !excludedByConcurrency
+  const rawComputers = issued && !excludedByConcurrency
     ? await noteLicenceUse(store, issued.id, machine, legacy && legacy !== machine ? legacy : null, now)
     : [];
+  const computers = excludedMachines.size > 0
+    ? rawComputers.filter((c) => !isMachineInExcludedSet(excludedMachines, c.machine, c.legacy))
+    : rawComputers;
   const revoked = excludedByConcurrency
     ? true
     : (issued ? await withdrawIfShared(store, issued, computers, now) : false);

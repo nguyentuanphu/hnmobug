@@ -366,15 +366,17 @@ export async function buildKeysAndSecretsInventory(
       name: 'HUB_SALT',
       where: 'netlify',
       purpose: {
-        en: 'Optional salt override for salted IP/network hashes across rate-limit buckets, host/setup/clone/update-check/sign-in records (uses built-in default when unset; raw IPs are never stored).',
-        vi: 'Muối băm tuỳ chọn cho mã băm IP/mạng có muối tại các bộ đếm giới hạn và bản ghi máy chủ/cài đặt/nhân bản/cập nhật/đăng nhập (dùng giá trị mặc định nếu không đặt; không bao giờ lưu IP thô).',
+        en: 'Salt for salted IP/network hashes across rate-limit buckets, host/setup/clone/update-check/sign-in records (HKDF-derived from LICENCE_KEY_SECRET when unset; raw IPs are never stored).',
+        vi: 'Muối băm cho mã băm IP/mạng có muối tại các bộ đếm giới hạn và bản ghi máy chủ/cài đặt/nhân bản/cập nhật/đăng nhập (tự suy xuất bằng HKDF từ LICENCE_KEY_SECRET nếu không đặt; không bao giờ lưu IP thô).',
       },
-      dateKind: 'presence-only',
+      dateKind: hasHubSaltOverride ? 'presence-only' : hasLicenceMaster ? 'derived' : 'presence-only',
       timestamp: null,
-      status: 'ok',
+      status: hasHubSaltOverride || hasLicenceMaster ? 'ok' : 'missing',
       statusDetail: hasHubSaltOverride
         ? { en: 'Env override', vi: 'Ghi đè bằng biến môi trường (Env override)' }
-        : { en: 'Built-in legacy default', vi: 'Mặc định có sẵn (Built-in legacy default)' },
+        : hasLicenceMaster
+          ? { en: 'Derived (HKDF-SHA256 from LICENCE_KEY_SECRET)', vi: 'Tự suy xuất (Derived, HKDF-SHA256 từ LICENCE_KEY_SECRET)' }
+          : undefined,
       leakSteps: {
         en: 'Set or rotate HUB_SALT env override in Netlify; rate-limit keys and future IP hashes use the new salt cleanly.',
         vi: 'Đặt hoặc đổi biến ghi đè HUB_SALT trên Netlify; khoá giới hạn tốc độ và các mã băm IP mới sẽ dùng muối mới.',
