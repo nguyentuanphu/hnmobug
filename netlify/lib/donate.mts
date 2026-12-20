@@ -90,6 +90,18 @@ export type DonateCheckoutAnswer =
   | { url: string; order: string; qrCode?: string }
   | { order: string; bank: { bin: string; account: string; accountName: string }; amount: number; note: string };
 
+const parseUrl = (value: unknown): URL | null => {
+  if (typeof value !== 'string') return null;
+  try {
+    return new URL(value);
+  } catch {
+    return null;
+  }
+};
+
+const makeOrderCode = (now: Date): number =>
+  Number(`${String(now.getTime() % 1_000_000_000).padStart(9, '0')}${String(randomBytes(2).readUInt16BE() % 1000).padStart(3, '0')}`);
+
 const donationKey = (id: string) => `donations/${id}`;
 type DonateRefKind = 'session' | 'intent' | 'payos' | 'transfer';
 const donateRefKey = (kind: DonateRefKind, id: string | number) => `donate-refs/${kind}/${id}`;
@@ -236,7 +248,21 @@ export async function startDonationCheckout(
     record.transferCode = `${bank!.notePrefix}DN${Array.from(randomBytes(6), b => TRANSFER_ALPHABET[b % TRANSFER_ALPHABET.length]).join('')}`.slice(0, 48);
   }
   if (provider === 'payos') {
-    record.orderCode = Number(`${now.getTime() % 1_000_000_000}${randomBytes(2).readUInt16BE() % 1000}`.padEnd(12, '0').slice(0, 12));
+    let code = 0;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const candidate = makeOrderCode(now);
+      if (candidate <= 0) continue;
+      const [shopHit, donateHit] = await Promise.all([
+        store.get(`shop-refs/payos/${candidate}`),
+        store.get(donateRefKey('payos', candidate)),
+      ]);
+      if (!shopHit && !donateHit) {
+        code = candidate;
+        break;
+      }
+    }
+    if (!code) throw new ShopError('busy', 503);
+    record.orderCode = code;
   }
 
   await store.setJSON(donationKey(id), record, { onlyIfNew: true });
@@ -285,7 +311,7 @@ export async function startDonationCheckout(
       throw new ShopError('checkout', 502);
     }
     const data = await result.json() as { id?: string; url?: string; livemode?: boolean };
-    const url = data.url ? new URL(data.url) : null;
+    const url = parseUrl(data.url);
     if (!url || url.origin !== 'https://checkout.stripe.com' || url.username || url.password
       || data.livemode !== stripe!.live || !/^cs_(test|live)_[A-Za-z0-9]+$/.test(data.id ?? '')) {
       throw new ShopError('checkout', 502);
@@ -295,9 +321,9 @@ export async function startDonationCheckout(
     return { order: id, url: url.href };
   }
 
-  // PayOS QR checkout
+  // PayOS QR checkout (description <= 9 chars for non-linked VietQR bank accounts).
   const orderCode = record.orderCode!;
-  const description = `HNMODN${String(orderCode).slice(-5)}`;
+  const description = `HNDN${String(orderCode).slice(-5)}`;
   const signed = { amount, cancelUrl: back('cancelled'), description, orderCode, returnUrl: back('paid') };
   const result = await send('https://api-merchant.payos.vn/v2/payment-requests', {
     method: 'POST',
@@ -316,7 +342,7 @@ export async function startDonationCheckout(
     throw new ShopError('checkout', 502);
   }
   const answer = await result.json() as { code?: string; data?: { checkoutUrl?: string; orderCode?: number; amount?: number; qrCode?: string } };
-  const url = answer.data?.checkoutUrl ? new URL(answer.data.checkoutUrl) : null;
+  const url = parseUrl(answer.data?.checkoutUrl);
   if (answer.code !== '00' || !url || url.protocol !== 'https:' || !/(^|\.)payos\.vn$/.test(url.hostname)
     || answer.data?.orderCode !== orderCode || answer.data?.amount !== amount) {
     throw new ShopError('checkout', 502);
@@ -356,24 +382,32 @@ export async function applyDonationStripeEvent(
       return 'ignored';
     }
     if (!donation.sessionId) {
-      await updateDonation(store, donation.id, d => d.sessionId ? null : { ...d, sessionId: object.id });
-      await store.set(donateRefKey('session', object.id), donation.id);
+      const saved = await updateDonation(store, donation.id, d => d.sessionId ? null : { ...d, sessionId: object.id });
+      if (saved.changed) {
+        await store.set(donateRefKey('session', object.id), donation.id);
+      } else if (saved.donation?.sessionId && saved.donation.sessionId !== object.id) {
+        return 'ignored';
+      }
     }
     const intent = typeof object.payment_intent === 'string' ? object.payment_intent : null;
     if (intent) {
-      await updateDonation(store, donation.id, d => d.paymentIntent === intent ? null : { ...d, paymentIntent: intent });
-      await store.set(donateRefKey('intent', intent), donation.id);
+      const savedIntent = await updateDonation(store, donation.id, d => d.paymentIntent === intent ? null : { ...d, paymentIntent: intent });
+      if (savedIntent.changed || savedIntent.donation?.paymentIntent === intent) {
+        await store.set(donateRefKey('intent', intent), donation.id);
+      }
     }
     const refundedEarly = Boolean(intent && await store.get(donateRefundSeen(intent)));
     await recordDonationPaid(
       store,
       donation.id,
-      { kind: 'purchase', ref: object.id, amount: donation.amount, currency: 'vnd', source: 'stripe' },
+      { kind: 'purchase', ref: object.id, amount: donation.amount, currency: 'vnd', source: 'stripe', at: now.toISOString() },
       now,
       refundedEarly ? 'refunded-before-paid' : undefined,
     );
     if (refundedEarly) {
-      await updateDonation(store, donation.id, d => ({ ...d, status: 'refunded', refundedAt: now.toISOString(), note: 'refunded' }));
+      await updateDonation(store, donation.id, d => d.status === 'refunded'
+        ? null
+        : { ...d, status: 'refunded', refundedAt: d.refundedAt ?? now.toISOString(), note: d.note && d.note !== 'refunded-before-paid' ? d.note : 'refunded' });
     }
     return 'applied';
   }
@@ -408,7 +442,7 @@ export async function applyDonationPayosWebhook(
   if (!donation || donation.provider !== 'payos' || donation.orderCode !== orderCode) return 'ignored';
   if (hook.code !== '00' || hook.data.code !== '00' || hook.data.amount !== donation.amount) return 'ignored';
   if (hook.data.currency !== undefined && hook.data.currency !== 'VND') return 'ignored';
-  await recordDonationPaid(store, donation.id, { kind: 'purchase', ref: `payos-${orderCode}`, amount: donation.amount, currency: 'vnd', source: 'payos' }, now);
+  await recordDonationPaid(store, donation.id, { kind: 'purchase', ref: `payos-${orderCode}`, amount: donation.amount, currency: 'vnd', source: 'payos', at: now.toISOString() }, now);
   return 'applied';
 }
 
@@ -437,7 +471,7 @@ export async function markDonationPaid(
   return (await recordDonationPaid(
     store,
     donation.id,
-    { kind: 'purchase', ref: `bank-${donation.transferCode}`, amount: donation.amount, currency: 'vnd', source: 'bank' },
+    { kind: 'purchase', ref: `bank-${donation.transferCode}`, amount: donation.amount, currency: 'vnd', source: 'bank', at: now.toISOString() },
     now,
   ))!;
 }

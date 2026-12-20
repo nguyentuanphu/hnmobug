@@ -7,8 +7,9 @@ import { createHmac } from 'node:crypto';
 import { usePurgerForTests } from '../netlify/lib/cdn.mts';
 import { sign as signSession } from '../netlify/lib/auth.mts';
 import { useStoreForTests } from '../netlify/lib/hub.mts';
-import { DEFAULT_DONATE_SETTINGS, listDonations } from '../netlify/lib/donate.mts';
-import { payosSignature } from '../netlify/lib/shop.mts';
+import { DEFAULT_DONATE_SETTINGS, applyDonationStripeEvent, listDonations, rememberDonationEarlyRefund, startDonationCheckout } from '../netlify/lib/donate.mts';
+import { consolePage } from '../netlify/lib/console-page.mts';
+import { payosSignature, ShopError } from '../netlify/lib/shop.mts';
 import { memoryStore } from './memory-store.mts';
 import shopFn from '../netlify/functions/licence-packages.mts';
 import webhookFn from '../netlify/functions/licence-stripe.mts';
@@ -155,6 +156,12 @@ test('i308: POST /api/donate-checkout (PayOS, Bank, Stripe without payment_metho
   const payosAns = (await payosRes.json()) as { order: string; url: string; qrCode?: string };
   assert.equal(payosAns.url, 'https://pay.payos.vn/web/donatefixture');
   assert.ok(payosAns.qrCode?.startsWith('000201'));
+  const payosCall = calls.find(c => c.url === 'https://api-merchant.payos.vn/v2/payment-requests');
+  assert.ok(payosCall);
+  const payosBody = JSON.parse(payosCall.body) as { description: string; orderCode: number };
+  assert.ok(payosBody.description.length <= 9, `PayOS description must be <= 9 chars, got ${payosBody.description}`);
+  assert.match(payosBody.description, /^HNDN\d{5}$/);
+  assert.ok(Number.isSafeInteger(payosBody.orderCode) && payosBody.orderCode > 0);
 
   // 3. Stripe "Other" donation — MUST NOT include payment_method_types
   const stripeRes = await shopFn(post('/api/donate-checkout', { machine: MACHINE, ...auth, amount: 250_000, currency: 'vnd', provider: 'stripe' }), ctx);
@@ -210,6 +217,8 @@ test('i308: POST /api/donate-checkout (PayOS, Bank, Stripe without payment_metho
   assert.equal(commerce.shopOrders.length, 0);
   assert.equal(commerce.donations.length, 3);
   assert.ok(commerce.donations.every(d => d.status === 'paid'));
+  const storedDonations = await listDonations(store);
+  assert.ok(storedDonations.every(d => d.receipts?.length === 1 && typeof d.receipts[0].at === 'string' && !Number.isNaN(Date.parse(d.receipts[0].at))));
 
   assert.equal((await store.list({ prefix: 'licences/' })).blobs.length, 0);
   assert.equal((await store.list({ prefix: 'shop-orders/' })).blobs.length, 0);
@@ -224,4 +233,74 @@ test('i308: POST /api/donate-checkout (PayOS, Bank, Stripe without payment_metho
   const pollJson = (await pollRes.json()) as { status: string; licence: string | null };
   assert.equal(pollJson.status, 'open');
   assert.equal(pollJson.licence, null);
+});
+
+test('i308 audit fixes: consolePage checkbox/amounts/status copy, malformed provider URLs, and Stripe early-refund/session guards', async (t) => {
+  const { store } = setup(t);
+  await consolePost(store, 'shop-donate', {
+    donate: { ...DEFAULT_DONATE_SETTINGS, enabled: true, methods: { qr: true, transfer: false, other: true } },
+  });
+  const auth = await ask();
+  const request = (await store.get(`requests/${auth.request}`, { type: 'json' })) as Parameters<typeof startDonationCheckout>[1]['request'];
+
+  // Console HTML regressions: checkbox property assignment, escaped /^\d+$/ validation, donation-specific failed/refunded labels
+  const html = consolePage(`/c/${process.env.CONSOLE_SLUG}`);
+  assert.equal(html.includes('checked:!!checked'), false);
+  assert.ok(html.includes('input.checked = !!checked;'));
+  assert.ok(html.includes('!/^\\d+$/.test(s)'));
+  assert.ok(html.includes("donateStFailed:'Checkout failed'"));
+  assert.ok(html.includes("donateStFailed:'Tạo thanh toán lỗi'"));
+  assert.ok(html.includes("donateStRefunded:'Refunded'"));
+  assert.ok(html.includes("donateStRefunded:'Đã hoàn tiền'"));
+
+  // Malformed provider URLs throw ShopError('checkout', 502) instead of raw TypeError
+  const badStripeFetch = (async () => Response.json({ id: 'cs_test_badurl1', url: 'not a valid url', livemode: false })) as typeof fetch;
+  await assert.rejects(
+    () => startDonationCheckout(store, { machine: MACHINE, request, amount: 50_000, currency: 'vnd', provider: 'stripe' }, badStripeFetch),
+    (err: unknown) => err instanceof ShopError && err.code === 'checkout' && err.status === 502,
+  );
+  const badPayosFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    const sent = JSON.parse(String(init?.body ?? '{}')) as { orderCode: number; amount: number };
+    return Response.json({ code: '00', data: { checkoutUrl: ':::bad:::', orderCode: sent.orderCode, amount: sent.amount } });
+  }) as typeof fetch;
+  await assert.rejects(
+    () => startDonationCheckout(store, { machine: MACHINE, request, amount: 50_000, currency: 'vnd', provider: 'payos' }, badPayosFetch),
+    (err: unknown) => err instanceof ShopError && err.code === 'checkout' && err.status === 502,
+  );
+
+  // Stripe session conflict & early refund idempotency (preserve original refundedAt)
+  const donationId = '11111111-1111-4111-8111-111111111111';
+  const t1 = new Date('2026-12-20T01:00:00.000Z');
+  const t2 = new Date('2026-12-20T02:00:00.000Z');
+  await store.setJSON(`donations/${donationId}`, {
+    id: donationId,
+    at: t1.toISOString(),
+    machine: MACHINE,
+    request: auth.request,
+    currency: 'vnd',
+    amount: 50_000,
+    provider: 'stripe',
+    status: 'pending',
+  });
+  await rememberDonationEarlyRefund(store, 'pi_early1', t1);
+  const stripeCfg = { apiKey: STRIPE_KEY, webhookKey: STRIPE_HOOK, live: false };
+  const evtObj = {
+    id: 'cs_test_winner1',
+    metadata: { hnmo_donation: donationId },
+    currency: 'vnd',
+    amount_total: 50_000,
+    payment_status: 'paid',
+    payment_intent: 'pi_early1',
+  };
+  assert.equal(await applyDonationStripeEvent(store, 'checkout.session.completed', evtObj, stripeCfg, t1), 'applied');
+  assert.equal(await applyDonationStripeEvent(store, 'checkout.session.completed', evtObj, stripeCfg, t2), 'applied');
+  assert.equal(
+    await applyDonationStripeEvent(store, 'checkout.session.completed', { ...evtObj, id: 'cs_test_other2' }, stripeCfg, t2),
+    'ignored',
+  );
+  const after = (await listDonations(store)).find(d => d.id === donationId)!;
+  assert.equal(after.status, 'refunded');
+  assert.equal(after.refundedAt, t1.toISOString());
+  assert.equal(after.sessionId, 'cs_test_winner1');
+  assert.equal(await store.get('donate-refs/session/cs_test_other2'), null);
 });
