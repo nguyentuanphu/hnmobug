@@ -194,6 +194,11 @@
     Cache-Control = "no-store"
 
 [[headers]]
+  for = "/api/reachability"
+  [headers.values]
+    Cache-Control = "no-store"
+
+[[headers]]
   for = "/c/*"
   [headers.values]
     Cache-Control = "no-store"
