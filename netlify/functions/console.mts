@@ -107,6 +107,11 @@ const cleanText = (value: unknown, max: number): string => (typeof value === 'st
 const requireConsoleHeader = (req: Request): Response | null =>
   req.headers.get('x-console') === '1' ? null : json({ error: 'header' }, 403);
 
+const stripSeasonSwitches = <T extends { seasonSwitches?: unknown }>(policy: T): Omit<T, 'seasonSwitches'> => {
+  const { seasonSwitches: _omitted, ...rest } = policy;
+  return rest;
+};
+
 async function consoleDownloadPolicy(
   store: Store,
   preloadedPolicy?: DownloadPolicy,
@@ -265,7 +270,13 @@ self.addEventListener('notificationclick', (event) => {
     if (!(await trustedDevice(req, store))) return json({ error: 'device' }, 403);
     return json({ audit: await listIpViewAuditSafe(store, 50) });
   }
-  if (req.method === 'GET' && action === 'features') return json({ ...(await readFeaturePolicy(store)), catalog: FEATURE_CATALOG });
+  if (req.method === 'GET' && action === 'features') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    return json({ ...stripSeasonSwitches(await readFeaturePolicy(store)), catalog: FEATURE_CATALOG });
+  }
   if (req.method === 'GET' && action === 'seasons') {
     const headerErr = requireConsoleHeader(req);
     if (headerErr) return headerErr;
@@ -397,8 +408,10 @@ self.addEventListener('notificationclick', (event) => {
   }
 
   if (action === 'state' && req.method === 'GET') {
-    if (req.headers.get('x-console') !== '1') return json({ error: 'header' }, 403);
-    if (!(await trustedDevice(req, store))) return json({ error: 'device' }, 403);
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
     // The session is renewed while the console is in use (the page asks for this every few minutes).
     const renewal: Record<string, string> = session.exp - Date.now() < (SESSION_DAYS - 1) * 86400_000
       ? { 'Set-Cookie': cookie('hnmo_session', sign({ exp: Date.now() + SESSION_DAYS * 86400_000, d: session.d }), base, SESSION_DAYS * 86400) }
@@ -504,7 +517,7 @@ self.addEventListener('notificationclick', (event) => {
       managedKeys,
       managedKeyAudit,
       hvrStorageUrl: hvrStorage(),
-      featurePolicy,
+      featurePolicy: stripSeasonSwitches(featurePolicy),
       featureCatalog: FEATURE_CATALOG,
       hostFeatures,
       ipAudit: ipAudit.slice(0, 20),
@@ -554,7 +567,7 @@ self.addEventListener('notificationclick', (event) => {
       ...(Array.isArray(body?.globalDisable) ? { globalDisable: normalizeFeatureIds(body.globalDisable) } : {}),
     });
     await Promise.all([purge('licence-packages'), purge('directory')]);
-    return json({ ok: true, ...saved, catalog: FEATURE_CATALOG });
+    return json({ ok: true, ...stripSeasonSwitches(saved), catalog: FEATURE_CATALOG });
   }
   if (action === 'host-features') {
     const machine = cleanMachine(body?.machine);
@@ -570,7 +583,7 @@ self.addEventListener('notificationclick', (event) => {
       },
     });
     await Promise.all([purge('licence-packages'), purge('directory')]);
-    return json({ ok: true, policy: saved });
+    return json({ ok: true, policy: stripSeasonSwitches(saved) });
   }
   if (action === 'seasons') {
     const trusted = await requireTrustedDevice(req, store, session);

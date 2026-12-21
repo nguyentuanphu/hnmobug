@@ -10,7 +10,11 @@ import {
   buildSignedFeaturePolicy,
   evaluateSeasonSwitches,
   FEATURE_POLICY_DOMAIN,
+  GENERIC_RESTRICTED_REASON_EN,
+  GENERIC_RESTRICTED_REASON_VI,
   listSeasonSwitchAuditSafe,
+  MAX_SEASON_SWITCH_AUDIT,
+  normalizeSeasonSwitches,
   parseIsoUtcTimestamp,
   readFeaturePolicy,
   saveFeaturePolicy,
@@ -104,6 +108,37 @@ test('auth, CSRF header, and trusted device checks enforced on GET and POST /api
   assert.equal(body.rules.length, 4);
   assert.ok(body.rules.every((r) => !r.active && !r.expired && r.rule === null));
   assert.deepEqual(body.audit, []);
+
+  // GET /api/features enforces X-Console + trusted device matching session.d and NEVER leaks seasonSwitches/updatedBy
+  await saveSeasonSwitchWithAudit(store, {
+    season: 's6', action: 'turn-off', scope: 'hosts', machineIds: [MACHINE_A],
+    reasonEn: 'Private reason', reasonVi: 'Lý do riêng', until: null,
+  }, DEVICE_ID);
+  assert.equal((await consoleFn(get(`/c/${slug}/api/features`, { Cookie: trustedBoth }), CTX)).status, 403);
+  assert.equal((await consoleFn(get(`/c/${slug}/api/features`, { Cookie: sessionOnly, 'X-Console': '1' }), CTX)).status, 403);
+  assert.equal((await consoleFn(get(`/c/${slug}/api/features`, { Cookie: mismatched, 'X-Console': '1' }), CTX)).status, 403);
+  const featGet = await consoleFn(get(`/c/${slug}/api/features`, { Cookie: trustedBoth, 'X-Console': '1' }), CTX);
+  assert.equal(featGet.status, 200);
+  const featText = await featGet.text();
+  assert.equal(featText.includes('seasonSwitches'), false);
+  assert.equal(featText.includes(DEVICE_ID), false);
+  assert.equal(featText.includes('Private reason'), false);
+
+  // POST /api/features-policy and /api/host-features also strip seasonSwitches/updatedBy
+  const fpPost = await consoleFn(post(`/c/${slug}/api/features-policy`, { globalDisable: [] }, { Cookie: trustedBoth, 'X-Console': '1' }), CTX);
+  assert.equal(fpPost.status, 200);
+  assert.equal((await fpPost.text()).includes('seasonSwitches'), false);
+  const hfPost = await consoleFn(post(`/c/${slug}/api/host-features`, { machine: MACHINE_A, enable: ['payments-vip'], disable: [] }, { Cookie: trustedBoth, 'X-Console': '1' }), CTX);
+  assert.equal(hfPost.status, 200);
+  assert.equal((await hfPost.text()).includes('seasonSwitches'), false);
+
+  // GET /api/state rejects mismatched trusted device cookie AND strips seasonSwitches/updatedBy even for trusted device
+  assert.equal((await consoleFn(get(`/c/${slug}/api/state`, { Cookie: mismatched, 'X-Console': '1' }), CTX)).status, 403);
+  const stateOk = await consoleFn(get(`/c/${slug}/api/state`, { Cookie: trustedBoth, 'X-Console': '1' }), CTX);
+  assert.equal(stateOk.status, 200);
+  const stateText = await stateOk.text();
+  assert.equal(stateText.includes('seasonSwitches'), false);
+  assert.equal(stateText.includes('Private reason'), false);
 });
 
 test('EN/VI validation, scope/machineIds validation, until parsing, and confirmEmergencyStop guard', async (t) => {
@@ -129,8 +164,9 @@ test('EN/VI validation, scope/machineIds validation, until parsing, and confirmE
     assert.equal(res.status, 400);
   }
 
-  // Per-host scope requires valid non-empty machineIds
-  for (const badIds of [undefined, [], ['not-a-hex-id'], [MACHINE_A, 'bad']]) {
+  // Per-host scope requires valid non-empty machineIds and rejects >500 (including duplicates)
+  const over500Dup = Array.from({ length: 501 }, () => MACHINE_A);
+  for (const badIds of [undefined, [], ['not-a-hex-id'], [MACHINE_A, 'bad'], over500Dup]) {
     const res = await consoleFn(post(`/c/${slug}/api/seasons`, {
       season: 's6', action: 'turn-off', scope: 'hosts', machineIds: badIds, reasonEn: 'Maint', reasonVi: 'Bảo trì',
     }, headers), CTX);
@@ -168,15 +204,15 @@ test('EN/VI validation, scope/machineIds validation, until parsing, and confirmE
     assert.equal(errJson.error, 'confirm-required');
   }
 
-  // Control chars cleaned while preserving Vietnamese diacritics
+  // Control, C1, and Unicode BiDi chars cleaned while preserving Vietnamese diacritics
   const now = new Date('2026-12-21T05:00:00.000Z');
   const parsed = validateSeasonSwitchInput({
     season: 'classic',
     action: 'turn-off',
     scope: 'global',
     machineIds: [MACHINE_A], // forced to [] when global
-    reasonEn: '  Planned\u0007\nupgrade  ',
-    reasonVi: '  Nâng cấp\tđịnh kỳ  ',
+    reasonEn: '  Planned\u0007\u0085\u202e\nupgrade  ',
+    reasonVi: '  Nâng cấp\u2066\tđịnh kỳ\u200f  ',
     until: '2026-12-22T17:00:00+11:00',
   }, now);
   assert.equal(parsed.ok, true);
@@ -186,6 +222,10 @@ test('EN/VI validation, scope/machineIds validation, until parsing, and confirmE
     assert.equal(parsed.input.reasonVi, 'Nâng cấp định kỳ');
     assert.equal(parsed.input.until, '2026-12-22T06:00:00.000Z');
   }
+
+  // Prototype pollution keys ignored safely by normalizeSeasonSwitches
+  const polluted = JSON.parse('{"__proto__":{"season":"s6","mode":"turn-off","scope":"global","machineIds":[],"reasonEn":"x","reasonVi":"y","until":null,"updatedAt":"2026-12-21T05:00:00.000Z","updatedBy":"bad"},"constructor":{"polluted":true}}');
+  assert.deepEqual(Object.keys(normalizeSeasonSwitches(polluted)), []);
 });
 
 test('global turn-off vs emergency-stop, per-host isolation & non-leakage, legacy match, until expiry, turn back on, and audit log', async (t) => {
@@ -279,14 +319,14 @@ test('global turn-off vs emergency-stop, per-host isolation & non-leakage, legac
   assert.equal(JSON.stringify(policyC).includes(MACHINE_A), false);
   assert.equal(JSON.stringify(policyC).includes(MACHINE_B), false);
 
-  // Legacy machine restrictive matching: target LEGACY_A -> matched host sees ONLY its own new machine ID
+  // Legacy machine matching: unauthenticated restrict substitutes generic reasons; verified grant returns real reasons
   await saveSeasonSwitchWithAudit(store, {
     season: 'arena',
     action: 'turn-off',
     scope: 'hosts',
     machineIds: [LEGACY_A],
-    reasonEn: 'Arena test',
-    reasonVi: 'Thử nghiệm Arena',
+    reasonEn: 'Secret Arena reason',
+    reasonVi: 'Lý do Arena riêng',
     until: null,
   }, DEVICE_ID);
   const policyMigrated = await buildSignedFeaturePolicy(store, MACHINE_C, [], new Date(), undefined, { restrict: LEGACY_A });
@@ -294,7 +334,16 @@ test('global turn-off vs emergency-stop, per-host isolation & non-leakage, legac
   const arenaSw = policyMigrated.seasonSwitches?.find((s) => s.season === 'arena');
   assert.ok(arenaSw);
   assert.deepEqual(arenaSw.machineIds, [MACHINE_C]);
+  assert.equal(arenaSw.reasonEn, GENERIC_RESTRICTED_REASON_EN);
+  assert.equal(arenaSw.reasonVi, GENERIC_RESTRICTED_REASON_VI);
+  assert.equal(JSON.stringify(policyMigrated).includes('Secret Arena reason'), false, 'must not leak reasonEn on unauthenticated legacy.restrict');
+  assert.equal(JSON.stringify(policyMigrated).includes('Lý do Arena riêng'), false, 'must not leak reasonVi on unauthenticated legacy.restrict');
   assert.equal(JSON.stringify(policyMigrated).includes(LEGACY_A), false, 'must never leak legacy ID in delivered claim');
+  const policyGranted = await buildSignedFeaturePolicy(store, MACHINE_C, [], new Date(), undefined, { grant: LEGACY_A });
+  assert.equal(verifySignedFeaturePolicy(policyGranted, pems), true);
+  const arenaGranted = policyGranted.seasonSwitches?.find((s) => s.season === 'arena');
+  assert.equal(arenaGranted?.reasonEn, 'Secret Arena reason');
+  assert.equal(arenaGranted?.reasonVi, 'Lý do Arena riêng');
   assert.equal(policyLegacy.seasonSwitches?.some((s) => s.season === 'arena'), false);
 
   // "until" auto-expiry: at and after untilS6, S6 automatically disappears from delivered claims & console marks expired
@@ -313,6 +362,8 @@ test('global turn-off vs emergency-stop, per-host isolation & non-leakage, legac
     action: 'turn-on',
   }, headers), CTX);
   assert.equal(turnOnRes.status, 200);
+  assert.deepEqual(await listSeasonSwitchAuditSafe(store, 0), []);
+  assert.deepEqual(await listSeasonSwitchAuditSafe(store, -5), []);
   const auditAll = await listSeasonSwitchAuditSafe(store, 20);
   assert.equal(auditAll.length, 4);
   assert.equal(auditAll[0].season, 's9');
@@ -320,6 +371,39 @@ test('global turn-off vs emergency-stop, per-host isolation & non-leakage, legac
   assert.equal(auditAll[0].before?.mode, 'emergency-stop');
   assert.equal(auditAll[0].after, null);
   assert.equal(store.data.has(SEASON_SWITCH_AUDIT_KEY), true);
+
+  // Pending audit recovery: simulate crash after config/features committed before audit/season-switches write
+  const cfgRaw = (await store.get('config/features', { type: 'json' })) as Record<string, unknown>;
+  const recoveredEntry: SeasonSwitchAuditEntry = {
+    timestamp: '2026-12-21T06:00:00.000Z',
+    deviceId: 'dev-recovery',
+    season: 'classic',
+    action: 'turn-off',
+    revision: 99,
+    before: null,
+    after: {
+      season: 'classic', mode: 'turn-off', scope: 'global', machineIds: [],
+      reasonEn: 'Recovered audit', reasonVi: 'Khôi phục nhật ký', until: null,
+      updatedAt: '2026-12-21T06:00:00.000Z', updatedBy: 'dev-recovery',
+    },
+  };
+  await store.setJSON('config/features', { ...cfgRaw, pendingSeasonAudit: [recoveredEntry, recoveredEntry] });
+  const recoveredList = await listSeasonSwitchAuditSafe(store, 20);
+  assert.equal(recoveredList[0].revision, 99);
+  assert.equal(recoveredList.filter((e) => e.revision === 99).length, 1, 'pending audit flush must deduplicate');
+  const clearedRaw = (await store.get('config/features', { type: 'json' })) as Record<string, unknown>;
+  assert.equal(clearedRaw.pendingSeasonAudit, undefined, 'pendingSeasonAudit must be cleared after flush');
+
+  // Audit log caps cleanly at MAX_SEASON_SWITCH_AUDIT (100)
+  const manyEntries = Array.from({ length: MAX_SEASON_SWITCH_AUDIT + 5 }, (_, idx) => ({
+    ...recoveredEntry,
+    revision: 200 + idx,
+    timestamp: new Date(Date.parse('2026-12-21T06:00:00.000Z') + idx * 1000).toISOString(),
+  }));
+  await store.setJSON('config/features', { ...clearedRaw, pendingSeasonAudit: manyEntries.slice(0, 10) });
+  await store.setJSON(SEASON_SWITCH_AUDIT_KEY, manyEntries.slice(10));
+  const capped = await listSeasonSwitchAuditSafe(store, 200);
+  assert.equal(capped.length, MAX_SEASON_SWITCH_AUDIT);
 
   // Turn back on delivers seasonSwitches: [] cleanly for unaffected hosts
   const clearedC = await buildSignedFeaturePolicy(store, MACHINE_C, [], afterExpiry);
@@ -359,6 +443,7 @@ test('signed policy verification rejects tampering/unsigned/wrong-key and accept
   // Outer-envelope tampering rejected on every field
   const origSw = valid.seasonSwitches![0];
   for (const mutated of [
+    { ...origSw, season: 's9' as const },
     { ...origSw, mode: 'turn-off' as const, emergencyStop: false },
     { ...origSw, emergencyStop: false },
     { ...origSw, scope: 'global' as const, machineIds: [] },
@@ -367,15 +452,18 @@ test('signed policy verification rejects tampering/unsigned/wrong-key and accept
     { ...origSw, reasonEn: 'Tampered' },
     { ...origSw, reasonVi: 'Đã sửa' },
     { ...origSw, until: null },
+    { ...origSw, updatedAt: '2026-12-21T00:00:00.000Z' },
     { ...origSw, updatedBy: 'attacker' },
   ]) {
     assert.equal(verifySignedFeaturePolicy({ ...valid, seasonSwitches: [mutated] }, pems), false);
   }
   assert.equal(verifySignedFeaturePolicy({ ...valid, seasonSwitches: [] }, pems), false);
+  assert.equal(verifySignedFeaturePolicy({ ...valid, seasonSwitches: null as unknown as [] }, pems), false);
+  assert.equal(verifySignedFeaturePolicy({ ...valid, machine: MACHINE_B }, pems), false);
 
-  // Backwards compatibility: pre-i335 signed policy without seasonSwitches property still verifies
+  // Directly signed malformed claims (duplicate season, non-canonical until, BiDi/control chars, updatedBy !== 'owner') rejected
   const now = new Date();
-  const legacyClaims = {
+  const baseClaims = {
     version: 1 as const,
     machine: MACHINE_A,
     enforceFeatureGates: false,
@@ -386,16 +474,28 @@ test('signed policy verification rejects tampering/unsigned/wrong-key and accept
     issuedAt: now.toISOString(),
     expiresAt: new Date(now.getTime() + 14 * 86_400_000).toISOString(),
   };
-  const payloadBytes = Buffer.from(JSON.stringify(legacyClaims), 'utf8');
-  const signature = signPayload(FEATURE_POLICY_DOMAIN, payloadBytes, privatePem(makeKey));
-  const legacyEnvelope: SignedFeaturePolicy = {
-    ...legacyClaims,
-    payload: payloadBytes.toString('base64'),
-    signature,
+  const signEnvelope = (claims: Record<string, unknown>): SignedFeaturePolicy => {
+    const pb = Buffer.from(JSON.stringify(claims), 'utf8');
+    return {
+      ...(claims as unknown as SignedFeaturePolicy),
+      payload: pb.toString('base64'),
+      signature: signPayload(FEATURE_POLICY_DOMAIN, pb, privatePem(makeKey)),
+    };
   };
+  assert.equal(verifySignedFeaturePolicy(signEnvelope({ ...baseClaims, seasonSwitches: [origSw, origSw] }), pems, now), false);
+  assert.equal(verifySignedFeaturePolicy(signEnvelope({ ...baseClaims, seasonSwitches: [{ ...origSw, until: '2026-12-22T17:00:00+11:00' }] }), pems, now), false);
+  assert.equal(verifySignedFeaturePolicy(signEnvelope({ ...baseClaims, seasonSwitches: [{ ...origSw, updatedAt: '2026-12-21T05:00:00Z' }] }), pems, now), false);
+  assert.equal(verifySignedFeaturePolicy(signEnvelope({ ...baseClaims, seasonSwitches: [{ ...origSw, reasonEn: 'Bad\u202eText' }] }), pems, now), false);
+  assert.equal(verifySignedFeaturePolicy(signEnvelope({ ...baseClaims, seasonSwitches: [{ ...origSw, reasonVi: 'Xấu\u0085chữ' }] }), pems, now), false);
+  assert.equal(verifySignedFeaturePolicy(signEnvelope({ ...baseClaims, seasonSwitches: [{ ...origSw, updatedBy: 'dev-1' }] }), pems, now), false);
+
+  // Backwards compatibility: pre-i335 signed policy without seasonSwitches property still verifies
+  const legacyEnvelope = signEnvelope(baseClaims);
   assert.equal(verifySignedFeaturePolicy(legacyEnvelope, pems, now), true);
-  // Mismatched presence (outer has seasonSwitches, signed claims do not) rejected
+  // Mismatched presence (outer has seasonSwitches, signed claims do not; and claims has [] vs outer undefined) rejected
   assert.equal(verifySignedFeaturePolicy({ ...legacyEnvelope, seasonSwitches: [] }, pems, now), false);
+  const claimsWithEmpty = signEnvelope({ ...baseClaims, seasonSwitches: [] });
+  assert.equal(verifySignedFeaturePolicy({ ...claimsWithEmpty, seasonSwitches: undefined }, pems, now), false);
 });
 
 test('seasonSwitches delivered end-to-end via /api/setup, /api/weekly, /api/update-check, and /api/licence', async (t) => {
@@ -433,34 +533,57 @@ test('seasonSwitches delivered end-to-end via /api/setup, /api/weekly, /api/upda
   assert.deepEqual(setupB.featurePolicy.seasonSwitches, []);
   assert.equal(JSON.stringify(setupB.featurePolicy).includes(MACHINE_A), false);
 
-  // 2) /api/update-check
+  // 2) /api/update-check (preserved base fields + non-leakage on off-list host)
+  await saveFeaturePolicy(store, { enforceFeatureGates: false, globalDisable: ['directory'] });
   const updA = await (await updateCheckFn(post('/api/update-check', { machineId: MACHINE_A, buildStamp: '1.0.8' }), CTX)).json() as { featurePolicy: SignedFeaturePolicy };
   assert.equal(verifySignedFeaturePolicy(updA.featurePolicy, pems), true);
+  assert.equal(updA.featurePolicy.enforceFeatureGates, false);
+  assert.deepEqual(updA.featurePolicy.globalDisable, ['directory']);
+  assert.equal(updA.featurePolicy.disabledFeatures.includes('directory'), true);
   assert.deepEqual(updA.featurePolicy.seasonSwitches?.map((s) => s.season), ['classic']);
+  const updB = await (await updateCheckFn(post('/api/update-check', { machineId: MACHINE_B, buildStamp: '1.0.8' }), CTX)).json() as { featurePolicy: SignedFeaturePolicy };
+  assert.equal(verifySignedFeaturePolicy(updB.featurePolicy, pems), true);
+  assert.deepEqual(updB.featurePolicy.seasonSwitches, []);
+  assert.equal(JSON.stringify(updB.featurePolicy).includes(MACHINE_A), false);
 
-  // 3) /api/weekly
-  const wkA = await (await weeklyFn(post('/api/weekly', {
-    machine: MACHINE_A,
+  // 3) /api/weekly (on-list + off-list non-leakage)
+  const wkPayload = (machine: string, name: string) => ({
+    machine,
     version: '1.0.8',
     os: 'Windows',
     uptimeHours: 10,
     players: { peak: 5, limit: 10, accounts: 5, characters: 5, online: 2, graceStarted: null },
     health: { crashes: 0, errors: 0, integrity: 'ok' },
     features: { season9: false, arena: false, classic: true, expRate: 1, dropRate: 1, plugins: [] },
-    game: { name: 'Alpha' },
-    host: { name: 'A', contact: '' },
+    game: { name },
+    host: { name, contact: '' },
     bugs: [],
-  }), CTX)).json() as { featurePolicy: SignedFeaturePolicy };
+  });
+  const wkA = await (await weeklyFn(post('/api/weekly', wkPayload(MACHINE_A, 'Alpha')), CTX)).json() as { featurePolicy: SignedFeaturePolicy };
   assert.equal(verifySignedFeaturePolicy(wkA.featurePolicy, pems), true);
+  assert.deepEqual(wkA.featurePolicy.globalDisable, ['directory']);
   assert.deepEqual(wkA.featurePolicy.seasonSwitches?.map((s) => s.season), ['classic']);
+  const wkB = await (await weeklyFn(post('/api/weekly', wkPayload(MACHINE_B, 'Beta')), CTX)).json() as { featurePolicy: SignedFeaturePolicy };
+  assert.equal(verifySignedFeaturePolicy(wkB.featurePolicy, pems), true);
+  assert.deepEqual(wkB.featurePolicy.seasonSwitches, []);
+  assert.equal(JSON.stringify(wkB.featurePolicy).includes(MACHINE_A), false);
 
-  // 4) /api/licence
+  // 4) /api/licence (on-list + off-list non-leakage)
   const token = 't'.repeat(32);
   await reportFn(post('/api/request', { machine: MACHINE_A, name: 'Alpha', players: 10, token }), CTX);
-  const reqId = Array.from(store.data.keys()).find((k) => k.startsWith('requests/'))!.split('/')[1];
-  const pollA = await (await reportFn(post('/api/licence', { machine: MACHINE_A, request: reqId, token }), CTX)).json() as { featurePolicy: SignedFeaturePolicy };
+  const reqIdA = Array.from(store.data.keys()).find((k) => k.startsWith('requests/'))!.split('/')[1];
+  const pollA = await (await reportFn(post('/api/licence', { machine: MACHINE_A, request: reqIdA, token }), CTX)).json() as { featurePolicy: SignedFeaturePolicy };
   assert.equal(verifySignedFeaturePolicy(pollA.featurePolicy, pems), true);
+  assert.deepEqual(pollA.featurePolicy.globalDisable, ['directory']);
   assert.deepEqual(pollA.featurePolicy.seasonSwitches?.map((s) => s.season), ['classic']);
+
+  const tokenB = 'u'.repeat(32);
+  await reportFn(post('/api/request', { machine: MACHINE_B, name: 'Beta', players: 10, token: tokenB }), CTX);
+  const reqIdB = Array.from(store.data.keys()).find((k) => k.startsWith('requests/') && !k.endsWith(reqIdA))!.split('/')[1];
+  const pollB = await (await reportFn(post('/api/licence', { machine: MACHINE_B, request: reqIdB, token: tokenB }), CTX)).json() as { featurePolicy: SignedFeaturePolicy };
+  assert.equal(verifySignedFeaturePolicy(pollB.featurePolicy, pems), true);
+  assert.deepEqual(pollB.featurePolicy.seasonSwitches, []);
+  assert.equal(JSON.stringify(pollB.featurePolicy).includes(MACHINE_A), false);
 });
 
 test('console Seasons UI renders EN/VI, searches host picker, confirms emergency stop via dialog, and renders XSS-safe audit', async () => {
@@ -716,4 +839,253 @@ test('console Seasons UI renders EN/VI, searches host picker, confirms emergency
   assert.match(viText, /Công tắc bật\/tắt Season từ xa/);
   assert.match(viText, /Dừng khẩn cấp/);
   assert.match(viText, /Nhật ký thay đổi công tắc season/);
+});
+
+test('console Seasons UI handles rollover until, Escape/Tab dialog trap, background refresh pause, dirty drafts, offline/expired tags, empty hosts, XSS, and dynamic audit refresh', async () => {
+  const html = consolePage('/c/test-console-slug-1234');
+  const script = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).filter((s) => s.trim())[0];
+
+  class FakeEl {
+    tagName: string;
+    attrs: Record<string, string> = {};
+    children: Array<FakeEl | string> = [];
+    listeners: Record<string, Array<(e: unknown) => unknown>> = {};
+    value = '';
+    textContent = '';
+    hidden = false;
+    checked = false;
+    disabled = false;
+    style = '';
+    parentElement: FakeEl | null = null;
+    constructor(tag: string) { this.tagName = tag.toUpperCase(); }
+    setAttribute(k: string, v: string) { this.attrs[k] = String(v); if (k === 'value') this.value = String(v); }
+    getAttribute(k: string) { return this.attrs[k] ?? null; }
+    addEventListener(ev: string, fn: (e: unknown) => unknown) { (this.listeners[ev] ??= []).push(fn); }
+    append(...kids: Array<FakeEl | string>) {
+      for (const kid of kids) {
+        if (kid && typeof kid === 'object') kid.parentElement = this;
+        this.children.push(kid);
+      }
+    }
+    replaceChildren(...kids: Array<FakeEl | string>) { this.children = []; this.append(...kids); }
+    focus() { doc.activeElement = this; }
+    querySelector(sel: string): FakeEl | null {
+      if (sel === '[role="dialog"]') return this.findAll((n) => n.attrs.role === 'dialog')[0] ?? null;
+      return null;
+    }
+    querySelectorAll() { return []; }
+    contains(target: FakeEl | null): boolean {
+      if (!target) return false;
+      if (this === target) return true;
+      return this.children.some((c) => c instanceof FakeEl && c.contains(target));
+    }
+    textTree(): string {
+      return [this.textContent, ...this.children.map((c) => (typeof c === 'string' ? c : c.textTree()))].filter(Boolean).join(' ');
+    }
+    findAll(pred: (el: FakeEl) => boolean): FakeEl[] {
+      const out: FakeEl[] = [];
+      if (pred(this)) out.push(this);
+      for (const c of this.children) if (c instanceof FakeEl) out.push(...c.findAll(pred));
+      return out;
+    }
+  }
+
+  const docListeners: Record<string, Array<(e: unknown) => unknown>> = {};
+  const byId = new Map<string, FakeEl>();
+  for (const id of ['lang', 'logout', 'login', 'setup', 'setup-done', 'menu', 'tabs', 'view-title', 'view', 'queue-actions', 'reload', 'app', 'password', 'code', 'code-row', 'footer-keys-link', 'console-footer']) {
+    byId.set(id, new FakeEl('div'));
+  }
+  const doc = {
+    documentElement: { lang: 'en' },
+    visibilityState: 'hidden',
+    activeElement: null as FakeEl | null,
+    createElement: (tag: string) => new FakeEl(tag),
+    getElementById: (id: string) => byId.get(id) ?? new FakeEl('div'),
+    querySelectorAll: () => [],
+    addEventListener: (ev: string, fn: (e: unknown) => unknown) => { (docListeners[ev] ??= []).push(fn); },
+    removeEventListener: (ev: string, fn: (e: unknown) => unknown) => {
+      docListeners[ev] = (docListeners[ev] ?? []).filter((x) => x !== fn);
+    },
+  };
+
+  let resolveInitialSeasons: ((v: unknown) => void) | null = null;
+  const offlineId = '9988776655443322';
+  const expiredAt = '2025-01-01T00:00:00.000Z';
+  const serverRules = [
+    {
+      season: 's6',
+      active: true,
+      expired: false,
+      rule: {
+        season: 's6', mode: 'turn-off', scope: 'hosts', machineIds: [offlineId],
+        reasonEn: 'Offline test', reasonVi: '<svg onload=alert(1)>',
+        until: null, updatedAt: '2026-12-21T05:00:00.000Z', updatedBy: 'dev-1',
+      },
+    },
+    {
+      season: 's9',
+      active: false,
+      expired: true,
+      rule: {
+        season: 's9', mode: 'turn-off', scope: 'global', machineIds: [],
+        reasonEn: 'Old rule', reasonVi: 'Quy tắc cũ',
+        until: expiredAt, updatedAt: '2025-01-01T00:00:00.000Z', updatedBy: 'dev-1',
+      },
+    },
+    { season: 'arena', active: false, expired: false, rule: null },
+    { season: 'classic', active: false, expired: false, rule: null },
+  ];
+  let getSeasonsCount = 0;
+  let stateVersion = 1;
+  const ctx: Record<string, unknown> = {
+    document: doc,
+    window: { scrollY: 0, scrollTo: () => {}, addEventListener: () => {} },
+    navigator: {},
+    localStorage: { getItem: () => 'en', setItem: () => {} },
+    location: { hash: '', origin: 'https://hnmo.au' },
+    fetch: async (url: string, init?: { body?: string }) => {
+      const action = String(url).split('/api/')[1];
+      const body = init?.body ? JSON.parse(init.body) : undefined;
+      if (action === 'status') return { ok: true, status: 200, json: async () => ({ configured: true }) };
+      if (action === 'state') {
+        stateVersion++;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            today: '2026-12-21', requests: [], licences: [], devices: [], pendingBugs: 0,
+            featurePolicy: { revision: stateVersion, updatedAt: '2026-12-21T05:00:00.000Z' },
+            hosts: [{
+              machine: 'aa11bb22cc33dd44<b>x</b>',
+              lastSeen: '2026-12-21T00:00:00Z',
+              test: false,
+              latest: {
+                version: '1.0.8',
+                game: { name: '<script>evil()</script>' },
+                host: { name: '<img src=x onerror=alert(2)>' },
+                features: { season9: false, arena: false, classic: false },
+              },
+            }],
+            setups: [],
+          }),
+        };
+      }
+      if (action === 'seasons') {
+        if (!body) {
+          getSeasonsCount++;
+          if (getSeasonsCount === 1) {
+            return new Promise((resolve) => {
+              resolveInitialSeasons = () => resolve({
+                ok: true,
+                status: 200,
+                json: async () => ({ seasons: ['s6', 's9', 'arena', 'classic'], revision: 3, updatedAt: '2026-12-21T05:00:00.000Z', rules: serverRules, audit: [] }),
+              });
+            });
+          }
+          return {
+            ok: true, status: 200,
+            json: async () => ({ seasons: ['s6', 's9', 'arena', 'classic'], revision: 3, updatedAt: '2026-12-21T05:00:00.000Z', rules: serverRules, audit: [] }),
+          };
+        }
+        return {
+          ok: true, status: 200,
+          json: async () => ({
+            ok: true, seasons: ['s6', 's9', 'arena', 'classic'], revision: 4, updatedAt: '2026-12-21T05:10:00.000Z',
+            rules: serverRules,
+            audit: [{
+              timestamp: '2026-12-21T05:10:00.000Z', deviceId: 'dev-dyn', season: body.season,
+              action: body.action, revision: 4, before: null,
+              after: {
+                season: body.season, mode: body.action, scope: body.scope, machineIds: body.machineIds,
+                reasonEn: body.reasonEn, reasonVi: body.reasonVi, until: body.until,
+                updatedAt: '2026-12-21T05:10:00.000Z', updatedBy: 'dev-dyn',
+              },
+            }],
+          }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    },
+    Intl, URLSearchParams, confirm: () => false, setTimeout: () => 0, CSS: { escape: (x: string) => x }, Date, console,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(script, ctx);
+  await new Promise((r) => setImmediate(r));
+
+  // Mount Seasons view while initial GET /api/seasons is still pending
+  const seasonsView = vm.runInContext('VIEWS.seasons()', ctx) as FakeEl;
+  byId.get('view')!.replaceChildren(seasonsView);
+
+  // Type an unsaved draft on Arena card BEFORE initial GET /api/seasons resolves
+  const arenaDraftCard = seasonsView.findAll((n) => n.attrs['data-season'] === 'arena')[0];
+  const arenaInputs = arenaDraftCard.findAll((n) => n.tagName === 'INPUT' && !n.attrs.type);
+  arenaInputs[0].value = 'My unsaved arena draft';
+  (arenaInputs[0].listeners.input ?? [])[0]?.({});
+
+  // Resolve initial GET /api/seasons -> Arena draft survives, S6 offline tag & S9 expired badge render, XSS safe
+  resolveInitialSeasons!(undefined);
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+
+  const arenaAfterFetch = seasonsView.findAll((n) => n.attrs['data-season'] === 'arena')[0];
+  assert.equal(arenaAfterFetch.findAll((n) => n.tagName === 'INPUT' && !n.attrs.type)[0].value, 'My unsaved arena draft');
+
+  const s6Card = seasonsView.findAll((n) => n.attrs['data-season'] === 's6')[0];
+  assert.match(s6Card.textTree(), /not in current host list/);
+  assert.match(s6Card.textTree(), /<script>evil\(\)<\/script>/);
+  assert.match(s6Card.textTree(), /<img src=x onerror=alert\(2\)>/);
+  assert.equal(seasonsView.findAll((n) => ['SCRIPT', 'IMG', 'B', 'SVG'].includes(n.tagName)).length, 0);
+
+  const s9Card = seasonsView.findAll((n) => n.attrs['data-season'] === 's9')[0];
+  assert.match(s9Card.textTree(), /Expired \(ON\)/);
+  assert.match(s9Card.textTree(), /Expired at 2025-01-01T00:00:00\.000Z/);
+  assert.doesNotMatch(s9Card.textTree(), /Active until 2025-01-01/);
+
+  // Empty hosts scope client error on Classic card
+  const classicCard = seasonsView.findAll((n) => n.attrs['data-season'] === 'classic')[0];
+  const classicSelect = classicCard.findAll((n) => n.tagName === 'SELECT')[0];
+  classicSelect.value = 'hosts';
+  (classicSelect.listeners.change ?? [])[0]?.({});
+  const classicInputs = classicCard.findAll((n) => n.tagName === 'INPUT' && !n.attrs.type);
+  classicInputs[0].value = 'Test EN';
+  classicInputs[1].value = 'Test VI';
+  await (classicCard.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Turn off')[0].listeners.click ?? [])[0]?.({});
+  assert.match(classicCard.textTree(), /Select at least one valid host machine ID/);
+
+  // Invalid calendar rollover until (2026-02-31T00:00:00Z) rejected client-side & preview stays empty
+  classicSelect.value = 'global';
+  (classicSelect.listeners.change ?? [])[0]?.({});
+  classicInputs[2].value = '2026-02-31T00:00:00Z';
+  (classicInputs[2].listeners.input ?? [])[0]?.({});
+  assert.doesNotMatch(classicCard.textTree(), /2026-03-03/);
+  await (classicCard.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Turn off')[0].listeners.click ?? [])[0]?.({});
+  assert.match(classicCard.textTree(), /Enter a future ISO-8601 UTC timestamp/);
+
+  // Dynamic POST /api/seasons updates audit log AND preserves dirty Arena draft
+  classicInputs[2].value = '';
+  await (classicCard.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Turn off')[0].listeners.click ?? [])[0]?.({});
+  assert.match(seasonsView.textTree(), /dev-dyn/);
+  assert.equal(seasonsView.findAll((n) => n.attrs['data-season'] === 'arena')[0].findAll((n) => n.tagName === 'INPUT' && !n.attrs.type)[0].value, 'My unsaved arena draft');
+
+  // Open Emergency stop dialog -> Tab focus trap cycles, load(true) paused while open, Escape closes and cleans listener
+  const classicAfterPost = seasonsView.findAll((n) => n.attrs['data-season'] === 'classic')[0];
+  const classicAfterInputs = classicAfterPost.findAll((n) => n.tagName === 'INPUT' && !n.attrs.type);
+  classicAfterInputs[0].value = 'Emergency classic';
+  classicAfterInputs[1].value = 'Khẩn cấp classic';
+  const classicEmerg = classicAfterPost.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Emergency stop')[0];
+  classicEmerg.focus();
+  (classicEmerg.listeners.click ?? [])[0]?.({});
+  const dlg = seasonsView.findAll((n) => n.attrs.role === 'dialog')[0];
+  assert.ok(dlg);
+  const confirmBtn = dlg.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Confirm emergency stop')[0];
+  const cancelBtn = dlg.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Cancel')[0];
+  assert.equal(doc.activeElement, cancelBtn);
+  (docListeners.keydown ?? []).slice().forEach((fn) => fn({ key: 'Tab', shiftKey: false, preventDefault: () => {} }));
+  assert.equal(doc.activeElement, confirmBtn);
+  await vm.runInContext('load(true)', ctx);
+  assert.ok(byId.get('view')!.findAll((n) => n.attrs.role === 'dialog')[0], 'background load(true) must pause while dialog is open');
+  (docListeners.keydown ?? []).slice().forEach((fn) => fn({ key: 'Escape', preventDefault: () => {} }));
+  assert.equal(seasonsView.findAll((n) => n.attrs.role === 'dialog').length, 0);
+  assert.equal((docListeners.keydown ?? []).length, 0);
+  assert.equal(doc.activeElement, classicEmerg);
 });

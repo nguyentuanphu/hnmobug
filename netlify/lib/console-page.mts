@@ -108,7 +108,7 @@ const T = {
     hostsDeleteAccount:'Delete account', hostsDeleteAsk:'Permanently delete this host account? Encrypted email, display name, Google index, and links will be erased immediately so machines become unowned.',
     hostsAuditTitle:'Hosts view & owner action audit log', hostsAuditEmpty:'No views or owner actions recorded yet.', hostsAuditViewed:'viewed hosts ({n} servers)', hostsAuditDisabled:'disabled account', hostsAuditEnabled:'re-enabled account', hostsAuditDeleted:'deleted account', hostsAuditCount:'{n} entries · latest {t}', hostsAuditMore:'Show {n} more', hostsAuditColTime:'Time', hostsAuditColAction:'Action', hostsAuditColDevice:'Device',
     donateTitle:'Host donation strip', donateHint:'Shown at the top of every host Admin Dashboard whenever enabled and at least one method is active (no hide button on host). Never issues a licence.', donateEnable:'Show donation strip on Admin Dashboard', donateQr:'Bank QR (PayOS)', donateTransfer:'Bank transfer', donateOther:'Other (Apple Pay, Google Pay, card via Stripe)', donateAmounts:'Suggested amounts (VND, comma-separated, min 10000)', donateTitleEn:'Strip title (EN)', donateTitleVi:'Strip title (VI)', donateMsgEn:'Strip message (EN)', donateMsgVi:'Strip message (VI)', donateBtnEn:'Button label (EN)', donateBtnVi:'Button label (VI)', donateThanksEn:'Thank-you text (EN)', donateThanksVi:'Thank-you text (VI)', donateBad:'Check donation settings: non-empty EN/VI texts (thank-you must not claim payment was received) and up to 10 integer VND amounts (10000–500000000).', donateOff:'OFF', donateOn:'ON', donationsListTitle:'Donations', noDonations:'No donations yet.', askDonation:'Delete this unpaid donation?', confirmDonationPaid:'Did you see this donation amount with this note on your bank statement?', donateStFailed:'Checkout failed', donateStRefunded:'Refunded', donateStandalone:'standalone',
-    seasons:'Seasons', seasonsTitle:'Remote season switch', seasonsHint:'Control each realm remotely through the existing Ed25519-signed featurePolicy channel. Every change bumps the policy revision and is logged with before/after values.', seasonsTurnOffHint:'Turn off: running instances keep running until their next stop, restart, update, or crash, and cannot start again while off.', seasonsEmergencyHint:'Emergency stop: sends an in-game EN/VI notice, saves, then gracefully stops (never force-kills), and blocks starts like Turn off.', seasonsRev:'Policy revision', seasonsStatusOn:'ON', seasonsStatusOff:'Turned off', seasonsStatusEmergency:'Emergency stop', seasonsStatusExpired:'Expired (ON)', seasonsScope:'Scope', seasonsScopeGlobal:'All hosts (global)', seasonsScopeHosts:'Selected hosts', seasonsPickSearch:'Search hosts by name, machine ID, or season…', seasonsPickSelected:'{n} selected', seasonsPickClear:'Clear selection', seasonsPickEmpty:'No matching hosts.', seasonsOfflineTag:'not in current host list', seasonsReasonEn:'Reason (English, required)', seasonsReasonVi:'Reason (Vietnamese, required)', seasonsUntil:'Auto-expire until (optional ISO-8601 UTC)', seasonsUntilHint:'Leave empty for indefinite. Example: 2026-12-22T06:00:00Z', seasonsUntilPreview:'UTC: {utc} · Sydney: {syd}', seasonsUntilActive:'Active until', seasonsUntilNone:'No auto-expiry (until turned back on)', seasonsBtnTurnOff:'Turn off', seasonsBtnEmergency:'Emergency stop', seasonsBtnTurnOn:'Turn back on', seasonsErrReasonEn:'Enter a non-empty English reason (max 300 characters).', seasonsErrReasonVi:'Enter a non-empty Vietnamese reason (max 300 characters).', seasonsErrHosts:'Select at least one valid host machine ID.', seasonsErrUntil:'Enter a future ISO-8601 UTC timestamp (e.g. 2026-12-22T06:00:00Z) or leave empty.', seasonsErrSave:'Could not update season switch.', seasonsConfirmTitle:'Confirm emergency stop: {season}', seasonsConfirmWarn:'This sends an in-game EN/VI notice, saves player data, performs a graceful stop (never force-kill), and keeps the realm blocked from starting until turned back on or expired.', seasonsConfirmSeason:'Realm', seasonsConfirmScope:'Scope', seasonsConfirmHostsCount:'{n} selected host(s)', seasonsConfirmReasonEn:'Reason (EN)', seasonsConfirmReasonVi:'Reason (VI)', seasonsConfirmUntil:'Until', seasonsConfirmAction:'Confirm emergency stop', seasonsConfirmCancel:'Cancel', seasonsAuditTitle:'Season switch audit log', seasonsAuditEmpty:'No season switch changes recorded yet.', seasonsAuditColTime:'Time', seasonsAuditColActor:'Device', seasonsAuditColSeason:'Realm', seasonsAuditColAction:'Action', seasonsAuditColRev:'Rev', seasonsAuditColDiff:'Before → After', seasonsActionTurnOff:'Turn off', seasonsActionEmergency:'Emergency stop', seasonsActionTurnOn:'Turn back on', seasonsUnknownHost:'(unnamed server)', seasonsRuleCurrent:'Current rule' },
+    seasons:'Seasons', seasonsTitle:'Remote season switch', seasonsHint:'Control each realm remotely through the existing Ed25519-signed featurePolicy channel. Every change bumps the policy revision and is logged with before/after values.', seasonsTurnOffHint:'Turn off: running instances keep running until their next stop, restart, update, or crash, and cannot start again while off.', seasonsEmergencyHint:'Emergency stop: sends an in-game EN/VI notice, saves, then gracefully stops (never force-kills), and blocks starts like Turn off.', seasonsRev:'Policy revision', seasonsStatusOn:'ON', seasonsStatusOff:'Turned off', seasonsStatusEmergency:'Emergency stop', seasonsStatusExpired:'Expired (ON)', seasonsScope:'Scope', seasonsScopeGlobal:'All hosts (global)', seasonsScopeHosts:'Selected hosts', seasonsPickSearch:'Search hosts by name, machine ID, or season…', seasonsPickSelected:'{n} selected', seasonsPickClear:'Clear selection', seasonsPickEmpty:'No matching hosts.', seasonsOfflineTag:'not in current host list', seasonsReasonEn:'Reason (English, required)', seasonsReasonVi:'Reason (Vietnamese, required)', seasonsUntil:'Auto-expire until (optional ISO-8601 UTC)', seasonsUntilHint:'Leave empty for indefinite. Example: 2026-12-22T06:00:00Z', seasonsUntilPreview:'UTC: {utc} · Sydney: {syd}', seasonsUntilActive:'Active until', seasonsUntilExpired:'Expired at {utc} ({syd}) — realm is ON', seasonsUntilNone:'No auto-expiry (until turned back on)', seasonsBtnTurnOff:'Turn off', seasonsBtnEmergency:'Emergency stop', seasonsBtnTurnOn:'Turn back on', seasonsErrReasonEn:'Enter a non-empty English reason (max 300 characters).', seasonsErrReasonVi:'Enter a non-empty Vietnamese reason (max 300 characters).', seasonsErrHosts:'Select at least one valid host machine ID.', seasonsErrUntil:'Enter a future ISO-8601 UTC timestamp (e.g. 2026-12-22T06:00:00Z) or leave empty.', seasonsErrSave:'Could not update season switch.', seasonsConfirmTitle:'Confirm emergency stop: {season}', seasonsConfirmWarn:'This sends an in-game EN/VI notice, saves player data, performs a graceful stop (never force-kill), and keeps the realm blocked from starting until turned back on or expired.', seasonsConfirmSeason:'Realm', seasonsConfirmScope:'Scope', seasonsConfirmHostsCount:'{n} selected host(s)', seasonsConfirmReasonEn:'Reason (EN)', seasonsConfirmReasonVi:'Reason (VI)', seasonsConfirmUntil:'Until', seasonsConfirmAction:'Confirm emergency stop', seasonsConfirmCancel:'Cancel', seasonsAuditTitle:'Season switch audit log', seasonsAuditEmpty:'No season switch changes recorded yet.', seasonsAuditColTime:'Time', seasonsAuditColActor:'Device', seasonsAuditColSeason:'Realm', seasonsAuditColAction:'Action', seasonsAuditColRev:'Rev', seasonsAuditColDiff:'Before → After', seasonsActionTurnOff:'Turn off', seasonsActionEmergency:'Emergency stop', seasonsActionTurnOn:'Turn back on', seasonsUnknownHost:'(unnamed server)', seasonsRuleCurrent:'Current rule' },
   vi: { console:'Quản lý HNMO', pendingRequests:'Yêu cầu giấy phép đang chờ', pendingReports:'Báo lỗi đang chờ', menu:'Các mục', trustHint:'Mỗi lần đăng nhập, trình duyệt được tin cậy thêm 365 ngày. Xóa một trình duyệt để hủy tin cậy và đăng xuất trình duyệt đó.', active:'Đang hoạt động', expired:'Đã hết hạn', unbound:'Bất kỳ máy nào', noExpiry:'Không hết hạn', setupTitle:'Lần đầu: đặt cách đăng nhập', setupHint:'Dán khoá hub (HUB_KEY trong cài đặt site) để chứng minh là anh, rồi chọn mật khẩu khu quản lý. Chỉ hỏi một lần.', hubKey:'Khoá hub (HUB_KEY)', newPassword:'Mật khẩu mới (12 ký tự trở lên)', again:'Nhập lại mật khẩu', setupSave:'Lưu', differ:'Hai mật khẩu khác nhau hoặc ngắn hơn 12 ký tự.', appTitle:'Thêm khu quản lý vào app xác thực', appHint:'Trong Google Authenticator hoặc Microsoft Authenticator: thêm tài khoản, chọn "Nhập khoá thiết lập", đặt tên HNMO console, gõ khoá bên dưới (theo thời gian). Rồi gõ mã 6 số app hiện ra.', appKey:'Khoá:', appLink:'hoặc mở link này trên điện thoại', password:'Mật khẩu', code:'Mã 6 số từ app xác thực (trình duyệt mới)', signIn:'Đăng nhập', wrong:'Sai mật khẩu hoặc mã.', wait:'Thử quá nhiều lần; đợi một giờ.', signOut:'Đăng xuất',
     kindPlan:'Gói', kindAddon:'Mua thêm', kindTrial:'Dùng thử miễn phí', bMonth:'Theo tháng', bYear:'Theo năm', bLifetime:'Mua một lần, vĩnh viễn', bOnce:'Mua một lần', aPlayers:'Thêm người chơi', aUpgrade:'Nâng lên gói khác', aMove:'Chuyển sang máy khác', aSecond:'Máy thứ hai', aFeature:'Gói tính năng', pkgFeatures:'Mã tính năng (phân cách dấu phẩy)', pkgId:'Mã (chữ, số, gạch ngang)', pkgKind:'Loại', pkgName:'Tên', pkgDesc:'Mô tả', pkgPlayers:'Người chơi cùng lúc', pkgBilling:'Cách trả tiền', pkgOrder:'Thứ tự (nhỏ trước)', seasonsLabel:'Season:', 'season-s6':'Season 6.3', 'season-s9':'Season 9', 'season-classic':'Classic 0.97d', 'season-arena':'Arena', pkgActive:'Đang bán', pkgHighlight:'Nổi bật', addonKind:'Mua thêm để', addPlayers:'Số người chơi thêm', upgradeTo:'Nâng lên gói', priceVnd:'VND (số đồng)', priceAud:'AUD (đô la, vd 19.90)', priceUsd:'USD (đô la, vd 12.50)', addPackage:'Thêm gói', removePackage:'Xoá gói này', removePackageAsk:'Xoá gói này? Gói sẽ mất khi anh bấm Lưu.', stripeLive:'Thanh toán thẻ: sẵn sàng (đã có khoá thật).', stripeTest:'Thanh toán thẻ: đang dùng khoá thử (không mất tiền thật).', stripeOff:'Thanh toán thẻ: chưa có khoá Stripe (đặt STRIPE_SECRET_KEY và STRIPE_WEBHOOK_SECRET trong cài đặt site rồi deploy).', webhookIs:'Địa chỉ webhook:', stripeMin:'Stripe không nhận thanh toán thẻ dưới khoảng 0,50 AUD hoặc USD, nên thử bằng tiền thật không thể chỉ 1-2 cent.', payosOn:'Đã lưu khoá PayOS', payosOff:'PayOS: chưa có khoá, nút PayOS đang ẩn', payosSite:'Khoá PayOS đang đặt trong cài đặt site', payosHint:'Dán ba khoá từ kênh PayOS của anh (Client ID, API Key, Checksum Key) rồi lưu. Khoá được lưu mã hoá và không hiện lại. Điền địa chỉ webhook bên dưới vào PayOS.', invalidPayos:'Không lưu được khoá PayOS. Kiểm tra lại ba giá trị.', pickBank:'Chọn ngân hàng',
     pkgIdAuto:'(tự đặt theo tên nếu để trống)', aFolders:'Thêm folder server', addFolders:'Số folder thêm', playersShort:'người chơi', daysShort:'ngày', stFree:'Miễn phí', stOff:'Tắt', stOn:'Đang bán', stNoPrice:'Chưa có giá', stHidden:'Đang ẩn (cổng tính năng/ngắt khẩn)', newPackage:'Gói mới', pricesTitle:'Giá', pricesHint:'Điền giá ở tiền tệ nào cũng được; để trống là không bán bằng tiền tệ đó. Stripe nhận thẻ từ khoảng 0,50 AUD hoặc USD. VND dành cho chuyển khoản (PayOS, VietQR).', advanced:'Nâng cao (mã, thứ tự)', copyPackage:'Nhân bản', statsLine:'{on} đang bán · {none} chưa có giá · {off} đang tắt', previewTitle:'Người mua thấy gì', previewHint:'Trang Gói máy chủ (/server-plan) của mọi server hiện đúng danh sách này sau khi anh bấm Lưu.', previewPlans:'Gói', previewExtras:'Mua thêm', previewNone:'Chưa gói nào được bán: hãy đặt giá cho một gói.', unsaved:'Có thay đổi chưa lưu', 'tpl-month':'Gói theo tháng', 'tpl-year':'Gói theo năm', 'tpl-lifetime':'Gói vĩnh viễn', 'tpl-players':'Thêm người chơi', 'tpl-folders':'Thêm folder server', 'tpl-second':'Máy thứ hai', 'tpl-upgrade':'Nâng cấp gói', 'tpl-move':'Chuyển sang máy khác', 'tpl-feature':'Mua thêm gói tính năng', createFromTemplate:'Tạo', newPackageTitle:'Tạo gói mới từ mẫu:', ready:'sẵn sàng', notReady:'chưa cài', paymentTitle:'Cách thanh toán',
@@ -152,7 +152,7 @@ const T = {
     hostsEnableAccount:'Mở lại tài khoản', hostsEnableAsk:'Mở lại tài khoản chủ server này để có thể liên kết máy chủ khi đăng nhập lại?',
     hostsDeleteAccount:'Xóa tài khoản', hostsDeleteAsk:'Xóa vĩnh viễn tài khoản chủ server này? Email mã hóa, tên hiển thị, chỉ mục Google và liên kết máy chủ sẽ bị xóa ngay.',
     hostsAuditTitle:'Nhật ký xem email & thao tác tài khoản', hostsAuditEmpty:'Chưa có lượt xem hay thay đổi nào.', hostsAuditViewed:'đã xem danh sách máy chủ ({n} máy)', hostsAuditDisabled:'đã vô hiệu hóa tài khoản', hostsAuditEnabled:'đã mở lại tài khoản', hostsAuditDeleted:'đã xóa tài khoản', hostsAuditCount:'{n} mục · mới nhất {t}', hostsAuditMore:'Xem thêm {n} mục', hostsAuditColTime:'Thời gian', hostsAuditColAction:'Thao tác', hostsAuditColDevice:'Thiết bị',
-    seasons:'Season', seasonsTitle:'Công tắc bật/tắt Season từ xa', seasonsHint:'Điều khiển từng realm qua chính sách featurePolicy ký Ed25519 hiện có. Mọi thay đổi đều tăng số revision và ghi nhật ký trước/sau.', seasonsTurnOffHint:'Tắt: máy chủ đang chạy vẫn tiếp tục chạy cho đến lần dừng, khởi động lại, cập nhật hoặc crash kế tiếp và không thể khởi động lại khi đang tắt.', seasonsEmergencyHint:'Dừng khẩn cấp: gửi thông báo trong game (EN/VI), lưu dữ liệu, rồi dừng êm (không bao giờ force-kill), đồng thời chặn khởi động lại như nút Tắt.', seasonsRev:'Phiên bản chính sách', seasonsStatusOn:'Đang BẬT', seasonsStatusOff:'Đã tắt', seasonsStatusEmergency:'Dừng khẩn cấp', seasonsStatusExpired:'Hết hạn (Đang BẬT)', seasonsScope:'Phạm vi', seasonsScopeGlobal:'Tất cả máy chủ (global)', seasonsScopeHosts:'Chỉ các máy đã chọn', seasonsPickSearch:'Tìm máy chủ theo tên, mã máy hoặc season…', seasonsPickSelected:'Đã chọn {n}', seasonsPickClear:'Bỏ chọn hết', seasonsPickEmpty:'Không có máy chủ phù hợp.', seasonsOfflineTag:'không có trong danh sách hiện tại', seasonsReasonEn:'Lý do (Tiếng Anh, bắt buộc)', seasonsReasonVi:'Lý do (Tiếng Việt, bắt buộc)', seasonsUntil:'Tự mở lại lúc (tùy chọn ISO-8601 UTC)', seasonsUntilHint:'Để trống nếu không giới hạn thời gian. Ví dụ: 2026-12-22T06:00:00Z', seasonsUntilPreview:'UTC: {utc} · Sydney: {syd}', seasonsUntilActive:'Hiệu lực đến', seasonsUntilNone:'Không tự hết hạn (cho đến khi bật lại)', seasonsBtnTurnOff:'Tắt', seasonsBtnEmergency:'Dừng khẩn cấp', seasonsBtnTurnOn:'Bật lại', seasonsErrReasonEn:'Nhập lý do tiếng Anh (không trống, tối đa 300 ký tự).', seasonsErrReasonVi:'Nhập lý do tiếng Việt (không trống, tối đa 300 ký tự).', seasonsErrHosts:'Chọn ít nhất một mã máy chủ hợp lệ.', seasonsErrUntil:'Nhập thời điểm ISO-8601 UTC ở tương lai (vd: 2026-12-22T06:00:00Z) hoặc để trống.', seasonsErrSave:'Không lưu được công tắc season.', seasonsConfirmTitle:'Xác nhận dừng khẩn cấp: {season}', seasonsConfirmWarn:'Thao tác này gửi thông báo trong game (EN/VI), lưu dữ liệu người chơi, dừng êm (không force-kill), và chặn khởi động lại realm cho đến khi bật lại hoặc hết hạn.', seasonsConfirmSeason:'Realm', seasonsConfirmScope:'Phạm vi', seasonsConfirmHostsCount:'{n} máy đã chọn', seasonsConfirmReasonEn:'Lý do (EN)', seasonsConfirmReasonVi:'Lý do (VI)', seasonsConfirmUntil:'Đến lúc', seasonsConfirmAction:'Xác nhận dừng khẩn cấp', seasonsConfirmCancel:'Huỷ', seasonsAuditTitle:'Nhật ký thay đổi công tắc season', seasonsAuditEmpty:'Chưa có thay đổi công tắc season nào.', seasonsAuditColTime:'Thời gian', seasonsAuditColActor:'Thiết bị', seasonsAuditColSeason:'Realm', seasonsAuditColAction:'Thao tác', seasonsAuditColRev:'Rev', seasonsAuditColDiff:'Trước → Sau', seasonsActionTurnOff:'Tắt', seasonsActionEmergency:'Dừng khẩn cấp', seasonsActionTurnOn:'Bật lại', seasonsUnknownHost:'(server chưa có tên)', seasonsRuleCurrent:'Quy tắc hiện tại' },
+    seasons:'Season', seasonsTitle:'Công tắc bật/tắt Season từ xa', seasonsHint:'Điều khiển từng realm qua chính sách featurePolicy ký Ed25519 hiện có. Mọi thay đổi đều tăng số revision và ghi nhật ký trước/sau.', seasonsTurnOffHint:'Tắt: máy chủ đang chạy vẫn tiếp tục chạy cho đến lần dừng, khởi động lại, cập nhật hoặc crash kế tiếp và không thể khởi động lại khi đang tắt.', seasonsEmergencyHint:'Dừng khẩn cấp: gửi thông báo trong game (EN/VI), lưu dữ liệu, rồi dừng êm (không bao giờ force-kill), đồng thời chặn khởi động lại như nút Tắt.', seasonsRev:'Phiên bản chính sách', seasonsStatusOn:'Đang BẬT', seasonsStatusOff:'Đã tắt', seasonsStatusEmergency:'Dừng khẩn cấp', seasonsStatusExpired:'Hết hạn (Đang BẬT)', seasonsScope:'Phạm vi', seasonsScopeGlobal:'Tất cả máy chủ (global)', seasonsScopeHosts:'Chỉ các máy đã chọn', seasonsPickSearch:'Tìm máy chủ theo tên, mã máy hoặc season…', seasonsPickSelected:'Đã chọn {n}', seasonsPickClear:'Bỏ chọn hết', seasonsPickEmpty:'Không có máy chủ phù hợp.', seasonsOfflineTag:'không có trong danh sách hiện tại', seasonsReasonEn:'Lý do (Tiếng Anh, bắt buộc)', seasonsReasonVi:'Lý do (Tiếng Việt, bắt buộc)', seasonsUntil:'Tự mở lại lúc (tùy chọn ISO-8601 UTC)', seasonsUntilHint:'Để trống nếu không giới hạn thời gian. Ví dụ: 2026-12-22T06:00:00Z', seasonsUntilPreview:'UTC: {utc} · Sydney: {syd}', seasonsUntilActive:'Hiệu lực đến', seasonsUntilExpired:'Đã hết hạn lúc {utc} ({syd}) — realm đang BẬT', seasonsUntilNone:'Không tự hết hạn (cho đến khi bật lại)', seasonsBtnTurnOff:'Tắt', seasonsBtnEmergency:'Dừng khẩn cấp', seasonsBtnTurnOn:'Bật lại', seasonsErrReasonEn:'Nhập lý do tiếng Anh (không trống, tối đa 300 ký tự).', seasonsErrReasonVi:'Nhập lý do tiếng Việt (không trống, tối đa 300 ký tự).', seasonsErrHosts:'Chọn ít nhất một mã máy chủ hợp lệ.', seasonsErrUntil:'Nhập thời điểm ISO-8601 UTC ở tương lai (vd: 2026-12-22T06:00:00Z) hoặc để trống.', seasonsErrSave:'Không lưu được công tắc season.', seasonsConfirmTitle:'Xác nhận dừng khẩn cấp: {season}', seasonsConfirmWarn:'Thao tác này gửi thông báo trong game (EN/VI), lưu dữ liệu người chơi, dừng êm (không force-kill), và chặn khởi động lại realm cho đến khi bật lại hoặc hết hạn.', seasonsConfirmSeason:'Realm', seasonsConfirmScope:'Phạm vi', seasonsConfirmHostsCount:'{n} máy đã chọn', seasonsConfirmReasonEn:'Lý do (EN)', seasonsConfirmReasonVi:'Lý do (VI)', seasonsConfirmUntil:'Đến lúc', seasonsConfirmAction:'Xác nhận dừng khẩn cấp', seasonsConfirmCancel:'Huỷ', seasonsAuditTitle:'Nhật ký thay đổi công tắc season', seasonsAuditEmpty:'Chưa có thay đổi công tắc season nào.', seasonsAuditColTime:'Thời gian', seasonsAuditColActor:'Thiết bị', seasonsAuditColSeason:'Realm', seasonsAuditColAction:'Thao tác', seasonsAuditColRev:'Rev', seasonsAuditColDiff:'Trước → Sau', seasonsActionTurnOff:'Tắt', seasonsActionEmergency:'Dừng khẩn cấp', seasonsActionTurnOn:'Bật lại', seasonsUnknownHost:'(server chưa có tên)', seasonsRuleCurrent:'Quy tắc hiện tại' },
 };
 let lang = (() => { try { return localStorage.getItem('hnmo-console-lang') === 'en' ? 'en' : 'vi'; } catch { return 'vi'; } })();
 const t = (k) => T[lang][k] ?? T.en[k] ?? k;
@@ -215,7 +215,7 @@ async function load(background) {
   if (background && state) {
     if (JSON.stringify(next) === JSON.stringify(state)) return;
     const busy = document.activeElement && view.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
-    if (busy || view.querySelector('details[open]')) { state = next; return; }
+    if (busy || view.querySelector('details[open]') || view.querySelector('[role="dialog"]')) { state = next; return; }
   }
   state = next; editing = false;
   document.getElementById('login').hidden = true; document.getElementById('app').hidden = false; document.getElementById('logout').hidden = false;
@@ -1159,36 +1159,59 @@ const VIEWS = {
     const cardsBox = el('div');
     const auditBox = el('div', { class:'card' });
     let auditShown = 10;
+    const dirtySeasons = new Set();
+    const cardEls = new Map();
+    let activeDialogKeyHandler = null;
+    let lastFocusedBeforeDialog = null;
 
-    const initialRules = (state.featurePolicy && state.featurePolicy.seasonSwitches) || {};
     let seasonData = {
       revision: (state.featurePolicy && state.featurePolicy.revision) || 0,
       updatedAt: (state.featurePolicy && state.featurePolicy.updatedAt) || null,
-      rules: SEASON_IDS.map((s) => {
-        const rule = initialRules[s] || null;
-        const active = !!(rule && (!rule.until || Date.parse(rule.until) > Date.now()));
-        return { season: s, active, expired: !!(rule && !active), rule };
-      }),
+      rules: SEASON_IDS.map((s) => ({ season: s, active: false, expired: false, rule: null })),
       audit: [],
     };
 
-    const parseUntilPreview = (val) => {
+    const parseIsoUtcStrict = (val) => {
       const s = String(val || '').trim();
-      if (!s) return '';
-      if (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(s)) return '';
-      const ms = Date.parse(s);
-      if (!Number.isFinite(ms)) return '';
-      const iso = new Date(ms).toISOString();
+      const m = /^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d{1,3}))?(?:Z|([+-])(\\d{2}):(\\d{2}))$/.exec(s);
+      if (!m) return null;
+      const year = Number(m[1]);
+      const month = Number(m[2]);
+      const day = Number(m[3]);
+      const hour = Number(m[4]);
+      const minute = Number(m[5]);
+      const second = Number(m[6]);
+      const ms = m[7] ? Number(m[7].padEnd(3, '0')) : 0;
+      if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return null;
+      const localAsUtc = new Date(Date.UTC(year, month - 1, day, hour, minute, second, ms));
+      if (
+        localAsUtc.getUTCFullYear() !== year
+        || localAsUtc.getUTCMonth() !== month - 1
+        || localAsUtc.getUTCDate() !== day
+      ) return null;
+      let offsetMs = 0;
+      if (m[8]) {
+        const offH = Number(m[9]);
+        const offM = Number(m[10]);
+        if (offH > 23 || offM > 59) return null;
+        offsetMs = (offH * 60 + offM) * 60000 * (m[8] === '+' ? 1 : -1);
+      }
+      const utcMs = localAsUtc.getTime() - offsetMs;
+      return Number.isFinite(utcMs) ? new Date(utcMs).toISOString() : null;
+    };
+
+    const parseUntilPreview = (val) => {
+      const iso = parseIsoUtcStrict(val);
+      if (!iso) return '';
       return t('seasonsUntilPreview').replace('{utc}', iso).replace('{syd}', when(iso));
     };
 
     const validateUntil = (val) => {
       const s = String(val || '').trim();
       if (!s) return { ok:true, value:null };
-      if (!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(s)) return { ok:false, value:null };
-      const ms = Date.parse(s);
-      if (!Number.isFinite(ms) || ms <= Date.now()) return { ok:false, value:null };
-      return { ok:true, value: new Date(ms).toISOString() };
+      const iso = parseIsoUtcStrict(s);
+      if (!iso || Date.parse(iso) <= Date.now()) return { ok:false, value:null };
+      return { ok:true, value: iso };
     };
 
     const formatScopeShort = (rule) => {
@@ -1212,10 +1235,20 @@ const VIEWS = {
         ? t('seasonsActionTurnOff')
         : t('seasonsActionTurnOn');
 
-    const closeDialog = () => { dialogHost.replaceChildren(); };
+    const closeDialog = () => {
+      if (activeDialogKeyHandler && document.removeEventListener) {
+        document.removeEventListener('keydown', activeDialogKeyHandler);
+      }
+      activeDialogKeyHandler = null;
+      dialogHost.replaceChildren();
+      const restore = lastFocusedBeforeDialog;
+      lastFocusedBeforeDialog = null;
+      if (restore && restore.focus) restore.focus();
+    };
 
     const openEmergencyConfirm = (payload, onConfirm) => {
       closeDialog();
+      lastFocusedBeforeDialog = document.activeElement || null;
       const cancelBtn = el('button', { type:'button', text: t('seasonsConfirmCancel'), on:{ click: closeDialog } });
       const dlgErr = el('p', { class:'bad', role:'alert' });
       const confirmBtn = el('button', { type:'button', class:'danger', text: t('seasonsConfirmAction'), on:{ click: async () => {
@@ -1252,7 +1285,28 @@ const VIEWS = {
         dlgErr,
         el('div', { class:'row' }, confirmBtn, cancelBtn)
       );
-      const backdrop = el('div', { class:'season-dialog-backdrop', on:{ keydown: (e) => { if (e && e.key === 'Escape') closeDialog(); } } }, dlg);
+      const handleKey = (e) => {
+        if (!e) return;
+        if (e.key === 'Escape') {
+          if (e.preventDefault) e.preventDefault();
+          closeDialog();
+          return;
+        }
+        if (e.key === 'Tab') {
+          const order = [confirmBtn, cancelBtn].filter((b) => !b.disabled);
+          if (!order.length) return;
+          const active = document.activeElement;
+          const idx = order.indexOf(active);
+          if (e.shiftKey) {
+            if (idx <= 0) { if (e.preventDefault) e.preventDefault(); if (order[order.length - 1].focus) order[order.length - 1].focus(); }
+          } else {
+            if (idx === -1 || idx >= order.length - 1) { if (e.preventDefault) e.preventDefault(); if (order[0].focus) order[0].focus(); }
+          }
+        }
+      };
+      const backdrop = el('div', { class:'season-dialog-backdrop', on:{ keydown: handleKey } }, dlg);
+      activeDialogKeyHandler = handleKey;
+      if (document.addEventListener) document.addEventListener('keydown', handleKey);
       dialogHost.replaceChildren(backdrop);
       if (cancelBtn.focus) cancelBtn.focus();
     };
@@ -1290,177 +1344,202 @@ const VIEWS = {
       auditBox.replaceChildren(el('details', {}, head, inner));
     };
 
-    const drawCards = () => {
+    const buildCard = (seasonId, entry, knownMachines) => {
+      const rule = entry.rule;
+      const badgeText = entry.active
+        ? (rule.mode === 'emergency-stop' ? t('seasonsStatusEmergency') : t('seasonsStatusOff'))
+        : (entry.expired ? t('seasonsStatusExpired') : t('seasonsStatusOn'));
+      const badgeCls = entry.active
+        ? (rule.mode === 'emergency-stop' ? 'bad' : 'warn')
+        : 'ok';
+
+      let currentScope = rule && rule.scope === 'hosts' ? 'hosts' : 'global';
+      const selected = new Set(rule && Array.isArray(rule.machineIds) ? rule.machineIds : []);
+      const scopeSelect = el('select', { 'aria-label': t('seasonsScope') },
+        el('option', { value:'global', text: t('seasonsScopeGlobal') }),
+        el('option', { value:'hosts', text: t('seasonsScopeHosts') })
+      );
+      scopeSelect.value = currentScope;
+
+      const searchInput = el('input', { type:'search', placeholder: t('seasonsPickSearch'), 'aria-label': t('seasonsPickSearch') });
+      const selectedLine = el('span', { class:'muted' });
+      const listBox = el('div', { class:'host-picker-list' });
+      const pickerWrap = el('div', { class:'host-picker' });
+      pickerWrap.hidden = currentScope !== 'hosts';
+
+      const markDirty = () => { dirtySeasons.add(seasonId); };
+
+      const candidateList = () => {
+        const seen = new Set();
+        const out = [];
+        for (const m of knownMachines) {
+          seen.add(m.machine);
+          const gName = (m.host && m.host.latest && m.host.latest.game && m.host.latest.game.name) || (m.setup && m.setup.game && m.setup.game.name) || '';
+          const hName = (m.host && m.host.latest && m.host.latest.host && m.host.latest.host.name) || (m.setup && m.setup.host && m.setup.host.name) || '';
+          const ver = (m.host && m.host.latest && m.host.latest.version) || (m.setup && m.setup.version) || '';
+          const activeSeasons = [];
+          if (m.setup && m.setup.game && Array.isArray(m.setup.game.seasons)) {
+            for (const s of m.setup.game.seasons) if (!activeSeasons.includes(s)) activeSeasons.push(s);
+          } else if (m.host && m.host.latest && m.host.latest.features) {
+            activeSeasons.push('s6');
+            if (m.host.latest.features.season9) activeSeasons.push('s9');
+            if (m.host.latest.features.arena) activeSeasons.push('arena');
+            if (m.host.latest.features.classic) activeSeasons.push('classic');
+          }
+          out.push({ machine: m.machine, gameName: gName, hostName: hName, version: ver, seasons: activeSeasons, offline: false });
+        }
+        for (const id of selected) {
+          if (!seen.has(id)) out.push({ machine: id, gameName: '', hostName: '', version: '', seasons: [], offline: true });
+        }
+        return out;
+      };
+
+      const drawPicker = () => {
+        const q = searchInput.value.trim().toLowerCase();
+        const items = candidateList().filter((item) => {
+          if (!q) return true;
+          return [item.machine, item.gameName, item.hostName, item.version, item.seasons.join(' ')].join(' ').toLowerCase().includes(q);
+        });
+        selectedLine.textContent = t('seasonsPickSelected').replace('{n}', String(selected.size));
+        if (!items.length) {
+          listBox.replaceChildren(el('p', { class:'muted', text: t('seasonsPickEmpty') }));
+          return;
+        }
+        listBox.replaceChildren(...items.map((item) => {
+          const cb = el('input', { type:'checkbox' });
+          cb.checked = selected.has(item.machine);
+          cb.addEventListener('change', () => {
+            markDirty();
+            if (cb.checked) selected.add(item.machine);
+            else selected.delete(item.machine);
+            selectedLine.textContent = t('seasonsPickSelected').replace('{n}', String(selected.size));
+          });
+          const title = (item.gameName || t('seasonsUnknownHost')) + ' · ' + item.machine;
+          const meta = [item.hostName, item.version ? ('v' + item.version) : '', item.seasons.join(', '), item.offline ? t('seasonsOfflineTag') : ''].filter(Boolean).join(' · ');
+          return el('label', { class:'host-picker-item' }, cb, el('div', {}, el('div', { text: title }), meta ? el('div', { class:'muted', text: meta }) : null));
+        }));
+      };
+      const clearBtn = el('button', { type:'button', text: t('seasonsPickClear'), on:{ click: () => { markDirty(); selected.clear(); drawPicker(); } } });
+      searchInput.addEventListener('input', drawPicker);
+      scopeSelect.addEventListener('change', () => {
+        markDirty();
+        currentScope = scopeSelect.value === 'hosts' ? 'hosts' : 'global';
+        pickerWrap.hidden = currentScope !== 'hosts';
+        if (currentScope === 'hosts') drawPicker();
+      });
+      pickerWrap.append(searchInput, el('div', { class:'row' }, selectedLine, clearBtn), listBox);
+      if (currentScope === 'hosts') drawPicker();
+
+      const reasonEnInput = el('input', { maxlength:'300', value: rule ? rule.reasonEn : '', placeholder:'Scheduled maintenance' });
+      const reasonViInput = el('input', { maxlength:'300', value: rule ? rule.reasonVi : '', placeholder:'Bảo trì định kỳ' });
+      const untilInput = el('input', { maxlength:'40', value: rule && rule.until ? rule.until : '', placeholder:'2026-12-22T06:00:00Z' });
+      const untilPreview = el('div', { class:'muted', text: parseUntilPreview(untilInput.value) });
+      reasonEnInput.addEventListener('input', markDirty);
+      reasonViInput.addEventListener('input', markDirty);
+      untilInput.addEventListener('input', () => { markDirty(); untilPreview.textContent = parseUntilPreview(untilInput.value); });
+      const cardMsg = el('p', { class:'bad', role:'alert' });
+
+      const gatherPayload = (action) => {
+        const reasonEn = reasonEnInput.value.trim();
+        const reasonVi = reasonViInput.value.trim();
+        if (!reasonEn || reasonEn.length > 300) { cardMsg.textContent = t('seasonsErrReasonEn'); return null; }
+        if (!reasonVi || reasonVi.length > 300) { cardMsg.textContent = t('seasonsErrReasonVi'); return null; }
+        const machineIds = currentScope === 'hosts' ? [...selected].sort() : [];
+        if (currentScope === 'hosts' && !machineIds.length) { cardMsg.textContent = t('seasonsErrHosts'); return null; }
+        const untilCheck = validateUntil(untilInput.value);
+        if (!untilCheck.ok) { cardMsg.textContent = t('seasonsErrUntil'); return null; }
+        cardMsg.textContent = '';
+        return { season: seasonId, action, scope: currentScope, machineIds, reasonEn, reasonVi, until: untilCheck.value };
+      };
+
+      const submitSeason = async (body) => {
+        statusMsg.textContent = '…';
+        try {
+          const fresh = await api('seasons', body);
+          seasonData = fresh;
+          dirtySeasons.delete(seasonId);
+          if (state.featurePolicy) {
+            state.featurePolicy.revision = fresh.revision;
+            state.featurePolicy.updatedAt = fresh.updatedAt;
+            const nextMap = {};
+            for (const r of (fresh.rules || [])) {
+              if (r && SEASON_IDS.includes(r.season) && r.rule) nextMap[r.season] = r.rule;
+            }
+            state.featurePolicy.seasonSwitches = nextMap;
+          }
+          statusMsg.textContent = t('saved');
+          drawCards(seasonId);
+          drawAudit();
+        } catch (err) {
+          const code = String((err && err.message) || '');
+          cardMsg.textContent = code === 'reasonEn' ? t('seasonsErrReasonEn')
+            : code === 'reasonVi' ? t('seasonsErrReasonVi')
+            : code === 'machineIds' ? t('seasonsErrHosts')
+            : code === 'until' ? t('seasonsErrUntil')
+            : t('seasonsErrSave');
+          statusMsg.textContent = '';
+          throw err;
+        }
+      };
+
+      const turnOffBtn = el('button', { type:'button', text: t('seasonsBtnTurnOff'), on:{ click: async () => {
+        const payload = gatherPayload('turn-off');
+        if (!payload) return;
+        turnOffBtn.disabled = true;
+        try { await submitSeason(payload); } catch { turnOffBtn.disabled = false; }
+      } } });
+
+      const emergencyBtn = el('button', { type:'button', class:'danger', text: t('seasonsBtnEmergency'), on:{ click: () => {
+        const payload = gatherPayload('emergency-stop');
+        if (!payload) return;
+        openEmergencyConfirm(payload, () => submitSeason({ ...payload, confirmEmergencyStop: true }));
+      } } });
+
+      const turnOnBtn = rule ? el('button', { type:'button', class:'primary', text: t('seasonsBtnTurnOn'), on:{ click: async () => {
+        turnOnBtn.disabled = true;
+        try { await submitSeason({ season: seasonId, action: 'turn-on' }); } catch { turnOnBtn.disabled = false; }
+      } } }) : null;
+
+      const untilDesc = rule
+        ? (rule.until
+          ? (entry.expired
+            ? t('seasonsUntilExpired').replace('{utc}', rule.until).replace('{syd}', when(rule.until))
+            : (t('seasonsUntilActive') + ' ' + rule.until + ' (' + when(rule.until) + ')'))
+          : t('seasonsUntilNone'))
+        : '';
+      const currentLine = rule ? el('p', { class:'muted', text: t('seasonsRuleCurrent') + ': ' + formatScopeShort(rule) + ' · ' + untilDesc }) : null;
+      return el('div', { class:'card', 'data-season': seasonId },
+        el('div', { class:'host-head' },
+          el('h3', { text: seasonLabel(seasonId) + ' (' + seasonId + ')' }),
+          el('span', { class:'badge ' + badgeCls, text: badgeText })
+        ),
+        currentLine,
+        el('label', {}, el('span', { class:'muted', text: t('seasonsScope') }), scopeSelect),
+        pickerWrap,
+        el('div', { class:'grid', style:'margin-top:8px' },
+          el('label', {}, el('span', { class:'muted', text: t('seasonsReasonEn') }), reasonEnInput),
+          el('label', {}, el('span', { class:'muted', text: t('seasonsReasonVi') }), reasonViInput)
+        ),
+        el('label', { style:'margin-top:8px' }, el('span', { class:'muted', text: t('seasonsUntil') }), untilInput, el('span', { class:'muted', text: t('seasonsUntilHint') }), untilPreview),
+        el('div', { class:'row', style:'margin-top:10px' }, turnOffBtn, emergencyBtn, turnOnBtn),
+        cardMsg
+      );
+    };
+
+    const drawCards = (forceSeason) => {
       revLine.textContent = t('seasonsRev') + ': ' + String(seasonData.revision || 0) + (seasonData.updatedAt ? ' · ' + when(seasonData.updatedAt) : '');
       const knownMachines = allMachines();
       const ruleMap = new Map((seasonData.rules || []).map((r) => [r.season, r]));
-
-      cardsBox.replaceChildren(...SEASON_IDS.map((seasonId) => {
+      const nextCards = SEASON_IDS.map((seasonId) => {
+        if (forceSeason !== seasonId && dirtySeasons.has(seasonId) && cardEls.has(seasonId)) {
+          return cardEls.get(seasonId);
+        }
         const entry = ruleMap.get(seasonId) || { season: seasonId, active: false, expired: false, rule: null };
-        const rule = entry.rule;
-        const badgeText = entry.active
-          ? (rule.mode === 'emergency-stop' ? t('seasonsStatusEmergency') : t('seasonsStatusOff'))
-          : (entry.expired ? t('seasonsStatusExpired') : t('seasonsStatusOn'));
-        const badgeCls = entry.active
-          ? (rule.mode === 'emergency-stop' ? 'bad' : 'warn')
-          : 'ok';
-
-        let currentScope = rule && rule.scope === 'hosts' ? 'hosts' : 'global';
-        const selected = new Set(rule && Array.isArray(rule.machineIds) ? rule.machineIds : []);
-        const scopeSelect = el('select', { 'aria-label': t('seasonsScope') },
-          el('option', { value:'global', text: t('seasonsScopeGlobal') }),
-          el('option', { value:'hosts', text: t('seasonsScopeHosts') })
-        );
-        scopeSelect.value = currentScope;
-
-        const searchInput = el('input', { type:'search', placeholder: t('seasonsPickSearch'), 'aria-label': t('seasonsPickSearch') });
-        const selectedLine = el('span', { class:'muted' });
-        const listBox = el('div', { class:'host-picker-list' });
-        const pickerWrap = el('div', { class:'host-picker' });
-        pickerWrap.hidden = currentScope !== 'hosts';
-
-        const candidateList = () => {
-          const seen = new Set();
-          const out = [];
-          for (const m of knownMachines) {
-            seen.add(m.machine);
-            const gName = (m.host && m.host.latest && m.host.latest.game && m.host.latest.game.name) || (m.setup && m.setup.game && m.setup.game.name) || '';
-            const hName = (m.host && m.host.latest && m.host.latest.host && m.host.latest.host.name) || (m.setup && m.setup.host && m.setup.host.name) || '';
-            const ver = (m.host && m.host.latest && m.host.latest.version) || (m.setup && m.setup.version) || '';
-            const activeSeasons = [];
-            if (m.setup && m.setup.game && Array.isArray(m.setup.game.seasons)) {
-              for (const s of m.setup.game.seasons) if (!activeSeasons.includes(s)) activeSeasons.push(s);
-            } else if (m.host && m.host.latest && m.host.latest.features) {
-              activeSeasons.push('s6');
-              if (m.host.latest.features.season9) activeSeasons.push('s9');
-              if (m.host.latest.features.arena) activeSeasons.push('arena');
-              if (m.host.latest.features.classic) activeSeasons.push('classic');
-            }
-            out.push({ machine: m.machine, gameName: gName, hostName: hName, version: ver, seasons: activeSeasons, offline: false });
-          }
-          for (const id of selected) {
-            if (!seen.has(id)) out.push({ machine: id, gameName: '', hostName: '', version: '', seasons: [], offline: true });
-          }
-          return out;
-        };
-
-        const drawPicker = () => {
-          const q = searchInput.value.trim().toLowerCase();
-          const items = candidateList().filter((item) => {
-            if (!q) return true;
-            return [item.machine, item.gameName, item.hostName, item.version, item.seasons.join(' ')].join(' ').toLowerCase().includes(q);
-          });
-          selectedLine.textContent = t('seasonsPickSelected').replace('{n}', String(selected.size));
-          if (!items.length) {
-            listBox.replaceChildren(el('p', { class:'muted', text: t('seasonsPickEmpty') }));
-            return;
-          }
-          listBox.replaceChildren(...items.map((item) => {
-            const cb = el('input', { type:'checkbox' });
-            cb.checked = selected.has(item.machine);
-            cb.addEventListener('change', () => {
-              if (cb.checked) selected.add(item.machine);
-              else selected.delete(item.machine);
-              selectedLine.textContent = t('seasonsPickSelected').replace('{n}', String(selected.size));
-            });
-            const title = (item.gameName || t('seasonsUnknownHost')) + ' · ' + item.machine;
-            const meta = [item.hostName, item.version ? ('v' + item.version) : '', item.seasons.join(', '), item.offline ? t('seasonsOfflineTag') : ''].filter(Boolean).join(' · ');
-            return el('label', { class:'host-picker-item' }, cb, el('div', {}, el('div', { text: title }), meta ? el('div', { class:'muted', text: meta }) : null));
-          }));
-        };
-        const clearBtn = el('button', { type:'button', text: t('seasonsPickClear'), on:{ click: () => { selected.clear(); drawPicker(); } } });
-        searchInput.addEventListener('input', drawPicker);
-        scopeSelect.addEventListener('change', () => {
-          currentScope = scopeSelect.value === 'hosts' ? 'hosts' : 'global';
-          pickerWrap.hidden = currentScope !== 'hosts';
-          if (currentScope === 'hosts') drawPicker();
-        });
-        pickerWrap.append(searchInput, el('div', { class:'row' }, selectedLine, clearBtn), listBox);
-        if (currentScope === 'hosts') drawPicker();
-
-        const reasonEnInput = el('input', { maxlength:'300', value: rule ? rule.reasonEn : '', placeholder:'Scheduled maintenance' });
-        const reasonViInput = el('input', { maxlength:'300', value: rule ? rule.reasonVi : '', placeholder:'Bảo trì định kỳ' });
-        const untilInput = el('input', { maxlength:'40', value: rule && rule.until ? rule.until : '', placeholder:'2026-12-22T06:00:00Z' });
-        const untilPreview = el('div', { class:'muted', text: parseUntilPreview(untilInput.value) });
-        untilInput.addEventListener('input', () => { untilPreview.textContent = parseUntilPreview(untilInput.value); });
-        const cardMsg = el('p', { class:'bad', role:'alert' });
-
-        const gatherPayload = (action) => {
-          const reasonEn = reasonEnInput.value.trim();
-          const reasonVi = reasonViInput.value.trim();
-          if (!reasonEn || reasonEn.length > 300) { cardMsg.textContent = t('seasonsErrReasonEn'); return null; }
-          if (!reasonVi || reasonVi.length > 300) { cardMsg.textContent = t('seasonsErrReasonVi'); return null; }
-          const machineIds = currentScope === 'hosts' ? [...selected].sort() : [];
-          if (currentScope === 'hosts' && !machineIds.length) { cardMsg.textContent = t('seasonsErrHosts'); return null; }
-          const untilCheck = validateUntil(untilInput.value);
-          if (!untilCheck.ok) { cardMsg.textContent = t('seasonsErrUntil'); return null; }
-          cardMsg.textContent = '';
-          return { season: seasonId, action, scope: currentScope, machineIds, reasonEn, reasonVi, until: untilCheck.value };
-        };
-
-        const submitSeason = async (body) => {
-          statusMsg.textContent = '…';
-          try {
-            const fresh = await api('seasons', body);
-            seasonData = fresh;
-            if (state.featurePolicy) {
-              state.featurePolicy.revision = fresh.revision;
-              state.featurePolicy.updatedAt = fresh.updatedAt;
-              const nextMap = {};
-              for (const r of (fresh.rules || [])) if (r && r.rule) nextMap[r.season] = r.rule;
-              state.featurePolicy.seasonSwitches = nextMap;
-            }
-            statusMsg.textContent = t('saved');
-            drawCards();
-            drawAudit();
-          } catch (err) {
-            const code = String((err && err.message) || '');
-            cardMsg.textContent = code === 'reasonEn' ? t('seasonsErrReasonEn')
-              : code === 'reasonVi' ? t('seasonsErrReasonVi')
-              : code === 'machineIds' ? t('seasonsErrHosts')
-              : code === 'until' ? t('seasonsErrUntil')
-              : t('seasonsErrSave');
-            statusMsg.textContent = '';
-            throw err;
-          }
-        };
-
-        const turnOffBtn = el('button', { type:'button', text: t('seasonsBtnTurnOff'), on:{ click: async () => {
-          const payload = gatherPayload('turn-off');
-          if (!payload) return;
-          turnOffBtn.disabled = true;
-          try { await submitSeason(payload); } catch { turnOffBtn.disabled = false; }
-        } } });
-
-        const emergencyBtn = el('button', { type:'button', class:'danger', text: t('seasonsBtnEmergency'), on:{ click: () => {
-          const payload = gatherPayload('emergency-stop');
-          if (!payload) return;
-          openEmergencyConfirm(payload, () => submitSeason({ ...payload, confirmEmergencyStop: true }));
-        } } });
-
-        const turnOnBtn = rule ? el('button', { type:'button', class:'primary', text: t('seasonsBtnTurnOn'), on:{ click: async () => {
-          turnOnBtn.disabled = true;
-          try { await submitSeason({ season: seasonId, action: 'turn-on' }); } catch { turnOnBtn.disabled = false; }
-        } } }) : null;
-
-        const currentLine = rule ? el('p', { class:'muted', text: t('seasonsRuleCurrent') + ': ' + formatScopeShort(rule) + ' · ' + (rule.until ? (t('seasonsUntilActive') + ' ' + rule.until + ' (' + when(rule.until) + ')') : t('seasonsUntilNone')) }) : null;
-        return el('div', { class:'card', 'data-season': seasonId },
-          el('div', { class:'host-head' },
-            el('h3', { text: seasonLabel(seasonId) + ' (' + seasonId + ')' }),
-            el('span', { class:'badge ' + badgeCls, text: badgeText })
-          ),
-          currentLine,
-          el('label', {}, el('span', { class:'muted', text: t('seasonsScope') }), scopeSelect),
-          pickerWrap,
-          el('div', { class:'grid', style:'margin-top:8px' },
-            el('label', {}, el('span', { class:'muted', text: t('seasonsReasonEn') }), reasonEnInput),
-            el('label', {}, el('span', { class:'muted', text: t('seasonsReasonVi') }), reasonViInput)
-          ),
-          el('label', { style:'margin-top:8px' }, el('span', { class:'muted', text: t('seasonsUntil') }), untilInput, el('span', { class:'muted', text: t('seasonsUntilHint') }), untilPreview),
-          el('div', { class:'row', style:'margin-top:10px' }, turnOffBtn, emergencyBtn, turnOnBtn),
-          cardMsg
-        );
-      }));
+        const built = buildCard(seasonId, entry, knownMachines);
+        cardEls.set(seasonId, built);
+        return built;
+      });
+      cardsBox.replaceChildren(...nextCards);
     };
 
     const headerCard = el('div', { class:'card' },
