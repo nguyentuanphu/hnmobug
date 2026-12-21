@@ -1,9 +1,12 @@
-// HVR (dktx) Google Sign-In Hub Relay (#506 contract 7896757984):
+// HVR (dktx) Google Sign-In Hub Relay (#506 contract 7896757984 + review hardening):
 //   GET  /api/hvr-auth/public-key
-//   GET  /api/hvr-auth/start?callback=...&state=...&nonce=...[&code_challenge=...&code_challenge_method=S256]
+//   GET  /api/hvr-auth/start?callback=...&state=...&nonce=...&code_challenge=...&code_challenge_method=S256
 //   GET  /api/hvr-auth/callback
-//   POST /api/hvr-auth/exchange  { code, callback, nonce, verifier? }
-// Tests strict isolation from admin-auth, Ed25519 domain separation, optional PKCE S256, Tailscale/loopback callback rules,
+//   GET  /api/hvr-auth/confirm
+//   POST /api/hvr-auth/confirm
+//   POST /api/hvr-auth/exchange  { code, callback, nonce, verifier }
+// Tests strict isolation from admin-auth, Ed25519 domain separation, mandatory PKCE S256, host confirmation page
+// (EN/VI, CSRF, strict CSP, VPS IP note, XSS escaping), generic signin_refused errors, Tailscale/loopback callback rules,
 // rate limits, key rotation grace, Hub account reuse (zero hostLink / zero browser sessions), and cross-purpose negative controls.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,10 +36,14 @@ import {
   HVR_AUTH_PURPOSE,
   HVR_AUTH_RETIRED_GRACE_MS,
   HVR_AUTH_SIGN_DOMAIN,
+  HVR_CONSENT_COOKIE,
+  HVR_GENERIC_REFUSAL_ERROR,
   cleanupHvrAuthEphemera,
   hvrDigest,
+  renderHvrConsentPage,
   validateHvrCallbackUrl,
   verifyHvrAuthAssertion,
+  type HvrConsentRecord,
   type HvrOAuthStateRecord,
 } from '../netlify/lib/hvr-auth.mts';
 import { buildKeysAndSecretsInventory } from '../netlify/lib/keys-secrets.mts';
@@ -217,7 +224,36 @@ function setupEnv(t: { after(fn: () => void): void }, extraEnv: Record<string, s
   };
 }
 
-async function runStartAndCallback(
+const extractCsrf = (html: string): string => {
+  const m = html.match(/name="csrf"\s+value="([^"]+)"/);
+  assert.ok(m, 'confirmation page must include hidden csrf input');
+  return m[1];
+};
+
+const cookieNamed = (res: Response, name: string): string => {
+  const found = res.headers.getSetCookie().find((c) => c.startsWith(`${name}=`));
+  assert.ok(found, `expected Set-Cookie header for ${name}`);
+  return found;
+};
+
+const postConfirm = (
+  hubOrigin: string,
+  cookie: string,
+  fields: Record<string, string>,
+  headers: Record<string, string> = {},
+) =>
+  new Request(`${hubOrigin}/api/hvr-auth/confirm`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Cookie: cookie,
+      Origin: hubOrigin,
+      ...headers,
+    },
+    body: new URLSearchParams(fields).toString(),
+  });
+
+async function runStartToCallback(
   setClaims: (c: Record<string, unknown>) => void,
   opts: {
     hubOrigin?: string;
@@ -225,7 +261,6 @@ async function runStartAndCallback(
     state?: string;
     nonce?: string;
     verifier?: string;
-    usePkce?: boolean;
     alg?: 'RS256' | 'ES256';
     email?: string;
     sub?: string;
@@ -245,7 +280,8 @@ async function runStartAndCallback(
       callback,
       state,
       nonce,
-      ...(opts.usePkce ? { code_challenge: sha256B64Url(verifier), code_challenge_method: 'S256' } : {}),
+      code_challenge: sha256B64Url(verifier),
+      code_challenge_method: 'S256',
     })),
     ctx,
   );
@@ -268,9 +304,60 @@ async function runStartAndCallback(
     headers: { Cookie: cookie },
   });
   const cbRes = await hvrAuthFn(cbReq, ctx);
-  assert.equal(cbRes.status, 302);
-  const location = new URL(cbRes.headers.get('location')!);
-  return { callback, state, nonce, verifier, cookieHeader, cookie, gUrl, gState, gNonce, cbReq, cbRes, location };
+  return { hubOrigin, callback, state, nonce, verifier, ctx, cookieHeader, cookie, gUrl, gState, gNonce, cbReq, cbRes };
+}
+
+async function runStartAndCallback(
+  setClaims: (c: Record<string, unknown>) => void,
+  opts: {
+    hubOrigin?: string;
+    callback?: string;
+    state?: string;
+    nonce?: string;
+    verifier?: string;
+    alg?: 'RS256' | 'ES256';
+    email?: string;
+    sub?: string;
+    name?: string;
+    ip?: string;
+    decision?: 'approve' | 'cancel';
+  } = {},
+) {
+  const step = await runStartToCallback(setClaims, opts);
+  assert.equal(step.cbRes.status, 303);
+  assert.equal(step.cbRes.headers.get('location'), '/api/hvr-auth/confirm');
+
+  const relayClearCookie = cookieNamed(step.cbRes, 'hnmo_hvr_relay');
+  const consentCookieHeader = cookieNamed(step.cbRes, HVR_CONSENT_COOKIE);
+  const consentCookie = consentCookieHeader.split(';')[0];
+
+  const confirmGetRes = await hvrAuthFn(
+    new Request(`${step.hubOrigin}/api/hvr-auth/confirm`, { headers: { Cookie: consentCookie } }),
+    step.ctx,
+  );
+  assert.equal(confirmGetRes.status, 200);
+  const confirmHtml = await confirmGetRes.text();
+  const csrf = extractCsrf(confirmHtml);
+
+  const confirmPostReq = postConfirm(step.hubOrigin, consentCookie, {
+    csrf,
+    decision: opts.decision ?? 'approve',
+  });
+  const confirmPostRes = await hvrAuthFn(confirmPostReq, step.ctx);
+  assert.equal(confirmPostRes.status, 303);
+  const location = new URL(confirmPostRes.headers.get('location')!);
+  return {
+    ...step,
+    relayClearCookie,
+    consentCookieHeader,
+    consentCookie,
+    confirmGetRes,
+    confirmHtml,
+    csrf,
+    confirmPostReq,
+    confirmPostRes,
+    location,
+  };
 }
 
 test('1. validateHvrCallbackUrl enforces exact /api/auth/google/callback path, loopback-only HTTP, Tailscale/custom HTTPS, and blocks metadata/open-redirect tricks', () => {
@@ -324,7 +411,7 @@ test('1. validateHvrCallbackUrl enforces exact /api/auth/google/callback path, l
   }
 });
 
-test('2. Full HVR Hub Relay happy path (dktx #506 contract): public-key, GET start -> callback -> POST exchange, optional PKCE S256, shared Hub account & zero hostLink/sessions', async (t) => {
+test('2. Full HVR Hub Relay happy path (dktx #506 contract): public-key, GET start -> callback -> confirmation page -> POST exchange, mandatory PKCE S256, shared Hub account & zero hostLink/sessions', async (t) => {
   const { store, tokenCalls, setClaims } = setupEnv(t);
 
   // Public key GET + HEAD with caching, exact contract fields, and zero private key leakage
@@ -357,34 +444,83 @@ test('2. Full HVR Hub Relay happy path (dktx #506 contract): public-key, GET sta
   assert.equal(pubJson.previous, null);
   assert.equal(JSON.stringify(pubJson).includes('PRIVATE KEY'), false);
 
-  // Full flow WITHOUT PKCE (exact dktx minimal contract: { code, callback, nonce })
-  const flow = await runStartAndCallback(setClaims, { alg: 'ES256' });
+  // Full flow WITH mandatory PKCE S256 + explicit Hub confirmation page before issuing relay code
+  const flow = await runStartToCallback(setClaims, { alg: 'ES256' });
   assert.match(flow.cookieHeader, /^hnmo_hvr_relay=[^;]+; Path=\/api\/hvr-auth;.*HttpOnly; Secure; SameSite=Lax/);
   assert.equal(flow.gUrl.origin, 'https://accounts.google.com');
   assert.equal(flow.gUrl.searchParams.get('redirect_uri'), 'https://hnmo.au/api/hvr-auth/callback');
   assert.equal(flow.gUrl.searchParams.get('scope'), 'openid email profile');
   assert.equal(flow.gUrl.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(flow.cbRes.status, 303);
+  assert.equal(flow.cbRes.headers.get('location'), '/api/hvr-auth/confirm');
   assert.equal(flow.cbRes.headers.get('cache-control'), 'no-store');
   assert.equal(flow.cbRes.headers.get('referrer-policy'), 'no-referrer');
   assert.equal(flow.cbRes.headers.get('x-robots-tag'), 'noindex');
-  assert.match(flow.cbRes.headers.get('set-cookie') ?? '', /^hnmo_hvr_relay=; Path=\/api\/hvr-auth; Max-Age=0/);
+  assert.match(cookieNamed(flow.cbRes, 'hnmo_hvr_relay'), /^hnmo_hvr_relay=; Path=\/api\/hvr-auth; Max-Age=0/);
+  const consentCookieHeader = cookieNamed(flow.cbRes, HVR_CONSENT_COOKIE);
+  assert.match(consentCookieHeader, /^hnmo_hvr_consent=[^;]+; Path=\/api\/hvr-auth\/confirm;.*HttpOnly; Secure; SameSite=Lax/);
   assert.equal(tokenCalls[0]?.redirect_uri, 'https://hnmo.au/api/hvr-auth/callback');
 
-  // Redirect URL carries ONLY opaque code + state (zero email / PII / assertion)
-  assert.equal(`${flow.location.origin}${flow.location.pathname}`, flow.callback);
-  assert.deepEqual([...flow.location.searchParams.keys()].sort(), ['code', 'state']);
-  assert.equal(flow.location.searchParams.get('state'), flow.state);
-  const relayCode = flow.location.searchParams.get('code')!;
-  assert.ok(relayCode.length >= 16);
+  // NO relay code may be minted before explicit user confirmation!
+  assert.equal((await store.list({ prefix: 'hvr-auth-code/' })).blobs.length, 0);
+  assert.equal((await store.list({ prefix: 'hvr-auth-consent/' })).blobs.length, 1);
 
   // Replay Google callback fails 403
   assert.equal((await hvrAuthFn(flow.cbReq, CTX)).status, 403);
+
+  // GET confirmation page displays signed-in email, exact receiving origin, EN+VI warning, VPS IP note, and strict security headers
+  const consentCookie = consentCookieHeader.split(';')[0];
+  const confirmGetRes = await hvrAuthFn(
+    new Request('https://hnmo.au/api/hvr-auth/confirm', { headers: { Cookie: consentCookie } }),
+    CTX,
+  );
+  assert.equal(confirmGetRes.status, 200);
+  assert.match(confirmGetRes.headers.get('content-type') ?? '', /^text\/html; charset=utf-8/i);
+  assert.equal(confirmGetRes.headers.get('cache-control'), 'no-store');
+  assert.equal(confirmGetRes.headers.get('x-frame-options'), 'DENY');
+  assert.equal(confirmGetRes.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(confirmGetRes.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(confirmGetRes.headers.get('x-robots-tag'), 'noindex');
+  const csp = confirmGetRes.headers.get('content-security-policy') ?? '';
+  assert.match(csp, /default-src 'none'/);
+  assert.match(csp, /script-src 'none'/);
+  assert.match(csp, /frame-ancestors 'none'/);
+  assert.match(csp, /form-action 'self' https:\/\/box\.tail1234\.ts\.net/);
+  assert.match(csp, /style-src 'nonce-[A-Za-z0-9+/=]+'/);
+
+  const confirmHtml = await confirmGetRes.text();
+  assert.ok(confirmHtml.includes('hvr.operator+ops@gmail.com'), 'shows verified Google email');
+  assert.ok(confirmHtml.includes('https://box.tail1234.ts.net'), 'shows receiving host origin');
+  assert.ok(confirmHtml.includes('VPS') && confirmHtml.includes('IP'), 'notes VPS IP in sign-in history (EN)');
+  assert.ok(confirmHtml.includes('Lịch sử đăng nhập') && confirmHtml.includes('địa chỉ IP của VPS'), 'notes VPS IP in sign-in history (VI)');
+  assert.ok(confirmHtml.includes('Xác nhận đăng nhập vào máy chủ HVR'), 'includes Vietnamese title');
+  assert.equal(confirmHtml.includes(CTX.ip), false, 'confirmation page must never leak raw client IP');
+  assert.equal(confirmHtml.includes('<script'), false, 'confirmation page contains zero script tags');
+
+  const csrf = extractCsrf(confirmHtml);
+  const approveReq = postConfirm('https://hnmo.au', consentCookie, { csrf, decision: 'approve' });
+  const approveRes = await hvrAuthFn(approveReq, CTX);
+  assert.equal(approveRes.status, 303);
+  assert.match(cookieNamed(approveRes, HVR_CONSENT_COOKIE), /^hnmo_hvr_consent=; Path=\/api\/hvr-auth\/confirm; Max-Age=0/);
+  assert.equal((await store.list({ prefix: 'hvr-auth-consent/' })).blobs.length, 0);
+
+  // Replaying approved consent fails 403
+  assert.equal((await hvrAuthFn(postConfirm('https://hnmo.au', consentCookie, { csrf, decision: 'approve' }), CTX)).status, 403);
+
+  // Redirect URL carries ONLY opaque code + state (zero email / PII / assertion)
+  const location = new URL(approveRes.headers.get('location')!);
+  assert.equal(`${location.origin}${location.pathname}`, flow.callback);
+  assert.deepEqual([...location.searchParams.keys()].sort(), ['code', 'state']);
+  assert.equal(location.searchParams.get('state'), flow.state);
+  const relayCode = location.searchParams.get('code')!;
+  assert.ok(relayCode.length >= 16);
 
   // Exchange -> { ok: true, keyId, payloadB64, signatureB64 } (base64url, zero hostLink)
   const exRes = await hvrAuthFn(postJson('/api/hvr-auth/exchange', {
     code: relayCode,
     callback: flow.callback,
     nonce: flow.nonce,
+    verifier: flow.verifier,
   }, 'https://hnmo.au', { Origin: 'https://box.tail1234.ts.net' }), CTX);
   assert.equal(exRes.status, 200);
   assert.equal(exRes.headers.get('cache-control'), 'no-store');
@@ -392,6 +528,7 @@ test('2. Full HVR Hub Relay happy path (dktx #506 contract): public-key, GET sta
   assert.equal(exJson.ok, true);
   assert.equal(exJson.keyId, pubJson.keyId);
   assert.equal(exJson.hostLink, undefined, 'HVR relay must NEVER emit hostLink receipts');
+  assert.equal(JSON.stringify(exJson).includes(CTX.ip), false, 'exchange JSON must not echo raw IP');
   assert.match(exJson.payloadB64, /^[A-Za-z0-9_-]+$/);
   assert.match(exJson.signatureB64, /^[A-Za-z0-9_-]+$/);
   assert.equal(Buffer.from(exJson.signatureB64, 'base64url').length, 64);
@@ -424,12 +561,13 @@ test('2. Full HVR Hub Relay happy path (dktx #506 contract): public-key, GET sta
     false,
   );
 
-  // Relay code replay fails 403
+  // Relay code replay fails 401
   assert.equal((await hvrAuthFn(postJson('/api/hvr-auth/exchange', {
     code: relayCode,
     callback: flow.callback,
     nonce: flow.nonce,
-  }), CTX)).status, 403);
+    verifier: flow.verifier,
+  }), CTX)).status, 401);
 
   // Strict isolation: zero host-links and zero browser sessions created, exactly 1 Hub account
   assert.equal((await store.list({ prefix: 'host-links/' })).blobs.length, 0);
@@ -465,7 +603,7 @@ test('2. Full HVR Hub Relay happy path (dktx #506 contract): public-key, GET sta
   assert.equal(admLinkClaims.accountId, firstAccountId, 'hvr-auth and admin-auth must share the same Hub accountId');
   assert.equal((await store.list({ prefix: 'accounts/' })).blobs.length, 1);
 
-  // Full flow WITH optional PKCE S256 on loopback + pre-existing website email-OTP account reuse
+  // Full flow on loopback + pre-existing website email-OTP account reuse
   const webAcct = await upsertVerifiedAccount(store, {
     email: 'existing.web@example.com',
     displayName: 'Existing Owner',
@@ -476,7 +614,6 @@ test('2. Full HVR Hub Relay happy path (dktx #506 contract): public-key, GET sta
     callback: 'http://127.0.0.1:4321/api/auth/google/callback',
     email: 'existing.web@example.com',
     sub: 'google-web-sub-999',
-    usePkce: true,
     ip: '198.51.100.13',
   });
   const pkceExRes = await hvrAuthFn(postJson('/api/hvr-auth/exchange', {
@@ -499,6 +636,7 @@ test('2. Full HVR Hub Relay happy path (dktx #506 contract): public-key, GET sta
     code: branchFlow.location.searchParams.get('code')!,
     callback: branchFlow.callback,
     nonce: branchFlow.nonce,
+    verifier: branchFlow.verifier,
   }, branchOrigin), { ip: '198.51.100.14' })).json()) as { payloadB64: string; signatureB64: string; keyId: string };
   const branchVer = verifyHvrAuthAssertion(
     branchEx,
@@ -509,10 +647,11 @@ test('2. Full HVR Hub Relay happy path (dktx #506 contract): public-key, GET sta
   assert.equal(branchVer.claims.iss, 'https://hnmo.au');
 });
 
-test('3. Security negative controls: account_disabled redirect & exchange, bad origin/callback, nonce/PKCE/expiry/replay, cookie isolation, unverified email, cancel, 503 & 429 rate limits', async (t) => {
+test('3. Security negative controls: generic signin_refused error, consent CSRF/cancel/XSS/expiry, mandatory PKCE S256, bad origin/callback, nonce/replay, cookie isolation, unverified email, 503 & 429 rate limits', async (t) => {
   const { store, setClaims } = setupEnv(t);
+  const validChallenge = sha256B64Url('p'.repeat(48));
 
-  // 3a: Disabled account gets 302 <callback>?error=account_disabled&state=<state> (no code, no signInHistory mutation)
+  // 3a: Disabled account gets 302 <callback>?error=signin_refused&state=<state> (never account_disabled; no code, no consent, no signInHistory mutation)
   const disabledAcct = await upsertVerifiedAccount(store, {
     email: 'disabled.hvr@example.com',
     method: 'google',
@@ -522,19 +661,52 @@ test('3. Security negative controls: account_disabled redirect & exchange, bad o
   await store.setJSON(`accounts/${disabledAcct.id}`, { ...disabledAcct, disabledAt: new Date().toISOString() });
   const beforeHistoryLen = disabledAcct.signInHistory?.length ?? 0;
 
-  const disFlow = await runStartAndCallback(setClaims, {
+  const disStep = await runStartToCallback(setClaims, {
     email: 'disabled.hvr@example.com',
     sub: 'google-disabled-sub',
     ip: '198.51.100.51',
   });
-  assert.equal(`${disFlow.location.origin}${disFlow.location.pathname}`, disFlow.callback);
-  assert.equal(disFlow.location.searchParams.get('error'), 'account_disabled');
-  assert.equal(disFlow.location.searchParams.get('state'), disFlow.state);
-  assert.equal(disFlow.location.searchParams.get('code'), null);
+  assert.equal(disStep.cbRes.status, 302);
+  const disLocRaw = disStep.cbRes.headers.get('location')!;
+  const disLoc = new URL(disLocRaw);
+  assert.equal(`${disLoc.origin}${disLoc.pathname}`, disStep.callback);
+  assert.equal(disLoc.searchParams.get('error'), HVR_GENERIC_REFUSAL_ERROR);
+  assert.equal(disLocRaw.includes('account_disabled'), false, 'must never disclose account_disabled on redirect URL');
+  assert.equal(disLoc.searchParams.get('state'), disStep.state);
+  assert.equal(disLoc.searchParams.get('code'), null);
+  assert.equal((await store.list({ prefix: 'hvr-auth-consent/' })).blobs.length, 0);
   const afterDisAcct = (await store.get(`accounts/${disabledAcct.id}`, { type: 'json' })) as AccountRecord;
   assert.equal(afterDisAcct.signInHistory?.length ?? 0, beforeHistoryLen);
 
-  // Also test race where account is disabled AFTER callback, BEFORE exchange -> 403 account_disabled
+  // Disabled account race AFTER callback, BEFORE confirm approve -> 303 signin_refused (no account_disabled, no code)
+  const raceConfirm = await runStartToCallback(setClaims, {
+    email: 'race.confirm@example.com',
+    sub: 'google-race-confirm-sub',
+    ip: '198.51.100.51',
+  });
+  const raceConfirmCookie = cookieNamed(raceConfirm.cbRes, HVR_CONSENT_COOKIE).split(';')[0];
+  const raceConfirmHtml = await (await hvrAuthFn(
+    new Request('https://hnmo.au/api/hvr-auth/confirm', { headers: { Cookie: raceConfirmCookie } }),
+    raceConfirm.ctx,
+  )).text();
+  const raceConfirmAcct = await upsertVerifiedAccount(store, {
+    email: 'race.confirm@example.com',
+    method: 'google',
+    googleSub: 'google-race-confirm-sub',
+    ip: '198.51.100.51',
+  });
+  await store.setJSON(`accounts/${raceConfirmAcct.id}`, { ...raceConfirmAcct, disabledAt: new Date().toISOString() });
+  const raceConfirmRes = await hvrAuthFn(postConfirm('https://hnmo.au', raceConfirmCookie, {
+    csrf: extractCsrf(raceConfirmHtml),
+    decision: 'approve',
+  }), raceConfirm.ctx);
+  assert.equal(raceConfirmRes.status, 303);
+  const raceConfirmLocRaw = raceConfirmRes.headers.get('location')!;
+  assert.equal(new URL(raceConfirmLocRaw).searchParams.get('error'), HVR_GENERIC_REFUSAL_ERROR);
+  assert.equal(raceConfirmLocRaw.includes('account_disabled'), false);
+  assert.equal(new URL(raceConfirmLocRaw).searchParams.get('code'), null);
+
+  // Disabled account race AFTER confirm approve, BEFORE exchange -> 403 signin_refused
   const raceFlow = await runStartAndCallback(setClaims, {
     email: 'race.disable@example.com',
     sub: 'google-race-sub',
@@ -551,17 +723,78 @@ test('3. Security negative controls: account_disabled redirect & exchange, bad o
     code: raceFlow.location.searchParams.get('code')!,
     callback: raceFlow.callback,
     nonce: raceFlow.nonce,
+    verifier: raceFlow.verifier,
   }), { ip: '198.51.100.52' });
   assert.equal(raceEx.status, 403);
-  assert.equal(((await raceEx.json()) as { error: string }).error, 'account_disabled');
+  assert.equal(((await raceEx.json()) as { error: string }).error, HVR_GENERIC_REFUSAL_ERROR);
 
-  // 3b: Bad Origin on exchange refused 403 without burning valid code
+  // 3b: Confirmation page cancel, cross-origin/fetch-site/content-type/CSRF/expiry guards, and HTML escaping
+  const cancelFlow = await runStartAndCallback(setClaims, { decision: 'cancel', ip: '198.51.100.52' });
+  assert.equal(`${cancelFlow.location.origin}${cancelFlow.location.pathname}`, cancelFlow.callback);
+  assert.equal(cancelFlow.location.searchParams.get('error'), HVR_GENERIC_REFUSAL_ERROR);
+  assert.equal(cancelFlow.location.searchParams.get('state'), cancelFlow.state);
+  assert.equal(cancelFlow.location.searchParams.get('code'), null);
+  assert.equal((await hvrAuthFn(postConfirm(cancelFlow.hubOrigin, cancelFlow.consentCookie, { csrf: cancelFlow.csrf, decision: 'cancel' }), cancelFlow.ctx)).status, 403);
+
+  const guardStep = await runStartToCallback(setClaims, { ip: '198.51.100.53' });
+  const guardCookie = cookieNamed(guardStep.cbRes, HVR_CONSENT_COOKIE).split(';')[0];
+  const guardHtml = await (await hvrAuthFn(
+    new Request('https://hnmo.au/api/hvr-auth/confirm', { headers: { Cookie: guardCookie } }),
+    guardStep.ctx,
+  )).text();
+  const guardCsrf = extractCsrf(guardHtml);
+  // Missing / forged cookie rejected 403
+  assert.equal((await hvrAuthFn(new Request('https://hnmo.au/api/hvr-auth/confirm'), guardStep.ctx)).status, 403);
+  assert.equal((await hvrAuthFn(new Request('https://hnmo.au/api/hvr-auth/confirm', {
+    headers: { Cookie: `${HVR_CONSENT_COOKIE}=tampered.token` },
+  }), guardStep.ctx)).status, 403);
+  // Wrong HTTP method rejected 405
+  assert.equal((await hvrAuthFn(new Request('https://hnmo.au/api/hvr-auth/confirm', { method: 'PUT' }), guardStep.ctx)).status, 405);
+  // Cross-origin POST & Sec-Fetch-Site: cross-site refused 403 without burning valid consent
+  assert.equal((await hvrAuthFn(postConfirm('https://hnmo.au', guardCookie, { csrf: guardCsrf, decision: 'approve' }, { Origin: 'https://evil.example.test' }), guardStep.ctx)).status, 403);
+  assert.equal((await hvrAuthFn(postConfirm('https://hnmo.au', guardCookie, { csrf: guardCsrf, decision: 'approve' }, { 'Sec-Fetch-Site': 'cross-site' }), guardStep.ctx)).status, 403);
+  // Non-form content-type refused 400 without burning valid consent
+  assert.equal((await hvrAuthFn(new Request('https://hnmo.au/api/hvr-auth/confirm', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: guardCookie, Origin: 'https://hnmo.au' },
+    body: JSON.stringify({ csrf: guardCsrf, decision: 'approve' }),
+  }), guardStep.ctx)).status, 400);
+  // Bad CSRF token refused 403 AND burns consent so subsequent valid CSRF cannot replay
+  assert.equal((await hvrAuthFn(postConfirm('https://hnmo.au', guardCookie, { csrf: 'z'.repeat(32), decision: 'approve' }), guardStep.ctx)).status, 403);
+  assert.equal((await hvrAuthFn(postConfirm('https://hnmo.au', guardCookie, { csrf: guardCsrf, decision: 'approve' }), guardStep.ctx)).status, 403);
+  assert.equal((await store.list({ prefix: 'hvr-auth-code/' })).blobs.length, 0);
+
+  // Expired consent refused 403
+  const expConsentStep = await runStartToCallback(setClaims, { ip: '198.51.100.53' });
+  const expConsentCookie = cookieNamed(expConsentStep.cbRes, HVR_CONSENT_COOKIE).split(';')[0];
+  const consentBlobs = (await store.list({ prefix: 'hvr-auth-consent/' })).blobs;
+  assert.equal(consentBlobs.length, 1);
+  const storedConsent = (await store.get(consentBlobs[0].key, { type: 'json' })) as HvrConsentRecord;
+  await store.setJSON(consentBlobs[0].key, { ...storedConsent, expiresAt: new Date(Date.now() - 1000).toISOString() });
+  assert.equal((await hvrAuthFn(new Request('https://hnmo.au/api/hvr-auth/confirm', {
+    headers: { Cookie: expConsentCookie },
+  }), expConsentStep.ctx)).status, 403);
+
+  // HTML escaping check on confirmation page renderer
+  const xssHtml = renderHvrConsentPage({
+    email: 'a"<script>alert(1)</script>\'@example.com',
+    callback: 'https://box.tail1234.ts.net/api/auth/google/callback',
+    csrf: 'c"onfocus=alert(2)\'<>',
+    styleNonce: 'n"<>',
+  });
+  assert.equal(xssHtml.includes('<script>'), false);
+  assert.ok(xssHtml.includes('&lt;script&gt;alert(1)&lt;/script&gt;&#39;@example.com'));
+  assert.ok(xssHtml.includes('value="c&quot;onfocus=alert(2)&#39;&lt;&gt;"'));
+  assert.ok(xssHtml.includes('nonce="n&quot;&lt;&gt;"'));
+
+  // 3c: Bad Origin on exchange refused 403 without burning valid code
   const origFlow = await runStartAndCallback(setClaims, { ip: '198.51.100.53' });
   const originCode = origFlow.location.searchParams.get('code')!;
   const badExOrigin = await hvrAuthFn(postJson('/api/hvr-auth/exchange', {
     code: originCode,
     callback: origFlow.callback,
     nonce: origFlow.nonce,
+    verifier: origFlow.verifier,
   }, 'https://hnmo.au', { Origin: 'https://evil.example.test' }), { ip: '198.51.100.53' });
   assert.equal(badExOrigin.status, 403);
   assert.equal(((await badExOrigin.json()) as { error: string }).error, 'invalid-origin');
@@ -569,50 +802,87 @@ test('3. Security negative controls: account_disabled redirect & exchange, bad o
     code: originCode,
     callback: origFlow.callback,
     nonce: origFlow.nonce,
+    verifier: origFlow.verifier,
   }), { ip: '198.51.100.53' })).status, 200);
 
-  // 3c: Wrong PKCE verifier when code_challenge was supplied returns 403 AND consumes code
-  const pkceFlow = await runStartAndCallback(setClaims, { usePkce: true, ip: '198.51.100.54' });
+  // 3d: Mandatory PKCE on /exchange — missing verifier (400), malformed verifier (400), and wrong verifier (401) all consume code!
+  const missPkceFlow = await runStartAndCallback(setClaims, { ip: '198.51.100.54' });
+  const missPkceCode = missPkceFlow.location.searchParams.get('code')!;
+  const missRes = await hvrAuthFn(postJson('/api/hvr-auth/exchange', {
+    code: missPkceCode,
+    callback: missPkceFlow.callback,
+    nonce: missPkceFlow.nonce,
+  }), { ip: '198.51.100.54' });
+  assert.equal(missRes.status, 400);
+  assert.equal(((await missRes.json()) as { error: string }).error, 'invalid-pkce-verifier');
+  assert.equal((await hvrAuthFn(postJson('/api/hvr-auth/exchange', {
+    code: missPkceCode,
+    callback: missPkceFlow.callback,
+    nonce: missPkceFlow.nonce,
+    verifier: missPkceFlow.verifier,
+  }), { ip: '198.51.100.54' })).status, 401);
+
+  const badFmtFlow = await runStartAndCallback(setClaims, { ip: '198.51.100.54' });
+  const badFmtCode = badFmtFlow.location.searchParams.get('code')!;
+  assert.equal((await hvrAuthFn(postJson('/api/hvr-auth/exchange', {
+    code: badFmtCode,
+    callback: badFmtFlow.callback,
+    nonce: badFmtFlow.nonce,
+    verifier: 'short',
+  }), { ip: '198.51.100.54' })).status, 400);
+  assert.equal((await hvrAuthFn(postJson('/api/hvr-auth/exchange', {
+    code: badFmtCode,
+    callback: badFmtFlow.callback,
+    nonce: badFmtFlow.nonce,
+    verifier: badFmtFlow.verifier,
+  }), { ip: '198.51.100.54' })).status, 401);
+
+  const pkceFlow = await runStartAndCallback(setClaims, { ip: '198.51.100.54' });
   const pkceCode = pkceFlow.location.searchParams.get('code')!;
   assert.equal((await hvrAuthFn(postJson('/api/hvr-auth/exchange', {
     code: pkceCode,
     callback: pkceFlow.callback,
     nonce: pkceFlow.nonce,
     verifier: 'w'.repeat(48),
-  }), { ip: '198.51.100.54' })).status, 403);
+  }), { ip: '198.51.100.54' })).status, 401);
   assert.equal((await hvrAuthFn(postJson('/api/hvr-auth/exchange', {
     code: pkceCode,
     callback: pkceFlow.callback,
     nonce: pkceFlow.nonce,
     verifier: pkceFlow.verifier,
-  }), { ip: '198.51.100.54' })).status, 403);
+  }), { ip: '198.51.100.54' })).status, 401);
 
-  // 3d: Mismatched callback or nonce at exchange returns 403 AND consumes code
+  // 3e: Mismatched callback or nonce at exchange returns 401 AND consumes code
   const misCb = await runStartAndCallback(setClaims, { ip: '198.51.100.55' });
   const misCbCode = misCb.location.searchParams.get('code')!;
   assert.equal((await hvrAuthFn(postJson('/api/hvr-auth/exchange', {
     code: misCbCode,
     callback: 'https://other.example.test/api/auth/google/callback',
     nonce: misCb.nonce,
-  }), { ip: '198.51.100.55' })).status, 403);
+    verifier: misCb.verifier,
+  }), { ip: '198.51.100.55' })).status, 401);
   assert.equal((await hvrAuthFn(postJson('/api/hvr-auth/exchange', {
     code: misCbCode,
     callback: misCb.callback,
     nonce: misCb.nonce,
-  }), { ip: '198.51.100.55' })).status, 403);
+    verifier: misCb.verifier,
+  }), { ip: '198.51.100.55' })).status, 401);
 
   const misNonce = await runStartAndCallback(setClaims, { ip: '198.51.100.56' });
   assert.equal((await hvrAuthFn(postJson('/api/hvr-auth/exchange', {
     code: misNonce.location.searchParams.get('code')!,
     callback: misNonce.callback,
     nonce: 'wrong_nonce_' + 'x'.repeat(24),
-  }), { ip: '198.51.100.56' })).status, 403);
+    verifier: misNonce.verifier,
+  }), { ip: '198.51.100.56' })).status, 401);
 
-  // 3e: Expired state and expired relay code refused (403)
+  // 3f: Expired state and expired relay code refused
   const sExp = await hvrAuthFn(new Request(startUrl('https://hnmo.au', {
     callback: 'https://box.tail1234.ts.net/api/auth/google/callback',
     state: 'st_' + 's'.repeat(24),
     nonce: 'nc_' + 'n'.repeat(24),
+    code_challenge: validChallenge,
+    code_challenge_method: 'S256',
   })), { ip: '198.51.100.57' });
   const gExpState = new URL(sExp.headers.get('location')!).searchParams.get('state')!;
   const rawState = (await store.get(`hvr-auth-state/${gExpState}`, { type: 'json' })) as HvrOAuthStateRecord;
@@ -630,36 +900,41 @@ test('3. Security negative controls: account_disabled redirect & exchange, bad o
     code: expCode,
     callback: expCodeFlow.callback,
     nonce: expCodeFlow.nonce,
-  }), { ip: '198.51.100.58' })).status, 403);
+    verifier: expCodeFlow.verifier,
+  }), { ip: '198.51.100.58' })).status, 401);
 
-  // 3f: Missing cookie / admin-auth cookie rejected 403, unverified email rejected 403, cancel redirects safely with cookie, HKDF purpose check
-  const s3f = await hvrAuthFn(new Request(startUrl('https://hnmo.au', {
+  // 3g: Missing cookie / admin-auth cookie rejected 403, unverified email rejected 403, Google cancel redirects safely, HKDF purpose check
+  const s3g = await hvrAuthFn(new Request(startUrl('https://hnmo.au', {
     callback: 'https://box.tail1234.ts.net/api/auth/google/callback',
     state: 'st_' + 'f'.repeat(24),
     nonce: 'nc_' + 'f'.repeat(24),
+    code_challenge: validChallenge,
+    code_challenge_method: 'S256',
   })), { ip: '198.51.100.59' });
-  const c3f = s3f.headers.get('set-cookie')!.split(';')[0];
-  const gState3f = new URL(s3f.headers.get('location')!).searchParams.get('state')!;
-  const gNonce3f = new URL(s3f.headers.get('location')!).searchParams.get('nonce')!;
-  const stateRec = (await store.get(`hvr-auth-state/${gState3f}`, { type: 'json' })) as HvrOAuthStateRecord;
+  const c3g = s3g.headers.get('set-cookie')!.split(';')[0];
+  const gState3g = new URL(s3g.headers.get('location')!).searchParams.get('state')!;
+  const gNonce3g = new URL(s3g.headers.get('location')!).searchParams.get('nonce')!;
+  const stateRec = (await store.get(`hvr-auth-state/${gState3g}`, { type: 'json' })) as HvrOAuthStateRecord;
   assert.equal(stateRec.googleVerifierSealed.purpose, 'hvr-auth');
   assert.ok(unwrapPurposeSecret('hvr-auth', stateRec.googleVerifierSealed).length >= 32);
   assert.throws(() => unwrapPurposeSecret('admin-auth', stateRec.googleVerifierSealed));
 
-  const forgedAdminCookie = `hnmo_hvr_relay=${encodeURIComponent(signAdminCookieValue({ s: gState3f, b: 'secret', exp: Date.now() + 60_000 }))}`;
-  assert.equal((await hvrAuthFn(new Request(`https://hnmo.au/api/hvr-auth/callback?code=g&state=${encodeURIComponent(gState3f)}`), { ip: '198.51.100.59' })).status, 403);
-  assert.equal((await hvrAuthFn(new Request(`https://hnmo.au/api/hvr-auth/callback?code=g&state=${encodeURIComponent(gState3f)}`, {
+  const forgedAdminCookie = `hnmo_hvr_relay=${encodeURIComponent(signAdminCookieValue({ s: gState3g, b: 'secret', exp: Date.now() + 60_000 }))}`;
+  assert.equal((await hvrAuthFn(new Request(`https://hnmo.au/api/hvr-auth/callback?code=g&state=${encodeURIComponent(gState3g)}`), { ip: '198.51.100.59' })).status, 403);
+  assert.equal((await hvrAuthFn(new Request(`https://hnmo.au/api/hvr-auth/callback?code=g&state=${encodeURIComponent(gState3g)}`, {
     headers: { Cookie: forgedAdminCookie },
   }), { ip: '198.51.100.59' })).status, 403);
-  setClaims({ nonce: gNonce3f, email_verified: false });
-  assert.equal((await hvrAuthFn(new Request(`https://hnmo.au/api/hvr-auth/callback?code=g&state=${encodeURIComponent(gState3f)}`, {
-    headers: { Cookie: c3f },
+  setClaims({ nonce: gNonce3g, email_verified: false });
+  assert.equal((await hvrAuthFn(new Request(`https://hnmo.au/api/hvr-auth/callback?code=g&state=${encodeURIComponent(gState3g)}`, {
+    headers: { Cookie: c3g },
   }), { ip: '198.51.100.59' })).status, 403);
 
   const sCancel = await hvrAuthFn(new Request(startUrl('https://hnmo.au', {
     callback: 'https://box.tail1234.ts.net/api/auth/google/callback',
     state: 'st_' + 'c'.repeat(24),
     nonce: 'nc_' + 'c'.repeat(24),
+    code_challenge: validChallenge,
+    code_challenge_method: 'S256',
   })), { ip: '198.51.100.60' });
   const cancelRes = await hvrAuthFn(new Request(`https://hnmo.au/api/hvr-auth/callback?error=access_denied&state=${encodeURIComponent(new URL(sCancel.headers.get('location')!).searchParams.get('state')!)}`, {
     headers: { Cookie: sCancel.headers.get('set-cookie')!.split(';')[0] },
@@ -667,18 +942,23 @@ test('3. Security negative controls: account_disabled redirect & exchange, bad o
   assert.equal(cancelRes.status, 302);
   assert.equal(new URL(cancelRes.headers.get('location')!).searchParams.get('error'), 'access_denied');
 
-  // 3g: Bad /start parameters (no open redirect!) & invalid PKCE downgrade refused 400
+  // 3h: Bad /start parameters (no open redirect!) & missing/invalid/non-S256 PKCE refused 400
   for (const badParams of [
-    { callback: 'http://evil.example.test/api/auth/google/callback', state: 's'.repeat(24), nonce: 'n'.repeat(24) },
-    { callback: 'https://box.tail1234.ts.net/wrong', state: 's'.repeat(24), nonce: 'n'.repeat(24) },
-    { callback: 'https://box.tail1234.ts.net/api/auth/google/callback', state: 'short', nonce: 'n'.repeat(24) },
-    { callback: 'https://box.tail1234.ts.net/api/auth/google/callback', state: 's'.repeat(24), nonce: 'short' },
-    { callback: 'https://box.tail1234.ts.net/api/auth/google/callback', state: 's'.repeat(24), nonce: 'n'.repeat(24), code_challenge: 'a'.repeat(43), code_challenge_method: 'plain' },
+    { callback: 'http://evil.example.test/api/auth/google/callback', state: 's'.repeat(24), nonce: 'n'.repeat(24), code_challenge: validChallenge, code_challenge_method: 'S256' },
+    { callback: 'https://box.tail1234.ts.net/wrong', state: 's'.repeat(24), nonce: 'n'.repeat(24), code_challenge: validChallenge, code_challenge_method: 'S256' },
+    { callback: 'https://box.tail1234.ts.net/api/auth/google/callback', state: 'short', nonce: 'n'.repeat(24), code_challenge: validChallenge, code_challenge_method: 'S256' },
+    { callback: 'https://box.tail1234.ts.net/api/auth/google/callback', state: 's'.repeat(24), nonce: 'short', code_challenge: validChallenge, code_challenge_method: 'S256' },
+    { callback: 'https://box.tail1234.ts.net/api/auth/google/callback', state: 's'.repeat(24), nonce: 'n'.repeat(24) },
+    { callback: 'https://box.tail1234.ts.net/api/auth/google/callback', state: 's'.repeat(24), nonce: 'n'.repeat(24), code_challenge: validChallenge },
+    { callback: 'https://box.tail1234.ts.net/api/auth/google/callback', state: 's'.repeat(24), nonce: 'n'.repeat(24), code_challenge_method: 'S256' },
+    { callback: 'https://box.tail1234.ts.net/api/auth/google/callback', state: 's'.repeat(24), nonce: 'n'.repeat(24), code_challenge: validChallenge, code_challenge_method: 'plain' },
+    { callback: 'https://box.tail1234.ts.net/api/auth/google/callback', state: 's'.repeat(24), nonce: 'n'.repeat(24), code_challenge: validChallenge, code_challenge_method: 's256' },
+    { callback: 'https://box.tail1234.ts.net/api/auth/google/callback', state: 's'.repeat(24), nonce: 'n'.repeat(24), code_challenge: 'a'.repeat(42), code_challenge_method: 'S256' },
   ]) {
     assert.equal((await hvrAuthFn(new Request(startUrl('https://hnmo.au', badParams)), { ip: '198.51.100.61' })).status, 400);
   }
 
-  // 3h: Missing required env fails closed 503
+  // 3i: Missing required env fails closed 503
   for (const missingKey of ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'LICENCE_KEY_SECRET'] as const) {
     const prev = process.env[missingKey];
     delete process.env[missingKey];
@@ -686,11 +966,13 @@ test('3. Security negative controls: account_disabled redirect & exchange, bad o
       callback: 'https://box.tail1234.ts.net/api/auth/google/callback',
       state: 's'.repeat(24),
       nonce: 'n'.repeat(24),
+      code_challenge: validChallenge,
+      code_challenge_method: 'S256',
     })), { ip: '198.51.100.62' })).status, 503, `missing ${missingKey}`);
     process.env[missingKey] = prev;
   }
 
-  // 3i: Rate limits (429 + Retry-After) enforced on start, callback, and exchange
+  // 3j: Rate limits (429 + Retry-After) enforced on start, callback, confirm, and exchange
   const hitLimit = async (label: string, fn: () => Promise<Response>) => {
     let limited: Response | null = null;
     for (let i = 0; i < 35; i++) {
@@ -707,22 +989,29 @@ test('3. Security negative controls: account_disabled redirect & exchange, bad o
     callback: 'https://box.tail1234.ts.net/api/auth/google/callback',
     state: 's'.repeat(24),
     nonce: 'n'.repeat(24),
+    code_challenge: validChallenge,
+    code_challenge_method: 'S256',
   })), { ip: '198.51.100.70' }));
   await hitLimit('callback', () => hvrAuthFn(new Request(`https://hnmo.au/api/hvr-auth/callback?code=c&state=${'s'.repeat(24)}`), { ip: '198.51.100.71' }));
+  await hitLimit('confirm', () => hvrAuthFn(new Request('https://hnmo.au/api/hvr-auth/confirm'), { ip: '198.51.100.73' }));
   await hitLimit('exchange', () => hvrAuthFn(postJson('/api/hvr-auth/exchange', {
     code: 'x'.repeat(24),
     callback: 'https://box.tail1234.ts.net/api/auth/google/callback',
     nonce: 'n'.repeat(24),
+    verifier: 'v'.repeat(48),
   }), { ip: '198.51.100.72' }));
 
-  // 3j: Cleanup removes expired ephemera and keeps fresh ones
+  // 3k: Cleanup removes expired ephemera (state, consent, code) and keeps fresh ones
   await store.setJSON('hvr-auth-state/old', { expiresAt: new Date(Date.now() - 25 * 3600_000).toISOString() });
+  await store.setJSON('hvr-auth-consent/old', { expiresAt: new Date(Date.now() - 25 * 3600_000).toISOString() });
   await store.setJSON('hvr-auth-code/old', { expiresAt: new Date(Date.now() - 25 * 3600_000).toISOString() });
   await store.setJSON('hvr-auth-state/fresh', { expiresAt: new Date(Date.now() + 60_000).toISOString() });
-  assert.equal(await cleanupHvrAuthEphemera(store, new Date()), 2);
+  await store.setJSON('hvr-auth-consent/fresh', { expiresAt: new Date(Date.now() + 60_000).toISOString() });
+  assert.equal(await cleanupHvrAuthEphemera(store, new Date()), 3);
   assert.notEqual(await store.get('hvr-auth-state/fresh'), null);
+  assert.notEqual(await store.get('hvr-auth-consent/fresh'), null);
 
-  // 3k: netlify.toml configures no-store on /api/hvr-auth/* and public caching on /api/hvr-auth/public-key
+  // 3l: netlify.toml configures no-store on /api/hvr-auth/* and public caching on /api/hvr-auth/public-key
   const toml = readFileSync(join(import.meta.dirname, '..', 'netlify.toml'), 'utf8');
   assert.match(toml, /for\s*=\s*"\/api\/hvr-auth\/\*"[\s\S]*Cache-Control\s*=\s*"no-store"/);
   assert.match(toml, /for\s*=\s*"\/api\/hvr-auth\/public-key"[\s\S]*Cache-Control\s*=\s*"public, max-age=60/);
@@ -742,6 +1031,8 @@ test('4. Dedicated key isolation, auto-create/rotation grace, inventory registra
     callback: 'https://box.tail1234.ts.net/api/auth/google/callback',
     state: 's'.repeat(24),
     nonce: 'n'.repeat(24),
+    code_challenge: sha256B64Url('k'.repeat(48)),
+    code_challenge_method: 'S256',
   })), CTX)).status, 503);
 
   // Restore LICENCE_KEY_SECRET -> rejects malformed, RSA, public-only, mismatched public PEM, and ANY reused key
@@ -764,6 +1055,8 @@ test('4. Dedicated key isolation, auto-create/rotation grace, inventory registra
       callback: 'https://box.tail1234.ts.net/api/auth/google/callback',
       state: 's'.repeat(24),
       nonce: 'n'.repeat(24),
+      code_challenge: sha256B64Url('k'.repeat(48)),
+      code_challenge_method: 'S256',
     })), CTX)).status, 503);
   }
   assert.ok(buildKey().includes('BEGIN PUBLIC KEY'));
@@ -825,6 +1118,7 @@ test('4. Dedicated key isolation, auto-create/rotation grace, inventory registra
     code: hvrFlow.location.searchParams.get('code')!,
     callback: hvrFlow.callback,
     nonce: hvrFlow.nonce,
+    verifier: hvrFlow.verifier,
   }), { ip: '198.51.100.90' })).json()) as { ok: boolean; keyId: string; payloadB64: string; signatureB64: string };
 
   const admVerifier = 'z'.repeat(48);

@@ -1,6 +1,10 @@
 // HVR (dktx) Google Sign-In Hub Relay helpers: completely isolated from AdminPanel relay (admin-auth.mts),
 // owner console auth (auth.mts), and licence/package/HVR-release/hub-link signing keys ("one key, one purpose").
 // Signs relay assertions exclusively with dedicated key slot `keys/hvr-auth` (env override HUB_HVR_AUTH_SIGNING_PRIVATE_KEY_PEM).
+// No host-registered HVR instance store exists in hnmobug, so Hub renders an explicit EN/VI confirmation page
+// naming the receiving callback origin before minting any single-use relay code.
+// Contract note: every assertion carries a unique `jti` and caller `nonce`; HVR MUST maintain a `jti`/`nonce`
+// replay cache for at least the assertion lifetime (`exp` plus any allowed clock skew).
 import { createHash, createHmac, createPublicKey, timingSafeEqual, verify as edVerify } from 'node:crypto';
 import { CLEANUP_AGE_MS, canonicalHubOrigin, normalizeEmail } from './accounts.mts';
 import { type Store } from './hub.mts';
@@ -9,13 +13,16 @@ import { parseEd25519PrivatePem, publicSpkiHex, type Ed25519SigningKey } from '.
 import { buildKey } from './license.mts';
 
 export const HVR_RELAY_COOKIE = 'hnmo_hvr_relay';
+export const HVR_CONSENT_COOKIE = 'hnmo_hvr_consent';
 export const HVR_STATE_TTL_MS = 5 * 60_000;
+export const HVR_CONSENT_TTL_MS = 3 * 60_000;
 export const HVR_CODE_TTL_MS = 120_000;
 export const HVR_ASSERTION_TTL_SEC = 120;
 export const HVR_SCHEMA_VERSION = 1;
 export const HVR_AUTH_SIGN_DOMAIN = 'HNMO-HVR-IDENTITY-V1\n';
 export const HVR_AUTH_PURPOSE = HVR_AUTH_KEY_PURPOSE; // 'hvr-google-signin-v1'
 export const HVR_AUTH_RETIRED_GRACE_MS = 10 * 60_000;
+export const HVR_GENERIC_REFUSAL_ERROR = 'signin_refused';
 
 export const HVR_CALLBACK_PATH = '/api/auth/google/callback';
 const EXACT_LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -39,7 +46,7 @@ export interface HvrOAuthStateRecord {
   callback: string;
   clientState: string;
   nonce: string;
-  codeChallenge: string | null;
+  codeChallenge: string;
   googleNonceHash: string;
   browserSecretHash: string;
   googleVerifierSealed: SealedPurposeSecret;
@@ -47,11 +54,28 @@ export interface HvrOAuthStateRecord {
   expiresAt: string;
 }
 
+export interface HvrConsentRecord {
+  id: string;
+  callback: string;
+  clientState: string;
+  nonce: string;
+  codeChallenge: string;
+  sub: string;
+  email: string;
+  name: string | null;
+  emailVerified: true;
+  browserSecretHash: string;
+  csrfHash: string;
+  createdAt: string;
+  expiresAt: string;
+  consumedAt: string | null;
+}
+
 export interface HvrRelayCodeRecord {
   codeHash: string;
   callback: string;
   nonce: string;
-  codeChallenge: string | null;
+  codeChallenge: string;
   sub: string;
   email: string;
   name: string | null;
@@ -61,6 +85,11 @@ export interface HvrRelayCodeRecord {
   consumedAt: string | null;
 }
 
+/**
+ * Signed identity assertion claims returned by `POST /api/hvr-auth/exchange`.
+ * HVR MUST keep a `jti`/`nonce` replay cache until `exp` (+ any accepted clock skew)
+ * because stateless Ed25519 signature verification alone does not prevent assertion replay.
+ */
 export interface HvrAuthAssertionClaims {
   schemaVersion: 1;
   purpose: typeof HVR_AUTH_PURPOSE;
@@ -248,9 +277,109 @@ export function hvrRelayCookieHeader(value: string, maxAgeSeconds: number, origi
   return `${HVR_RELAY_COOKIE}=${encodeURIComponent(value)}; Path=/api/hvr-auth; Max-Age=${maxAgeSeconds}; HttpOnly; ${isHttps ? 'Secure; ' : ''}SameSite=Lax`;
 }
 
+export function hvrConsentCookieHeader(value: string, maxAgeSeconds: number, origin: string): string {
+  const isHttps = origin.startsWith('https://');
+  return `${HVR_CONSENT_COOKIE}=${encodeURIComponent(value)}; Path=/api/hvr-auth/confirm; Max-Age=${maxAgeSeconds}; HttpOnly; ${isHttps ? 'Secure; ' : ''}SameSite=Lax`;
+}
+
+/** Escapes all five HTML-significant characters for text nodes and quoted attributes. */
+export function escapeHvrHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * Renders the zero-JS EN/VI Hub confirmation page displayed after Google verifies the user and BEFORE
+ * any relay code is minted or redirected to `callback`. Names the exact receiving host origin and notes
+ * that Hub sign-in history records the VPS IP used for code exchange.
+ */
+export function renderHvrConsentPage(input: {
+  email: string;
+  callback: string;
+  csrf: string;
+  styleNonce: string;
+}): string {
+  const safeEmail = escapeHvrHtml(input.email);
+  const safeOrigin = escapeHvrHtml(new URL(input.callback).origin);
+  const safeCallback = escapeHvrHtml(input.callback);
+  const safeCsrf = escapeHvrHtml(input.csrf);
+  const safeNonce = escapeHvrHtml(input.styleNonce);
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <title>Confirm HVR sign-in / Xác nhận đăng nhập HVR — HNMO</title>
+  <style nonce="${safeNonce}">
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 1.5rem; background: #111411; color: #ece8dc; font: 15px/1.55 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    .card { width: 100%; max-width: 34rem; background: #191e19; border: 1px solid #2e382e; border-radius: .75rem; padding: 1.5rem; box-shadow: 0 18px 48px rgba(0,0,0,.45); }
+    .brand { display: inline-flex; align-items: center; gap: .5rem; font-weight: 700; letter-spacing: .06em; color: #d6a64c; font-size: .85rem; text-transform: uppercase; margin-bottom: .75rem; }
+    h1 { margin: 0 0 .25rem; font-size: 1.35rem; line-height: 1.3; }
+    .subhead { margin: 0 0 1.1rem; color: #b9b5a6; font-size: 1rem; }
+    .box { background: #121612; border: 1px solid #354135; border-radius: .5rem; padding: .85rem 1rem; margin: .85rem 0; word-break: break-word; }
+    .origin-box { border-color: #d6a64c; }
+    .label { display: block; font-size: .78rem; text-transform: uppercase; letter-spacing: .05em; color: #a7a394; margin-bottom: .25rem; }
+    .origin { font-size: 1.12rem; font-weight: 700; color: #f4d28b; }
+    .meta { margin: .3rem 0 0; font-size: .82rem; color: #9c988a; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .notice { margin: .9rem 0; padding-left: .85rem; border-left: 3px solid #d6a64c; font-size: .9rem; color: #d9d4c5; }
+    .notice p { margin: .35rem 0; }
+    .privacy { margin: .85rem 0 1.1rem; font-size: .84rem; color: #b0ac9d; }
+    .privacy p { margin: .25rem 0; }
+    .actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+    button { flex: 1 1 12rem; min-height: 2.85rem; padding: .6rem 1rem; border-radius: .45rem; font: 600 .95rem/1.25 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; cursor: pointer; border: 1px solid transparent; }
+    .approve { background: #d6a64c; color: #161812; }
+    .approve:hover { background: #e2b661; }
+    .cancel { background: transparent; color: #e2ded1; border-color: #4b564b; }
+    .cancel:hover { background: #222922; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="brand">HNMO Hub</div>
+    <h1>Confirm sign-in to HVR host</h1>
+    <p class="subhead" lang="vi">Xác nhận đăng nhập vào máy chủ HVR</p>
+    <div class="box">
+      <span class="label">Google account / Tài khoản Google</span>
+      <strong>${safeEmail}</strong>
+    </div>
+    <div class="box origin-box">
+      <span class="label">Receiving host / Máy chủ nhận xác thực</span>
+      <div class="origin">${safeOrigin}</div>
+      <p class="meta">${safeCallback}</p>
+    </div>
+    <div class="notice">
+      <p><strong>Security notice:</strong> This host is not pre-registered with HNMO Hub. Only approve if you just started signing in on <strong>${safeOrigin}</strong> and trust it. Never approve an unexpected host.</p>
+      <p lang="vi"><strong>Lưu ý bảo mật:</strong> Máy chủ này chưa được đăng ký trước với HNMO Hub. Chỉ nhấn đồng ý nếu bạn vừa bắt đầu đăng nhập trên đúng địa chỉ <strong>${safeOrigin}</strong> và tin tưởng nó. Tuyệt đối không đồng ý với máy chủ lạ.</p>
+    </div>
+    <div class="privacy">
+      <p>Your Hub account sign-in history records the VPS / server IP address used to exchange the one-time sign-in code.</p>
+      <p lang="vi">Lịch sử đăng nhập trên tài khoản Hub của bạn sẽ ghi nhận địa chỉ IP của VPS / máy chủ dùng để đổi mã đăng nhập một lần này.</p>
+    </div>
+    <form method="post" action="/api/hvr-auth/confirm">
+      <input type="hidden" name="csrf" value="${safeCsrf}">
+      <div class="actions">
+        <button type="submit" name="decision" value="approve" class="approve">Approve &amp; continue<br><span lang="vi">Đồng ý và tiếp tục</span></button>
+        <button type="submit" name="decision" value="cancel" class="cancel">Cancel<br><span lang="vi">Hủy</span></button>
+      </div>
+    </form>
+  </main>
+</body>
+</html>`;
+}
+
 /**
  * Verifies an HVR-auth Ed25519 assertion envelope strictly against the `HNMO-HVR-IDENTITY-V1\n` domain,
  * `schemaVersion: 1`, `purpose: 'hvr-google-signin-v1'`, issuer, audience (`callback`), `nonce`, and timestamps.
+ * Note: this pure cryptographic check does not store consumed assertions; HVR MUST keep a `jti`/`nonce` replay
+ * cache for the assertion lifetime (`exp` plus any accepted clock skew).
  */
 export function verifyHvrAuthAssertion(
   envelope: unknown,
@@ -347,11 +476,11 @@ export function verifyHvrAuthAssertion(
   return { ok: true, claims: claims as unknown as HvrAuthAssertionClaims };
 }
 
-/** Deletes expired ephemeral HVR-auth OAuth relay states and relay codes older than CLEANUP_AGE_MS. */
+/** Deletes expired ephemeral HVR-auth OAuth relay states, consent records, and relay codes older than CLEANUP_AGE_MS. */
 export async function cleanupHvrAuthEphemera(store: Store, now = new Date()): Promise<number> {
   const cutoff = now.getTime() - CLEANUP_AGE_MS;
   let removed = 0;
-  for (const prefix of ['hvr-auth-state/', 'hvr-auth-code/']) {
+  for (const prefix of ['hvr-auth-state/', 'hvr-auth-consent/', 'hvr-auth-code/']) {
     const { blobs } = await store.list({ prefix });
     for (const blob of blobs) {
       const rec = (await store.get(blob.key, { type: 'json' })) as { expiresAt?: string } | null;

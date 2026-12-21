@@ -1,11 +1,18 @@
-// Netlify Function: HVR (dktx) Google Sign-In Hub Relay (aligned with #506 contract 7896757984).
+// Netlify Function: HVR (dktx) Google Sign-In Hub Relay (aligned with #506 contract 7896757984 + review hardening).
 // Strictly isolated from /api/admin-auth/*: dedicated Ed25519 key (keys/hvr-auth), domain HNMO-HVR-IDENTITY-V1\n,
 // purpose hvr-google-signin-v1. Reuses the same Hub account (upsertVerifiedAccount) and NEVER emits hostLink receipts.
+// No host-registered HVR instance store exists in hnmobug, so Hub shows an explicit EN/VI confirmation page naming
+// the receiving callback origin before minting any relay code.
+// Replay note: every assertion carries a unique `jti` and caller `nonce`; HVR MUST keep a `jti`/`nonce` replay cache
+// for the full assertion lifetime (`exp` plus any accepted clock skew).
 // Endpoints:
 //   GET  /api/hvr-auth/public-key -> active public key + recent retired keys for rotation grace (cached 60s)
-//   GET  /api/hvr-auth/start      -> validates callback/state/nonce (+ optional PKCE S256), binds cookie, 302 to Google OAuth
-//   GET  /api/hvr-auth/callback   -> verifies Google OAuth + ID token JWKS, refuses disabled accounts, 302 <callback>?code=...&state=...
-//   POST /api/hvr-auth/exchange   -> single-use server-to-server check { code, callback, nonce, verifier? }, returns Ed25519 assertion
+//   GET  /api/hvr-auth/start      -> validates callback/state/nonce + mandatory PKCE S256, binds cookie, 302 to Google OAuth
+//   GET  /api/hvr-auth/callback   -> verifies Google OAuth + ID token JWKS, refuses disabled accounts generically,
+//                                    stores pending consent record, 303 to /api/hvr-auth/confirm
+//   GET  /api/hvr-auth/confirm    -> renders zero-JS EN/VI confirmation page naming receiving host origin + VPS IP notice
+//   POST /api/hvr-auth/confirm    -> single-use CSRF + cookie check; approve mints relay code, cancel/disabled -> signin_refused
+//   POST /api/hvr-auth/exchange   -> single-use server-to-server check { code, callback, nonce, verifier }, returns Ed25519 assertion
 import { createHash, randomBytes, randomUUID, sign as edSign } from 'node:crypto';
 import {
   accountHash,
@@ -31,18 +38,24 @@ import {
   HVR_AUTH_RETIRED_GRACE_MS,
   HVR_AUTH_SIGN_DOMAIN,
   HVR_CODE_TTL_MS,
+  HVR_CONSENT_COOKIE,
+  HVR_CONSENT_TTL_MS,
+  HVR_GENERIC_REFUSAL_ERROR,
   HVR_RELAY_COOKIE,
   HVR_SCHEMA_VERSION,
   HVR_STATE_TTL_MS,
   hvrAuthBaseSettings,
+  hvrConsentCookieHeader,
   hvrDigest,
   hvrRelayCookieHeader,
+  renderHvrConsentPage,
   resolveHvrAuthSigningKey,
   safeEqualUtf8,
   signHvrCookieValue,
   unsignHvrCookieValue,
   validateHvrCallbackUrl,
   type HvrAuthAssertionClaims,
+  type HvrConsentRecord,
   type HvrOAuthStateRecord,
   type HvrRelayCodeRecord,
 } from '../lib/hvr-auth.mts';
@@ -54,6 +67,8 @@ const STATE_RE = /^[A-Za-z0-9._~-]{16,256}$/;
 const NONCE_RE = /^[A-Za-z0-9._~-]{16,256}$/;
 const PKCE_VERIFIER_RE = /^[A-Za-z0-9._~-]{43,128}$/;
 const GOOGLE_STATE_RE = /^[A-Za-z0-9_-]{16,80}$/;
+const CONSENT_ID_RE = /^[A-Za-z0-9_-]{16,80}$/;
+const CSRF_TOKEN_RE = /^[A-Za-z0-9_-]{16,80}$/;
 const SAFE_OAUTH_ERR_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 const NO_STORE_HEADERS = {
@@ -81,8 +96,37 @@ async function parseJson(req: Request, maxBytes = 8192): Promise<Record<string, 
   }
 }
 
+async function parseForm(req: Request, maxBytes = 4096): Promise<URLSearchParams | null> {
+  const ct = (req.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (ct !== 'application/x-www-form-urlencoded') return null;
+  const raw = await req.text();
+  if (Buffer.byteLength(raw, 'utf8') > maxBytes) return null;
+  return new URLSearchParams(raw);
+}
+
+const redirectWithCookies = (
+  location: string,
+  status: 302 | 303 = 302,
+  setCookies: readonly string[] = [],
+): Response => {
+  const headers = new Headers({ Location: location, ...NO_STORE_HEADERS });
+  for (const cookie of setCookies) headers.append('Set-Cookie', cookie);
+  return new Response(null, { status, headers });
+};
+
 const redirect302 = (location: string, headers: Record<string, string> = {}) =>
   new Response(null, { status: 302, headers: { Location: location, ...NO_STORE_HEADERS, ...headers } });
+
+const redirect303 = (location: string, setCookies: readonly string[] = []) =>
+  redirectWithCookies(location, 303, setCookies);
+
+const hasStrictHubOrigin = (req: Request, hubOrigin: string): boolean => {
+  const fetchSite = (req.headers.get('sec-fetch-site') || '').trim().toLowerCase();
+  if (fetchSite === 'cross-site') return false;
+  const reqOrigin = req.headers.get('origin');
+  if (!reqOrigin) return true;
+  return reqOrigin === hubOrigin;
+};
 
 const hasAllowedOrigin = (req: Request, hubOrigin: string, callback: string): boolean => {
   const reqOrigin = req.headers.get('origin');
@@ -184,7 +228,7 @@ export async function handleHvrAuth(
   }
   const settings = { ...baseSettings, signingKey };
 
-  // 1. GET /api/hvr-auth/start?callback=<encoded>&state=<state>&nonce=<nonce>[&code_challenge=<b64url>&code_challenge_method=S256]
+  // 1. GET /api/hvr-auth/start?callback=<encoded>&state=<state>&nonce=<nonce>&code_challenge=<b64url>&code_challenge_method=S256
   if (path === '/api/hvr-auth/start') {
     if (req.method !== 'GET') return json({ ok: false, error: 'GET only' }, 405, NO_STORE_HEADERS);
     const rate = await consumeRateLimit(store, `hvr-auth-start/ip-${ipKey}`, 30, 15 * 60_000, now);
@@ -202,14 +246,11 @@ export async function handleHvrAuth(
       return json({ ok: false, error: 'invalid-hvr-auth-params' }, 400, NO_STORE_HEADERS);
     }
 
-    let codeChallenge: string | null = null;
-    if (rawChallenge !== null || rawMethod !== null) {
-      const cleanChallenge = (rawChallenge || '').trim();
-      if (rawMethod !== 'S256' || !CHALLENGE_RE.test(cleanChallenge)) {
-        return json({ ok: false, error: 'invalid-pkce-params' }, 400, NO_STORE_HEADERS);
-      }
-      codeChallenge = cleanChallenge;
+    // PKCE S256 is mandatory on /start: reject missing challenge, missing method, or any non-S256 downgrade.
+    if (rawMethod !== 'S256' || typeof rawChallenge !== 'string' || !CHALLENGE_RE.test(rawChallenge)) {
+      return json({ ok: false, error: 'invalid-pkce-params' }, 400, NO_STORE_HEADERS);
     }
+    const codeChallenge = rawChallenge;
 
     const googleState = randomBytes(24).toString('base64url');
     const googleNonce = randomBytes(24).toString('base64url');
@@ -285,10 +326,13 @@ export async function handleHvrAuth(
       return json({ ok: false, error: 'invalid-state' }, 403, { ...NO_STORE_HEADERS, ...clearCookie });
     }
 
-    // Re-validate stored callback defensively before issuing any redirect.
+    // Re-validate stored callback and mandatory PKCE challenge defensively before issuing any consent or redirect.
     const callback = validateHvrCallbackUrl(stateRec.callback);
     if (!callback) {
       return json({ ok: false, error: 'invalid-callback' }, 403, { ...NO_STORE_HEADERS, ...clearCookie });
+    }
+    if (typeof stateRec.codeChallenge !== 'string' || !CHALLENGE_RE.test(stateRec.codeChallenge)) {
+      return json({ ok: false, error: 'invalid-state' }, 403, { ...NO_STORE_HEADERS, ...clearCookie });
     }
 
     if (googleError) {
@@ -338,34 +382,204 @@ export async function handleHvrAuth(
       return json({ ok: false, error: 'invalid-id-token' }, 403, { ...NO_STORE_HEADERS, ...clearCookie });
     }
 
-    // Disabled Hub account: redirect cleanly with error=account_disabled (no code, no PII, no signInHistory mutation).
+    // Disabled Hub account: return generic error=signin_refused so account status is never disclosed to the callback URL.
     if (await isExistingAccountDisabled(store, verified.email, verified.sub)) {
-      const disabledTarget = `${callback}?${new URLSearchParams({ error: 'account_disabled', state: stateRec.clientState }).toString()}`;
-      return redirect302(disabledTarget, clearCookie);
+      const refusedTarget = `${callback}?${new URLSearchParams({ error: HVR_GENERIC_REFUSAL_ERROR, state: stateRec.clientState }).toString()}`;
+      return redirect302(refusedTarget, clearCookie);
     }
 
-    const relayCode = randomBytes(24).toString('base64url');
-    const codeHash = hvrDigest('relay-code', relayCode);
-    const codeRec: HvrRelayCodeRecord = {
-      codeHash,
+    // Store pending consent record and redirect to Hub confirmation page BEFORE minting any relay code.
+    const consentId = randomBytes(24).toString('base64url');
+    const consentBrowserSecret = randomBytes(24).toString('base64url');
+    const csrfToken = randomBytes(24).toString('base64url');
+    const consentExpiresAt = new Date(now.getTime() + HVR_CONSENT_TTL_MS).toISOString();
+    const consentRec: HvrConsentRecord = {
+      id: consentId,
       callback,
+      clientState: stateRec.clientState,
       nonce: stateRec.nonce,
       codeChallenge: stateRec.codeChallenge,
       sub: verified.sub,
       email: verified.email,
       name: verified.name ?? null,
       emailVerified: true,
+      browserSecretHash: hvrDigest('consent-browser', consentBrowserSecret),
+      csrfHash: hvrDigest('consent-csrf', csrfToken),
       createdAt: now.toISOString(),
-      expiresAt: new Date(now.getTime() + HVR_CODE_TTL_MS).toISOString(),
+      expiresAt: consentExpiresAt,
       consumedAt: null,
     };
-    await store.setJSON(`hvr-auth-code/${codeHash}`, codeRec, { onlyIfNew: true });
+    await store.setJSON(`hvr-auth-consent/${consentId}`, consentRec, { onlyIfNew: true });
 
-    const backUrl = `${callback}?${new URLSearchParams({ code: relayCode, state: stateRec.clientState }).toString()}`;
-    return redirect302(backUrl, clearCookie);
+    const consentCookieVal = signHvrCookieValue({
+      c: consentId,
+      b: consentBrowserSecret,
+      f: csrfToken,
+      exp: Date.parse(consentExpiresAt),
+    });
+    return redirect303('/api/hvr-auth/confirm', [
+      hvrRelayCookieHeader('', 0, origin),
+      hvrConsentCookieHeader(consentCookieVal, Math.floor(HVR_CONSENT_TTL_MS / 1000), origin),
+    ]);
   }
 
-  // 3. POST /api/hvr-auth/exchange { code, callback, nonce, verifier? }
+  // 2b. GET / POST /api/hvr-auth/confirm — explicit host confirmation page before issuing any relay code
+  if (path === '/api/hvr-auth/confirm') {
+    if (req.method !== 'GET' && req.method !== 'POST') {
+      return json({ ok: false, error: 'GET or POST only' }, 405, NO_STORE_HEADERS);
+    }
+    const clearConsentCookie = hvrConsentCookieHeader('', 0, origin);
+    const rate = await consumeRateLimit(store, `hvr-auth-confirm/ip-${ipKey}`, 30, 15 * 60_000, now);
+    if (!rate.allowed) {
+      return json({ ok: false, error: 'limit' }, 429, {
+        ...NO_STORE_HEADERS,
+        'Set-Cookie': clearConsentCookie,
+        'Retry-After': String(rate.retryAfterSeconds),
+      });
+    }
+
+    if (req.method === 'POST') {
+      if (!hasStrictHubOrigin(req, origin)) {
+        return json({ ok: false, error: 'invalid-origin' }, 403, NO_STORE_HEADERS);
+      }
+      const form = await parseForm(req);
+      if (!form) {
+        return json({ ok: false, error: 'invalid-form' }, 400, NO_STORE_HEADERS);
+      }
+      const cookiePayload = unsignHvrCookieValue<{ c?: string; b?: string; f?: string; exp?: number }>(
+        cookies(req)[HVR_CONSENT_COOKIE],
+      );
+      if (
+        !cookiePayload?.c
+        || !cookiePayload.b
+        || !cookiePayload.f
+        || typeof cookiePayload.exp !== 'number'
+        || cookiePayload.exp <= now.getTime()
+        || !CONSENT_ID_RE.test(cookiePayload.c)
+        || !CSRF_TOKEN_RE.test(cookiePayload.f)
+      ) {
+        return json({ ok: false, error: 'invalid-consent' }, 403, { ...NO_STORE_HEADERS, 'Set-Cookie': clearConsentCookie });
+      }
+
+      const consentId = cookiePayload.c;
+      const decision = (form.get('decision') || '').trim();
+      const csrf = form.get('csrf') || '';
+      const hasValidCsrfForm = CSRF_TOKEN_RE.test(csrf);
+
+      type ConfirmResult = { ok: true; record: HvrConsentRecord } | { ok: false };
+      const outcome = await mutate<HvrConsentRecord, ConfirmResult>(store, `hvr-auth-consent/${consentId}`, async (current) => {
+        if (!current || current.consumedAt || Date.parse(current.expiresAt) <= now.getTime()) {
+          return { keep: { ok: false } };
+        }
+        // Single-use invalidation on first presentation regardless of decision or CSRF validity.
+        const invalidated: HvrConsentRecord = { ...current, consumedAt: now.toISOString() };
+        if (
+          !hasValidCsrfForm
+          || !safeEqualUtf8(hvrDigest('consent-browser', cookiePayload.b!), current.browserSecretHash)
+          || !safeEqualUtf8(hvrDigest('consent-csrf', cookiePayload.f!), current.csrfHash)
+          || !safeEqualUtf8(hvrDigest('consent-csrf', csrf), current.csrfHash)
+        ) {
+          return { next: invalidated, result: { ok: false } };
+        }
+        return { next: invalidated, result: { ok: true, record: current } };
+      });
+      await store.delete(`hvr-auth-consent/${consentId}`);
+
+      if (!outcome.ok) {
+        return json({ ok: false, error: 'invalid-consent' }, 403, { ...NO_STORE_HEADERS, 'Set-Cookie': clearConsentCookie });
+      }
+
+      const rec = outcome.record;
+      const callback = validateHvrCallbackUrl(rec.callback);
+      if (!callback || typeof rec.codeChallenge !== 'string' || !CHALLENGE_RE.test(rec.codeChallenge)) {
+        return json({ ok: false, error: 'invalid-consent' }, 403, { ...NO_STORE_HEADERS, 'Set-Cookie': clearConsentCookie });
+      }
+
+      if (decision !== 'approve') {
+        const refusedTarget = `${callback}?${new URLSearchParams({ error: HVR_GENERIC_REFUSAL_ERROR, state: rec.clientState }).toString()}`;
+        return redirect303(refusedTarget, [clearConsentCookie]);
+      }
+
+      if (await isExistingAccountDisabled(store, rec.email, rec.sub)) {
+        const refusedTarget = `${callback}?${new URLSearchParams({ error: HVR_GENERIC_REFUSAL_ERROR, state: rec.clientState }).toString()}`;
+        return redirect303(refusedTarget, [clearConsentCookie]);
+      }
+
+      const relayCode = randomBytes(24).toString('base64url');
+      const codeHash = hvrDigest('relay-code', relayCode);
+      const codeRec: HvrRelayCodeRecord = {
+        codeHash,
+        callback,
+        nonce: rec.nonce,
+        codeChallenge: rec.codeChallenge,
+        sub: rec.sub,
+        email: rec.email,
+        name: rec.name,
+        emailVerified: true,
+        createdAt: now.toISOString(),
+        expiresAt: new Date(now.getTime() + HVR_CODE_TTL_MS).toISOString(),
+        consumedAt: null,
+      };
+      await store.setJSON(`hvr-auth-code/${codeHash}`, codeRec, { onlyIfNew: true });
+
+      const backUrl = `${callback}?${new URLSearchParams({ code: relayCode, state: rec.clientState }).toString()}`;
+      return redirect303(backUrl, [clearConsentCookie]);
+    }
+
+    // GET /api/hvr-auth/confirm
+    const cookiePayload = unsignHvrCookieValue<{ c?: string; b?: string; f?: string; exp?: number }>(
+      cookies(req)[HVR_CONSENT_COOKIE],
+    );
+    if (
+      !cookiePayload?.c
+      || !cookiePayload.b
+      || !cookiePayload.f
+      || typeof cookiePayload.exp !== 'number'
+      || cookiePayload.exp <= now.getTime()
+      || !CONSENT_ID_RE.test(cookiePayload.c)
+      || !CSRF_TOKEN_RE.test(cookiePayload.f)
+    ) {
+      return json({ ok: false, error: 'invalid-consent' }, 403, { ...NO_STORE_HEADERS, 'Set-Cookie': clearConsentCookie });
+    }
+
+    const rec = (await store.get(`hvr-auth-consent/${cookiePayload.c}`, { type: 'json' })) as HvrConsentRecord | null;
+    if (
+      !rec
+      || rec.consumedAt
+      || Date.parse(rec.expiresAt) <= now.getTime()
+      || !safeEqualUtf8(hvrDigest('consent-browser', cookiePayload.b), rec.browserSecretHash)
+      || !safeEqualUtf8(hvrDigest('consent-csrf', cookiePayload.f), rec.csrfHash)
+    ) {
+      return json({ ok: false, error: 'invalid-consent' }, 403, { ...NO_STORE_HEADERS, 'Set-Cookie': clearConsentCookie });
+    }
+
+    const callback = validateHvrCallbackUrl(rec.callback);
+    if (!callback || typeof rec.codeChallenge !== 'string' || !CHALLENGE_RE.test(rec.codeChallenge)) {
+      return json({ ok: false, error: 'invalid-consent' }, 403, { ...NO_STORE_HEADERS, 'Set-Cookie': clearConsentCookie });
+    }
+
+    const callbackOrigin = new URL(callback).origin;
+    const styleNonce = randomBytes(16).toString('base64');
+    const html = renderHvrConsentPage({
+      email: rec.email,
+      callback,
+      csrf: cookiePayload.f,
+      styleNonce,
+    });
+    return new Response(html, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        ...NO_STORE_HEADERS,
+        'X-Frame-Options': 'DENY',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy':
+          `default-src 'none'; style-src 'nonce-${styleNonce}'; script-src 'none'; img-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' ${callbackOrigin}`,
+      },
+    });
+  }
+
+  // 3. POST /api/hvr-auth/exchange { code, callback, nonce, verifier }
   if (path === '/api/hvr-auth/exchange') {
     if (req.method !== 'POST') return json({ ok: false, error: 'POST only' }, 405, NO_STORE_HEADERS);
     const rate = await consumeRateLimit(store, `hvr-auth-exchange/ip-${ipKey}`, 30, 15 * 60_000, now);
@@ -390,32 +604,45 @@ export async function handleHvrAuth(
     }
 
     const codeHash = hvrDigest('relay-code', relayCode);
-    type ExchangeResult = { ok: true; record: HvrRelayCodeRecord } | { ok: false };
+    const hasValidVerifierSyntax = PKCE_VERIFIER_RE.test(verifier);
+    const computedChallenge = hasValidVerifierSyntax ? pkceS256(verifier) : null;
+
+    type ExchangeResult =
+      | { ok: true; record: HvrRelayCodeRecord }
+      | { ok: false; status: 400 | 401; error: 'invalid-pkce-verifier' | 'invalid-exchange' };
     const outcome = await mutate<HvrRelayCodeRecord, ExchangeResult>(store, `hvr-auth-code/${codeHash}`, async (current) => {
       if (!current || current.consumedAt || Date.parse(current.expiresAt) <= now.getTime()) {
-        return { keep: { ok: false } };
+        return {
+          keep: hasValidVerifierSyntax
+            ? { ok: false, status: 401, error: 'invalid-exchange' }
+            : { ok: false, status: 400, error: 'invalid-pkce-verifier' },
+        };
       }
       // Single-use invalidation on first presentation regardless of callback/nonce/PKCE match.
       const invalidated: HvrRelayCodeRecord = { ...current, consumedAt: now.toISOString() };
-      if (!safeEqualUtf8(callback, current.callback) || !safeEqualUtf8(nonce, current.nonce)) {
-        return { next: invalidated, result: { ok: false } };
+      if (!computedChallenge) {
+        return { next: invalidated, result: { ok: false, status: 400, error: 'invalid-pkce-verifier' } };
       }
-      if (current.codeChallenge) {
-        if (!PKCE_VERIFIER_RE.test(verifier) || !safeEqualUtf8(pkceS256(verifier), current.codeChallenge)) {
-          return { next: invalidated, result: { ok: false } };
-        }
+      if (
+        !safeEqualUtf8(callback, current.callback)
+        || !safeEqualUtf8(nonce, current.nonce)
+        || typeof current.codeChallenge !== 'string'
+        || !CHALLENGE_RE.test(current.codeChallenge)
+        || !safeEqualUtf8(computedChallenge, current.codeChallenge)
+      ) {
+        return { next: invalidated, result: { ok: false, status: 401, error: 'invalid-exchange' } };
       }
       return { next: invalidated, result: { ok: true, record: current } };
     });
 
     await store.delete(`hvr-auth-code/${codeHash}`);
     if (!outcome.ok) {
-      return json({ ok: false, error: 'invalid-exchange' }, 403, NO_STORE_HEADERS);
+      return json({ ok: false, error: outcome.error }, outcome.status, NO_STORE_HEADERS);
     }
 
     const rec = outcome.record;
     if (await isExistingAccountDisabled(store, rec.email, rec.sub)) {
-      return json({ ok: false, error: 'account_disabled' }, 403, NO_STORE_HEADERS);
+      return json({ ok: false, error: HVR_GENERIC_REFUSAL_ERROR }, 403, NO_STORE_HEADERS);
     }
 
     // Reuse the SAME Hub account keyed by verified email / Google sub without emitting hostLink receipts or browser sessions.
@@ -431,7 +658,7 @@ export async function handleHvrAuth(
       now,
     );
     if (account.disabledAt || account.deletedAt) {
-      return json({ ok: false, error: 'account_disabled' }, 403, NO_STORE_HEADERS);
+      return json({ ok: false, error: HVR_GENERIC_REFUSAL_ERROR }, 403, NO_STORE_HEADERS);
     }
 
     const iat = Math.floor(now.getTime() / 1000);
