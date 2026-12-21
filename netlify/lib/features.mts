@@ -5,15 +5,73 @@
 //   - Independent Emergency Kill-Switch (`globalDisable`) & per-host overrides (`hostOverrides[machine]`) ALWAYS apply
 //     even while `enforceFeatureGates` is OFF; killing a feature globally also hides any shop add-on tied to it.
 import { ensureLicenceKey, type Store } from './hub.mts';
-import { mergeFeatureIds, normalizeFeatureIds, privatePem, signPayload } from './keys.mts';
+import { mergeFeatureIds, normalizeFeatureIds, privatePem, signPayload, VALID_SEASONS, type Season } from './keys.mts';
 import { mutate } from './ledger.mts';
 import { verifyWithPems } from './license.mts';
 import { cleanMachine } from './report.mts';
 
 export const FEATURE_POLICY_DOMAIN = 'HNMO-FEATURE-POLICY-V1\n';
 export const FEATURE_POLICY_TTL_DAYS = 14;
+export const SEASON_SWITCH_AUDIT_KEY = 'audit/season-switches';
+export const MAX_SEASON_SWITCH_AUDIT = 100;
+export const MAX_SEASON_REASON_LENGTH = 300;
+export const MAX_SEASON_MACHINE_IDS = 500;
+export const SIGNED_SEASON_ACTOR = 'owner';
 const FEATURES_CONFIG_KEY = 'config/features';
 const DAY_MS = 24 * 3600 * 1000;
+const VALID_SEASON_SET = new Set<string>(VALID_SEASONS);
+const ISO_UTC_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(?:Z|([+-])(\d{2}):(\d{2}))$/;
+
+export type SeasonSwitchMode = 'turn-off' | 'emergency-stop';
+export type SeasonSwitchScope = 'global' | 'hosts';
+export type SeasonSwitchAction = SeasonSwitchMode | 'turn-on';
+
+export interface SeasonSwitchRule {
+  season: Season;
+  mode: SeasonSwitchMode;
+  scope: SeasonSwitchScope;
+  /** Sorted lowercase hex machine IDs when `scope === 'hosts'`; always `[]` when `scope === 'global'`. */
+  machineIds: string[];
+  reasonEn: string;
+  reasonVi: string;
+  /** Optional canonical UTC ISO-8601 expiry timestamp (`...Z`), or `null` for indefinite. */
+  until: string | null;
+  updatedAt: string;
+  /** Owner-only audit actor (console trusted device ID). Never sent verbatim to game hosts. */
+  updatedBy: string;
+}
+
+export interface SignedSeasonSwitch {
+  season: Season;
+  mode: SeasonSwitchMode;
+  /** Convenience mirror guaranteed to equal `mode === 'emergency-stop'`. */
+  emergencyStop: boolean;
+  scope: SeasonSwitchScope;
+  /** Always `[]` for `global`; strictly `[recipientMachineId]` for `hosts` (never leaks other hosts' IDs). */
+  machineIds: string[];
+  reasonEn: string;
+  reasonVi: string;
+  until: string | null;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface SeasonSwitchAuditEntry {
+  timestamp: string;
+  deviceId: string;
+  season: Season;
+  action: SeasonSwitchAction;
+  revision: number;
+  before: SeasonSwitchRule | null;
+  after: SeasonSwitchRule | null;
+}
+
+export interface ConsoleSeasonEntry {
+  season: Season;
+  active: boolean;
+  expired: boolean;
+  rule: SeasonSwitchRule | null;
+}
 
 export interface FeatureMeta {
   id: string;
@@ -72,6 +130,7 @@ export interface FeaturePolicyConfig {
   enforceFeatureGates: boolean;
   globalDisable: string[];
   hostOverrides: Record<string, HostFeatureOverride>;
+  seasonSwitches: Partial<Record<Season, SeasonSwitchRule>>;
   revision: number;
   updatedAt: string | null;
 }
@@ -89,6 +148,8 @@ export interface SignedFeaturePolicy extends FeatureEvaluation {
   revision: number;
   issuedAt: string;
   expiresAt: string;
+  /** Active (non-expired) season switches affecting this host only; `[]` when none. Optional when verifying pre-i335 policies. */
+  seasonSwitches?: SignedSeasonSwitch[];
   /** Base64 UTF-8 JSON of the signed claims above (omitted only if no hub licence key exists yet). */
   payload?: string;
   /** Base64 Ed25519 signature over `HNMO-FEATURE-POLICY-V1\n` + payload UTF-8 bytes. */
@@ -99,6 +160,7 @@ export const DEFAULT_FEATURE_POLICY: FeaturePolicyConfig = {
   enforceFeatureGates: false,
   globalDisable: [],
   hostOverrides: {},
+  seasonSwitches: {},
   revision: 0,
   updatedAt: null,
 };
@@ -109,8 +171,107 @@ const cleanNote = (value: unknown): string | undefined => {
   return trimmed || undefined;
 };
 
+const cleanSeasonReason = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null;
+  const cleaned = value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleaned || cleaned.length > MAX_SEASON_REASON_LENGTH) return null;
+  return cleaned;
+};
+
+/** Parses an ISO-8601 timestamp with explicit timezone (`Z` or `±HH:MM`) and rejects calendar rollovers. */
+export function parseIsoUtcTimestamp(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  const m = ISO_UTC_RE.exec(trimmed);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+  const second = Number(m[6]);
+  const ms = m[7] ? Number(m[7].padEnd(3, '0')) : 0;
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return null;
+  const localAsUtc = new Date(Date.UTC(year, month - 1, day, hour, minute, second, ms));
+  if (
+    localAsUtc.getUTCFullYear() !== year
+    || localAsUtc.getUTCMonth() !== month - 1
+    || localAsUtc.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  let offsetMs = 0;
+  if (m[8]) {
+    const offH = Number(m[9]);
+    const offM = Number(m[10]);
+    if (offH > 23 || offM > 59) return null;
+    offsetMs = (offH * 60 + offM) * 60_000 * (m[8] === '+' ? 1 : -1);
+  }
+  const utcMs = localAsUtc.getTime() - offsetMs;
+  if (!Number.isFinite(utcMs)) return null;
+  return new Date(utcMs).toISOString();
+}
+
+function normalizeMachineIdList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    const m = cleanMachine(item);
+    if (!m) continue;
+    seen.add(m);
+    if (seen.size >= MAX_SEASON_MACHINE_IDS) break;
+  }
+  return [...seen].sort();
+}
+
+function normalizeSeasonSwitchRule(keySeason: string, raw: unknown): SeasonSwitchRule | null {
+  if (!VALID_SEASON_SET.has(keySeason) || !raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const season = keySeason as Season;
+  if (obj.season !== undefined && obj.season !== season) return null;
+  if (obj.mode !== 'turn-off' && obj.mode !== 'emergency-stop') return null;
+  if (obj.scope !== 'global' && obj.scope !== 'hosts') return null;
+  const machineIds = obj.scope === 'hosts' ? normalizeMachineIdList(obj.machineIds) : [];
+  if (obj.scope === 'hosts' && machineIds.length === 0) return null;
+  const reasonEn = cleanSeasonReason(obj.reasonEn);
+  const reasonVi = cleanSeasonReason(obj.reasonVi);
+  if (!reasonEn || !reasonVi) return null;
+  let until: string | null = null;
+  if (obj.until !== undefined && obj.until !== null && obj.until !== '') {
+    until = parseIsoUtcTimestamp(obj.until);
+    if (!until) return null;
+  }
+  const updatedAt = parseIsoUtcTimestamp(obj.updatedAt) ?? '';
+  if (!updatedAt) return null;
+  const updatedBy = typeof obj.updatedBy === 'string' && obj.updatedBy.trim()
+    ? obj.updatedBy.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80)
+    : 'unknown';
+  return {
+    season,
+    mode: obj.mode,
+    scope: obj.scope,
+    machineIds,
+    reasonEn,
+    reasonVi,
+    until,
+    updatedAt,
+    updatedBy,
+  };
+}
+
+export function normalizeSeasonSwitches(raw: unknown): Partial<Record<Season, SeasonSwitchRule>> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const obj = raw as Record<string, unknown>;
+  const out: Partial<Record<Season, SeasonSwitchRule>> = {};
+  for (const season of VALID_SEASONS) {
+    const rule = normalizeSeasonSwitchRule(season, obj[season]);
+    if (rule) out[season] = rule;
+  }
+  return out;
+}
+
 export function normalizeFeatureConfig(raw: unknown): FeaturePolicyConfig {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...DEFAULT_FEATURE_POLICY };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...DEFAULT_FEATURE_POLICY, hostOverrides: {}, seasonSwitches: {} };
   const obj = raw as Record<string, unknown>;
   const hostOverrides: Record<string, HostFeatureOverride> = {};
   if (obj.hostOverrides && typeof obj.hostOverrides === 'object' && !Array.isArray(obj.hostOverrides)) {
@@ -135,6 +296,7 @@ export function normalizeFeatureConfig(raw: unknown): FeaturePolicyConfig {
     enforceFeatureGates: obj.enforceFeatureGates === true,
     globalDisable: normalizeFeatureIds(obj.globalDisable),
     hostOverrides,
+    seasonSwitches: normalizeSeasonSwitches(obj.seasonSwitches),
     revision: typeof obj.revision === 'number' && Number.isInteger(obj.revision) && obj.revision >= 0 ? obj.revision : 0,
     updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt.slice(0, 40) : null,
   };
@@ -185,11 +347,247 @@ export async function saveFeaturePolicy(
       enforceFeatureGates: typeof patch.enforceFeatureGates === 'boolean' ? patch.enforceFeatureGates : current.enforceFeatureGates,
       globalDisable: patch.globalDisable !== undefined ? normalizeFeatureIds(patch.globalDisable) : current.globalDisable,
       hostOverrides: nextOverrides,
+      seasonSwitches: current.seasonSwitches,
       revision: current.revision + 1,
       updatedAt: at,
     };
     return { next, result: next };
   });
+}
+
+export type SeasonSwitchInput =
+  | { season: Season; action: 'turn-on' }
+  | {
+      season: Season;
+      action: SeasonSwitchMode;
+      scope: SeasonSwitchScope;
+      machineIds: string[];
+      reasonEn: string;
+      reasonVi: string;
+      until: string | null;
+    };
+
+export function validateSeasonSwitchInput(
+  raw: unknown,
+  now = new Date(),
+): { ok: true; input: SeasonSwitchInput } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'body' };
+  }
+  const obj = raw as Record<string, unknown>;
+  const seasonRaw = typeof obj.season === 'string' ? obj.season.trim().toLowerCase() : '';
+  if (!VALID_SEASON_SET.has(seasonRaw)) return { ok: false, error: 'season' };
+  const season = seasonRaw as Season;
+  const action = obj.action;
+  if (action === 'turn-on') {
+    return { ok: true, input: { season, action: 'turn-on' } };
+  }
+  if (action !== 'turn-off' && action !== 'emergency-stop') {
+    return { ok: false, error: 'action' };
+  }
+  const scope = obj.scope;
+  if (scope !== 'global' && scope !== 'hosts') {
+    return { ok: false, error: 'scope' };
+  }
+  let machineIds: string[] = [];
+  if (scope === 'hosts') {
+    if (!Array.isArray(obj.machineIds) || obj.machineIds.length === 0) {
+      return { ok: false, error: 'machineIds' };
+    }
+    const seen = new Set<string>();
+    for (const item of obj.machineIds) {
+      const m = cleanMachine(item);
+      if (!m) return { ok: false, error: 'machineIds' };
+      seen.add(m);
+    }
+    if (seen.size === 0 || seen.size > MAX_SEASON_MACHINE_IDS) {
+      return { ok: false, error: 'machineIds' };
+    }
+    machineIds = [...seen].sort();
+  }
+  const reasonEn = cleanSeasonReason(obj.reasonEn);
+  if (!reasonEn) return { ok: false, error: 'reasonEn' };
+  const reasonVi = cleanSeasonReason(obj.reasonVi);
+  if (!reasonVi) return { ok: false, error: 'reasonVi' };
+  let until: string | null = null;
+  if (obj.until !== undefined && obj.until !== null && obj.until !== '') {
+    const parsed = parseIsoUtcTimestamp(obj.until);
+    if (!parsed || Date.parse(parsed) <= now.getTime()) {
+      return { ok: false, error: 'until' };
+    }
+    until = parsed;
+  }
+  return {
+    ok: true,
+    input: { season, action, scope, machineIds, reasonEn, reasonVi, until },
+  };
+}
+
+export function isSeasonSwitchActive(rule: SeasonSwitchRule | null | undefined, now = new Date()): boolean {
+  if (!rule) return false;
+  if (rule.until === null) return true;
+  const ms = Date.parse(rule.until);
+  return Number.isFinite(ms) && ms > now.getTime();
+}
+
+export function buildConsoleSeasonView(
+  config: Pick<FeaturePolicyConfig, 'seasonSwitches'>,
+  now = new Date(),
+): ConsoleSeasonEntry[] {
+  return VALID_SEASONS.map((season) => {
+    const rule = config.seasonSwitches?.[season] ?? null;
+    const active = isSeasonSwitchActive(rule, now);
+    return {
+      season,
+      active,
+      expired: Boolean(rule && !active),
+      rule,
+    };
+  });
+}
+
+/**
+ * Evaluates active (non-expired) season switches that apply to `machine` (plus optional legacy IDs for
+ * restrictive matching only). Never includes unrelated rules or other hosts' machine IDs.
+ */
+export function evaluateSeasonSwitches(
+  config: Pick<FeaturePolicyConfig, 'seasonSwitches'>,
+  machine: string,
+  now = new Date(),
+  legacy?: LegacyMachineScope | null,
+): SignedSeasonSwitch[] {
+  const cleanM = cleanMachine(machine);
+  if (!cleanM) return [];
+  const grantL = distinctLegacyMachine(cleanM, legacy?.grant);
+  const restrictL = distinctLegacyMachine(cleanM, legacy?.restrict);
+  const out: SignedSeasonSwitch[] = [];
+  for (const season of VALID_SEASONS) {
+    const rule = config.seasonSwitches?.[season];
+    if (!rule || !isSeasonSwitchActive(rule, now)) continue;
+    if (rule.scope === 'hosts') {
+      const hit = rule.machineIds.includes(cleanM)
+        || (grantL !== null && rule.machineIds.includes(grantL))
+        || (restrictL !== null && rule.machineIds.includes(restrictL));
+      if (!hit) continue;
+    }
+    out.push({
+      season: rule.season,
+      mode: rule.mode,
+      emergencyStop: rule.mode === 'emergency-stop',
+      scope: rule.scope,
+      machineIds: rule.scope === 'global' ? [] : [cleanM],
+      reasonEn: rule.reasonEn,
+      reasonVi: rule.reasonVi,
+      until: rule.until,
+      updatedAt: rule.updatedAt,
+      updatedBy: SIGNED_SEASON_ACTOR,
+    });
+  }
+  return out;
+}
+
+const cloneSeasonRule = (rule: SeasonSwitchRule | null | undefined): SeasonSwitchRule | null =>
+  rule ? { ...rule, machineIds: [...rule.machineIds] } : null;
+
+export async function listSeasonSwitchAuditSafe(store: Store, limit = 50): Promise<SeasonSwitchAuditEntry[]> {
+  try {
+    const raw = await store.get(SEASON_SWITCH_AUDIT_KEY, { type: 'json' });
+    if (!Array.isArray(raw)) return [];
+    const out: SeasonSwitchAuditEntry[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const r = item as Record<string, unknown>;
+      if (
+        typeof r.timestamp !== 'string'
+        || typeof r.deviceId !== 'string'
+        || typeof r.season !== 'string'
+        || !VALID_SEASON_SET.has(r.season)
+        || (r.action !== 'turn-off' && r.action !== 'emergency-stop' && r.action !== 'turn-on')
+        || typeof r.revision !== 'number'
+        || !Number.isInteger(r.revision)
+        || r.revision < 0
+      ) {
+        continue;
+      }
+      const season = r.season as Season;
+      out.push({
+        timestamp: r.timestamp,
+        deviceId: r.deviceId,
+        season,
+        action: r.action,
+        revision: r.revision,
+        before: r.before ? normalizeSeasonSwitchRule(season, r.before) : null,
+        after: r.after ? normalizeSeasonSwitchRule(season, r.after) : null,
+      });
+      if (out.length >= limit) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** Atomically saves a season switch change in `config/features` (bumping `revision`) and logs before/after to `audit/season-switches`. */
+export async function saveSeasonSwitchWithAudit(
+  store: Store,
+  input: SeasonSwitchInput,
+  deviceId: string,
+  now = new Date(),
+): Promise<{ policy: FeaturePolicyConfig; entry: SeasonSwitchAuditEntry; audit: SeasonSwitchAuditEntry[] }> {
+  const at = now.toISOString();
+  const actor = deviceId || 'unknown';
+  const changed = await mutate<
+    FeaturePolicyConfig,
+    { policy: FeaturePolicyConfig; before: SeasonSwitchRule | null; after: SeasonSwitchRule | null }
+  >(store, FEATURES_CONFIG_KEY, async (stored) => {
+    const current = normalizeFeatureConfig(stored);
+    const before = cloneSeasonRule(current.seasonSwitches[input.season] ?? null);
+    const nextSwitches: Partial<Record<Season, SeasonSwitchRule>> = { ...current.seasonSwitches };
+    let after: SeasonSwitchRule | null = null;
+    if (input.action === 'turn-on') {
+      delete nextSwitches[input.season];
+    } else {
+      after = {
+        season: input.season,
+        mode: input.action,
+        scope: input.scope,
+        machineIds: input.scope === 'global' ? [] : [...input.machineIds].sort(),
+        reasonEn: input.reasonEn,
+        reasonVi: input.reasonVi,
+        until: input.until,
+        updatedAt: at,
+        updatedBy: actor,
+      };
+      nextSwitches[input.season] = cloneSeasonRule(after)!;
+    }
+    const next: FeaturePolicyConfig = {
+      ...current,
+      seasonSwitches: nextSwitches,
+      revision: current.revision + 1,
+      updatedAt: at,
+    };
+    return { next, result: { policy: next, before, after } };
+  });
+
+  const entry: SeasonSwitchAuditEntry = {
+    timestamp: at,
+    deviceId: actor,
+    season: input.season,
+    action: input.action,
+    revision: changed.policy.revision,
+    before: changed.before,
+    after: changed.after,
+  };
+  const audit = await mutate<SeasonSwitchAuditEntry[], SeasonSwitchAuditEntry[]>(
+    store,
+    SEASON_SWITCH_AUDIT_KEY,
+    async (stored) => {
+      const existing = Array.isArray(stored) ? stored : [];
+      const next = [entry, ...existing].slice(0, MAX_SEASON_SWITCH_AUDIT);
+      return { next, result: next };
+    },
+  );
+  return { policy: changed.policy, entry, audit };
 }
 
 export function isFeatureDisabledInSet(featureId: string, disabled: ReadonlySet<string>): boolean {
@@ -301,6 +699,7 @@ export async function buildSignedFeaturePolicy(
   const config = preloadedConfig ?? await readFeaturePolicy(store);
   const cleanM = cleanMachine(machine) ?? '0'.repeat(16);
   const evaluated = evaluateHostFeatures(config, cleanM, licenceFeatures, legacy);
+  const seasonSwitches = evaluateSeasonSwitches(config, cleanM, now, legacy);
   const issuedAt = now.toISOString();
   const expiresAt = new Date(now.getTime() + FEATURE_POLICY_TTL_DAYS * DAY_MS).toISOString();
   const claims = {
@@ -313,6 +712,7 @@ export async function buildSignedFeaturePolicy(
     revision: config.revision,
     issuedAt,
     expiresAt,
+    seasonSwitches,
   };
 
   const hasWrapSecret = typeof process.env.LICENCE_KEY_SECRET === 'string' && process.env.LICENCE_KEY_SECRET.length >= 32;
@@ -331,6 +731,49 @@ export async function buildSignedFeaturePolicy(
 
 const listsEqual = (a: unknown, b: readonly string[]): boolean =>
   Array.isArray(a) && a.length === b.length && a.every((v, idx) => v === b[idx]);
+
+function isValidSignedSeasonSwitch(item: unknown, recipientMachine: string): item is SignedSeasonSwitch {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+  const s = item as Record<string, unknown>;
+  if (typeof s.season !== 'string' || !VALID_SEASON_SET.has(s.season)) return false;
+  if (s.mode !== 'turn-off' && s.mode !== 'emergency-stop') return false;
+  if (typeof s.emergencyStop !== 'boolean' || s.emergencyStop !== (s.mode === 'emergency-stop')) return false;
+  if (s.scope !== 'global' && s.scope !== 'hosts') return false;
+  if (!Array.isArray(s.machineIds) || !s.machineIds.every((id) => typeof id === 'string')) return false;
+  if (s.scope === 'global' && s.machineIds.length !== 0) return false;
+  if (s.scope === 'hosts' && (s.machineIds.length !== 1 || s.machineIds[0] !== recipientMachine)) return false;
+  if (typeof s.reasonEn !== 'string' || !cleanSeasonReason(s.reasonEn)) return false;
+  if (typeof s.reasonVi !== 'string' || !cleanSeasonReason(s.reasonVi)) return false;
+  if (s.until !== null && (typeof s.until !== 'string' || !parseIsoUtcTimestamp(s.until))) return false;
+  if (typeof s.updatedAt !== 'string' || !parseIsoUtcTimestamp(s.updatedAt)) return false;
+  if (typeof s.updatedBy !== 'string' || !s.updatedBy.trim() || s.updatedBy.length > 80) return false;
+  return true;
+}
+
+function seasonSwitchesEqual(a: unknown, b: unknown, recipientMachine: string): boolean {
+  if (a === undefined && b === undefined) return true;
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length || a.length > VALID_SEASONS.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (!isValidSignedSeasonSwitch(a[i], recipientMachine) || !isValidSignedSeasonSwitch(b[i], recipientMachine)) return false;
+    const x = a[i];
+    const y = b[i];
+    if (
+      x.season !== y.season
+      || x.mode !== y.mode
+      || x.emergencyStop !== y.emergencyStop
+      || x.scope !== y.scope
+      || !listsEqual(x.machineIds, y.machineIds)
+      || x.reasonEn !== y.reasonEn
+      || x.reasonVi !== y.reasonVi
+      || x.until !== y.until
+      || x.updatedAt !== y.updatedAt
+      || x.updatedBy !== y.updatedBy
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /** Verifies an Ed25519-signed feature policy envelope against trusted hub public keys. */
 export function verifySignedFeaturePolicy(
@@ -352,6 +795,7 @@ export function verifySignedFeaturePolicy(
     if (!listsEqual(claims.globalDisable, policy.globalDisable)) return false;
     if (!listsEqual(claims.enabledFeatures, policy.enabledFeatures)) return false;
     if (!listsEqual(claims.disabledFeatures, policy.disabledFeatures)) return false;
+    if (!seasonSwitchesEqual(claims.seasonSwitches, policy.seasonSwitches, policy.machine)) return false;
     const exp = Date.parse(String(claims.expiresAt ?? ''));
     if (!Number.isFinite(exp) || exp <= now.getTime()) return false;
     return true;

@@ -5,7 +5,7 @@
 // forget-device, mark (a test machine or a real host), latest (the newest release HNMO servers are told about). Every change needs the session cookie and the X-Console header (no cross-site requests).
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { base32Encode, checkPassword, checkTotp, cookie, cookies, hashPassword, sign, unsign, SESSION_DAYS, TRUST_DAYS } from '../lib/auth.mts';
-import { makeLicenceKey, mergeFeatureIds, normalizeFeatureIds, privatePem, signLicence, type LicenceBody } from '../lib/keys.mts';
+import { makeLicenceKey, mergeFeatureIds, normalizeFeatureIds, privatePem, signLicence, VALID_SEASONS, type LicenceBody } from '../lib/keys.mts';
 import { sydneyDay } from '../lib/day.mts';
 import {
   appendIpViewAudit,
@@ -60,7 +60,16 @@ import {
 import { hvrStorage, releaseStorage, type LatestRelease } from '../lib/updates.mts';
 import { deleteLicence, deleteMachine, listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
 import { cleanShortCode, type DirectoryEntry } from '../lib/directory.mts';
-import { evaluateHostFeatures, FEATURE_CATALOG, readFeaturePolicy, saveFeaturePolicy } from '../lib/features.mts';
+import {
+  buildConsoleSeasonView,
+  evaluateHostFeatures,
+  FEATURE_CATALOG,
+  listSeasonSwitchAuditSafe,
+  readFeaturePolicy,
+  saveFeaturePolicy,
+  saveSeasonSwitchWithAudit,
+  validateSeasonSwitchInput,
+} from '../lib/features.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { readReportSettings, saveReportSettings } from '../lib/report-settings.mts';
 import { readNotifySettings, saveNotifySettings } from '../lib/notify.mts';
@@ -257,6 +266,25 @@ self.addEventListener('notificationclick', (event) => {
     return json({ audit: await listIpViewAuditSafe(store, 50) });
   }
   if (req.method === 'GET' && action === 'features') return json({ ...(await readFeaturePolicy(store)), catalog: FEATURE_CATALOG });
+  if (req.method === 'GET' && action === 'seasons') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const now = new Date();
+    const [policy, audit] = await Promise.all([
+      readFeaturePolicy(store),
+      listSeasonSwitchAuditSafe(store, 50),
+    ]);
+    return json({
+      seasons: VALID_SEASONS,
+      rules: buildConsoleSeasonView(policy, now),
+      revision: policy.revision,
+      updatedAt: policy.updatedAt,
+      now: now.toISOString(),
+      audit,
+    });
+  }
   if (req.method === 'GET' && action === 'download-policy') return json(await consoleDownloadPolicy(store));
   if (req.method === 'GET' && action === 'directory') {
     const entries = (await listJson<DirectoryEntry>(store, 'directory-codes/')).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -543,6 +571,27 @@ self.addEventListener('notificationclick', (event) => {
     });
     await Promise.all([purge('licence-packages'), purge('directory')]);
     return json({ ok: true, policy: saved });
+  }
+  if (action === 'seasons') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const now = new Date();
+    const validated = validateSeasonSwitchInput(body, now);
+    if (!validated.ok) return json({ error: validated.error }, 400);
+    if (validated.input.action === 'emergency-stop' && body?.confirmEmergencyStop !== true) {
+      return json({ error: 'confirm-required' }, 400);
+    }
+    const saved = await saveSeasonSwitchWithAudit(store, validated.input, trusted, now);
+    return json({
+      ok: true,
+      seasons: VALID_SEASONS,
+      rules: buildConsoleSeasonView(saved.policy, now),
+      revision: saved.policy.revision,
+      updatedAt: saved.policy.updatedAt,
+      now: now.toISOString(),
+      entry: saved.entry,
+      audit: saved.audit.slice(0, 50),
+    });
   }
   if (action === 'directory-manage') {
     const code = cleanShortCode(body?.code);
