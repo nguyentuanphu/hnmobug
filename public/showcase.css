@@ -219,3 +219,5 @@ a[aria-disabled="true"].button,
 .button.is-disabled { opacity: .52; pointer-events: none; cursor: not-allowed; filter: grayscale(.6); }
 a[aria-disabled="true"]:not(.button) { opacity: .62; pointer-events: none; text-decoration: none; cursor: not-allowed; }
 .download-status-note { color: var(--gold); font-weight: 600; }
+.donation-notice { margin-block: 1rem; padding: .9rem 1.2rem; border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: .4rem; background: var(--panel); color: var(--text); }
+.donation-notice p { margin: 0; }
