@@ -869,6 +869,7 @@ test('console Seasons UI handles rollover until, Escape/Tab dialog trap, backgro
     }
     replaceChildren(...kids: Array<FakeEl | string>) { this.children = []; this.append(...kids); }
     focus() { doc.activeElement = this; }
+    scrollIntoView() {}
     querySelector(sel: string): FakeEl | null {
       if (sel === '[role="dialog"]') return this.findAll((n) => n.attrs.role === 'dialog')[0] ?? null;
       return null;
@@ -1088,4 +1089,28 @@ test('console Seasons UI handles rollover until, Escape/Tab dialog trap, backgro
   assert.equal(seasonsView.findAll((n) => n.attrs.role === 'dialog').length, 0);
   assert.equal((docListeners.keydown ?? []).length, 0);
   assert.equal(doc.activeElement, classicEmerg);
+
+  // Switching tab / render() while dialog is open invokes cleanup and removes document keydown listener
+  classicEmerg.focus();
+  (classicEmerg.listeners.click ?? [])[0]?.({});
+  assert.equal((docListeners.keydown ?? []).length, 1);
+  assert.equal(vm.runInContext("Boolean(state.featurePolicy && 'seasonSwitches' in state.featurePolicy)", ctx), false);
+  vm.runInContext("goTo('stats')", ctx);
+  assert.equal((docListeners.keydown ?? []).length, 0, 'render() must remove document keydown listener on unmount');
+  assert.equal(doc.activeElement, byId.get('view-title'), 'goTo() moves focus to view-title after cleanup');
+
+  // Detached backdrop safety guard: handleKey self-cleans if backdrop.isConnected === false and has no duplicate backdrop listener
+  vm.runInContext("tab = 'seasons'; render();", ctx);
+  await new Promise((r) => setImmediate(r));
+  const remounted = byId.get('view')!.findAll((n) => n.attrs['data-season'] === 'classic')[0];
+  const rmInputs = remounted.findAll((n) => n.tagName === 'INPUT' && !n.attrs.type);
+  rmInputs[0].value = 'Test EN 2';
+  rmInputs[1].value = 'Test VI 2';
+  (remounted.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Emergency stop')[0].listeners.click ?? [])[0]?.({});
+  const detachedBackdrop = byId.get('view')!.findAll((n) => n.attrs.class === 'season-dialog-backdrop')[0] as FakeEl & { isConnected?: boolean };
+  assert.equal((detachedBackdrop.listeners.keydown ?? []).length, 0, 'no duplicate keydown listener on backdrop');
+  assert.equal((docListeners.keydown ?? []).length, 1);
+  detachedBackdrop.isConnected = false;
+  (docListeners.keydown ?? []).slice().forEach((fn) => fn({ key: 'Tab', shiftKey: false, preventDefault: () => {} }));
+  assert.equal((docListeners.keydown ?? []).length, 0, 'handleKey must self-clean when backdrop is detached');
 });

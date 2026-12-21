@@ -251,7 +251,9 @@ const queues = [['licences', 'pendingRequests'], ['bugs', 'pendingReports']].map
   queueActions.append(el('button', { type:'button', on:{ click:() => goTo(id) } }, count, title));
   return { id, label, count, title };
 });
+let activeDialogCleanup = null;
 function render() {
+  if (activeDialogCleanup) { const fn = activeDialogCleanup; activeDialogCleanup = null; fn(); }
   labels();
   const openRequests = state.requests.filter((r) => r.status === 'open').length;
   const counts = { hosts: allMachines().length, licences: openRequests, bugs: state.pendingBugs };
@@ -1239,11 +1241,12 @@ const VIEWS = {
       if (activeDialogKeyHandler && document.removeEventListener) {
         document.removeEventListener('keydown', activeDialogKeyHandler);
       }
+      if (activeDialogCleanup === closeDialog) activeDialogCleanup = null;
       activeDialogKeyHandler = null;
       dialogHost.replaceChildren();
       const restore = lastFocusedBeforeDialog;
       lastFocusedBeforeDialog = null;
-      if (restore && restore.focus) restore.focus();
+      if (restore && restore.isConnected !== false && restore.focus) restore.focus();
     };
 
     const openEmergencyConfirm = (payload, onConfirm) => {
@@ -1285,8 +1288,10 @@ const VIEWS = {
         dlgErr,
         el('div', { class:'row' }, confirmBtn, cancelBtn)
       );
+      const backdrop = el('div', { class:'season-dialog-backdrop' }, dlg);
       const handleKey = (e) => {
         if (!e) return;
+        if (backdrop.isConnected === false) { closeDialog(); return; }
         if (e.key === 'Escape') {
           if (e.preventDefault) e.preventDefault();
           closeDialog();
@@ -1304,8 +1309,8 @@ const VIEWS = {
           }
         }
       };
-      const backdrop = el('div', { class:'season-dialog-backdrop', on:{ keydown: handleKey } }, dlg);
       activeDialogKeyHandler = handleKey;
+      activeDialogCleanup = closeDialog;
       if (document.addEventListener) document.addEventListener('keydown', handleKey);
       dialogHost.replaceChildren(backdrop);
       if (cancelBtn.focus) cancelBtn.focus();
@@ -1461,11 +1466,6 @@ const VIEWS = {
           if (state.featurePolicy) {
             state.featurePolicy.revision = fresh.revision;
             state.featurePolicy.updatedAt = fresh.updatedAt;
-            const nextMap = {};
-            for (const r of (fresh.rules || [])) {
-              if (r && SEASON_IDS.includes(r.season) && r.rule) nextMap[r.season] = r.rule;
-            }
-            state.featurePolicy.seasonSwitches = nextMap;
           }
           statusMsg.textContent = t('saved');
           drawCards(seasonId);

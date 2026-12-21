@@ -348,6 +348,7 @@ export async function saveFeaturePolicy(
         };
       }
     }
+    const pendingAudit = readPendingSeasonAudit(stored);
     const next: StoredFeaturePolicyDoc = {
       enforceFeatureGates: typeof patch.enforceFeatureGates === 'boolean' ? patch.enforceFeatureGates : current.enforceFeatureGates,
       globalDisable: patch.globalDisable !== undefined ? normalizeFeatureIds(patch.globalDisable) : current.globalDisable,
@@ -355,7 +356,7 @@ export async function saveFeaturePolicy(
       seasonSwitches: current.seasonSwitches,
       revision: current.revision + 1,
       updatedAt: at,
-      ...(readPendingSeasonAudit(stored).length ? { pendingSeasonAudit: readPendingSeasonAudit(stored) } : {}),
+      ...(pendingAudit.length ? { pendingSeasonAudit: pendingAudit } : {}),
     };
     return { next, result: { enforceFeatureGates: next.enforceFeatureGates, globalDisable: next.globalDisable, hostOverrides: next.hostOverrides, seasonSwitches: next.seasonSwitches, revision: next.revision, updatedAt: next.updatedAt } };
   });
