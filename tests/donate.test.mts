@@ -4,12 +4,27 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import vm from 'node:vm';
 import { usePurgerForTests } from '../netlify/lib/cdn.mts';
 import { sign as signSession } from '../netlify/lib/auth.mts';
 import { useStoreForTests } from '../netlify/lib/hub.mts';
-import { DEFAULT_DONATE_SETTINGS, applyDonationStripeEvent, listDonations, rememberDonationEarlyRefund, startDonationCheckout } from '../netlify/lib/donate.mts';
+import {
+  DEFAULT_DONATE_SETTINGS,
+  DONATE_IP_CHECKOUTS_PER_DAY,
+  MAX_DONATE_VND,
+  MAX_RECENT_DONATIONS,
+  STRIPE_MIN_DONATION_VND,
+  applyDonationStripeEvent,
+  listDonations,
+  parseDonateSettings,
+  readDonation,
+  rememberDonationEarlyRefund,
+  startDonationCheckout,
+} from '../netlify/lib/donate.mts';
 import { consolePage } from '../netlify/lib/console-page.mts';
-import { payosSignature, ShopError } from '../netlify/lib/shop.mts';
+import { CHECKOUTS_PER_DAY, payosSignature, ShopError } from '../netlify/lib/shop.mts';
 import { memoryStore } from './memory-store.mts';
 import shopFn from '../netlify/functions/licence-packages.mts';
 import webhookFn from '../netlify/functions/licence-stripe.mts';
@@ -92,17 +107,36 @@ async function ask(machine = MACHINE, token = 'tok'.padEnd(32, 'x')) {
 test('i308: Hub donation settings, /api/licence-packages contract, and all-methods-off hiding', async (t) => {
   const { store, purged } = setup(t);
 
-  // Default state has donate.enabled = false
+  // Default state has donate.enabled = false and exposes minCardVnd
   const initialRes = await shopFn(new Request('https://hub.example/api/licence-packages'), ctx);
   assert.equal(initialRes.status, 200);
-  const initialJson = (await initialRes.json()) as { donate?: typeof DEFAULT_DONATE_SETTINGS };
+  const initialJson = (await initialRes.json()) as { donate?: typeof DEFAULT_DONATE_SETTINGS & { minCardVnd: number } };
   assert.equal(initialJson.donate?.enabled, false);
+  assert.equal(initialJson.donate?.minCardVnd, STRIPE_MIN_DONATION_VND);
+  assert.deepEqual(parseDonateSettings(DEFAULT_DONATE_SETTINGS), DEFAULT_DONATE_SETTINGS);
 
   // Invalid settings rejected with 400
   const badRes = await (await consolePost(store, 'shop-donate', {
     donate: { ...DEFAULT_DONATE_SETTINGS, enabled: true, amounts: [9999] },
   }));
   assert.equal(badRes.status, 400);
+
+  // Thank-you wording claiming money was already received is rejected (EN + VI + NFD)
+  for (const badThankYou of [
+    { en: 'We received your payment!', vi: 'Cảm ơn bạn!' },
+    { en: 'PAYMENT RECEIVED', vi: 'Cảm ơn bạn!' },
+    { en: 'Thank you!', vi: 'Chúng tôi đã nhận tiền.' },
+    { en: 'Thank you!', vi: 'Cảm ơn bạn đã nhận được.' },
+    { en: 'Thank you!', vi: 'Chung toi da nhan tien.' },
+    { en: 'Thank you!', vi: 'Cam on ban nhan duoc.' },
+    { en: 'Thank you!', vi: 'Chung toi đa\u0303 nha\u0302\u0323n tien.' },
+  ]) {
+    assert.equal(parseDonateSettings({ ...DEFAULT_DONATE_SETTINGS, thankYou: badThankYou }), null);
+    const rejected = await consolePost(store, 'shop-donate', {
+      donate: { ...DEFAULT_DONATE_SETTINGS, enabled: true, thankYou: badThankYou },
+    });
+    assert.equal(rejected.status, 400);
+  }
 
   // Save valid donation settings with EN+VI strings
   const saved = {
@@ -119,8 +153,8 @@ test('i308: Hub donation settings, /api/licence-packages contract, and all-metho
   assert.ok(purged.some(tags => tags.includes('licence-packages')));
 
   const pkgRes = await shopFn(new Request(`https://hub.example/api/licence-packages?machine=${MACHINE}`), ctx);
-  const pkgJson = (await pkgRes.json()) as { donate?: typeof saved };
-  assert.deepEqual(pkgJson.donate, saved);
+  const pkgJson = (await pkgRes.json()) as { donate?: typeof saved & { minCardVnd: number } };
+  assert.deepEqual(pkgJson.donate, { ...saved, minCardVnd: STRIPE_MIN_DONATION_VND });
 
   // Master ON but all methods OFF => public donate.enabled hides strip
   await consolePost(store, 'shop-donate', {
@@ -209,15 +243,17 @@ test('i308: POST /api/donate-checkout (PayOS, Bank, Stripe without payment_metho
   const markPaidRes = await consolePost(store, 'shop-donation-paid', { donation: bankAns.order });
   assert.equal(markPaidRes.status, 200);
 
-  // Console lists all 3 paid donations beside empty Orders, and NO licences were issued anywhere!
+  // Console lists all 3 paid donations beside empty Orders, drops hostName, and issues NO licences anywhere!
   const commerce = (await (await consoleGet(store, 'licence-commerce?page=1')).json()) as {
     shopOrders: unknown[];
-    donations: { id: string; status: string; amount: string }[];
+    donations: { id: string; status: string; amount: string; request: string | null }[];
   };
   assert.equal(commerce.shopOrders.length, 0);
   assert.equal(commerce.donations.length, 3);
   assert.ok(commerce.donations.every(d => d.status === 'paid'));
+  assert.ok(commerce.donations.every(d => !('hostName' in d) && d.request === auth.request));
   const storedDonations = await listDonations(store);
+  assert.ok(storedDonations.every(d => !('hostName' in d)));
   assert.ok(storedDonations.every(d => d.receipts?.length === 1 && typeof d.receipts[0].at === 'string' && !Number.isNaN(Date.parse(d.receipts[0].at))));
 
   assert.equal((await store.list({ prefix: 'licences/' })).blobs.length, 0);
@@ -252,6 +288,9 @@ test('i308 audit fixes: consolePage checkbox/amounts/status copy, malformed prov
   assert.ok(html.includes("donateStFailed:'Tạo thanh toán lỗi'"));
   assert.ok(html.includes("donateStRefunded:'Refunded'"));
   assert.ok(html.includes("donateStRefunded:'Đã hoàn tiền'"));
+  assert.ok(html.includes("donateStandalone:'standalone'"));
+  assert.ok(html.includes("donateStandalone:'độc lập'"));
+  assert.equal(html.includes('d.hostName'), false);
 
   // Malformed provider URLs throw ShopError('checkout', 502) instead of raw TypeError
   const badStripeFetch = (async () => Response.json({ id: 'cs_test_badurl1', url: 'not a valid url', livemode: false })) as typeof fetch;
@@ -298,9 +337,269 @@ test('i308 audit fixes: consolePage checkbox/amounts/status copy, malformed prov
     await applyDonationStripeEvent(store, 'checkout.session.completed', { ...evtObj, id: 'cs_test_other2' }, stripeCfg, t2),
     'ignored',
   );
-  const after = (await listDonations(store)).find(d => d.id === donationId)!;
+  const after = (await readDonation(store, donationId))!;
   assert.equal(after.status, 'refunded');
   assert.equal(after.refundedAt, t1.toISOString());
   assert.equal(after.sessionId, 'cs_test_winner1');
   assert.equal(await store.get('donate-refs/session/cs_test_other2'), null);
+});
+
+test('i308: standalone donation leaves requests/ untouched; invalid auth, missing machine, and shop routes fail closed', async (t) => {
+  const { store } = setup(t);
+  await consolePost(store, 'shop-bank', { bank: { bin: '970436', account: '0123456789', accountName: 'NGUYEN VAN DONATE', notePrefix: 'HNMO' } });
+  await consolePost(store, 'shop-donate', {
+    donate: { ...DEFAULT_DONATE_SETTINGS, enabled: true, methods: { qr: true, transfer: true, other: true } },
+  });
+
+  // Missing, empty, and malformed machine IDs rejected with 400
+  for (const badBody of [
+    { amount: 50_000, currency: 'vnd', provider: 'bank' },
+    { machine: '', amount: 50_000, currency: 'vnd', provider: 'bank' },
+    { machine: 'not-hex!', amount: 50_000, currency: 'vnd', provider: 'bank' },
+    { machine: '1234', amount: 50_000, currency: 'vnd', provider: 'bank' },
+  ]) {
+    assert.equal((await shopFn(post('/api/donate-checkout', badBody), ctx)).status, 400);
+  }
+
+  // Standalone donation without request/token succeeds and never touches requests/
+  const standaloneRes = await shopFn(post('/api/donate-checkout', {
+    machine: MACHINE,
+    amount: 50_000,
+    currency: 'vnd',
+    provider: 'bank',
+  }), ctx);
+  assert.equal(standaloneRes.status, 200);
+  const standaloneAns = (await standaloneRes.json()) as { order: string };
+  const record = (await readDonation(store, standaloneAns.order))!;
+  assert.equal(record.request, undefined);
+  assert.equal('hostName' in record, false);
+  assert.equal((await store.list({ prefix: 'requests/' })).blobs.length, 0);
+
+  const commerce = (await (await consoleGet(store, 'licence-commerce?page=1')).json()) as {
+    donations: { id: string; request: string | null }[];
+  };
+  const listed = commerce.donations.find(d => d.id === standaloneAns.order)!;
+  assert.equal(listed.request, null);
+  assert.equal('hostName' in listed, false);
+
+  // Supplying request or token enforces strict authenticRequest validation
+  const auth = await ask();
+  assert.equal((await shopFn(post('/api/donate-checkout', { machine: MACHINE, request: auth.request, token: 'wrong-token'.padEnd(32, 'z'), amount: 50_000, currency: 'vnd', provider: 'bank' }), ctx)).status, 404);
+  assert.equal((await shopFn(post('/api/donate-checkout', { machine: MACHINE, request: auth.request, amount: 50_000, currency: 'vnd', provider: 'bank' }), ctx)).status, 404);
+  assert.equal((await shopFn(post('/api/donate-checkout', { machine: MACHINE, token: auth.token, amount: 50_000, currency: 'vnd', provider: 'bank' }), ctx)).status, 404);
+  assert.equal((await shopFn(post('/api/donate-checkout', { machine: 'aaaaaaaaaaaaaaaa', request: auth.request, token: auth.token, amount: 50_000, currency: 'vnd', provider: 'bank' }), ctx)).status, 404);
+
+  // Shop checkout and trial still require authentic request/token
+  assert.equal((await shopFn(post('/api/licence-checkout', { machine: MACHINE, packageId: 'starter-month', currency: 'vnd', provider: 'bank' }), ctx)).status, 404);
+  assert.equal((await shopFn(post('/api/licence-trial', { machine: MACHINE, folder: 'abcd1234abcd1234' }), ctx)).status, 404);
+});
+
+test('i308: rejects non-integer amounts, amounts above max, and Stripe below 20,000 VND while allowing 20k Stripe and 10k PayOS/bank', async (t) => {
+  const { store } = setup(t);
+  await consolePost(store, 'shop-bank', { bank: { bin: '970436', account: '0123456789', accountName: 'NGUYEN VAN DONATE', notePrefix: 'HNMO' } });
+  await consolePost(store, 'shop-donate', {
+    donate: { ...DEFAULT_DONATE_SETTINGS, enabled: true, methods: { qr: true, transfer: true, other: true } },
+  });
+
+  // Non-integer and over-max amounts rejected via HTTP
+  for (const badAmount of [50_000.5, '50000abc', '50000', Number.NaN, Number.POSITIVE_INFINITY, MAX_DONATE_VND + 1]) {
+    const res = await shopFn(post('/api/donate-checkout', { machine: MACHINE, amount: badAmount, currency: 'vnd', provider: 'bank' }), { ip: `203.0.113.${Math.floor(Math.random() * 200) + 1}` });
+    assert.equal(res.status, 400, `expected 400 for amount ${String(badAmount)}`);
+  }
+  // Direct call catches real NaN / Infinity before JSON serialization
+  for (const badAmount of [Number.NaN, Number.POSITIVE_INFINITY, 50_000.5, '50000abc', MAX_DONATE_VND + 1]) {
+    await assert.rejects(
+      () => startDonationCheckout(store, { machine: MACHINE, amount: badAmount, currency: 'vnd', provider: 'bank' }),
+      (err: unknown) => err instanceof ShopError && err.code === 'amount' && err.status === 400,
+    );
+  }
+
+  // Stripe card minimum is 20,000 VND
+  for (const low of [10_000, 19_999]) {
+    const res = await shopFn(post('/api/donate-checkout', { machine: 'bbbbbbbbbbbbbbbb', amount: low, currency: 'vnd', provider: 'stripe' }), { ip: '198.51.100.1' });
+    assert.equal(res.status, 400);
+    const body = (await res.json()) as { error: string; minCardVnd?: number };
+    assert.equal(body.error, 'card-minimum');
+    assert.equal(body.minCardVnd, STRIPE_MIN_DONATION_VND);
+  }
+
+  // Stripe 20,000 VND accepted; PayOS & Bank 10,000 VND accepted
+  assert.equal((await shopFn(post('/api/donate-checkout', { machine: 'cccccccccccccccc', amount: 20_000, currency: 'vnd', provider: 'stripe' }), { ip: '198.51.100.2' })).status, 200);
+  assert.equal((await shopFn(post('/api/donate-checkout', { machine: 'dddddddddddddddd', amount: 10_000, currency: 'vnd', provider: 'payos' }), { ip: '198.51.100.3' })).status, 200);
+  assert.equal((await shopFn(post('/api/donate-checkout', { machine: 'eeeeeeeeeeeeeeee', amount: 10_000, currency: 'vnd', provider: 'bank' }), { ip: '198.51.100.4' })).status, 200);
+});
+
+test('i308: per-machine and hashed per-IP daily rate limits cap donate-checkout with Retry-After', async (t) => {
+  const { store } = setup(t);
+  await consolePost(store, 'shop-bank', { bank: { bin: '970436', account: '0123456789', accountName: 'NGUYEN VAN DONATE', notePrefix: 'HNMO' } });
+  await consolePost(store, 'shop-donate', {
+    donate: { ...DEFAULT_DONATE_SETTINGS, enabled: true, methods: { qr: true, transfer: true, other: true } },
+  });
+
+  // Per-machine limit (distinct IPs so IP cap is never hit)
+  for (let i = 0; i < CHECKOUTS_PER_DAY; i++) {
+    const res = await shopFn(post('/api/donate-checkout', { machine: MACHINE, amount: 10_000, currency: 'vnd', provider: 'bank' }), { ip: `192.0.2.${i + 1}` });
+    assert.equal(res.status, 200);
+  }
+  const machineCapRes = await shopFn(post('/api/donate-checkout', { machine: MACHINE, amount: 10_000, currency: 'vnd', provider: 'bank' }), { ip: '192.0.2.250' });
+  assert.equal(machineCapRes.status, 429);
+  assert.ok(Number(machineCapRes.headers.get('retry-after')) >= 1);
+
+  // Per-IP daily cap (rotating valid machine IDs from one IP)
+  const sharedIp = '198.51.100.77';
+  for (let i = 0; i < DONATE_IP_CHECKOUTS_PER_DAY; i++) {
+    const rotatingMachine = (i + 1).toString(16).padStart(16, '0');
+    const res = await shopFn(post('/api/donate-checkout', { machine: rotatingMachine, amount: 10_000, currency: 'vnd', provider: 'bank' }), { ip: sharedIp });
+    assert.equal(res.status, 200);
+  }
+  const ipCapRes = await shopFn(post('/api/donate-checkout', { machine: 'ffffffffffffffff', amount: 10_000, currency: 'vnd', provider: 'bank' }), { ip: sharedIp });
+  assert.equal(ipCapRes.status, 429);
+  assert.ok(Number(ipCapRes.headers.get('retry-after')) >= 1);
+
+  // Raw IP must never be stored in limit bucket keys or values
+  const limitBlobs = (await store.list({ prefix: 'limits/' })).blobs;
+  assert.ok(limitBlobs.length > 0);
+  for (const blob of limitBlobs) {
+    assert.equal(blob.key.includes(sharedIp), false);
+    const val = String((await store.get(blob.key)) ?? '');
+    assert.equal(val.includes(sharedIp), false);
+  }
+});
+
+test('i308: listDonations uses bounded index without scanning donations/ and forget removes index entries', async (t) => {
+  const { store } = setup(t);
+  await consolePost(store, 'shop-bank', { bank: { bin: '970436', account: '0123456789', accountName: 'NGUYEN VAN DONATE', notePrefix: 'HNMO' } });
+  await consolePost(store, 'shop-donate', {
+    donate: { ...DEFAULT_DONATE_SETTINGS, enabled: true, methods: { qr: true, transfer: true, other: true } },
+  });
+
+  const baseMs = Date.parse('2026-12-19T00:00:00.000Z');
+  const index: { id: string; at: string }[] = [];
+  for (let i = 0; i < MAX_RECENT_DONATIONS; i++) {
+    const id = `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+    const at = new Date(baseMs + i * 1000).toISOString();
+    await store.setJSON(`donations/${id}`, {
+      id,
+      at,
+      machine: MACHINE,
+      currency: 'vnd',
+      amount: 10_000,
+      provider: 'bank',
+      status: 'awaiting-transfer',
+    });
+    index.unshift({ id, at });
+  }
+  await store.setJSON('donate-index/recent', index);
+  // Seed an extra older unindexed donation blob
+  const olderId = '00000000-0000-4000-8000-999999999999';
+  await store.setJSON(`donations/${olderId}`, {
+    id: olderId,
+    at: new Date(baseMs - 60_000).toISOString(),
+    machine: MACHINE,
+    currency: 'vnd',
+    amount: 10_000,
+    provider: 'bank',
+    status: 'awaiting-transfer',
+  });
+
+  // Adding a new donation via checkout keeps index capped at MAX_RECENT_DONATIONS and newest first
+  const newestTime = new Date(baseMs + MAX_RECENT_DONATIONS * 2000);
+  const newestAns = await startDonationCheckout(store, { machine: MACHINE, amount: 25_000, currency: 'vnd', provider: 'bank' }, fetch, process.env, newestTime);
+  const updatedIndex = (await store.get('donate-index/recent', { type: 'json' })) as { id: string; at: string }[];
+  assert.equal(updatedIndex.length, MAX_RECENT_DONATIONS);
+  assert.equal(updatedIndex[0].id, newestAns.order);
+
+  // listDonations must NOT invoke store.list when the index exists
+  let listCalls = 0;
+  const origList = store.list.bind(store);
+  store.list = ((opts?: Parameters<typeof store.list>[0]) => {
+    listCalls++;
+    return origList(opts);
+  }) as typeof store.list;
+
+  const rows = await listDonations(store, newestTime);
+  assert.equal(listCalls, 0);
+  assert.equal(rows.length, MAX_RECENT_DONATIONS);
+  assert.equal(rows[0].id, newestAns.order);
+
+  // Deleting an unpaid donation via console forget removes it from both storage and index
+  const delRes = await consolePost(store, 'forget', { kind: 'donation', id: newestAns.order });
+  assert.equal(delRes.status, 200);
+  assert.equal(await readDonation(store, newestAns.order), null);
+  const afterDelIndex = (await store.get('donate-index/recent', { type: 'json' })) as { id: string; at: string }[];
+  assert.equal(afterDelIndex.some(e => e.id === newestAns.order), false);
+});
+
+test('i308: /?donation=... return page renders EN/VI thank-you without claiming receipt and ignores bad order refs', () => {
+  const indexHtml = readFileSync(join(import.meta.dirname, '..', 'public', 'index.html'), 'utf8');
+  const showcaseJs = readFileSync(join(import.meta.dirname, '..', 'public', 'showcase.js'), 'utf8');
+  assert.match(indexHtml, /data-donation-banner[^>]*hidden/);
+  assert.match(indexHtml, /data-donation-text/);
+
+  const runReturn = (search: string, navLang = 'en-US') => {
+    const listeners: Record<string, Array<() => void>> = {};
+    const textEl = { textContent: '' };
+    const bannerEl = {
+      hidden: true,
+      querySelector: (sel: string) => (sel === '[data-donation-text]' ? textEl : null),
+    };
+    const langBtn = {
+      hidden: true,
+      lang: 'vi',
+      textContent: 'Tiếng Việt',
+      addEventListener: (ev: string, fn: () => void) => { (listeners[ev] ??= []).push(fn); },
+      click: () => { for (const fn of listeners.click ?? []) fn(); },
+    };
+    const sandbox = {
+      document: {
+        documentElement: { lang: 'en' },
+        querySelector: (sel: string) => {
+          if (sel === '[data-language]') return langBtn;
+          if (sel === '[data-donation-banner]') return bannerEl;
+          return null;
+        },
+        querySelectorAll: () => [],
+        getElementById: () => null,
+      },
+      navigator: { language: navLang },
+      location: { origin: 'https://hnmo.au', search },
+      URL,
+      URLSearchParams,
+      localStorage: { getItem: () => null, setItem: () => {} },
+      fetch: async () => ({ ok: false, status: 404, json: async () => ({}) }),
+    };
+    vm.runInContext(showcaseJs, vm.createContext(sandbox));
+    return { bannerEl, textEl, langBtn };
+  };
+
+  const receiptClaim = /\breceived\b|đã\s+nhận|nhận\s+được|\bda\s+nhan\b|\bnhan\s+duoc\b/i;
+  const orderId = '11111111-2222-4333-8444-555555555555';
+
+  // Absent ?donation keeps banner hidden
+  assert.equal(runReturn('').bannerEl.hidden, true);
+
+  // ?donation=paid renders EN and switches to VI without receipt claims
+  const paid = runReturn(`?donation=paid&order=${orderId}`);
+  assert.equal(paid.bannerEl.hidden, false);
+  assert.match(paid.textEl.textContent, /Thank you for starting a donation/i);
+  assert.ok(paid.textEl.textContent.includes(orderId));
+  assert.doesNotMatch(paid.textEl.textContent, receiptClaim);
+  paid.langBtn.click();
+  assert.match(paid.textEl.textContent, /Cảm ơn bạn đã bắt đầu lượt ủng hộ/i);
+  assert.ok(paid.textEl.textContent.includes(orderId));
+  assert.doesNotMatch(paid.textEl.textContent, receiptClaim);
+
+  // ?donation=cancelled renders EN/VI without receipt claims
+  const cancelled = runReturn(`?donation=cancelled&order=${orderId}`);
+  assert.equal(cancelled.bannerEl.hidden, false);
+  assert.match(cancelled.textEl.textContent, /cancelled/i);
+  assert.doesNotMatch(cancelled.textEl.textContent, receiptClaim);
+  cancelled.langBtn.click();
+  assert.match(cancelled.textEl.textContent, /huỷ/i);
+  assert.doesNotMatch(cancelled.textEl.textContent, receiptClaim);
+
+  // Malformed order param is ignored
+  const badOrder = runReturn('?donation=paid&order=<script>alert(1)</script>');
+  assert.equal(badOrder.bannerEl.hidden, false);
+  assert.equal(badOrder.textEl.textContent.includes('<script>'), false);
 });

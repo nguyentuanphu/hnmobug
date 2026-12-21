@@ -67,7 +67,7 @@ import { readNotifySettings, saveNotifySettings } from '../lib/notify.mts';
 import { deletePushSubscription, listPushSubscriptions, savePushSubscription, resolveVapid, sendPushToAll } from '../lib/push.mts';
 import { computeHubStats } from '../lib/stats.mts';
 import { amountText, bankSettings, cancelTransfer, listOrders, markTransferPaid, paymentStatus, providers, readCatalogue, saveBankSettings, saveCatalogue, savePayos, ShopError } from '../lib/shop.mts';
-import { cancelDonationTransfer, donationAmountText, listDonations, markDonationPaid, readDonateSettings, saveDonateSettings } from '../lib/donate.mts';
+import { cancelDonationTransfer, donationAmountText, listDonations, markDonationPaid, readDonateSettings, removeDonationFromIndex, saveDonateSettings } from '../lib/donate.mts';
 import { licenceOrdersCsv, listLicenceOrders, parseLicenceOrderFilters } from '../lib/licence-orders.mts';
 
 interface Session { exp: number; d: string }
@@ -360,7 +360,7 @@ self.addEventListener('notificationclick', (event) => {
       review: o.reviews?.at(-1)?.reason ?? null, paidAt: o.paidAt ?? null, issuedAt: o.issuedAt ?? null, refundedAt: o.refundedAt ?? null, note: o.note ?? null,
     }));
     const donations = donationRows.slice(0, 200).map(d => ({
-      id: d.id, at: d.at, machine: d.machine, hostName: d.hostName ?? null, provider: d.provider,
+      id: d.id, at: d.at, machine: d.machine, request: d.request ?? null, provider: d.provider,
       amount: donationAmountText(d), status: d.status, transferCode: d.transferCode ?? null,
       orderCode: d.orderCode ?? null, paidAt: d.paidAt ?? null, refundedAt: d.refundedAt ?? null, note: d.note ?? null,
     }));
@@ -974,6 +974,7 @@ self.addEventListener('notificationclick', (event) => {
       if (!donation) return json({ error: 'donation' }, 404);
       if (!['pending', 'awaiting-transfer', 'cancelled', 'expired', 'failed'].includes(donation.status ?? '')) return json({ error: 'paid donations stay' }, 409);
       await store.delete(`donations/${id}`);
+      await removeDonationFromIndex(store, id);
       return json({ ok: true });
     }
     return json({ error: 'kind' }, 400);

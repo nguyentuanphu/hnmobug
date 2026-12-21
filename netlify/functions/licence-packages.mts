@@ -6,13 +6,13 @@ import { consumeAccountClaim, readAuthenticatedAccount } from '../lib/accounts.m
 import { CDN_HEADERS } from '../lib/cdn.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { readFeaturePolicy } from '../lib/features.mts';
-import { authenticRequest, clientIp, countOnce, hub, ipHash, json } from '../lib/hub.mts';
+import { authenticRequest, clientIp, countOnce, hub, ipHash, json, type RequestRecord } from '../lib/hub.mts';
 import { TransientError } from '../lib/ledger.mts';
 import { cleanFolder } from '../lib/limits.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { CHECKOUTS_PER_DAY, forSale, providers, readCatalogue, ShopError, startCheckout, startTrial } from '../lib/shop.mts';
-import { publicDonateSettings, readDonateSettings, startDonationCheckout } from '../lib/donate.mts';
+import { DONATE_IP_CHECKOUTS_PER_DAY, publicDonateSettings, readDonateSettings, startDonationCheckout } from '../lib/donate.mts';
 
 export default async (req: Request, context: { ip?: string } = {}) => {
   const url = new URL(req.url);
@@ -49,8 +49,18 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   const machine = cleanMachine(body.machine);
   if (!machine) return json({ error: 'machine' }, 400);
   const legacy = cleanMachine(body.legacyMachine);
-  const request = await authenticRequest(store, body, machine, legacy);
-  if (!request) return json({ error: 'unknown request' }, 404);
+  let request: RequestRecord | null = null;
+  if (path === '/api/donate-checkout') {
+    const hasAuth = (body.request !== undefined && body.request !== null && body.request !== '')
+      || (body.token !== undefined && body.token !== null && body.token !== '');
+    if (hasAuth) {
+      request = await authenticRequest(store, body, machine, legacy);
+      if (!request) return json({ error: 'unknown request' }, 404);
+    }
+  } else {
+    request = await authenticRequest(store, body, machine, legacy);
+    if (!request) return json({ error: 'unknown request' }, 404);
+  }
 
   try {
     if (path === '/api/licence-trial') {
@@ -61,7 +71,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         return json({ error: 'limit' }, 429, { 'Retry-After': String(limited.retryAfterSeconds) });
       }
 
-      const folder = cleanFolder(body.folder ?? request.folder);
+      const folder = cleanFolder(body.folder ?? request!.folder);
       if (!folder) return json({ error: 'folder' }, 400);
       const requireAccount = process.env.REQUIRE_TRIAL_ACCOUNT === '1';
 
@@ -101,11 +111,21 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       }
       if (!claimCtx) return json({ error: 'account-required' }, 401);
 
-      const licence = await startTrial(store, request, claimCtx);
+      const licence = await startTrial(store, request!, claimCtx);
       return json({ status: 'issued', licence: licence.file });
     }
     if (path === '/api/donate-checkout') {
-      if (!(await countOnce(store, `limits/${sydneyDay()}/donate/m-${machine}`, CHECKOUTS_PER_DAY))) return json({ error: 'limit' }, 429);
+      const day = sydneyDay();
+      const ip = clientIp(req, context);
+      // Enforce hashed per-IP daily cap before per-machine bucket to stop rotating-machine spam.
+      const ipLimited = await consumeRateLimit(store, `${day}/donate/ip-${ipHash(ip || 'unknown')}`, DONATE_IP_CHECKOUTS_PER_DAY, 24 * 3600_000);
+      if (!ipLimited.allowed) {
+        return json({ error: 'limit' }, 429, { 'Retry-After': String(ipLimited.retryAfterSeconds) });
+      }
+      const machineLimited = await consumeRateLimit(store, `${day}/donate/m-${machine}`, CHECKOUTS_PER_DAY, 24 * 3600_000);
+      if (!machineLimited.allowed) {
+        return json({ error: 'limit' }, 429, { 'Retry-After': String(machineLimited.retryAfterSeconds) });
+      }
       return json(await startDonationCheckout(store, {
         machine,
         request,
@@ -116,7 +136,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     }
     if (!(await countOnce(store, `limits/${sydneyDay()}/checkout/m-${machine}`, CHECKOUTS_PER_DAY))) return json({ error: 'limit' }, 429);
     return json(await startCheckout(store, {
-      machine, legacyMachine: legacy, request, packageId: body.packageId, currency: body.currency, provider: body.provider,
+      machine, legacyMachine: legacy, request: request!, packageId: body.packageId, currency: body.currency, provider: body.provider,
       toMachine: cleanMachine(body.toMachine),
     }));
   } catch (error) {

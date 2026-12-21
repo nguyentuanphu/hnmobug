@@ -3,9 +3,11 @@
 // Records (kept strictly separate from shop-orders/ and shop-ledger/):
 //   config/donate               DonateSettings (master toggle, per-method toggles, suggested VND amounts, EN/VI copy)
 //   donations/<uuid>            DonationRecord (amount, currency='vnd', provider, status, checkout/transfer metadata)
+//   donate-index/recent         Bounded newest-first index of recent donation IDs (avoids full prefix scans on console load)
 //   donate-refs/<kind>/<id>     session, intent, payos orderCode, or transfer note -> donation id
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { RequestRecord, Store } from './hub.mts';
+import { listJson, READ_AT_ONCE } from './hub.mts';
 import {
   TRANSFER_ALPHABET,
   TRANSFER_DAYS,
@@ -25,13 +27,23 @@ import {
   type StripeSettings,
   type Text,
 } from './shop.mts';
-import { listJson } from './hub.mts';
 import { mutate } from './ledger.mts';
 
 export const MIN_DONATE_VND = 10_000;
+export const STRIPE_MIN_DONATION_VND = 20_000;
 export const MAX_DONATE_VND = 500_000_000;
+export const DONATE_IP_CHECKOUTS_PER_DAY = 20;
+export const MAX_RECENT_DONATIONS = 200;
 const DAY = 86_400_000;
 const DONATION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const DONATION_INDEX_KEY = 'donate-index/recent';
+const THANK_YOU_CLAIMS_RECEIPT_EN = /\breceived\b/i;
+const THANK_YOU_CLAIMS_RECEIPT_VI = /(?:đã\s+nhận|nhận\s+được|\bda\s+nhan\b|\bnhan\s+duoc\b)/i;
+
+const claimsReceipt = (value: string): boolean => {
+  const norm = value.normalize('NFC');
+  return THANK_YOU_CLAIMS_RECEIPT_EN.test(norm) || THANK_YOU_CLAIMS_RECEIPT_VI.test(norm);
+};
 
 export interface DonateMethods {
   qr: boolean;
@@ -64,12 +76,15 @@ export const DEFAULT_DONATE_SETTINGS: DonateSettings = {
 
 export type DonationStatus = 'pending' | 'awaiting-transfer' | 'paid' | 'refunded' | 'cancelled' | 'expired' | 'failed';
 
+export interface PublicDonateSettings extends DonateSettings {
+  minCardVnd: number;
+}
+
 export interface DonationRecord {
   id: string;
   at: string;
   machine: string;
-  request: string;
-  hostName?: string;
+  request?: string;
   currency: 'vnd';
   amount: number;
   provider: Provider;
@@ -84,6 +99,11 @@ export interface DonationRecord {
   refundedAt?: string;
   note?: string;
   receipts?: Receipt[];
+}
+
+interface DonationIndexEntry {
+  id: string;
+  at: string;
 }
 
 export type DonateCheckoutAnswer =
@@ -130,6 +150,7 @@ export function parseDonateSettings(value: unknown): DonateSettings | null {
   const buttonLabel = readText(v.buttonLabel, 40);
   const thankYou = readText(v.thankYou, 300);
   if (!stripTitle || !stripMessage || !buttonLabel || !thankYou) return null;
+  if (claimsReceipt(thankYou.en) || claimsReceipt(thankYou.vi)) return null;
   return {
     enabled: v.enabled,
     methods: { qr: m.qr, transfer: m.transfer, other: m.other },
@@ -155,9 +176,29 @@ export async function saveDonateSettings(store: Store, value: unknown): Promise<
 }
 
 /** Projects Hub donation settings for /api/licence-packages: hides the strip whenever every method is off. */
-export function publicDonateSettings(settings: DonateSettings): DonateSettings {
+export function publicDonateSettings(settings: DonateSettings): PublicDonateSettings {
   const anyMethod = settings.methods.qr || settings.methods.transfer || settings.methods.other;
-  return { ...settings, enabled: settings.enabled && anyMethod };
+  return { ...settings, enabled: settings.enabled && anyMethod, minCardVnd: STRIPE_MIN_DONATION_VND };
+}
+
+async function addDonationToIndex(store: Store, entry: DonationIndexEntry): Promise<void> {
+  await mutate<DonationIndexEntry[], void>(store, DONATION_INDEX_KEY, async current => {
+    const existing = Array.isArray(current) ? current.filter(e => e && typeof e.id === 'string' && typeof e.at === 'string' && e.id !== entry.id) : [];
+    const next = [entry, ...existing]
+      .sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id))
+      .slice(0, MAX_RECENT_DONATIONS);
+    return { next, result: undefined };
+  });
+}
+
+/** Removes a deleted unpaid donation ID from the bounded console index (no-op if index is absent). */
+export async function removeDonationFromIndex(store: Store, id: string): Promise<void> {
+  await mutate<DonationIndexEntry[], void>(store, DONATION_INDEX_KEY, async current => {
+    if (!Array.isArray(current)) return { keep: undefined };
+    const next = current.filter(entry => entry.id !== id);
+    if (next.length === current.length) return { keep: undefined };
+    return { next, result: undefined };
+  });
 }
 
 export async function readDonation(store: Store, id: unknown): Promise<DonationRecord | null> {
@@ -197,7 +238,7 @@ async function recordDonationPaid(store: Store, id: string, receipt: Receipt, no
 
 export interface DonationCheckoutInput {
   machine: string;
-  request: RequestRecord;
+  request?: RequestRecord | null;
   amount: unknown;
   currency: unknown;
   provider: unknown;
@@ -220,6 +261,9 @@ export async function startDonationCheckout(
   const amount = input.amount as number;
   const provider = (['stripe', 'payos', 'bank'] as const).find(p => p === input.provider);
   if (!provider) throw new ShopError('provider', 400);
+  if (provider === 'stripe' && amount < STRIPE_MIN_DONATION_VND) {
+    throw new ShopError('card-minimum', 400, { minCardVnd: STRIPE_MIN_DONATION_VND });
+  }
 
   const methodEnabled = provider === 'payos' ? settings.methods.qr : provider === 'bank' ? settings.methods.transfer : settings.methods.other;
   if (!methodEnabled) throw new ShopError('method-disabled', 403);
@@ -232,13 +276,11 @@ export async function startDonationCheckout(
   }
 
   const id = randomUUID();
-  const hostName = input.request.name?.trim().slice(0, 100);
   const record: DonationRecord = {
     id,
     at: now.toISOString(),
     machine: input.machine,
-    request: input.request.id,
-    ...(hostName ? { hostName } : {}),
+    ...(input.request ? { request: input.request.id } : {}),
     currency: 'vnd',
     amount,
     provider,
@@ -266,6 +308,7 @@ export async function startDonationCheckout(
   }
 
   await store.setJSON(donationKey(id), record, { onlyIfNew: true });
+  await addDonationToIndex(store, { id, at: record.at });
   if (record.transferCode) {
     await store.set(donateRefKey('transfer', record.transferCode), id);
     return {
@@ -485,9 +528,27 @@ export async function cancelDonationTransfer(store: Store, id: unknown): Promise
   return saved.donation!;
 }
 
-/** Lists donations newest-first, expiring stale awaiting transfers/checkouts cleanly. */
-export async function listDonations(store: Store, now = new Date()): Promise<DonationRecord[]> {
-  const donations = (await listJson<DonationRecord>(store, 'donations/', 5000)).sort((a, b) => b.at.localeCompare(a.at));
+/** Lists recent donations newest-first using the bounded index (no 5,000-blob scan), expiring stale entries. */
+export async function listDonations(store: Store, now = new Date(), limit = MAX_RECENT_DONATIONS): Promise<DonationRecord[]> {
+  const capped = Math.max(1, Math.min(MAX_RECENT_DONATIONS, Math.trunc(limit) || MAX_RECENT_DONATIONS));
+  const index = (await store.get(DONATION_INDEX_KEY, { type: 'json' })) as DonationIndexEntry[] | null;
+  let donations: DonationRecord[];
+  if (Array.isArray(index)) {
+    const ids = index.slice(0, capped).map(entry => entry.id);
+    const rows: (DonationRecord | null)[] = new Array(ids.length).fill(null);
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      while (next < ids.length) {
+        const i = next++;
+        rows[i] = await readDonation(store, ids[i]);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(READ_AT_ONCE, ids.length) }, worker));
+    donations = rows.filter((d): d is DonationRecord => d !== null);
+  } else {
+    donations = await listJson<DonationRecord>(store, 'donations/', capped);
+  }
+  donations.sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
   for (const d of donations) await expireDonationIfOld(store, d, now);
   return donations;
 }

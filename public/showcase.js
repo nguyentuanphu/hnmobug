@@ -200,3 +200,30 @@ if (downloadAuthBanner) {
     languageButton?.addEventListener('click', renderSignedIn);
   }).catch(() => {});
 }
+
+const donationBanner = document.querySelector('[data-donation-banner]');
+const donationParam = new URLSearchParams(location.search).get('donation');
+if (donationBanner && donationParam !== null && donationParam.trim()) {
+  const status = donationParam.trim().toLowerCase();
+  const rawOrder = new URLSearchParams(location.search).get('order')?.trim() ?? '';
+  const safeOrder = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(rawOrder)
+    ? rawOrder.toLowerCase()
+    : '';
+  const textEl = donationBanner.querySelector('[data-donation-text]') || donationBanner;
+  const renderDonationBanner = () => {
+    const vi = language === 'vi';
+    const ref = safeOrder ? (vi ? ` (Mã: ${safeOrder})` : ` (Ref: ${safeOrder})`) : '';
+    if (status === 'cancelled') {
+      textEl.textContent = vi
+        ? `Bạn đã huỷ bước ủng hộ HNMO.${ref} Cảm ơn bạn đã ghé thăm!`
+        : `Donation checkout was cancelled.${ref} Thank you for visiting HNMO!`;
+    } else {
+      textEl.textContent = vi
+        ? `Cảm ơn bạn đã bắt đầu lượt ủng hộ HNMO!${ref} Bước xác nhận thanh toán được xử lý riêng và ủng hộ không cấp giấy phép.`
+        : `Thank you for starting a donation to HNMO!${ref} Payment confirmation happens separately and donations do not issue a licence.`;
+    }
+    donationBanner.hidden = false;
+  };
+  renderDonationBanner();
+  languageButton?.addEventListener('click', renderDonationBanner);
+}
