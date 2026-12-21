@@ -13,10 +13,14 @@ import {
   GENERIC_RESTRICTED_REASON_EN,
   GENERIC_RESTRICTED_REASON_VI,
   listSeasonSwitchAuditSafe,
+  MAX_PENDING_SEASON_AUDIT,
+  MAX_PENDING_SEASON_AUDIT_BYTES,
+  MAX_SEASON_MACHINE_IDS,
   MAX_SEASON_SWITCH_AUDIT,
   normalizeSeasonSwitches,
   parseIsoUtcTimestamp,
   readFeaturePolicy,
+  readSeasonSwitchAuditWithStatus,
   saveFeaturePolicy,
   saveSeasonSwitchWithAudit,
   SEASON_SWITCH_AUDIT_KEY,
@@ -124,7 +128,11 @@ test('auth, CSRF header, and trusted device checks enforced on GET and POST /api
   assert.equal(featText.includes(DEVICE_ID), false);
   assert.equal(featText.includes('Private reason'), false);
 
-  // POST /api/features-policy and /api/host-features also strip seasonSwitches/updatedBy
+  // POST /api/features-policy and /api/host-features require trusted device matching session.d and strip seasonSwitches/updatedBy
+  assert.equal((await consoleFn(post(`/c/${slug}/api/features-policy`, { globalDisable: [] }, { Cookie: sessionOnly, 'X-Console': '1' }), CTX)).status, 403);
+  assert.equal((await consoleFn(post(`/c/${slug}/api/features-policy`, { globalDisable: [] }, { Cookie: mismatched, 'X-Console': '1' }), CTX)).status, 403);
+  assert.equal((await consoleFn(post(`/c/${slug}/api/host-features`, { machine: MACHINE_A, enable: ['payments-vip'], disable: [] }, { Cookie: sessionOnly, 'X-Console': '1' }), CTX)).status, 403);
+  assert.equal((await consoleFn(post(`/c/${slug}/api/host-features`, { machine: MACHINE_A, enable: ['payments-vip'], disable: [] }, { Cookie: mismatched, 'X-Console': '1' }), CTX)).status, 403);
   const fpPost = await consoleFn(post(`/c/${slug}/api/features-policy`, { globalDisable: [] }, { Cookie: trustedBoth, 'X-Console': '1' }), CTX);
   assert.equal(fpPost.status, 200);
   assert.equal((await fpPost.text()).includes('seasonSwitches'), false);
@@ -226,6 +234,69 @@ test('EN/VI validation, scope/machineIds validation, until parsing, and confirmE
   // Prototype pollution keys ignored safely by normalizeSeasonSwitches
   const polluted = JSON.parse('{"__proto__":{"season":"s6","mode":"turn-off","scope":"global","machineIds":[],"reasonEn":"x","reasonVi":"y","until":null,"updatedAt":"2026-12-21T05:00:00.000Z","updatedBy":"bad"},"constructor":{"polluted":true}}');
   assert.deepEqual(Object.keys(normalizeSeasonSwitches(polluted)), []);
+
+  // Malformed raw machineIds (NUL, whitespace, >32 hex prefix, non-strings) strictly rejected
+  const hex32 = 'abcdef0123456789abcdef0123456789';
+  for (const badRawId of [
+    `${MACHINE_A}\u0000`,
+    `${MACHINE_A.slice(0, 8)}\u0000${MACHINE_A.slice(8)}`,
+    ` ${MACHINE_A} `,
+    `${hex32}z`,
+    `${hex32}0`,
+    12345,
+  ]) {
+    const res = await consoleFn(post(`/c/${slug}/api/seasons`, {
+      season: 's6', action: 'turn-off', scope: 'hosts', machineIds: [badRawId], reasonEn: 'Maint', reasonVi: 'Bảo trì',
+    }, headers), CTX);
+    assert.equal(res.status, 400);
+  }
+
+  // Zero-width and invisible-only reasons rejected in EN & VI; embedded zero-width chars cleaned
+  for (const invisible of ['\u200b', '\u200c\u200d\u2060', '\u200b\u200e\u202e\u2066\u2060', '\u0085\u0007']) {
+    const resEn = await consoleFn(post(`/c/${slug}/api/seasons`, {
+      season: 's6', action: 'turn-off', scope: 'global', reasonEn: invisible, reasonVi: 'Bảo trì',
+    }, headers), CTX);
+    assert.equal(resEn.status, 400);
+    const resVi = await consoleFn(post(`/c/${slug}/api/seasons`, {
+      season: 's6', action: 'turn-off', scope: 'global', reasonEn: 'Maint', reasonVi: invisible,
+    }, headers), CTX);
+    assert.equal(resVi.status, 400);
+  }
+  const zwClean = validateSeasonSwitchInput({
+    season: 's6', action: 'turn-off', scope: 'global', machineIds: [],
+    reasonEn: 'Hello\u200b\u200c\u200d\u2060World', reasonVi: 'Bảo\u200btrì\u2060S6', until: null,
+  }, now);
+  assert.equal(zwClean.ok, true);
+  if (zwClean.ok && zwClean.input.action !== 'turn-on') {
+    assert.equal(zwClean.input.reasonEn, 'Hello World');
+    assert.equal(zwClean.input.reasonVi, 'Bảo trì S6');
+  }
+
+  // Stored normalizeSeasonSwitches drops malformed machineIds, caps >500 stored machineIds, and sanitizes updatedBy
+  const over500Stored = Array.from({ length: MAX_SEASON_MACHINE_IDS + 10 }, (_, idx) => idx.toString(16).padStart(16, '0'));
+  const normalizedCap = normalizeSeasonSwitches({
+    s6: {
+      season: 's6', mode: 'turn-off', scope: 'hosts',
+      machineIds: over500Stored,
+      reasonEn: 'Cap test', reasonVi: 'Kiểm tra giới hạn', until: null,
+      updatedAt: '2026-12-21T05:00:00.000Z', updatedBy: 'dev\u0085\u202e\u200b-actor',
+    },
+    arena: {
+      season: 'arena', mode: 'turn-off', scope: 'hosts',
+      machineIds: [`${MACHINE_A}\u0000`, ` ${MACHINE_B} `, `${hex32}z`, MACHINE_C],
+      reasonEn: 'Malformed drop', reasonVi: 'Loại ID sai', until: null,
+      updatedAt: '2026-12-21T05:00:00.000Z', updatedBy: 'dev-ok',
+    },
+    s9: {
+      season: 's9', mode: 'turn-off', scope: 'global', machineIds: [],
+      reasonEn: 'Actor test', reasonVi: 'Kiểm tra tác nhân', until: null,
+      updatedAt: '2026-12-21T05:00:00.000Z', updatedBy: '\u0085\u202e\u200b\u2060',
+    },
+  });
+  assert.equal(normalizedCap.s6?.machineIds.length, MAX_SEASON_MACHINE_IDS);
+  assert.equal(normalizedCap.s6?.updatedBy, 'dev-actor');
+  assert.deepEqual(normalizedCap.arena?.machineIds, [MACHINE_C]);
+  assert.equal(normalizedCap.s9?.updatedBy, 'unknown');
 });
 
 test('global turn-off vs emergency-stop, per-host isolation & non-leakage, legacy match, until expiry, turn back on, and audit log', async (t) => {
@@ -487,6 +558,8 @@ test('signed policy verification rejects tampering/unsigned/wrong-key and accept
   assert.equal(verifySignedFeaturePolicy(signEnvelope({ ...baseClaims, seasonSwitches: [{ ...origSw, updatedAt: '2026-12-21T05:00:00Z' }] }), pems, now), false);
   assert.equal(verifySignedFeaturePolicy(signEnvelope({ ...baseClaims, seasonSwitches: [{ ...origSw, reasonEn: 'Bad\u202eText' }] }), pems, now), false);
   assert.equal(verifySignedFeaturePolicy(signEnvelope({ ...baseClaims, seasonSwitches: [{ ...origSw, reasonVi: 'Xấu\u0085chữ' }] }), pems, now), false);
+  assert.equal(verifySignedFeaturePolicy(signEnvelope({ ...baseClaims, seasonSwitches: [{ ...origSw, reasonEn: 'Zero\u200bWidth' }] }), pems, now), false);
+  assert.equal(verifySignedFeaturePolicy(signEnvelope({ ...baseClaims, seasonSwitches: [{ ...origSw, reasonVi: 'Ẩn\u2060ký tự' }] }), pems, now), false);
   assert.equal(verifySignedFeaturePolicy(signEnvelope({ ...baseClaims, seasonSwitches: [{ ...origSw, updatedBy: 'dev-1' }] }), pems, now), false);
 
   // Backwards compatibility: pre-i335 signed policy without seasonSwitches property still verifies
@@ -1113,4 +1186,443 @@ test('console Seasons UI handles rollover until, Escape/Tab dialog trap, backgro
   detachedBackdrop.isConnected = false;
   (docListeners.keydown ?? []).slice().forEach((fn) => fn({ key: 'Tab', shiftKey: false, preventDefault: () => {} }));
   assert.equal((docListeners.keydown ?? []).length, 0, 'handleKey must self-clean when backdrop is detached');
+});
+
+test('audit flush failure returns HTTP 200 with pending warning, preserves audit on GET, compacts pendingSeasonAudit, and recovers cleanly', async (t) => {
+  const { store, makeKey, slug } = setupEnv(t);
+  await store.setJSON('keys/licence', makeKey);
+  const { trustedBoth } = await createCookies(store);
+  const headers = { Cookie: trustedBoth, 'X-Console': '1' };
+
+  // Seed one committed audit entry first
+  const firstRes = await consoleFn(post(`/c/${slug}/api/seasons`, {
+    season: 's6', action: 'turn-off', scope: 'global',
+    reasonEn: 'First switch', reasonVi: 'Lần đầu', until: null,
+  }, headers), CTX);
+  assert.equal(firstRes.status, 200);
+
+  // Inject failure on audit/season-switches writes (and later reads too)
+  let failAuditWrite = true;
+  let failAuditRead = false;
+  const origSetJSON = store.setJSON.bind(store) as (...args: unknown[]) => Promise<unknown>;
+  const origGet = store.get.bind(store) as (...args: unknown[]) => Promise<unknown>;
+  store.setJSON = (async (key: string, value: unknown, options?: unknown) => {
+    if (failAuditWrite && key === SEASON_SWITCH_AUDIT_KEY) throw new Error('audit write unavailable');
+    return origSetJSON(key, value, options);
+  }) as typeof store.setJSON;
+  store.get = (async (key: string, options?: unknown) => {
+    if (failAuditRead && key === SEASON_SWITCH_AUDIT_KEY) throw new Error('audit read unavailable');
+    return origGet(key, options);
+  }) as typeof store.get;
+
+  // POST /api/seasons commits switch & returns HTTP 200 with auditPending warning + existing and new entries
+  const secondRes = await consoleFn(post(`/c/${slug}/api/seasons`, {
+    season: 's9', action: 'turn-off', scope: 'global',
+    reasonEn: 'Second switch', reasonVi: 'Lần hai', until: null,
+  }, headers), CTX);
+  assert.equal(secondRes.status, 200);
+  const secondBody = (await secondRes.json()) as {
+    ok: boolean; revision: number; auditPending: boolean; warnings?: string[];
+    entry: SeasonSwitchAuditEntry; audit: SeasonSwitchAuditEntry[];
+  };
+  assert.equal(secondBody.ok, true);
+  assert.equal(secondBody.auditPending, true);
+  assert.deepEqual(secondBody.warnings, ['audit-pending']);
+  assert.equal(secondBody.audit.some((e) => e.revision === secondBody.entry.revision && e.season === 's9'), true);
+  assert.equal(secondBody.audit.some((e) => e.season === 's6'), true, 'existing audit entry must be preserved');
+
+  // Switch is already live in signed featurePolicy for hosts
+  const livePolicy = await buildSignedFeaturePolicy(store, MACHINE_A, []);
+  assert.equal(livePolicy.seasonSwitches?.some((s) => s.season === 's9'), true);
+
+  // pendingSeasonAudit stays staged in config/features
+  const stagedDoc = (await origGet('config/features', { type: 'json' })) as { pendingSeasonAudit?: SeasonSwitchAuditEntry[] };
+  assert.ok(Array.isArray(stagedDoc.pendingSeasonAudit) && stagedDoc.pendingSeasonAudit.length === 1);
+
+  // GET /api/seasons while flush still fails preserves existing + pending entries (never [])
+  const getWhileFailing = await consoleFn(get(`/c/${slug}/api/seasons`, headers), CTX);
+  assert.equal(getWhileFailing.status, 200);
+  const getFailBody = (await getWhileFailing.json()) as {
+    auditPending: boolean; auditError: boolean; warnings?: string[]; audit: SeasonSwitchAuditEntry[];
+  };
+  assert.equal(getFailBody.auditPending, true);
+  assert.equal(getFailBody.auditError, true);
+  assert.deepEqual(getFailBody.warnings, ['audit-pending']);
+  assert.equal(getFailBody.audit.some((e) => e.season === 's9'), true);
+  assert.equal(getFailBody.audit.some((e) => e.season === 's6'), true);
+  assert.equal((await listSeasonSwitchAuditSafe(store, 20)).length, 2);
+
+  // Even when BOTH read and write on audit/season-switches fail, pending entry is still returned
+  failAuditRead = true;
+  const bothFail = await consoleFn(post(`/c/${slug}/api/seasons`, {
+    season: 'arena', action: 'turn-off', scope: 'global',
+    reasonEn: 'Third switch', reasonVi: 'Lần ba', until: null,
+  }, headers), CTX);
+  assert.equal(bothFail.status, 200);
+  const bothFailBody = (await bothFail.json()) as { auditPending: boolean; warnings?: string[]; entry: SeasonSwitchAuditEntry; audit: SeasonSwitchAuditEntry[] };
+  assert.equal(bothFailBody.auditPending, true);
+  assert.deepEqual(bothFailBody.warnings, ['audit-pending']);
+  assert.equal(bothFailBody.audit.some((e) => e.revision === bothFailBody.entry.revision), true);
+
+  // Step-2 failure: audit/season-switches write succeeds, clearing pendingSeasonAudit in config/features fails
+  failAuditWrite = false;
+  failAuditRead = false;
+  let failPolicyClear = true;
+  let policyWrites = 0;
+  const step2BaseSetJSON = store.setJSON.bind(store) as (...args: unknown[]) => Promise<unknown>;
+  store.setJSON = (async (key: string, value: unknown, options?: unknown) => {
+    if (failPolicyClear && key === 'config/features') {
+      policyWrites++;
+      if (policyWrites === 2) throw new Error('policy clear unavailable');
+    }
+    return step2BaseSetJSON(key, value, options);
+  }) as typeof store.setJSON;
+  try {
+    const step2 = await saveSeasonSwitchWithAudit(store, { season: 'arena', action: 'turn-on' }, 'dev-step2');
+    assert.equal(step2.auditPending, true);
+    assert.equal(step2.audit.some((e) => e.revision === step2.entry.revision), true);
+  } finally {
+    failPolicyClear = false;
+    store.setJSON = step2BaseSetJSON as typeof store.setJSON;
+  }
+
+  // Compaction: repeated max-scope saves while flush fails keep pendingSeasonAudit within byte & count caps
+  failAuditWrite = true;
+  failAuditRead = true;
+  const maxIds = Array.from({ length: MAX_SEASON_MACHINE_IDS }, (_, idx) => idx.toString(16).padStart(32, '0'));
+  for (let i = 0; i < 4; i++) {
+    const r = await saveSeasonSwitchWithAudit(store, {
+      season: 'classic', action: 'turn-off', scope: 'hosts', machineIds: maxIds,
+      reasonEn: `Batch ${i}`, reasonVi: `Đợt ${i}`, until: null,
+    }, `dev-${i}`);
+    assert.equal(r.auditPending, true);
+  }
+  const compactedDoc = (await origGet('config/features', { type: 'json' })) as { pendingSeasonAudit?: SeasonSwitchAuditEntry[] };
+  const compacted = compactedDoc.pendingSeasonAudit ?? [];
+  assert.ok(compacted.length >= 1 && compacted.length <= MAX_PENDING_SEASON_AUDIT);
+  assert.equal(compacted[0].deviceId, 'dev-3', 'newest entry must always survive compaction');
+  if (compacted.length > 1) {
+    assert.ok(Buffer.byteLength(JSON.stringify(compacted), 'utf8') <= MAX_PENDING_SEASON_AUDIT_BYTES);
+  }
+
+  // Also test count cap with many small entries (> MAX_PENDING_SEASON_AUDIT)
+  const smallEntries = Array.from({ length: MAX_PENDING_SEASON_AUDIT + 8 }, (_, idx) => ({
+    timestamp: new Date(Date.parse('2026-12-21T07:00:00.000Z') + idx * 1000).toISOString(),
+    deviceId: 'dev-cap', season: 's6' as const, action: 'turn-off' as const,
+    revision: 500 + idx, before: null, after: null,
+  }));
+  await origSetJSON('config/features', { ...compactedDoc, pendingSeasonAudit: smallEntries });
+  const cappedRead = await readSeasonSwitchAuditWithStatus(store, 50);
+  assert.equal(cappedRead.auditPending, true);
+  assert.equal(cappedRead.audit.length, MAX_PENDING_SEASON_AUDIT);
+  assert.equal(cappedRead.audit[0].revision, 500 + MAX_PENDING_SEASON_AUDIT + 7);
+
+  // Restore store health -> next GET /api/seasons flushes and clears pendingSeasonAudit
+  failAuditWrite = false;
+  failAuditRead = false;
+  const recovered = await consoleFn(get(`/c/${slug}/api/seasons`, headers), CTX);
+  assert.equal(recovered.status, 200);
+  const recoveredBody = (await recovered.json()) as { auditPending: boolean; auditError: boolean; audit: SeasonSwitchAuditEntry[] };
+  assert.equal(recoveredBody.auditPending, false);
+  assert.equal(recoveredBody.auditError, false);
+  const afterClear = (await origGet('config/features', { type: 'json' })) as { pendingSeasonAudit?: unknown };
+  assert.equal(afterClear.pendingSeasonAudit, undefined);
+});
+
+test('console Seasons UI handles pending-audit warning, stale initial GET race, dialog cleanup on 401/setup, auditOpen, host features precedence, save locking, and invisible reasons', async () => {
+  const html = consolePage('/c/test-console-slug-1234');
+  const script = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).filter((s) => s.trim())[0];
+
+  class FakeEl {
+    tagName: string;
+    attrs: Record<string, string> = {};
+    children: Array<FakeEl | string> = [];
+    listeners: Record<string, Array<(e: unknown) => unknown>> = {};
+    value = '';
+    textContent = '';
+    hidden = false;
+    open = false;
+    checked = false;
+    disabled = false;
+    style = '';
+    parentElement: FakeEl | null = null;
+    constructor(tag: string) { this.tagName = tag.toUpperCase(); }
+    setAttribute(k: string, v: string) { this.attrs[k] = String(v); if (k === 'value') this.value = String(v); }
+    getAttribute(k: string) { return this.attrs[k] ?? null; }
+    addEventListener(ev: string, fn: (e: unknown) => unknown) { (this.listeners[ev] ??= []).push(fn); }
+    append(...kids: Array<FakeEl | string>) {
+      for (const kid of kids) {
+        if (kid && typeof kid === 'object') kid.parentElement = this;
+        this.children.push(kid);
+      }
+    }
+    replaceChildren(...kids: Array<FakeEl | string>) { this.children = []; this.append(...kids); }
+    focus() { doc.activeElement = this; }
+    scrollIntoView() {}
+    querySelector(sel: string): FakeEl | null {
+      if (sel === '[role="dialog"]') return this.findAll((n) => n.attrs.role === 'dialog')[0] ?? null;
+      return null;
+    }
+    querySelectorAll() { return []; }
+    contains(target: FakeEl | null): boolean {
+      if (!target) return false;
+      if (this === target) return true;
+      return this.children.some((c) => c instanceof FakeEl && c.contains(target));
+    }
+    textTree(): string {
+      return [this.textContent, ...this.children.map((c) => (typeof c === 'string' ? c : c.textTree()))].filter(Boolean).join(' ');
+    }
+    findAll(pred: (el: FakeEl) => boolean): FakeEl[] {
+      const out: FakeEl[] = [];
+      if (pred(this)) out.push(this);
+      for (const c of this.children) if (c instanceof FakeEl) out.push(...c.findAll(pred));
+      return out;
+    }
+  }
+
+  const docListeners: Record<string, Array<(e: unknown) => unknown>> = {};
+  const byId = new Map<string, FakeEl>();
+  for (const id of ['lang', 'logout', 'login', 'setup', 'setup-done', 'menu', 'tabs', 'view-title', 'view', 'queue-actions', 'reload', 'app', 'password', 'code', 'code-row', 'footer-keys-link', 'console-footer']) {
+    byId.set(id, new FakeEl('div'));
+  }
+  const doc = {
+    documentElement: { lang: 'en' },
+    visibilityState: 'hidden',
+    activeElement: null as FakeEl | null,
+    createElement: (tag: string) => new FakeEl(tag),
+    getElementById: (id: string) => byId.get(id) ?? new FakeEl('div'),
+    querySelectorAll: () => [],
+    addEventListener: (ev: string, fn: (e: unknown) => unknown) => { (docListeners[ev] ??= []).push(fn); },
+    removeEventListener: (ev: string, fn: (e: unknown) => unknown) => {
+      docListeners[ev] = (docListeners[ev] ?? []).filter((x) => x !== fn);
+    },
+  };
+
+  let resolveInitialGet: (() => void) | null = null;
+  let resolveSlowPost: (() => void) | null = null;
+  let getRevision = 1;
+  let nextPostPendingAudit = true;
+  let holdNextPost = false;
+  let force401 = false;
+  const audit15 = Array.from({ length: 15 }, (_, idx) => ({
+    timestamp: new Date(Date.parse('2026-12-21T05:00:00.000Z') - idx * 60_000).toISOString(),
+    deviceId: `dev-audit-${idx + 1}`,
+    season: 's6',
+    action: 'turn-off',
+    revision: 15 - idx,
+    before: null,
+    after: {
+      season: 's6', mode: 'turn-off', scope: 'global', machineIds: [],
+      reasonEn: `Reason ${idx + 1}`, reasonVi: `Lý do ${idx + 1}`,
+      until: null, updatedAt: '2026-12-21T05:00:00.000Z', updatedBy: `dev-audit-${idx + 1}`,
+    },
+  }));
+
+  const baseRules = [
+    { season: 's6', active: false, expired: false, rule: null },
+    { season: 's9', active: false, expired: false, rule: null },
+    { season: 'arena', active: false, expired: false, rule: null },
+    { season: 'classic', active: false, expired: false, rule: null },
+  ];
+
+  const ctx: Record<string, unknown> = {
+    document: doc,
+    window: { scrollY: 0, scrollTo: () => {}, addEventListener: () => {} },
+    navigator: {},
+    localStorage: { getItem: () => 'en', setItem: () => {} },
+    location: { hash: '', origin: 'https://hnmo.au' },
+    fetch: async (url: string, init?: { body?: string }) => {
+      const action = String(url).split('/api/')[1];
+      const body = init?.body ? JSON.parse(init.body) : undefined;
+      if (action === 'status') return { ok: true, status: 200, json: async () => ({ configured: true }) };
+      if (force401 && action === 'state') return { ok: false, status: 401, json: async () => ({ error: 'sign in' }) };
+      if (action === 'seasons') {
+        if (!body) {
+          return new Promise((resolve) => {
+            resolveInitialGet = () => resolve({
+              ok: true, status: 200,
+              json: async () => ({
+                seasons: ['s6', 's9', 'arena', 'classic'], revision: getRevision, updatedAt: '2026-12-21T05:00:00.000Z',
+                rules: baseRules, audit: audit15, auditPending: false, auditError: false,
+              }),
+            });
+          });
+        }
+        const buildResp = () => ({
+          ok: true, status: 200,
+          json: async () => ({
+            ok: true, seasons: ['s6', 's9', 'arena', 'classic'], revision: 2, updatedAt: '2026-12-21T05:10:00.000Z',
+            rules: baseRules.map((r) => (r.season === body.season ? {
+              season: r.season, active: true, expired: false,
+              rule: {
+                season: body.season, mode: body.action, scope: body.scope, machineIds: body.machineIds,
+                reasonEn: body.reasonEn, reasonVi: body.reasonVi, until: body.until,
+                updatedAt: '2026-12-21T05:10:00.000Z', updatedBy: 'dev-1',
+              },
+            } : r)),
+            audit: audit15,
+            auditPending: nextPostPendingAudit,
+            ...(nextPostPendingAudit ? { warnings: ['audit-pending'] } : {}),
+          }),
+        });
+        if (holdNextPost) {
+          holdNextPost = false;
+          return new Promise((resolve) => { resolveSlowPost = () => resolve(buildResp()); });
+        }
+        return buildResp();
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    },
+    Intl, URLSearchParams, confirm: () => false, setTimeout: () => 0, CSS: { escape: (x: string) => x }, Date, console,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(script, ctx);
+  await new Promise((r) => setImmediate(r));
+
+  // Host has initial setup ['s6','classic'] but newer host.latest.features enables season9=true, arena=true, classic=false
+  vm.runInContext(`
+    state = {
+      today: '2026-12-21', requests: [], licences: [], devices: [], pendingBugs: 0,
+      featurePolicy: { revision: 1, updatedAt: '2026-12-21T05:00:00.000Z' },
+      hosts: [{
+        machine: '${MACHINE_A}', lastSeen: '2026-12-21T00:00:00Z', test: false,
+        latest: { version: '1.0.8', game: { name: 'MU Live' }, host: { name: 'HostA' }, features: { season9: true, arena: true, classic: false } },
+      }],
+      setups: [{
+        machine: '${MACHINE_A}', at: '2026-12-01T00:00:00Z', test: false,
+        game: { name: 'MU Old', seasons: ['s6', 'classic'] },
+        host: { name: 'HostA' },
+      }],
+    };
+  `, ctx);
+
+  const seasonsView = vm.runInContext('VIEWS.seasons()', ctx) as FakeEl;
+  byId.get('app')!.replaceChildren(byId.get('view')!);
+  byId.get('view')!.replaceChildren(seasonsView);
+
+  // Host picker prefers newer host.latest.features (has s9/arena, NOT classic)
+  const s6Picker = seasonsView.findAll((n) => n.attrs['data-season'] === 's6')[0];
+  const s6Scope = s6Picker.findAll((n) => n.tagName === 'SELECT')[0];
+  s6Scope.value = 'hosts';
+  (s6Scope.listeners.change ?? [])[0]?.({});
+  const s6Search = s6Picker.findAll((n) => n.tagName === 'INPUT' && n.attrs.type === 'search')[0];
+  s6Search.value = 'arena';
+  (s6Search.listeners.input ?? [])[0]?.({});
+  assert.equal(s6Picker.findAll((n) => n.tagName === 'INPUT' && n.attrs.type === 'checkbox').length, 1);
+  s6Search.value = 'classic';
+  (s6Search.listeners.input ?? [])[0]?.({});
+  assert.equal(s6Picker.findAll((n) => n.tagName === 'INPUT' && n.attrs.type === 'checkbox').length, 0);
+
+  // Client-side invisible-only reason rejected
+  const s9Card = seasonsView.findAll((n) => n.attrs['data-season'] === 's9')[0];
+  const s9Inputs = s9Card.findAll((n) => n.tagName === 'INPUT' && !n.attrs.type);
+  s9Inputs[0].value = '\u200b\u200c\u2060';
+  s9Inputs[1].value = 'Bảo trì';
+  await (s9Card.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Turn off')[0].listeners.click ?? [])[0]?.({});
+  assert.match(s9Card.textTree(), /Enter a non-empty English reason/);
+
+  // Simulate save completing BEFORE slow initial GET /api/seasons resolves (MED #2 + sibling disable + editing reset + MED #1 warning)
+  vm.runInContext('editing = true;', ctx);
+  s9Inputs[0].value = 'S9 live switch';
+  s9Inputs[1].value = 'Tắt S9 ngay';
+  holdNextPost = true;
+  const s9TurnOff = s9Card.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Turn off')[0];
+  const s9Emerg = s9Card.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Emergency stop')[0];
+  const postPromise = (s9TurnOff.listeners.click ?? [])[0]?.({});
+  assert.equal(s9TurnOff.disabled, true);
+  assert.equal(s9Emerg.disabled, true, 'sibling button must be disabled while save is in flight');
+  resolveSlowPost!();
+  await postPromise;
+  await new Promise((r) => setImmediate(r));
+  // Resetting editing respects remaining dirty cards (clear dirtySeasons['s6'] check in separate case below)
+  assert.match(seasonsView.textTree(), /audit log flush is pending/);
+  assert.match(seasonsView.findAll((n) => n.attrs['data-season'] === 's9')[0].textTree(), /Turned off/);
+
+  // Now resolve stale initial GET /api/seasons (revision 1) -> MUST NOT roll back revision 2 UI state!
+  resolveInitialGet!();
+  await new Promise((r) => setImmediate(r));
+  assert.match(seasonsView.textTree(), /Policy revision: 2/);
+  assert.match(seasonsView.findAll((n) => n.attrs['data-season'] === 's9')[0].textTree(), /Turned off/);
+
+  // Vietnamese warning label verified
+  vm.runInContext("lang = 'vi';", ctx);
+  nextPostPendingAudit = true;
+  const viView = vm.runInContext('VIEWS.seasons()', ctx) as FakeEl;
+  const viS9 = viView.findAll((n) => n.attrs['data-season'] === 's9')[0];
+  const viInputs = viS9.findAll((n) => n.tagName === 'INPUT' && !n.attrs.type);
+  viInputs[0].value = 'Pending VI check';
+  viInputs[1].value = 'Kiểm tra chờ ghi';
+  vm.runInContext('editing = true;', ctx);
+  await (viS9.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Tắt')[0].listeners.click ?? [])[0]?.({});
+  assert.match(viView.textTree(), /nhật ký đang chờ ghi đồng bộ/);
+  // No other card was dirty in viView -> editing must be reset to false after save!
+  assert.equal(vm.runInContext('editing', ctx), false);
+
+  // Switch back to EN; open audit <details>, click Show 5 more -> stays open (LOW #4)
+  vm.runInContext("lang = 'en';", ctx);
+  resolveInitialGet!();
+  await new Promise((r) => setImmediate(r));
+  getRevision = 2;
+  const enView = vm.runInContext('VIEWS.seasons()', ctx) as FakeEl;
+  byId.get('view')!.replaceChildren(enView);
+  resolveInitialGet!();
+  await new Promise((r) => setImmediate(r));
+  const detailsBefore = enView.findAll((n) => n.tagName === 'DETAILS')[0];
+  detailsBefore.open = true;
+  (detailsBefore.listeners.toggle ?? [])[0]?.({});
+  const moreBtn = detailsBefore.findAll((n) => n.tagName === 'BUTTON' && /Show 5 more/.test(n.textContent))[0];
+  assert.ok(moreBtn);
+  (moreBtn.listeners.click ?? [])[0]?.({});
+  const detailsAfter = enView.findAll((n) => n.tagName === 'DETAILS')[0];
+  assert.equal(detailsAfter.open, true, 'audit <details> must remain open after Show more');
+  assert.equal(detailsAfter.findAll((n) => n.tagName === 'TR').length, 16, 'header + 15 audit rows');
+
+  // Escape is blocked & focus stays trapped inside dialog while emergency-stop save is in flight
+  const cCard = enView.findAll((n) => n.attrs['data-season'] === 'classic')[0];
+  const cInputs = cCard.findAll((n) => n.tagName === 'INPUT' && !n.attrs.type);
+  cInputs[0].value = 'Emerg lock';
+  cInputs[1].value = 'Khóa khẩn';
+  const cEmerg = cCard.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Emergency stop')[0];
+  cEmerg.focus();
+  (cEmerg.listeners.click ?? [])[0]?.({});
+  const dlg = enView.findAll((n) => n.attrs.role === 'dialog')[0];
+  const confirmBtn = dlg.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Confirm emergency stop')[0];
+  holdNextPost = true;
+  nextPostPendingAudit = false;
+  const confirmPromise = (confirmBtn.listeners.click ?? [])[0]?.({});
+  (docListeners.keydown ?? []).slice().forEach((fn) => fn({ key: 'Escape', preventDefault: () => {} }));
+  assert.equal(enView.findAll((n) => n.attrs.role === 'dialog').length, 1, 'Escape must not close dialog while save is in flight');
+  (docListeners.keydown ?? []).slice().forEach((fn) => fn({ key: 'Tab', shiftKey: false, preventDefault: () => {} }));
+  assert.equal(doc.activeElement, dlg, 'Tab must keep focus trapped on dialog while both buttons are disabled');
+  resolveSlowPost!();
+  await confirmPromise;
+  assert.equal(enView.findAll((n) => n.attrs.role === 'dialog').length, 0);
+
+  // MED #3: 401 -> showLogin() cleans dialog keydown listener and does NOT restore focus to hidden button
+  const cCard2 = enView.findAll((n) => n.attrs['data-season'] === 'classic')[0];
+  const cInputs2 = cCard2.findAll((n) => n.tagName === 'INPUT' && !n.attrs.type);
+  cInputs2[0].value = 'Expiry test';
+  cInputs2[1].value = 'Hết hạn';
+  const cEmerg2 = cCard2.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Emergency stop')[0];
+  cEmerg2.focus();
+  (cEmerg2.listeners.click ?? [])[0]?.({});
+  assert.equal((docListeners.keydown ?? []).length, 1);
+  force401 = true;
+  await vm.runInContext("api('state').catch(() => {})", ctx);
+  assert.equal((docListeners.keydown ?? []).length, 0, '401/showLogin must remove dialog keydown listener');
+  assert.equal(enView.findAll((n) => n.attrs.role === 'dialog').length, 0, 'dialog DOM must be cleared on showLogin');
+  assert.equal(byId.get('app')!.hidden, true);
+  assert.equal(byId.get('login')!.hidden, false);
+  assert.notEqual(doc.activeElement, cEmerg2, 'must not restore focus to hidden button');
+
+  // MED #3: showSetup() also cleans dialog keydown listener and skips focus restore
+  byId.get('app')!.hidden = false;
+  cEmerg2.focus();
+  (cEmerg2.listeners.click ?? [])[0]?.({});
+  assert.equal((docListeners.keydown ?? []).length, 1);
+  vm.runInContext('showSetup()', ctx);
+  assert.equal((docListeners.keydown ?? []).length, 0, 'showSetup must remove dialog keydown listener');
+  assert.equal(enView.findAll((n) => n.attrs.role === 'dialog').length, 0);
+  assert.equal(byId.get('setup')!.hidden, false);
+  assert.notEqual(doc.activeElement, cEmerg2, 'must not restore focus to hidden button');
 });

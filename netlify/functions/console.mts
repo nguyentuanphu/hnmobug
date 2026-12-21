@@ -64,8 +64,8 @@ import {
   buildConsoleSeasonView,
   evaluateHostFeatures,
   FEATURE_CATALOG,
-  listSeasonSwitchAuditSafe,
   readFeaturePolicy,
+  readSeasonSwitchAuditWithStatus,
   saveFeaturePolicy,
   saveSeasonSwitchWithAudit,
   validateSeasonSwitchInput,
@@ -283,17 +283,23 @@ self.addEventListener('notificationclick', (event) => {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
     const now = new Date();
-    const [policy, audit] = await Promise.all([
+    const [policy, auditRes] = await Promise.all([
       readFeaturePolicy(store),
-      listSeasonSwitchAuditSafe(store, 50),
+      readSeasonSwitchAuditWithStatus(store, 50),
     ]);
+    const warnings: string[] = [];
+    if (auditRes.auditPending) warnings.push('audit-pending');
+    if (auditRes.auditError && !auditRes.auditPending) warnings.push('audit-read-failed');
     return json({
       seasons: VALID_SEASONS,
       rules: buildConsoleSeasonView(policy, now),
       revision: policy.revision,
       updatedAt: policy.updatedAt,
       now: now.toISOString(),
-      audit,
+      audit: auditRes.audit,
+      auditPending: auditRes.auditPending,
+      auditError: auditRes.auditError,
+      ...(warnings.length ? { warnings } : {}),
     });
   }
   if (req.method === 'GET' && action === 'download-policy') return json(await consoleDownloadPolicy(store));
@@ -556,6 +562,8 @@ self.addEventListener('notificationclick', (event) => {
     return json({ ok: true, ...enriched, ...(purgedLatest && purgedPolicy ? {} : { warnings: ['cdn-purge-failed'] }) });
   }
   if (action === 'features-policy') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
     if (body?.enforceFeatureGates !== undefined && typeof body.enforceFeatureGates !== 'boolean') {
       return json({ error: 'enforceFeatureGates' }, 400);
     }
@@ -570,6 +578,8 @@ self.addEventListener('notificationclick', (event) => {
     return json({ ok: true, ...stripSeasonSwitches(saved), catalog: FEATURE_CATALOG });
   }
   if (action === 'host-features') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
     const machine = cleanMachine(body?.machine);
     if (!machine) return json({ error: 'machine' }, 400);
     if (body?.enable !== undefined && !Array.isArray(body.enable)) return json({ error: 'enable' }, 400);
@@ -604,6 +614,8 @@ self.addEventListener('notificationclick', (event) => {
       now: now.toISOString(),
       entry: saved.entry,
       audit: saved.audit.slice(0, 50),
+      auditPending: saved.auditPending,
+      ...(saved.auditPending ? { warnings: ['audit-pending'] } : {}),
     });
   }
   if (action === 'directory-manage') {
