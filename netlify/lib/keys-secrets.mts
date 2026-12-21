@@ -108,6 +108,7 @@ export async function buildKeysAndSecretsInventory(
 
   const hvrInfo = managedKeys.hvr;
   const adminAuthInfo = managedKeys['admin-auth'];
+  const hvrAuthInfo = managedKeys['hvr-auth'];
   const hubLinkInfo = managedKeys['hub-link'];
 
   const hmacStatus: SecretStatus = migration.hmacRetired
@@ -162,6 +163,28 @@ export async function buildKeysAndSecretsInventory(
       leakSteps: {
         en: `${managedLeakEn('HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM')} AdminPanel fetches the new key on next relay start.`,
         vi: `${managedLeakVi('HUB_ADMIN_AUTH_SIGNING_PRIVATE_KEY_PEM')} AdminPanel tự lấy khoá mới ở lần đăng nhập relay tiếp theo.`,
+      },
+    },
+    {
+      id: 'key-hvr-auth',
+      name: 'HVR-auth assertion key (keys/hvr-auth)',
+      where: hvrAuthInfo.source === 'env' ? 'netlify' : 'hub-store',
+      whereDetail: hvrAuthInfo.source === 'env'
+        ? { en: 'Netlify env override (HUB_HVR_AUTH_SIGNING_PRIVATE_KEY_PEM) over Hub store', vi: 'Biến Netlify (HUB_HVR_AUTH_SIGNING_PRIVATE_KEY_PEM) ghi đè Hub store' }
+        : { en: 'Hub store (HKDF-wrapped Blob)', vi: 'Hub store (Blob bọc HKDF)' },
+      purpose: {
+        en: `Signs HVR Google OIDC relay assertions (purpose: hvr-google-signin-v1, HNMO-HVR-IDENTITY-V1) on /api/hvr-auth/exchange. Keeps ${hvrAuthInfo.retiredCount ?? 0} retired public key(s) for brief rotation grace.`,
+        vi: `Ký xác thực chuyển tiếp Google OIDC cho HVR (purpose: hvr-google-signin-v1, HNMO-HVR-IDENTITY-V1) tại /api/hvr-auth/exchange. Đang giữ ${hvrAuthInfo.retiredCount ?? 0} khoá công khai cũ để chuyển tiếp ngắn khi xoay vòng.`,
+      },
+      dateKind: hvrAuthInfo.blobMade ? 'rotated' : 'presence-only',
+      timestamp: hvrAuthInfo.made ?? hvrAuthInfo.blobMade ?? null,
+      status: hvrAuthInfo.configured ? 'ok' : 'missing',
+      keyId: hvrAuthInfo.keyId,
+      source: hvrAuthInfo.source,
+      rotatePurpose: 'hvr-auth',
+      leakSteps: {
+        en: `${managedLeakEn('HUB_HVR_AUTH_SIGNING_PRIVATE_KEY_PEM')} HVR fetches the new key from /api/hvr-auth/public-key (60s cache).`,
+        vi: `${managedLeakVi('HUB_HVR_AUTH_SIGNING_PRIVATE_KEY_PEM')} HVR tự lấy khoá mới từ /api/hvr-auth/public-key (cache 60 giây).`,
       },
     },
     {
@@ -302,15 +325,15 @@ export async function buildKeysAndSecretsInventory(
       name: 'LICENCE_KEY_SECRET',
       where: 'netlify',
       purpose: {
-        en: 'Master HKDF-SHA256 & AES-256-GCM key: wraps keys/hvr, keys/admin-auth, keys/hub-link, keys/licence, keys/release, PayOS, and derives ACCOUNT_* secrets when env overrides are unset.',
-        vi: 'Khoá gốc HKDF-SHA256 & AES-256-GCM: bọc keys/hvr, keys/admin-auth, keys/hub-link, keys/licence, keys/release, PayOS và tự suy xuất ACCOUNT_* khi chưa đặt biến ghi đè.',
+        en: 'Master HKDF-SHA256 & AES-256-GCM key: wraps keys/hvr, keys/admin-auth, keys/hvr-auth, keys/hub-link, keys/licence, keys/release, PayOS, and derives ACCOUNT_* secrets when env overrides are unset.',
+        vi: 'Khoá gốc HKDF-SHA256 & AES-256-GCM: bọc keys/hvr, keys/admin-auth, keys/hvr-auth, keys/hub-link, keys/licence, keys/release, PayOS và tự suy xuất ACCOUNT_* khi chưa đặt biến ghi đè.',
       },
       dateKind: 'presence-only',
       timestamp: null,
       status: hasLicenceMaster ? 'ok' : 'missing',
       leakSteps: {
-        en: 'Rotate LICENCE_KEY_SECRET in Netlify env immediately, then rotate/re-wrap HVR, admin-auth, hub-link, release, licence, and PayOS secrets.',
-        vi: 'Đổi LICENCE_KEY_SECRET trên Netlify ngay, rồi đổi/bọc lại khoá HVR, admin-auth, hub-link, release, licence và PayOS.',
+        en: 'Rotate LICENCE_KEY_SECRET in Netlify env immediately, then rotate/re-wrap HVR, admin-auth, hvr-auth, hub-link, release, licence, and PayOS secrets.',
+        vi: 'Đổi LICENCE_KEY_SECRET trên Netlify ngay, rồi đổi/bọc lại khoá HVR, admin-auth, hvr-auth, hub-link, release, licence và PayOS.',
       },
     },
     {
@@ -425,8 +448,8 @@ export async function buildKeysAndSecretsInventory(
       name: 'GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET',
       where: 'netlify',
       purpose: {
-        en: 'Google OAuth client shared by Host Portal /account, Desktop/Mobile PKCE, and AdminPanel Hub Relay.',
-        vi: 'Cặp Google OAuth dùng cho cổng /account, ứng dụng PKCE và chuyển tiếp AdminPanel.',
+        en: 'Google OAuth client shared by Host Portal /account, Desktop/Mobile PKCE, AdminPanel Hub Relay, and HVR Hub Relay.',
+        vi: 'Cặp Google OAuth dùng cho cổng /account, ứng dụng PKCE, chuyển tiếp AdminPanel và chuyển tiếp HVR.',
       },
       dateKind: 'presence-only',
       timestamp: null,
