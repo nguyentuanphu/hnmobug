@@ -21,6 +21,7 @@ import { sydneyDay } from './day.mts';
 import { hostDisabledFeatures, isFeatureDisabledInSet, readFeaturePolicy, type FeaturePolicyConfig } from './features.mts';
 import { cleanFolder } from './limits.mts';
 import { ensureLicenceKey, listJson, type LicenceRecord, type RequestRecord, type Store } from './hub.mts';
+import { applyDonationPayosWebhook, applyDonationStripeEvent, rememberDonationEarlyRefund } from './donate.mts';
 import { mutate, readVersioned } from './ledger.mts';
 import { clampFolders, mergeFeatureIds, normalizeFeatureIds, normalizeSeasons, openText, privatePem, sealText, signLicence, VALID_SEASONS, type LicenceBody, type SealedText, type Season } from './keys.mts';
 
@@ -219,7 +220,7 @@ export const DEFAULT_CATALOGUE: Package[] = [
 const plainText = (value: unknown, max: number): string | null =>
   typeof value === 'string' && value.trim().length > 0 && value.length <= max ? value.trim() : null;
 
-function readText(value: unknown, max: number): Text | null {
+export function readText(value: unknown, max: number): Text | null {
   if (typeof value === 'string') {
     const one = plainText(value, max);
     return one ? { en: one, vi: one } : null;
@@ -478,7 +479,7 @@ export const providers = async (store: Store, env: NodeJS.ProcessEnv = process.e
 
 /** A bank transfer stays open this long; then it expires. */
 export const TRANSFER_DAYS = 7;
-const TRANSFER_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const TRANSFER_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 export function authenticStripeEvent(raw: string, header: string, key: string, now = Date.now()): boolean {
   const parts = header.split(',').map(part => part.trim().split('=', 2));
@@ -1345,8 +1346,14 @@ export async function applyStripeEvent(store: Store, event: unknown, settings: S
 
   if (e.type === 'checkout.session.completed' || e.type === 'checkout.session.async_payment_succeeded') {
     return guarded(async () => {
+      if (typeof object.metadata?.hnmo_donation === 'string') {
+        return applyDonationStripeEvent(store, e.type!, object, settings, now);
+      }
       const order = await readOrder(store, object.metadata?.hnmo_order ?? object.client_reference_id);
-      if (!order || order.provider !== 'stripe') return 'ignored';
+      if (!order) {
+        return applyDonationStripeEvent(store, e.type!, object, settings, now);
+      }
+      if (order.provider !== 'stripe') return 'ignored';
       if (typeof object.id !== 'string' || !/^cs_(test|live)_[A-Za-z0-9]+$/.test(object.id)) return 'ignored';
       if ((order.sessionId && order.sessionId !== object.id) || order.currency !== object.currency || order.amount !== object.amount_total
         || (object.payment_status !== 'paid' && object.payment_status !== 'no_payment_required')) return 'ignored';
@@ -1394,8 +1401,11 @@ export async function applyStripeEvent(store: Store, event: unknown, settings: S
     return guarded(async () => {
       const order = await orderByRef(store, 'intent', intent);
       if (!order) {
+        const donated = await applyDonationStripeEvent(store, e.type!, object, settings, now);
+        if (donated === 'applied') return 'applied';
         // Before its payment was seen: remembered, so the payment arriving later is not issued.
         await store.set(refundSeen(intent), now.toISOString());
+        await rememberDonationEarlyRefund(store, intent, now);
         return 'ignored';
       }
       await withdraw(store, order, e.type === 'charge.refunded' ? 'refunded' : 'payment disputed', now);
@@ -1414,7 +1424,11 @@ export async function applyPayosWebhook(store: Store, body: unknown, settings: P
   if (!Number.isInteger(orderCode)) return 'ignored';
   return guarded(async () => {
     const order = await orderByRef(store, 'payos', orderCode as number);
-    if (!order || order.provider !== 'payos' || order.orderCode !== orderCode) return 'ignored';
+    if (!order) {
+      const donated = await applyDonationPayosWebhook(store, hook, settings.checksumKey, now);
+      return donated === 'applied' ? 'applied' : 'ignored';
+    }
+    if (order.provider !== 'payos' || order.orderCode !== orderCode) return 'ignored';
     if (hook.code !== '00' || hook.data!.code !== '00' || hook.data!.amount !== order.amount) return 'ignored';
     if (hook.data!.currency !== undefined && hook.data!.currency !== 'VND') return 'ignored';
     await recordPaid(store, order.id, { kind: 'purchase', ref: `payos-${orderCode}`, amount: order.amount, currency: order.currency, source: 'payos' }, now);
