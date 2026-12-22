@@ -67,6 +67,14 @@ for (const [file, current] of Object.entries(pages)) {
   });
 }
 
+test('home, game and admin panel pages name all four realms in English and Vietnamese (1.0.8, i310)', () => {
+  for (const file of ['index.html', 'game/index.html', 'panel/index.html']) {
+    const html = readFileSync(join(root, file), 'utf8');
+    assert.match(html, /Season 6\.3, Season 9, Arena and Classic 0\.97d/, `${file} (EN)`);
+    assert.match(html, /Season 6\.3, Season 9, Arena và Classic 0\.97d/, `${file} (VI)`);
+  }
+});
+
 test('the menu never offers prices or licences (owner, 10 Dec 2026)', () => {
   for (const file of Object.keys(pages)) {
     const nav = mainNav(readFileSync(join(root, file), 'utf8'));
