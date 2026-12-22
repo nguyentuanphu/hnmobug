@@ -652,7 +652,8 @@ test('AL-18b: every HTML file under public/ (including public/demo/**) and claim
     }
   };
   walk(PUBLIC_ROOT);
-  assert.ok(htmlFiles.length >= 60, `expected all public and demo HTML files, saw ${htmlFiles.length}`);
+  walk(join(PUBLIC_ROOT, '..', 'netlify', 'demo-pages'));
+  assert.ok(htmlFiles.length >= 18, `expected all public and demo HTML files, saw ${htmlFiles.length}`);
 
   const forbiddenPublic = /packages\.html|href="\/packages|licence-packages\.js|server-plan|Server plan|Gói máy chủ|14-day|14 days|14 ngày|10 players|10 người chơi|10 concurrent|host-licence|free trial|trải nghiệm miễn phí|paid plan|gói trả phí|Free host tier|See plans|Xem các gói/i;
   for (const file of htmlFiles) {

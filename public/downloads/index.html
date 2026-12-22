@@ -52,27 +52,30 @@
       </div>
       <div class="download-grid">
         <article>
-          <h3>Windows <span class="sample-label">64-bit · .zip</span></h3>
+          <h3>Windows</h3>
+          <p class="download-spec">64-bit · .zip</p>
           <p data-vi="Giải nén HNMO-windows-x64.zip rồi bấm đúp Start HNMO.bat. Cửa sổ chủ máy của HNMO hiện ra. Từ đây bạn có thể đăng ký, mở game và bảng quản trị, sao lưu và tắt HNMO. Cơ sở dữ liệu có sẵn trong gói.">Extract HNMO-windows-x64.zip and double-click Start HNMO.bat. The HNMO host window opens. From there you can sign up, open the game and the admin panel, make backups, and stop HNMO. The database is included.</p>
-          <a class="button primary" href="/download?os=windows" data-vi="Tải cho Windows">Download for Windows</a>
           <p class="tour-note download-status-note" data-download-notice="windows" hidden></p>
+          <a class="button primary" href="/download?os=windows" data-vi="Tải cho Windows">Download for Windows</a>
         </article>
         <article>
-          <h3>macOS <span class="sample-label">Apple Silicon · Intel · .zip</span></h3>
-          <p data-vi="Giải nén HNMO-macos.zip rồi mở Start HNMO.app. Nếu lần đầu macOS chặn, mở Cài đặt hệ thống, chọn Quyền riêng tư &amp; Bảo mật rồi bấm Vẫn mở. Cơ sở dữ liệu có sẵn trong gói. Dữ liệu lưu nằm ở Library/Application Support/HNMO/save trong thư mục người dùng.">Extract HNMO-macos.zip and open Start HNMO.app. If macOS blocks it the first time, open System Settings, choose Privacy &amp; Security, then select Open Anyway. The database is included. Your save is in Library/Application Support/HNMO/save in your home folder.</p>
-          <a class="button primary" href="/download?os=macos" data-vi="Tải cho macOS">Download for macOS</a>
+          <h3>macOS</h3>
+          <p class="download-spec">Apple Silicon · Intel · .zip</p>
+          <p data-vi="Giải nén HNMO-macos.zip rồi mở Start HNMO.app. Nếu lần đầu macOS chặn, mở Cài đặt hệ thống, chọn Quyền riêng tư &amp; Bảo mật rồi bấm Vẫn mở. Cơ sở dữ liệu có sẵn trong gói.">Extract HNMO-macos.zip and open Start HNMO.app. If macOS blocks it the first time, open System Settings, choose Privacy &amp; Security, then select Open Anyway. The database is included.</p>
           <p class="tour-note download-status-note" data-download-notice="macos" hidden></p>
+          <a class="button primary" href="/download?os=macos" data-vi="Tải cho macOS">Download for macOS</a>
         </article>
         <article>
-          <h3>Linux <span class="sample-label">x64 · ARM64 · .deb · .tar.gz</span></h3>
+          <h3>Linux</h3>
+          <p class="download-spec">x64 · .deb</p>
           <p data-vi="Cài gói .deb trên Ubuntu hoặc Debian. Trên các bản Linux khác, giải nén tệp .tar.gz. Cơ sở dữ liệu có sẵn trong gói.">Install the .deb package on Ubuntu or Debian. On other Linux systems, extract the .tar.gz file. The database is included.</p>
-          <a class="button primary" href="/download?os=linux" data-vi="Tải cho Linux (x64 .deb)">Download for Linux (x64 .deb)</a>
-          <p class="tour-note">
+          <p class="download-variants"><span data-vi="Bản khác:">Other versions:</span>
             <a href="/download?os=linux-tar" data-vi="x64 (.tar.gz)">x64 (.tar.gz)</a> ·
             <a href="/download?os=linux-arm64" data-vi="ARM64 (.deb)">ARM64 (.deb)</a> ·
             <a href="/download?os=linux-arm64-tar" data-vi="ARM64 (.tar.gz)">ARM64 (.tar.gz)</a>
           </p>
           <p class="tour-note download-status-note" data-download-notice="linux" hidden></p>
+          <a class="button primary" href="/download?os=linux" data-vi="Tải cho Linux">Download for Linux</a>
         </article>
       </div>
       <p class="tour-note"><a href="/setup.html#local" data-vi="Hướng dẫn cài đặt từng bước cho cả ba hệ điều hành">Step-by-step setup guide for all three systems</a></p>
@@ -123,6 +126,11 @@
           <a href="/setup.html#tailscale" data-vi="Xem ví dụ gửi lời mời và địa chỉ">Follow the invite example</a>
         </article>
         <article>
+          <h3 data-vi="Mời qua Cloudflare Tunnel">Invite with Cloudflare Tunnel</h3>
+          <p data-vi="Bật tunnel trong bảng quản trị để có một địa chỉ HTTPS cho người chơi trên trình duyệt. Không cần IP công khai hay mở cổng router.">Turn on the tunnel in the admin panel to get an HTTPS address for browser players. No public IP or router ports needed.</p>
+          <a href="/setup.html#tunnel" data-vi="Xem cách bật tunnel">See how to turn it on</a>
+        </article>
+        <article>
           <h3 data-vi="Mở online tại nhà">Go public from home</h3>
           <p data-vi="Dùng IP công khai và tên miền HTTPS để người chơi ở ngoài mạng nhà có thể vào game.">Use a public IP and HTTPS domain so players outside your home network can join.</p>
           <a href="/setup.html#home" data-vi="Cấu hình router, tên miền và HTTPS">Set up your router, domain, and HTTPS</a>
@@ -131,6 +139,11 @@
           <h3 data-vi="Mở server trên VPS">Host on a VPS</h3>
           <p data-vi="Chạy HNMO trên Ubuntu, quản trị riêng qua SSH và gửi người chơi một địa chỉ HTTPS công khai.">Run HNMO on Ubuntu, manage it privately over SSH, and give players a public HTTPS address.</p>
           <a href="/setup.html#vps" data-vi="Xem lệnh cài đặt trên VPS">See the VPS commands</a>
+        </article>
+        <article>
+          <h3 data-vi="Chưa biết chọn cách nào?">Not sure which one to choose?</h3>
+          <p data-vi="Xem bảng so sánh từng cách: phù hợp cho ai, bạn cần chuẩn bị gì và người chơi vào bằng cách nào.">Compare them in one table: who each one is for, what you need, and how players join.</p>
+          <a href="/setup.html#choose" data-vi="So sánh các cách mở server">Compare the ways to host</a>
         </article>
       </div>
     </section>
