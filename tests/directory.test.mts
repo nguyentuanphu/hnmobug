@@ -1,7 +1,7 @@
 // Tracker A5: Opt-in Public Server Directory & /j/:code short join links, SSRF validation, rate limits & CDN tags.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanShortCode, validatePublicServerUrl } from '../netlify/lib/directory.mts';
+import { cleanDirectoryInput, cleanShortCode, listPublicDirectory, upsertDirectoryEntry, validatePublicServerUrl } from '../netlify/lib/directory.mts';
 import { usePurgerForTests } from '../netlify/lib/cdn.mts';
 import { useStoreForTests } from '../netlify/lib/hub.mts';
 import directoryFn from '../netlify/functions/directory.mts';
@@ -175,4 +175,26 @@ test('A5 enforces hourly directory update rate limits (429)', async (t) => {
   }), CTX);
   assert.equal(throttled.status, 429);
   assert.ok(Number(throttled.headers.get('retry-after')) >= 1);
+});
+
+test('A server which renews its entry once an hour stays in the public list, and a silent one leaves it', async () => {
+  const store = memoryStore();
+  const start = new Date('2026-12-22T00:00:00.000Z');
+  const input = cleanDirectoryInput({
+    code: 'hourly1',
+    name: 'Hourly server',
+    connectUrl: 'https://play.example.com',
+    seasons: ['s9', 'classic'],
+    onlinePlayers: 1,
+    maxPlayers: 10,
+  }, MACHINE_A);
+  assert.ok(input);
+  const saved = await upsertDirectoryEntry(store, MACHINE_A, input, start);
+  assert.equal(saved.ok, true);
+
+  const listedAfter = async (minutes: number) =>
+    (await listPublicDirectory(store, new Date(start.getTime() + minutes * 60_000))).map((entry) => entry.code);
+  assert.deepEqual(await listedAfter(31), ['hourly1']);
+  assert.deepEqual(await listedAfter(65), ['hourly1'], 'a report a few minutes late must not hide the server');
+  assert.deepEqual(await listedAfter(91), []);
 });
