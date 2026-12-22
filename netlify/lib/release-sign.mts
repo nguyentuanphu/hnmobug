@@ -1,13 +1,13 @@
 // The release key: an Ed25519 key only for signing HNMO releases (owner, 2026-12-08: made and kept on the hub, never in
 // GitHub). The console makes it once (make-release-key); its private half is sealed in the store with LICENCE_KEY_SECRET,
 // like the licence key (lib/keys.mts), and never leaves the hub. The package workflow sends the exact bytes of a release
-// file (the integrity list, the update manifest, the client manifest or the latest file) to POST /api/release-sign, signed with RELEASE_PUBLISH_KEY like
+// file (the integrity list, the update manifest, the client manifest, the client file list or the latest file) to POST /api/release-sign, signed with RELEASE_PUBLISH_KEY like
 // /api/publish-release: HMAC-SHA256 over "release-sign\n<tag>\n<kind>\n<sha256 hex of the bytes>\n<unix seconds>".
 // The hub checks the bytes, signs them and answers the raw 64-byte signature (base64) and the key id. Every signature
 // is noted (time, tag, kind, sha256 of the bytes, address), never the bytes or the key.
 // Kinds: the integrity list and the update manifest are signed as they are and must list files (a file-less document
-// signed without a prefix would pass the server's integrity check as an empty list); the client manifest and the latest
-// file are signed with their own prefix (CLIENT_SIGN_DOMAIN, LATEST_SIGN_DOMAIN), so no signature crosses kinds.
+// signed without a prefix would pass the server's integrity check as an empty list); the client's files and the latest
+// file are signed with their own prefix (the *_SIGN_DOMAIN constants), so no signature crosses kinds.
 // Trade-off the owner chose: whoever takes over the hub (its settings and store) could sign releases too.
 import { createHash, randomBytes, sign as edSign, timingSafeEqual } from 'node:crypto';
 import { createHmac } from 'node:crypto';
@@ -35,13 +35,25 @@ const MIN_KEY_LENGTH = 32;
 export const MAX_PAYLOAD = 5 * 1024 * 1024;
 /** Signing notes kept in the store; the console shows the newest 20. */
 export const LOG_KEEP = 200;
-export const KINDS = ['integrity', 'manifest', 'client-manifest', 'latest', 'pak-manifest'] as const;
+export const KINDS = ['integrity', 'manifest', 'client-manifest', 'client-integrity', 'latest', 'pak-manifest'] as const;
 /**
  * The desktop client's manifest is signed with this prefix (J8; package-signing.py CLIENT_SIGN_DOMAIN), so a client
  * signature can never stand for an update manifest or an integrity list, and the other way round.
  */
 export const CLIENT_SIGN_DOMAIN = 'HNMO-CLIENT-MANIFEST-V1\n';
 const CLIENT_ARTIFACT = 'hnmo-desktop-client';
+/**
+ * The desktop client's own file list (Data/hnmo.client.integrity.json) is signed with this prefix (package-signing.py
+ * CLIENT_INTEGRITY_SIGN_DOMAIN). It must name the game program and the data pack of one platform (CLIENT_LAYOUTS there).
+ */
+export const CLIENT_INTEGRITY_SIGN_DOMAIN = 'HNMO-CLIENT-INTEGRITY-V1\n';
+const CLIENT_INTEGRITY_ARTIFACT = 'hnmo-desktop-client-integrity';
+const CLIENT_INTEGRITY_KEYS = new Set(['schemaVersion', 'artifactType', 'version', 'commit', 'algorithm', 'files']);
+const CLIENT_PAK_FILES = ['Data/hnmo.pak', 'Data/hnmo.pak.manifest.json', 'Data/hnmo.pak.manifest.json.sig'];
+const CLIENT_LAYOUTS = [
+  ['HNMO.exe', 'game/HNMO-game.exe', ...CLIENT_PAK_FILES], // Windows: the HNMO-client folder
+  ['HNMO-game.app/Contents/MacOS/Main', ...CLIENT_PAK_FILES], // macOS: HNMO.app/Contents/Resources
+];
 /**
  * The host update flow's latest file (latest.json at the root of the update storage, HNMO 1.0.6) is signed with this
  * prefix, so its signature can never stand for an integrity list or an update manifest (both are signed without a
@@ -104,6 +116,7 @@ export const isBase64 = (text: string): boolean => text.length % 4 === 0 && /^[A
 function payloadProblem(bytes: Buffer, tag: string, kind: SignKind): string | null {
   const domainMap: Partial<Record<SignKind, [string, string]>> = {
     'client-manifest': ['no-client-domain', CLIENT_SIGN_DOMAIN],
+    'client-integrity': ['no-client-integrity-domain', CLIENT_INTEGRITY_SIGN_DOMAIN],
     'latest': ['no-latest-domain', LATEST_SIGN_DOMAIN],
     'pak-manifest': ['no-pak-domain', PAK_SIGN_DOMAIN],
   };
@@ -132,6 +145,15 @@ function payloadProblem(bytes: Buffer, tag: string, kind: SignKind): string | nu
     if (typeof doc.commit !== 'string' || !doc.commit || typeof doc.keyId !== 'string') return 'bad-fields';
     return null;
   }
+  if (kind === 'client-integrity') {
+    if (Object.keys(doc).some((k) => !CLIENT_INTEGRITY_KEYS.has(k))) return 'unexpected-field';
+    if (doc.schemaVersion !== 1 || doc.artifactType !== CLIENT_INTEGRITY_ARTIFACT || doc.algorithm !== 'SHA-256') return 'not-client-integrity';
+    if (doc.version !== tag) return 'version-mismatch';
+    if (typeof doc.commit !== 'string' || !doc.commit) return 'bad-fields';
+    const listed = listedPaths(doc.files);
+    if (typeof listed === 'string') return listed;
+    return CLIENT_LAYOUTS.some((layout) => layout.every((p) => listed.has(p.toLowerCase()))) ? null : 'missing-program-files';
+  }
   if (kind === 'latest') {
     if (Object.keys(doc).some((k) => !LATEST_KEYS.has(k))) return 'unexpected-field';
     if (doc.schemaVersion !== 1 || doc.artifactType !== LATEST_ARTIFACT) return 'not-latest';
@@ -158,7 +180,7 @@ function payloadProblem(bytes: Buffer, tag: string, kind: SignKind): string | nu
     if (!Number.isSafeInteger(doc.pakSize) || (doc.pakSize as number) <= (doc.indexOffset as number)) return 'bad-size';
     return null;
   }
-  if (doc.artifactType === LATEST_ARTIFACT || doc.format === PAK_FORMAT) return 'not-' + kind;
+  if (doc.artifactType === LATEST_ARTIFACT || doc.artifactType === CLIENT_INTEGRITY_ARTIFACT || doc.format === PAK_FORMAT) return 'not-' + kind;
   if (kind === 'manifest') {
     if (doc.version !== tag) return 'version-mismatch';
     if (doc.channel !== 'official') return 'not-official';
@@ -182,6 +204,15 @@ function payloadProblem(bytes: Buffer, tag: string, kind: SignKind): string | nu
 const REQUIRED_FILES = ['version.json', 'server/HNMO.Startup.dll', 'server/HNMO.GameLogic.dll', 'server/HNMO.Integrity.dll',
   'server/HNMO.GameServer.dll', 'server/HNMO.Persistence.dll'];
 function filesProblem(files: unknown): string | null {
+  const seen = listedPaths(files);
+  if (typeof seen === 'string') return seen;
+  const has = (p: string) => seen.has(p.toLowerCase());
+  if (!REQUIRED_FILES.every(has) || !['web/HNMO.dll', 'web/HNMO.exe', 'web/HNMO'].some(has)) return 'missing-program-files';
+  return null;
+}
+
+/** The listed paths in lower case, or why the list is refused. */
+function listedPaths(files: unknown): Set<string> | string {
   if (!Array.isArray(files) || files.length === 0) return 'no-files';
   const seen = new Set<string>();
   for (const entry of files as unknown[]) {
@@ -195,9 +226,7 @@ function filesProblem(files: unknown): string | null {
     if (seen.has(key)) return 'duplicate-path';
     seen.add(key);
   }
-  const has = (p: string) => seen.has(p.toLowerCase());
-  if (!REQUIRED_FILES.every(has) || !['web/HNMO.dll', 'web/HNMO.exe', 'web/HNMO'].some(has)) return 'missing-program-files';
-  return null;
+  return seen;
 }
 
 export async function authorizeHnmoReleaseRequest(opts: {

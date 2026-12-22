@@ -6,7 +6,7 @@ import { createHash, createHmac, verify } from 'node:crypto';
 import { useStoreForTests } from '../netlify/lib/hub.mts';
 import { usePurgerForTests } from '../netlify/lib/cdn.mts';
 import { sign as signCookie } from '../netlify/lib/auth.mts';
-import { CLIENT_SIGN_DOMAIN, keyIdOf, LATEST_SIGN_DOMAIN, makeReleaseKey, MAX_PAYLOAD, PAK_SIGN_DOMAIN, RELEASE_KEY, signRequestSignature, SIGN_LOG } from '../netlify/lib/release-sign.mts';
+import { CLIENT_INTEGRITY_SIGN_DOMAIN, CLIENT_SIGN_DOMAIN, keyIdOf, LATEST_SIGN_DOMAIN, makeReleaseKey, MAX_PAYLOAD, PAK_SIGN_DOMAIN, RELEASE_KEY, signRequestSignature, SIGN_LOG } from '../netlify/lib/release-sign.mts';
 import { memoryStore } from './memory-store.mts';
 import signFn from '../netlify/functions/release-sign.mts';
 import keyFn from '../netlify/functions/release-key.mts';
@@ -485,3 +485,69 @@ test('pak-manifest: no prefix, vacuous manifest, bad fields, and cross-kind mixe
   assert.equal((await send(signed('1.0.7', 'pak-manifest', pakBytes(good), ++stamp))).status, 200);
 });
 
+// The desktop client's file list (package-signing.py client_integrity_bytes), Windows and macOS.
+const PAK_TRIO = ['Data/hnmo.pak', 'Data/hnmo.pak.manifest.json', 'Data/hnmo.pak.manifest.json.sig'];
+const WINDOWS_CLIENT = ['HNMO.exe', 'game/HNMO-game.exe', ...PAK_TRIO];
+const MACOS_CLIENT = ['HNMO-game.app/Contents/MacOS/Main', ...PAK_TRIO];
+const clientList = (paths: string[], extra: Record<string, unknown> = {}) => ({
+  schemaVersion: 1, artifactType: 'hnmo-desktop-client-integrity', version: '1.0.8', commit: 'c'.repeat(40), algorithm: 'SHA-256',
+  files: entries(paths).map((e) => ({ ...e, role: 'credit' })), ...extra,
+});
+const clientListBytes = (doc: Record<string, unknown>) =>
+  Buffer.concat([Buffer.from(CLIENT_INTEGRITY_SIGN_DOMAIN), Buffer.from(JSON.stringify(doc, null, 2) + '\n')]);
+
+test('client-integrity: the prefixed file list of the Windows and the macOS client is signed and noted', async (t) => {
+  const { store } = setup(t);
+  const { key } = await makeReleaseKey(store, false);
+  let stamp = NOW;
+  for (const paths of [WINDOWS_CLIENT, MACOS_CLIENT]) {
+    const bytes = clientListBytes(clientList([...paths, 'README.txt', 'fonts/DejaVuSans.ttf']));
+    const res = await send(signed('1.0.8', 'client-integrity', bytes, ++stamp));
+    assert.equal(res.status, 200);
+    const raw = Buffer.from((await res.json() as { signature: string }).signature, 'base64');
+    assert.ok(verify(null, bytes, key.publicPem, raw));
+    assert.ok(!verify(null, bytes.subarray(Buffer.byteLength(CLIENT_INTEGRITY_SIGN_DOMAIN)), key.publicPem, raw));
+  }
+  const notes = [...store.data.entries()].filter(([k]) => k.startsWith(SIGN_LOG)).map(([, v]) => JSON.parse(v));
+  assert.deepEqual(notes.map((n) => n.kind), ['client-integrity', 'client-integrity']);
+});
+
+test('client-integrity: no prefix, missing programs, bad entries and cross-kind mixes are refused', async (t) => {
+  const { store } = setup(t);
+  await makeReleaseKey(store, false);
+  const good = clientList(WINDOWS_CLIENT);
+  const plain = Buffer.from(JSON.stringify(good));
+  const withFiles = (files: unknown) => clientListBytes({ ...good, files });
+  const cases: [string, Buffer, string][] = [
+    ['client-integrity', plain, 'no-client-integrity-domain'],
+    ['client-integrity', Buffer.concat([Buffer.from(CLIENT_SIGN_DOMAIN), plain]), 'no-client-integrity-domain'],
+    ['client-integrity', clientListBytes({ ...good, version: '1.0.7' }), 'version-mismatch'],
+    ['client-integrity', clientListBytes({ ...good, artifactType: 'hnmo-desktop-client' }), 'not-client-integrity'],
+    ['client-integrity', clientListBytes({ ...good, schemaVersion: 2 }), 'not-client-integrity'],
+    ['client-integrity', clientListBytes({ ...good, algorithm: 'MD5' }), 'not-client-integrity'],
+    ['client-integrity', clientListBytes({ ...good, commit: '' }), 'bad-fields'],
+    ['client-integrity', clientListBytes({ ...good, channel: 'official' }), 'unexpected-field'],
+    ['client-integrity', withFiles(undefined), 'no-files'],
+    ['client-integrity', withFiles([]), 'no-files'],
+    ['client-integrity', withFiles([{}]), 'no-files'],
+    ['client-integrity', withFiles(entries([...WINDOWS_CLIENT, '../outside.dll'])), 'bad-path'],
+    ['client-integrity', withFiles(entries([...WINDOWS_CLIENT, 'hnmo.EXE'])), 'duplicate-path'],
+    ['client-integrity', withFiles(entries(PAK_TRIO)), 'missing-program-files'],
+    ['client-integrity', withFiles(entries(WINDOWS_CLIENT.slice(1))), 'missing-program-files'],
+    ['client-integrity', withFiles(entries(MACOS_CLIENT.slice(0, -1))), 'missing-program-files'],
+    // A client list never stands for a server list or an update manifest, and the other way round.
+    ['integrity', plain, 'not-integrity'],
+    ['manifest', plain, 'not-manifest'],
+    ['client-manifest', clientListBytes(good), 'no-client-domain'],
+    ['client-integrity', Buffer.concat([Buffer.from(CLIENT_INTEGRITY_SIGN_DOMAIN), manifest('1.0.8')]), 'unexpected-field'],
+    ['client-integrity', Buffer.concat([Buffer.from(CLIENT_INTEGRITY_SIGN_DOMAIN), listOf(entries())]), 'not-client-integrity'],
+  ];
+  let stamp = NOW;
+  for (const [kind, bytes, reason] of cases) {
+    const res = await send(signed('1.0.8', kind, bytes, ++stamp));
+    assert.equal(res.status, 400, `${kind} ${reason}`);
+    assert.deepEqual(await res.json(), { error: 'invalid-payload', reason }, `${kind} ${reason}`);
+  }
+  assert.equal([...store.data.keys()].filter((k) => k.startsWith(SIGN_LOG)).length, 0);
+  assert.equal((await send(signed('1.0.8', 'client-integrity', clientListBytes(good), ++stamp))).status, 200);
+});
