@@ -6,7 +6,8 @@ import { evaluateHostFeatures, isFeatureDisabledInSet, type FeaturePolicyConfig 
 import { normalizeSeasons, type Season } from './keys.mts';
 import { cleanFolder } from './limits.mts';
 
-export const DIRECTORY_LIST_TTL_MS = 30 * 60_000;
+// A server renews its entry once an hour (HNMO's DeveloperHubWeeklyService); the half hour on top covers a late report.
+export const DIRECTORY_LIST_TTL_MS = 90 * 60_000;
 export const DIRECTORY_CODE_TTL_MS = 30 * 24 * 3600_000;
 const DIRECTORY_PREFIX = 'directory-codes/';
 const MACHINE_CODE_PREFIX = 'directory-machine/';
