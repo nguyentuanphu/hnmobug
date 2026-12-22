@@ -61,6 +61,7 @@ import { hvrStorage, releaseStorage, type LatestRelease } from '../lib/updates.m
 import { deleteLicence, deleteMachine, listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
 import { cleanShortCode, type DirectoryEntry } from '../lib/directory.mts';
 import { evaluateHostFeatures, FEATURE_CATALOG, readFeaturePolicy, saveFeaturePolicy } from '../lib/features.mts';
+import { checkHostLoginPatch, readHostLoginConfig, saveHostLoginConfig } from '../lib/host-login.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { readReportSettings, saveReportSettings } from '../lib/report-settings.mts';
 import { readNotifySettings, saveNotifySettings } from '../lib/notify.mts';
@@ -257,6 +258,7 @@ self.addEventListener('notificationclick', (event) => {
     return json({ audit: await listIpViewAuditSafe(store, 50) });
   }
   if (req.method === 'GET' && action === 'features') return json({ ...(await readFeaturePolicy(store)), catalog: FEATURE_CATALOG });
+  if (req.method === 'GET' && action === 'host-login') return json(await readHostLoginConfig(store));
   if (req.method === 'GET' && action === 'download-policy') return json(await consoleDownloadPolicy(store));
   if (req.method === 'GET' && action === 'directory') {
     const entries = (await listJson<DirectoryEntry>(store, 'directory-codes/')).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -471,6 +473,7 @@ self.addEventListener('notificationclick', (event) => {
       latest: latestRaw ?? null,
       downloadPolicy,
       hvrLatest: await readHvrLatest(store),
+      hostLogin: await readHostLoginConfig(store),
       hvrReleaseKey: hvrKey ? publicHvrReleaseKey(hvrKey) : null,
       hubLinkKey: hubLinkKey ? publicHubLinkKey(hubLinkKey) : null,
       managedKeys,
@@ -543,6 +546,12 @@ self.addEventListener('notificationclick', (event) => {
     });
     await Promise.all([purge('licence-packages'), purge('directory')]);
     return json({ ok: true, policy: saved });
+  }
+  if (action === 'host-login') {
+    const checked = checkHostLoginPatch(body);
+    if (!checked.ok) return json({ error: checked.error }, 400);
+    const saved = await saveHostLoginConfig(store, checked.patch);
+    return saved ? json({ ok: true, ...saved }) : json({ error: 'exemptions' }, 409);
   }
   if (action === 'directory-manage') {
     const code = cleanShortCode(body?.code);

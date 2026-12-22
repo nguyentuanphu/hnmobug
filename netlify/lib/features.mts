@@ -4,6 +4,7 @@
 //     (`addon: 'feature'`) tied to them are hidden/rejected so nobody pays for free features.
 //   - Independent Emergency Kill-Switch (`globalDisable`) & per-host overrides (`hostOverrides[machine]`) ALWAYS apply
 //     even while `enforceFeatureGates` is OFF; killing a feature globally also hides any shop add-on tied to it.
+import { buildHostLoginClaim, type HostLoginClaim, type PresentedLicence } from './host-login.mts';
 import { ensureLicenceKey, type Store } from './hub.mts';
 import { mergeFeatureIds, normalizeFeatureIds, privatePem, signPayload } from './keys.mts';
 import { mutate } from './ledger.mts';
@@ -89,6 +90,8 @@ export interface SignedFeaturePolicy extends FeatureEvaluation {
   revision: number;
   issuedAt: string;
   expiresAt: string;
+  /** Host sign-in renewal of the free plan (lib/host-login.mts); absent while its switch is off. */
+  hostLogin?: HostLoginClaim;
   /** Base64 UTF-8 JSON of the signed claims above (omitted only if no hub licence key exists yet). */
   payload?: string;
   /** Base64 Ed25519 signature over `HNMO-FEATURE-POLICY-V1\n` + payload UTF-8 bytes. */
@@ -297,10 +300,12 @@ export async function buildSignedFeaturePolicy(
   now = new Date(),
   preloadedConfig?: FeaturePolicyConfig,
   legacy?: LegacyMachineScope | null,
+  presentedLicence?: PresentedLicence | null,
 ): Promise<SignedFeaturePolicy> {
   const config = preloadedConfig ?? await readFeaturePolicy(store);
   const cleanM = cleanMachine(machine) ?? '0'.repeat(16);
   const evaluated = evaluateHostFeatures(config, cleanM, licenceFeatures, legacy);
+  const hostLogin = await buildHostLoginClaim(store, cleanM, presentedLicence ?? null, now, distinctLegacyMachine(cleanM, legacy?.grant));
   const issuedAt = now.toISOString();
   const expiresAt = new Date(now.getTime() + FEATURE_POLICY_TTL_DAYS * DAY_MS).toISOString();
   const claims = {
@@ -313,6 +318,7 @@ export async function buildSignedFeaturePolicy(
     revision: config.revision,
     issuedAt,
     expiresAt,
+    ...(hostLogin ? { hostLogin } : {}),
   };
 
   const hasWrapSecret = typeof process.env.LICENCE_KEY_SECRET === 'string' && process.env.LICENCE_KEY_SECRET.length >= 32;
@@ -352,6 +358,7 @@ export function verifySignedFeaturePolicy(
     if (!listsEqual(claims.globalDisable, policy.globalDisable)) return false;
     if (!listsEqual(claims.enabledFeatures, policy.enabledFeatures)) return false;
     if (!listsEqual(claims.disabledFeatures, policy.disabledFeatures)) return false;
+    if (JSON.stringify(claims.hostLogin ?? null) !== JSON.stringify(policy.hostLogin ?? null)) return false;
     const exp = Date.parse(String(claims.expiresAt ?? ''));
     if (!Number.isFinite(exp) || exp <= now.getTime()) return false;
     return true;

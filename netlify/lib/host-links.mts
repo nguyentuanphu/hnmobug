@@ -44,6 +44,8 @@ export interface HostLinkRecord {
   keyId: string;
   createdAt: string;
   updatedAt: string;
+  /** The last time the host itself signed in for this computer. A receipt that renews by itself never changes it. */
+  lastSignInAt?: string;
   unlinkedAt?: string | null;
   revokedAt?: string;
 }
@@ -62,6 +64,8 @@ export interface HostLinkClaims {
   rev: number;
   issuedAtUtc: string;
   expiresAtUtc: string;
+  /** The last sign-in of the host (see HostLinkRecord.lastSignInAt); a server counts its renewal days from it. */
+  signedInAtUtc?: string;
   nonce?: string;
   unlimitedSeasons: true;
 }
@@ -129,6 +133,9 @@ export interface ConsoleHostsSummary {
   offline: number;
   test: number;
 }
+
+const signInClaim = (record: HostLinkRecord): { signedInAtUtc?: string } =>
+  record.lastSignInAt ? { signedInAtUtc: record.lastSignInAt } : {};
 
 export function signAdminHostLinkReceipt(
   signingKey: Ed25519SigningKey,
@@ -206,6 +213,8 @@ export async function recordMachineAccountLink(
     method: AuthMethod;
     purpose: 'admin' | 'account';
     keyId?: string;
+    /** When the host signed in; now when it signed in for this very link. */
+    signedInAt?: string;
   },
   now = new Date(),
 ): Promise<{ allowed: boolean; reason?: 'account-disabled' | 'machine-owned'; record?: HostLinkRecord }> {
@@ -230,6 +239,8 @@ export async function recordMachineAccountLink(
         return { keep: { allowed: false, reason: blockedReason } };
       }
       const nextRev = (current?.rev ?? 0) + 1;
+      const signedInAt = input.signedInAt && input.signedInAt < at ? input.signedInAt : at;
+      const lastSignInAt = current?.lastSignInAt && current.lastSignInAt > signedInAt ? current.lastSignInAt : signedInAt;
       const folderSet = new Set<string>(!current?.deleted && Array.isArray(current?.folders) ? current.folders : []);
       if (!current?.deleted && current?.folder) folderSet.add(current.folder);
       if (folderClean) folderSet.add(folderClean);
@@ -246,6 +257,7 @@ export async function recordMachineAccountLink(
         keyId: input.keyId ?? current?.keyId ?? '',
         createdAt: !current?.deleted && current?.createdAt ? current.createdAt : at,
         updatedAt: at,
+        lastSignInAt,
       };
       return { next, result: { allowed: true, record: next } };
     },
@@ -359,6 +371,7 @@ export async function issueAdminHostLinkOnExchange(
     rev: linkOutcome.record.rev,
     issuedAtUtc: at,
     expiresAtUtc,
+    ...signInClaim(linkOutcome.record),
     unlimitedSeasons: true,
   };
 
@@ -391,6 +404,7 @@ export async function issueAccountHostLinkReceipt(
     folder?: string | null;
     nonce?: string | null;
     now?: Date;
+    signedInAt?: string;
     signingKey?: Ed25519SigningKey | null;
     env?: NodeJS.ProcessEnv;
   },
@@ -413,6 +427,7 @@ export async function issueAccountHostLinkReceipt(
       method: primaryMethod,
       purpose: 'account',
       keyId: signingKey.keyId,
+      signedInAt: opts.signedInAt,
     },
     now,
   );
@@ -437,6 +452,7 @@ export async function issueAccountHostLinkReceipt(
     rev: linkOutcome.record.rev,
     issuedAtUtc: at,
     expiresAtUtc,
+    ...signInClaim(linkOutcome.record),
     ...(nonce ? { nonce } : {}),
     unlimitedSeasons: true,
   };
@@ -521,6 +537,7 @@ export async function refreshHostLinkReceipt(
     rev: refreshed.record.rev,
     issuedAtUtc: at,
     expiresAtUtc,
+    ...signInClaim(refreshed.record),
     ...(nonce ? { nonce } : {}),
     unlimitedSeasons: true,
   };

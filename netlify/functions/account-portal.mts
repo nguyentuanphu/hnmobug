@@ -208,7 +208,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const accountClaim = await issueAccountClaimToken(store, auth.account, machine, folder, requestId, now);
     if (path === '/api/account/link-server') {
       const legacyMachine = cleanMachine(body.legacyMachine);
-      const issued = await issueAccountHostLinkReceipt(store, { account: auth.account, machine, legacyMachine, folder, now });
+      const issued = await issueAccountHostLinkReceipt(store, { account: auth.account, machine, legacyMachine, folder, now, signedInAt: auth.session.createdAt });
       if (!issued.ok) {
         if (issued.reason === 'account-disabled') return json({ error: 'account-disabled' }, 403);
         if (issued.reason === 'machine-owned' && body.requireHostLink === true) {

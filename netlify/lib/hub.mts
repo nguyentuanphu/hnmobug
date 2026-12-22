@@ -1,6 +1,7 @@
 // The hub's store (Netlify Blobs, store "hub") and its records:
 //   hosts/<machine>     the latest weekly report of a server and its last 12 weeks
 //   setups/<machine>    a server's first-setup report: system, game, the host's name and contact, IP and country
+//   host-login-first/<machine>   when a server that sends no report was first known (lib/host-login.mts)
 //   seen/<licence id>   the computers a licence was seen on (2 or more: withdrawn by itself)
 //   marks/<machine>     the developer's mark: a test machine of the developer's or a real host
 //   requests/<id>       licence requests (the one-time secret only as a hash)

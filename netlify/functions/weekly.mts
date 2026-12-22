@@ -166,6 +166,7 @@ export default async (req: Request, context: { ip?: string }) => {
     now,
     undefined,
     { grant: authenticatedLegacy, restrict: legacy },
+    { licence, issued: effectiveIssued },
   );
   const hostLink = await readHostLinkStatus(store, machine);
   return json({

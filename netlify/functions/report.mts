@@ -51,6 +51,7 @@ export default async (req: Request, context: { ip?: string }) => {
       new Date(),
       undefined,
       { grant: authenticatedLegacy, restrict: distinctLegacy ?? reqBound },
+      { licence: parsedIssued, issued: issuedRec },
     );
     return json({ status: record.status, licence: record.status === 'issued' ? record.licence : null, licenceRevision: record.status === 'issued' ? record.licenceRevision ?? null : null, featurePolicy, ...info, ...(autoErrorKey ? { autoErrorKey } : {}) });
   }

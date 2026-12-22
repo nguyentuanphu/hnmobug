@@ -3,6 +3,7 @@
 // itself too; the player limit is the server's own business). A licence that is sent must be valid, bound to this
 // machine and not withdrawn. Stores { licenceId, machineId, buildStamp, lastSeen, ip? } — zero player data.
 import { activeMachineLicenceFeatures, buildSignedFeaturePolicy, verifiedLegacyMachine } from '../lib/features.mts';
+import type { PresentedLicence } from '../lib/host-login.mts';
 import { readDownloadPolicySafe } from '../lib/download-policy.mts';
 import { checkLicence } from '../lib/license.mts';
 import { effectiveMacosMetadata, normalizeLatest } from '../lib/latest-state.mts';
@@ -26,7 +27,7 @@ async function checkSentLicence(
   machineId: string,
   legacyMachineId: string,
   today: string,
-): Promise<{ licenceId: string; features: string[]; authenticatedLegacy: string | null } | Response> {
+): Promise<{ licenceId: string; features: string[]; authenticatedLegacy: string | null; presented: PresentedLicence | null } | Response> {
   let decodedLicence: string;
   try {
     decodedLicence = Buffer.from(licenceB64, 'base64').toString('utf8');
@@ -57,7 +58,7 @@ async function checkSentLicence(
   }
   const authenticatedLegacy = verifiedLegacyMachine(machineId, legacyMachineId, { ...parsed, id }, issued, today);
   const features = await activeMachineLicenceFeatures(store, machineId, today, { ...parsed, id }, issued, authenticatedLegacy);
-  return { licenceId: id, features, authenticatedLegacy };
+  return { licenceId: id, features, authenticatedLegacy, presented: { licence: parsed, issued } };
 }
 
 // Where the launcher downloads the files from. HNMO 1.0.4/1.0.5 launchers refuse any redirect, and /api/update-file
@@ -106,6 +107,7 @@ export default async (req: Request, context: { ip?: string }) => {
         licenceId: FREE_HOST,
         features: await activeMachineLicenceFeatures(store, machineId, today, null),
         authenticatedLegacy: null as string | null,
+        presented: null as PresentedLicence | null,
       };
   if (checked instanceof Response) return checked;
   const licenceId = checked.licenceId;
@@ -126,6 +128,7 @@ export default async (req: Request, context: { ip?: string }) => {
     now,
     undefined,
     { grant: checked.authenticatedLegacy, restrict: legacyMachineId },
+    checked.presented,
   );
   const [{ policy }, limits] = await Promise.all([
     readDownloadPolicySafe(store),

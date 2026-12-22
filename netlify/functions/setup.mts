@@ -99,6 +99,7 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
     receivedAt,
     undefined,
     { grant: authenticatedLegacy, restrict: legacyClean },
+    { licence, issued },
   );
   const hostLink = await readHostLinkStatus(store, machine);
   return json({
