@@ -457,6 +457,8 @@ test('/downloads/ and /setup.html disable turned-off OS downloads and show "macO
           macosMessage: 'macOS version coming soon',
           macosTag: '1.0.7',
           linux: false,
+          clientMacos: false,
+          clientMacosComingSoon: true,
           autoUpdates: true,
         }),
       };
@@ -494,12 +496,18 @@ test('/downloads/ and /setup.html disable turned-off OS downloads and show "macO
   assert.match(noticeFor('linux').textContent, /temporarily unavailable/);
   assert.equal(noticeFor('windows').hidden, true);
   assert.equal(noticeFor('client').hidden, true);
+  // The Mac game client: its own notice and link, while the Windows one stays open.
+  assert.ok(disabledLinks.some(a => a.dataset.originalHref === '/download?os=client-macos'));
+  assert.match(noticeFor('clientMacos').textContent, /desktop game for Mac is coming soon/);
+  assert.match(dlHtml, /click Open Anyway next to HNMO/);
+  assert.match(dlHtml, /bấm Vẫn mở bên cạnh HNMO/);
 
   // Toggling EN -> VI updates notices while preserving "macOS version coming soon".
   dlEnv.document.querySelector('[data-language]')!.click();
   assert.match(noticeFor('macos').textContent, /Phiên bản macOS sẽ sớm ra mắt/);
   assert.match(noticeFor('macos').textContent, /macOS version coming soon/);
   assert.match(noticeFor('linux').textContent, /tạm thời đang tạm dừng/);
+  assert.match(noticeFor('clientMacos').textContent, /Bản game cho máy Mac sẽ sớm ra mắt/);
 
   // /setup.html also disables turned-off OS links and shows macOS + Linux notices.
   const setupHtml = readFileSync(join(PUBLIC_ROOT, 'setup.html'), 'utf8');
@@ -512,6 +520,7 @@ test('/downloads/ and /setup.html disable turned-off OS downloads and show "macO
   const setupMacNotice = setupNotices.find(n => n.dataset.downloadNotice === 'macos')!;
   assert.equal(setupMacNotice.hidden, false);
   assert.match(setupMacNotice.textContent, /macOS version coming soon/);
+  assert.match(setupNotices.find(n => n.dataset.downloadNotice === 'clientMacos')!.textContent, /Mac is coming soon/);
 });
 
 test('every public page footer (static + SSR) includes unobtrusive /login link in EN and VI and keeps header My account link', () => {

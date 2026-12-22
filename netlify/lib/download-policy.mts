@@ -1,6 +1,7 @@
 // Owner-controlled public download & auto-update switches (config/download-policy).
 // Fails OPEN on Blobs read errors or missing/malformed records so transient store errors never lock out downloads or
-// auto-updates. Client manifest/signature keys ('client-manifest', 'client-signature') are NEVER blocked.
+// auto-updates. Client manifest/signature keys ('client-manifest', 'client-signature' and
+// their 'client-macos-' forms) are NEVER blocked.
 import { purge } from './cdn.mts';
 import type { Store } from './hub.mts';
 import { effectiveMacosTag, hasCurrentMacos, normalizeLatest } from './latest-state.mts';
@@ -11,10 +12,11 @@ export const DOWNLOAD_POLICY_KEY = 'config/download-policy';
 export const DOWNLOAD_POLICY_AUDIT_KEY = 'audit/download-policy';
 export const DOWNLOAD_POLICY_TAG = 'download-policy';
 export const MACOS_COMING_SOON_MESSAGE = 'macOS version coming soon';
+export const CLIENT_MACOS_COMING_SOON_MESSAGE = 'The desktop game for Mac is coming soon';
 export const MAX_DOWNLOAD_POLICY_AUDIT = 50;
 
 export interface DownloadPolicy {
-  /** Desktop game client binary archive (HNMO-client.zip, ?os=client). Never blocks client-manifest or client-signature. */
+  /** Desktop game client archives (?os=client and ?os=client-macos). Never blocks their manifests or signatures. */
   client: boolean;
   /** Master switch for server & platform packages (HNMO.zip / ?os=all, html_url, and platform packages). */
   server: boolean;
@@ -181,12 +183,13 @@ export async function saveDownloadPolicyWithAudit(
 
 /**
  * Checks whether `/download?os=<rawOs>` is allowed by policy.
- * Exact matching only: `'client-manifest'` and `'client-signature'` are NEVER blocked, even when `client` is false.
+ * Exact matching only: the clients' manifests and signatures are NEVER blocked, even when `client` is false.
  */
 export function isDownloadAllowed(policy: DownloadPolicy, rawOs: string): boolean {
   const os = rawOs.trim().toLowerCase();
   if (os === 'client-manifest' || os === 'client-signature') return true;
-  if (os === 'client') return policy.client;
+  if (os === 'client-macos-manifest' || os === 'client-macos-signature') return true;
+  if (os === 'client' || os === 'client-macos') return policy.client;
   if (!policy.server) return false;
   if (os === 'all') return true;
   if (os === 'macos' || os === 'mac') return policy.macos;

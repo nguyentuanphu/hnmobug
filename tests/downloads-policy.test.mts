@@ -322,6 +322,69 @@ test('/download & /api/latest respect Client/Server/Platform toggles while NEVER
   assert.equal(statusJson.autoUpdates, false);
 });
 
+test('/download?os=client-macos: open like the Windows client, only for a release that has the file, and the Client switch stops it', async (t) => {
+  const { store } = setupEnv(t);
+  await seedRelease(store);
+  const owner = await ownerCookie(store);
+  const status = async () => (await (await latestFn(new Request('https://hub.example/api/download-status'))).json()) as Record<string, unknown>;
+  const get = (os: string, method = 'GET') => latestFn(new Request(`https://hub.example/download?os=${os}`, { method }));
+  const storage = (answer: () => Response) => {
+    const asked: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => { asked.push(`${init?.method} ${String(input)}`); return answer(); }) as typeof fetch;
+    return asked;
+  };
+  const ZIP = `${BASE}/releases/1.0.8/HNMO-client-macos.zip`;
+
+  // In the current release: offered without an account, like the Windows client.
+  let asked = storage(() => new Response(null, { status: 200, headers: { 'content-length': '2048' } }));
+  for (const [os, file] of [['client-macos', 'HNMO-client-macos.zip'], ['client-macos-manifest', 'HNMO-client-macos.manifest.json'], ['client-macos-signature', 'HNMO-client-macos.manifest.json.sig']]) {
+    const res = await get(os);
+    assert.equal(res.status, 302, os);
+    assert.equal(res.headers.get('location'), `${BASE}/releases/1.0.8/${file}`);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+  }
+  asked.length = 0;
+  let view = await status();
+  assert.deepEqual([view.clientMacos, view.clientMacosComingSoon, view.clientMacosTag, view.clientMacosMessage], [true, false, '1.0.8', undefined]);
+  assert.deepEqual(asked, [`HEAD ${ZIP}`], 'one storage question for the status');
+
+  // Not in the current release: coming soon in both languages; Windows is not affected.
+  storage(() => new Response(null, { status: 404 }));
+  const soon = await get('client-macos');
+  assert.equal(soon.status, 503);
+  assert.equal(soon.headers.get('cache-control'), 'no-store');
+  assert.match(await soon.text(), /Mac sẽ sớm ra mắt[^]*Mac is coming soon/);
+  view = await status();
+  assert.deepEqual([view.client, view.clientMacos, view.clientMacosComingSoon, view.clientMacosTag], [true, false, true, null]);
+
+  // Storage not answering, or a zip without a length: unavailable, never promised and never a broken link.
+  for (const answer of [() => { throw new Error('offline'); }, () => new Response(null, { status: 503 }), () => new Response(null, { status: 200 })]) {
+    storage(answer);
+    const res = await get('client-macos');
+    assert.equal(res.status, 503);
+    assert.match(await res.text(), /temporarily unavailable/);
+    view = await status();
+    assert.deepEqual([view.clientMacos, view.clientMacosComingSoon], [false, false]);
+  }
+
+  // The Client switch stops it before storage is asked; its manifest and signature stay open.
+  assert.equal((await postConsole('download-policy', { client: false }, { Cookie: owner, 'X-Console': '1' })).status, 200);
+  asked = storage(() => new Response(null, { status: 200, headers: { 'content-length': '2048' } }));
+  assert.equal((await get('client-macos')).status, 503);
+  const head = await get('client-macos', 'HEAD');
+  assert.equal(head.status, 503);
+  assert.equal(await head.text(), '');
+  view = await status();
+  assert.deepEqual([view.clientMacos, view.clientMacosComingSoon], [false, false]);
+  assert.deepEqual(asked, []);
+  assert.equal((await get('client-macos-manifest')).status, 302);
+  assert.equal((await get('client-macos-signature')).status, 302);
+
+  // The server package switches do not touch it.
+  assert.equal((await postConsole('download-policy', { client: true, server: false, windows: false, macos: false }, { Cookie: owner, 'X-Console': '1' })).status, 200);
+  assert.equal((await get('client-macos')).status, 302);
+});
+
 test('/api/update-check returns HTTP 200 { available: false, limits, featurePolicy } when Auto-Updates OFF, and /api/update-file blocks fallback fetches', async (t) => {
   const { store } = setupEnv(t);
   const licKey = await seedRelease(store);

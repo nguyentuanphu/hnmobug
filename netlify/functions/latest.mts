@@ -14,6 +14,7 @@ import {
 import { CDN_HEADERS } from '../lib/cdn.mts';
 import { sydneyDay } from '../lib/day.mts';
 import {
+  CLIENT_MACOS_COMING_SOON_MESSAGE,
   DOWNLOAD_POLICY_TAG,
   MACOS_COMING_SOON_MESSAGE,
   isDownloadAllowed,
@@ -54,7 +55,12 @@ const CLIENT_FILES: Record<string, string> = {
   client: CLIENT,
   'client-manifest': 'HNMO-client.manifest.json',
   'client-signature': 'HNMO-client.manifest.json.sig',
+  // The macOS game client ships after Windows as the same version (HNMO 1.0.8): coming soon until its zip is stored.
+  'client-macos': 'HNMO-client-macos.zip',
+  'client-macos-manifest': 'HNMO-client-macos.manifest.json',
+  'client-macos-signature': 'HNMO-client-macos.manifest.json.sig',
 };
+const CLIENT_MACOS = 'client-macos';
 const CLIENT_CHECK_MS = 6000;
 /**
  * Releases before the per-OS packages (1.0.6 and older) hold only HNMO.zip, HNMO-macos.zip and HNMO-linux.deb. When the
@@ -66,6 +72,12 @@ const LEGACY: Record<string, string> = {
   'HNMO-linux-x64.deb': 'HNMO-linux.deb',
 };
 
+const plainText = (text: string, head: boolean) => new Response(head ? null : text, {
+  status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+});
+const clientMacosUnavailable = (head: boolean, comingSoon: boolean) => plainText(comingSoon
+  ? `Bản game cho máy Mac sẽ sớm ra mắt. Hiện bạn có thể chơi ngay trên trình duyệt ở trang web của server.\n${CLIENT_MACOS_COMING_SOON_MESSAGE}. Meanwhile, play in the browser on your server's website.`
+  : 'Bản game cho máy Mac tạm thời chưa tải được. Vui lòng thử lại sau hoặc chơi ngay trên trình duyệt ở trang web của server.\nThe desktop game for Mac is temporarily unavailable. Please try again later or play in the browser on your server\'s website.', head);
 const unavailable = (head: boolean, client: boolean, paused = false, macosComingSoon = false) => new Response(head ? null : macosComingSoon
   ? `Phiên bản macOS sẽ sớm ra mắt. Vui lòng thử lại sau.\n${MACOS_COMING_SOON_MESSAGE}. Please try again later.`
   : client
@@ -78,24 +90,17 @@ const unavailable = (head: boolean, client: boolean, paused = false, macosComing
 
 // The zip must declare a length; the JSON manifest (and anything else the CDN compresses: Cloudflare brotli in front of
 // download.hnmo.au) is answered without one, so for those a 200 is enough.
-/** 'missing' only for a real 404/410 from the storage; a timeout or network error is 'unknown'. */
-async function probe(url: string): Promise<'present' | 'missing' | 'unknown'> {
+/** 'missing' only for a real 404/410 from the storage; a timeout, a network error or a missing length is 'unknown'. */
+async function probe(url: string, needLength = false): Promise<'present' | 'missing' | 'unknown'> {
   try {
     const res = await fetch(url, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(CLIENT_CHECK_MS) });
-    if (res.status === 200) return 'present';
+    if (res.status === 200) return !needLength || Number(res.headers.get('content-length')) > 0 ? 'present' : 'unknown';
     return res.status === 404 || res.status === 410 ? 'missing' : 'unknown';
   } catch {
     return 'unknown';
   }
 }
-async function stored(url: string, needLength: boolean): Promise<boolean> {
-  try {
-    const res = await fetch(url, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(CLIENT_CHECK_MS) });
-    return res.status === 200 && (!needLength || Number(res.headers.get('content-length')) > 0);
-  } catch {
-    return false;
-  }
-}
+const stored = async (url: string, needLength: boolean): Promise<boolean> => await probe(url, needLength) === 'present';
 
 export default async (req: Request) => {
   const url = new URL(req.url);
@@ -112,8 +117,18 @@ export default async (req: Request) => {
   const statusView = resolveDownloadStatus(policy, latest);
 
   if (status) {
+    // One storage question per refresh of the cached answer: is the current release's macOS game client there yet?
+    // Its zip is stored last (after its manifest and signature), so the zip alone answers for all three.
+    const storage = releaseStorage();
+    const macClient = statusView.client && latest?.tag && storage
+      ? await probe(`${storage}/releases/${encodeURIComponent(latest.tag)}/${CLIENT_FILES[CLIENT_MACOS]}`, true)
+      : 'unknown';
     return json({
       client: statusView.client,
+      clientMacos: macClient === 'present',
+      clientMacosComingSoon: macClient === 'missing',
+      ...(macClient === 'missing' ? { clientMacosMessage: CLIENT_MACOS_COMING_SOON_MESSAGE } : {}),
+      clientMacosTag: macClient === 'present' ? latest!.tag : null,
       server: statusView.server,
       windows: statusView.windows,
       macos: statusView.macos,
@@ -131,6 +146,7 @@ export default async (req: Request) => {
     const os = (url.searchParams.get('os') || '').trim().toLowerCase();
     const client = Object.hasOwn(CLIENT_FILES, os);
     const isMacRequest = os === 'macos' || os === 'mac';
+    if (os === CLIENT_MACOS && !isDownloadAllowed(policy, os)) return clientMacosUnavailable(req.method === 'HEAD', false);
     if (!isDownloadAllowed(policy, os)) {
       return unavailable(req.method === 'HEAD', os === 'client', true, isMacRequest && statusView.macosComingSoon);
     }
@@ -142,7 +158,10 @@ export default async (req: Request) => {
       let file = client ? CLIENT_FILES[os] : (Object.hasOwn(ARCHIVES, os) ? ARCHIVES[os] : 'HNMO-windows-x64.zip');
       const at = (name: string) => `${base}/releases/${encodeURIComponent(latest.tag)}/${name}`;
       let ok = true;
-      if (client) ok = await stored(at(file), file.endsWith('.zip'));
+      if (os === CLIENT_MACOS) {
+        const state = await probe(at(file), true);
+        if (state !== 'present') return clientMacosUnavailable(req.method === 'HEAD', state === 'missing');
+      } else if (client) ok = await stored(at(file), file.endsWith('.zip'));
       else if (isMacRequest) ok = await stored(at(file), true);
       else if (file !== 'HNMO.zip' && await probe(at(file)) === 'missing') {
         // An older release without per-OS packages: its own name for the same system, or nothing.
@@ -204,6 +223,7 @@ export default async (req: Request) => {
         return new Response(null, { status: 302, headers });
       }
     }
+    if (os === CLIENT_MACOS) return clientMacosUnavailable(req.method === 'HEAD', false);
     return unavailable(req.method === 'HEAD', client);
   }
   const qTarget = (url.searchParams.get('target') || url.searchParams.get('os') || '').trim().toLowerCase();

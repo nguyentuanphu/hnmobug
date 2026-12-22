@@ -275,7 +275,7 @@ test('the console page script parses and keeps valid regex escapes and feature U
     const downloadsView = vm.runInContext(`VIEWS.downloads()`, ctx) as FakeEl;
     const dlText = downloadsView.textTree();
     assert.match(dlText, /Links copied before turning a switch OFF may still work until cached\/expired\./);
-    assert.match(dlText, /Client download \(HNMO-client\.zip\)/);
+    assert.match(dlText, /Client download \(HNMO-client\.zip, HNMO-client-macos\.zip\)/);
     assert.match(dlText, /Auto-Updates/);
     const buttons = downloadsView.findAll((n) => n.tagName === 'BUTTON');
     assert.equal(buttons.length, 6);

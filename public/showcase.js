@@ -105,6 +105,7 @@ if (downloadLinks.length || downloadNotices.length) {
       const os = (parsed.searchParams.get('os') || 'windows').trim().toLowerCase();
       if (os === 'client-manifest' || os === 'client-signature') return null;
       if (os === 'client') return 'client';
+      if (os === 'client-macos') return 'clientMacos';
       if (os === 'all') return 'server';
       if (os === 'macos' || os === 'mac') return 'macos';
       if (os === 'linux' || os === 'deb' || os === 'linux-tar' || os === 'linux-arm64' || os === 'linux-arm64-tar') {
@@ -133,6 +134,12 @@ if (downloadLinks.length || downloadNotices.length) {
       }
       if (key === 'linux') {
         return vi ? 'Tải gói Linux tạm thời đang tạm dừng.' : 'Linux downloads are temporarily unavailable.';
+      }
+      if (key === 'clientMacos') {
+        if (status.clientMacosComingSoon) {
+          return vi ? 'Bản game cho máy Mac sẽ sớm ra mắt. Hiện bạn có thể chơi trên trình duyệt.' : 'The desktop game for Mac is coming soon. For now, play in the browser.';
+        }
+        return vi ? 'Bản game cho máy Mac tạm thời chưa tải được.' : 'The desktop game for Mac is temporarily unavailable.';
       }
       if (key === 'client') {
         return vi ? 'Tải bản game cho máy tính tạm thời đang tạm dừng.' : 'Desktop game client download is temporarily unavailable.';
