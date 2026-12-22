@@ -152,3 +152,14 @@ button.more { margin-top: .4rem; width: 100%; }
 .secrets-table th { background: var(--surface); color: var(--muted); font-weight: 600; white-space: nowrap; }
 .secrets-table tr:last-child td { border-bottom: 0; }
 .leak-note { margin-top: .35rem; font-size: .82rem; color: var(--muted); }
+
+/* Remote season switch host picker and emergency stop dialog */
+.host-picker { margin-top: .65rem; padding: .65rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--bg); display: grid; gap: .5rem; }
+.host-picker-list { max-height: 14rem; overflow-y: auto; display: grid; gap: .35rem; }
+.host-picker-item { display: flex; align-items: flex-start; gap: .45rem; padding: .4rem .55rem; border: 1px solid var(--line); border-radius: .4rem; background: var(--surface); cursor: pointer; }
+.host-picker-item input[type="checkbox"] { margin-top: .2rem; flex: 0 0 auto; }
+.season-dialog-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 1rem; background: rgba(0, 0, 0, .72); }
+.season-dialog { width: min(34rem, 100%); max-height: 90vh; overflow-y: auto; margin: 0; border-color: #a65c54; }
+.season-dialog dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .35rem .75rem; margin: .75rem 0; font-size: .92rem; }
+.season-dialog dt { color: var(--muted); }
+.season-dialog dd { margin: 0; overflow-wrap: anywhere; }

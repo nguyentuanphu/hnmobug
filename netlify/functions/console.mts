@@ -5,7 +5,7 @@
 // forget-device, mark (a test machine or a real host), latest (the newest release HNMO servers are told about). Every change needs the session cookie and the X-Console header (no cross-site requests).
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { base32Encode, checkPassword, checkTotp, cookie, cookies, hashPassword, sign, unsign, SESSION_DAYS, TRUST_DAYS } from '../lib/auth.mts';
-import { makeLicenceKey, mergeFeatureIds, normalizeFeatureIds, privatePem, signLicence, type LicenceBody } from '../lib/keys.mts';
+import { makeLicenceKey, mergeFeatureIds, normalizeFeatureIds, privatePem, signLicence, VALID_SEASONS, type LicenceBody } from '../lib/keys.mts';
 import { sydneyDay } from '../lib/day.mts';
 import {
   appendIpViewAudit,
@@ -60,7 +60,16 @@ import {
 import { hvrStorage, releaseStorage, type LatestRelease } from '../lib/updates.mts';
 import { deleteLicence, deleteMachine, listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
 import { cleanShortCode, type DirectoryEntry } from '../lib/directory.mts';
-import { evaluateHostFeatures, FEATURE_CATALOG, readFeaturePolicy, saveFeaturePolicy } from '../lib/features.mts';
+import {
+  buildConsoleSeasonView,
+  evaluateHostFeatures,
+  FEATURE_CATALOG,
+  readFeaturePolicy,
+  readSeasonSwitchAuditWithStatus,
+  saveFeaturePolicy,
+  saveSeasonSwitchWithAudit,
+  validateSeasonSwitchInput,
+} from '../lib/features.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { readReportSettings, saveReportSettings } from '../lib/report-settings.mts';
 import { readNotifySettings, saveNotifySettings } from '../lib/notify.mts';
@@ -97,6 +106,11 @@ const cleanText = (value: unknown, max: number): string => (typeof value === 'st
 
 const requireConsoleHeader = (req: Request): Response | null =>
   req.headers.get('x-console') === '1' ? null : json({ error: 'header' }, 403);
+
+const stripSeasonSwitches = <T extends { seasonSwitches?: unknown }>(policy: T): Omit<T, 'seasonSwitches'> => {
+  const { seasonSwitches: _omitted, ...rest } = policy;
+  return rest;
+};
 
 async function consoleDownloadPolicy(
   store: Store,
@@ -256,7 +270,38 @@ self.addEventListener('notificationclick', (event) => {
     if (!(await trustedDevice(req, store))) return json({ error: 'device' }, 403);
     return json({ audit: await listIpViewAuditSafe(store, 50) });
   }
-  if (req.method === 'GET' && action === 'features') return json({ ...(await readFeaturePolicy(store)), catalog: FEATURE_CATALOG });
+  if (req.method === 'GET' && action === 'features') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    return json({ ...stripSeasonSwitches(await readFeaturePolicy(store)), catalog: FEATURE_CATALOG });
+  }
+  if (req.method === 'GET' && action === 'seasons') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const now = new Date();
+    const [policy, auditRes] = await Promise.all([
+      readFeaturePolicy(store),
+      readSeasonSwitchAuditWithStatus(store, 50),
+    ]);
+    const warnings: string[] = [];
+    if (auditRes.auditPending) warnings.push('audit-pending');
+    if (auditRes.auditError && !auditRes.auditPending) warnings.push('audit-read-failed');
+    return json({
+      seasons: VALID_SEASONS,
+      rules: buildConsoleSeasonView(policy, now),
+      revision: policy.revision,
+      updatedAt: policy.updatedAt,
+      now: now.toISOString(),
+      audit: auditRes.audit,
+      auditPending: auditRes.auditPending,
+      auditError: auditRes.auditError,
+      ...(warnings.length ? { warnings } : {}),
+    });
+  }
   if (req.method === 'GET' && action === 'download-policy') return json(await consoleDownloadPolicy(store));
   if (req.method === 'GET' && action === 'directory') {
     const entries = (await listJson<DirectoryEntry>(store, 'directory-codes/')).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -369,8 +414,10 @@ self.addEventListener('notificationclick', (event) => {
   }
 
   if (action === 'state' && req.method === 'GET') {
-    if (req.headers.get('x-console') !== '1') return json({ error: 'header' }, 403);
-    if (!(await trustedDevice(req, store))) return json({ error: 'device' }, 403);
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
     // The session is renewed while the console is in use (the page asks for this every few minutes).
     const renewal: Record<string, string> = session.exp - Date.now() < (SESSION_DAYS - 1) * 86400_000
       ? { 'Set-Cookie': cookie('hnmo_session', sign({ exp: Date.now() + SESSION_DAYS * 86400_000, d: session.d }), base, SESSION_DAYS * 86400) }
@@ -476,7 +523,7 @@ self.addEventListener('notificationclick', (event) => {
       managedKeys,
       managedKeyAudit,
       hvrStorageUrl: hvrStorage(),
-      featurePolicy,
+      featurePolicy: stripSeasonSwitches(featurePolicy),
       featureCatalog: FEATURE_CATALOG,
       hostFeatures,
       ipAudit: ipAudit.slice(0, 20),
@@ -515,6 +562,8 @@ self.addEventListener('notificationclick', (event) => {
     return json({ ok: true, ...enriched, ...(purgedLatest && purgedPolicy ? {} : { warnings: ['cdn-purge-failed'] }) });
   }
   if (action === 'features-policy') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
     if (body?.enforceFeatureGates !== undefined && typeof body.enforceFeatureGates !== 'boolean') {
       return json({ error: 'enforceFeatureGates' }, 400);
     }
@@ -526,9 +575,11 @@ self.addEventListener('notificationclick', (event) => {
       ...(Array.isArray(body?.globalDisable) ? { globalDisable: normalizeFeatureIds(body.globalDisable) } : {}),
     });
     await Promise.all([purge('licence-packages'), purge('directory')]);
-    return json({ ok: true, ...saved, catalog: FEATURE_CATALOG });
+    return json({ ok: true, ...stripSeasonSwitches(saved), catalog: FEATURE_CATALOG });
   }
   if (action === 'host-features') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
     const machine = cleanMachine(body?.machine);
     if (!machine) return json({ error: 'machine' }, 400);
     if (body?.enable !== undefined && !Array.isArray(body.enable)) return json({ error: 'enable' }, 400);
@@ -542,7 +593,30 @@ self.addEventListener('notificationclick', (event) => {
       },
     });
     await Promise.all([purge('licence-packages'), purge('directory')]);
-    return json({ ok: true, policy: saved });
+    return json({ ok: true, policy: stripSeasonSwitches(saved) });
+  }
+  if (action === 'seasons') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const now = new Date();
+    const validated = validateSeasonSwitchInput(body, now);
+    if (!validated.ok) return json({ error: validated.error }, 400);
+    if (validated.input.action === 'emergency-stop' && body?.confirmEmergencyStop !== true) {
+      return json({ error: 'confirm-required' }, 400);
+    }
+    const saved = await saveSeasonSwitchWithAudit(store, validated.input, trusted, now);
+    return json({
+      ok: true,
+      seasons: VALID_SEASONS,
+      rules: buildConsoleSeasonView(saved.policy, now),
+      revision: saved.policy.revision,
+      updatedAt: saved.policy.updatedAt,
+      now: now.toISOString(),
+      entry: saved.entry,
+      audit: saved.audit.slice(0, 50),
+      auditPending: saved.auditPending,
+      ...(saved.auditPending ? { warnings: ['audit-pending'] } : {}),
+    });
   }
   if (action === 'directory-manage') {
     const code = cleanShortCode(body?.code);
