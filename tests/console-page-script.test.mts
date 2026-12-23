@@ -373,6 +373,9 @@ test('the console page script parses and keeps valid regex escapes and feature U
       assert.equal(vm.runInContext(`sydneyLocal('${iso}')`, ctx), local);
     }
 
+    assert.equal(vm.runInContext(`sydneyToIso('2027-10-03T02:30')`, ctx), '2027-10-02T16:30:00.000Z', 'a skipped time moves forward, not back');
+    assert.equal(vm.runInContext(`sydneyToIso('2027-04-04T02:30')`, ctx), '2027-04-03T15:30:00.000Z', 'a repeated time is the first one');
+
     // Overview: what needs the owner, with a way to it. Owners: one line per account with its servers by name.
     vm.runInContext(`
       lang = 'en';
@@ -396,6 +399,22 @@ test('the console page script parses and keeps valid regex escapes and feature U
     assert.match(lines[0], /One.*one@example\.com · 1 server · 1 licence/s);
     assert.match(lines[1], /Servers without an account/);
     assert.match(ownersView.textTree(), /MU One/);
+
+    // A server that only claims an old id gets neither the name nor the licence of it; with proof it does.
+    const claim = (proof: boolean) => {
+      vm.runInContext(`state.setups = [{ machine:'ff99', legacyMachine:'dd44', legacyMachineVerified:${proof}, at:'2099-01-01T00:00:00Z', firstAt:'2099-01-01T00:00:00Z', test:false, game:{ name:'Claimer', seasons:['s6'] }, host:{ name:'X' } }]; state.hosts = [mk('ee11', 'MU Two', null)];`, ctx);
+      return vm.runInContext(`serverName('dd44')`, ctx);
+    };
+    assert.equal(claim(false), 'dd44');
+    assert.doesNotMatch((vm.runInContext(`VIEWS.owners()`, ctx) as FakeEl).textTree(), /1 licence/);
+    assert.equal(claim(true), 'Claimer');
+    assert.match((vm.runInContext(`VIEWS.owners()`, ctx) as FakeEl).textTree(), /1 licence/);
+    vm.runInContext(`state.hosts.push(mk('dd44', 'MU One', null));`, ctx);
+    assert.equal(vm.runInContext(`serverName('dd44')`, ctx), 'MU One', 'its own id counts first');
+    assert.equal(vm.runInContext(`serverNameId('a1b2c3d4dd44')`, ctx), 'a1b2c3d4dd44');
+    vm.runInContext(`state.licences[0].expires = '2026-12-01';`, ctx);
+    assert.doesNotMatch((vm.runInContext(`VIEWS.owners()`, ctx) as FakeEl).textTree(), /1 licence/, 'an expired licence does not count');
+    vm.runInContext(`state.setups = [];`, ctx);
 
     // Exercise unified Hosts tab (no separate Host accounts tab) with filter chips, summary, columns, drawer, and VI toggle.
     vm.runInContext(`

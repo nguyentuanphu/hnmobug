@@ -166,7 +166,7 @@ Object.assign(T.vi, { boxWho:'Ai quản lý', boxPlan:'Gói', boxServer:'Máy ch
 let lang = (() => { try { return localStorage.getItem('hnmo-console-lang') === 'en' ? 'en' : 'vi'; } catch { return 'vi'; } })();
 // Plain words for the tabs Overview, Owners, Seasons, Downloads, Security, Keys and HVR (owner, 24 Dec 2026).
 Object.assign(T.en, { home:'Overview', owners:'Owners', homeTodo:'What needs you today', homeNothing:'Nothing needs you right now.', homeRequests:'Licence requests to answer: {n}', homeBugs:'Bug reports to look at: {n}', homeProblems:'Servers with a problem: {n}', homeExpiring:'Licences which end within 14 days: {n}',
-  homeSeasonOff:'{name} is switched off', homeDownloadsOff:'Switched off for download: {names}', homeNumbers:'In short', homeServers:'Real servers', homeActive:'Heard from this week', homePlayers:'Most players at once', homeLicences:'Licences in use', homeOwners:'Owners with an account', homeTests:'Test machines', homeProblemList:'Servers with a problem', open:'Open',
+  homeSeasonOff:'{name} is switched off for everybody', homeSeasonOffSome:'{name} is switched off for chosen servers: {n}', homeDownloadsOff:'Switched off for download: {names}', homeNumbers:'In short', homeServers:'Real servers', homeActive:'Heard from this week', homePlayers:'Most players at once', homeLicences:'Licences in use', homeOwners:'Owners with an account', homeTests:'Test machines', homeProblemList:'Servers with a problem', open:'Open',
   ownersHint:'One line per owner with everything they have. Servers without a linked account are at the end.', ownerNone:'Servers without an account', ownerServers:'{n} servers', ownerServer:'1 server', ownerLicences:'{n} licences', ownerLicence:'1 licence', ownerLastSign:'last sign-in', ownerNever:'never signed in', ownerListServers:'Servers', ownerListLicences:'Licences', ownerListSigns:'Last sign-ins', ownerSince:'Account since', ownerHow:'Signs in with', ownerNoLicence:'No licence, free plan', ownersEmpty:'No servers yet.', ownersFailed:'Could not load the owners.',
   moreActions:'More actions', technical:'Technical details', deviceGone:'removed browser',
   seasonsTitle:'Switch seasons on and off', seasonsHint:'Works for all servers or only for those you choose. Every change is recorded below.', seasonsTurnOffHint:'Turn off: servers which run now go on until they stop or restart, then they can\u2019t start this season.', seasonsEmergencyHint:'Emergency stop: players get a message, everything is saved, then the season stops at once.', seasonsHow:'What the buttons do',
@@ -180,7 +180,7 @@ Object.assign(T.en, { home:'Overview', owners:'Owners', homeTodo:'What needs you
   keysTitle:'All keys in one list', keysHint:'Open a line to see where a key lives and what to do if it leaks. The keys themselves are never shown.', keysAllGood:'Everything is in order.', keysLook:'Keys to look at: {n}', keysStOk:'in order', keysStExternal:'kept elsewhere', keysTechName:'Technical name',
   hvrTitle:'HVR, remote control for servers', hvrHint:'Download HVR here. Copies in use update by themselves.', hvrDownloadExe:'HVR for Windows, one file', hvrDownloadZip:'HVR for Windows, everything', hvrDownloadLinux:'HVR for Linux servers', hvrDownloadsTitle:'Downloads', hvrManageTitle:'Change or stop the version on offer', hvrManageHint:'New versions arrive by themselves. Empty the version and save: no version is offered, and new ones wait for you.', hvrNone:'No version of HVR has been published yet.' });
 Object.assign(T.vi, { home:'Tổng quan', owners:'Chủ server', homeTodo:'Việc cần anh hôm nay', homeNothing:'Hiện không có việc gì cần anh.', homeRequests:'{n} yêu cầu giấy phép chờ trả lời', homeBugs:'{n} báo lỗi chờ xem', homeProblems:'{n} máy chủ có vấn đề', homeExpiring:'{n} giấy phép hết hạn trong 14 ngày tới',
-  homeSeasonOff:'{name} đang bị tắt', homeDownloadsOff:'Đang tắt tải xuống: {names}', homeNumbers:'Tóm tắt', homeServers:'Máy chủ thật', homeActive:'Có tin trong tuần', homePlayers:'Đông nhất cùng lúc', homeLicences:'Giấy phép đang dùng', homeOwners:'Chủ có tài khoản', homeTests:'Máy test', homeProblemList:'Máy chủ có vấn đề', open:'Mở',
+  homeSeasonOff:'{name} đang tắt cho mọi máy chủ', homeSeasonOffSome:'{name} đang tắt cho {n} máy chủ được chọn', homeDownloadsOff:'Đang tắt tải xuống: {names}', homeNumbers:'Tóm tắt', homeServers:'Máy chủ thật', homeActive:'Có tin trong tuần', homePlayers:'Đông nhất cùng lúc', homeLicences:'Giấy phép đang dùng', homeOwners:'Chủ có tài khoản', homeTests:'Máy test', homeProblemList:'Máy chủ có vấn đề', open:'Mở',
   ownersHint:'Mỗi chủ một dòng, gồm mọi thứ của họ. Máy chủ chưa liên kết tài khoản nằm ở cuối.', ownerNone:'Máy chủ chưa có tài khoản', ownerServers:'{n} máy chủ', ownerServer:'1 máy chủ', ownerLicences:'{n} giấy phép', ownerLicence:'1 giấy phép', ownerLastSign:'đăng nhập', ownerNever:'chưa đăng nhập', ownerListServers:'Máy chủ', ownerListLicences:'Giấy phép', ownerListSigns:'Các lần đăng nhập gần đây', ownerSince:'Có tài khoản từ', ownerHow:'Đăng nhập bằng', ownerNoLicence:'Chưa có giấy phép, dùng gói miễn phí', ownersEmpty:'Chưa có máy chủ nào.', ownersFailed:'Không tải được danh sách chủ server.',
   moreActions:'Thao tác khác', technical:'Chi tiết kỹ thuật', deviceGone:'trình duyệt đã xoá',
   seasonsTitle:'Bật và tắt season', seasonsHint:'Áp dụng cho mọi máy chủ hoặc chỉ những máy anh chọn. Mọi thay đổi đều được ghi lại bên dưới.', seasonsTurnOffHint:'Tắt: máy chủ đang chạy vẫn chạy tới khi dừng hoặc khởi động lại, sau đó không mở được season này.', seasonsEmergencyHint:'Dừng khẩn cấp: người chơi nhận thông báo, dữ liệu được lưu, rồi season dừng ngay.', seasonsHow:'Các nút làm gì',
@@ -229,7 +229,9 @@ const sydneyToIso = (local) => {
   if (!Number.isFinite(wall)) return null;
   if (typeof Temporal !== 'undefined') return new Date(Temporal.ZonedDateTime.from(local + '[' + SYDNEY + ']', { disambiguation:'compatible' }).epochMilliseconds).toISOString();
   const offsetAt = (ms) => Date.parse(sydneyLocal(new Date(ms).toISOString()) + ':00Z') - ms;
-  return new Date(wall - offsetAt(wall - offsetAt(wall - 24 * 3600000))).toISOString();
+  const first = wall - offsetAt(wall - 24 * 3600000), second = wall - offsetAt(first);
+  const isIt = (ms) => sydneyLocal(new Date(ms).toISOString()) === local;
+  return new Date(isIt(first) || !isIt(second) ? first : second).toISOString();
 };
 /** A box which is one line until it is opened; which ones are open survives a re-render. */
 const openMem = {};
@@ -453,7 +455,7 @@ const VIEWS = {
       const names = [['client', 'downloadsClientTitle'], ['server', 'downloadsServerTitle'], ['windows', 'downloadsWindowsTitle'], ['macos', 'downloadsMacosTitle'], ['linux', 'downloadsLinuxTitle'], ['autoUpdates', 'downloadsAutoUpdatesTitle']].filter(([k]) => dp[k] === false).map(([, k]) => t(k));
       if (names.length) add('warn', t('homeDownloadsOff').replace('{names}', names.join(', ')), () => goTo('downloads'));
     }
-    api('seasons').then((d) => { for (const r of (d && d.rules) || []) if (r.active) add('warn', t('homeSeasonOff').replace('{name}', seasonNames([r.season])), () => goTo('seasons')); settle(); }).catch(() => {});
+    api('seasons').then((d) => { for (const r of (d && d.rules) || []) if (r.active) add('warn', t(r.scope === 'global' ? 'homeSeasonOff' : 'homeSeasonOffSome').replace('{name}', seasonNames([r.season])).replace('{n}', String((r.machineIds || []).length)), () => goTo('seasons')); settle(); }).catch(() => {});
     settle();
     wrap.append(el('div', { class:'card' }, el('h2', { text: t('homeTodo') }), nothing, todo));
     const peak = real.reduce((n, m) => Math.max(n, (m.host && m.host.latest && m.host.latest.players && m.host.latest.players.peak) || 0), 0);
@@ -472,7 +474,9 @@ const VIEWS = {
     const box = el('div');
     const draw = (data) => {
       const byM = (data && data.byMachine) || {}, groups = new Map();
-      for (const m of allMachines()) {
+      const everyone = allMachines();
+      const machineById = (id) => everyone.find((x) => x.machine === id) || everyone.find((x) => provenOldId(x) === id);
+      for (const m of everyone) {
         const o = (byM[m.machine] && byM[m.machine].owner) || null, id = (o && o.accountId) || '';
         if (!groups.has(id)) groups.set(id, { id, owner:o, list:[] });
         groups.get(id).list.push(m);
@@ -481,7 +485,7 @@ const VIEWS = {
       const nameOf = (g) => g.id ? (g.owner.displayName || g.owner.email || ownerDisplayText(g.owner)) : t('ownerNone');
       const some = (n, one, many) => n === 1 ? t(one) : t(many).replace('{n}', String(n));
       box.replaceChildren(all.length ? grow('owners', all, (g) => {
-        const o = g.owner || {}, licences = (state.licences || []).filter((l) => l.machine && !l.revoked && g.list.some((m) => m.machine === l.machine || (m.setup && m.setup.legacyMachine === l.machine)));
+        const o = g.owner || {}, licences = (state.licences || []).filter((l) => l.machine && !l.revoked && (!l.expires || l.expires >= state.today) && g.list.includes(machineById(l.machine)));
         const facts = [g.id && o.displayName && o.email ? o.email : '', some(g.list.length, 'ownerServer', 'ownerServers'), licences.length ? some(licences.length, 'ownerLicence', 'ownerLicences') : '', g.id ? (o.lastLoginAt ? t('ownerLastSign') + ' ' + short(o.lastLoginAt) : t('ownerNever')) : ''].filter(Boolean).join(' · ');
         const section = (key, rows) => el('section', { class:'host-group' }, el('strong', { text: t(key) }), ...rows);
         return fold('owner-' + g.id, [el('strong', { class:'grp-title', text: nameOf(g) }), o.disabledAt ? el('span', { class:'badge bad', text: t('factDisabled') }) : null, el('span', { class:'muted facts', text: facts })], { class:'item gap' },
@@ -1332,7 +1336,7 @@ const VIEWS = {
       return { ok:true, value: iso };
     };
 
-    const hostsText = (ids) => (ids.length === 1 ? t('seasonsConfirmHostsOne') : t('seasonsConfirmHostsCount').replace('{n}', String(ids.length))) + (ids.length ? ' (' + ids.map(serverName).join(', ') + ')' : '');
+    const hostsText = (ids) => (ids.length === 1 ? t('seasonsConfirmHostsOne') : t('seasonsConfirmHostsCount').replace('{n}', String(ids.length))) + (ids.length ? ' (' + ids.map(serverNameId).join(', ') + ')' : '');
     const formatScopeShort = (rule) => {
       if (!rule) return '—';
       if (rule.scope === 'global') return t('seasonsScopeGlobal');
@@ -1512,7 +1516,7 @@ const VIEWS = {
       const pickerWrap = el('div', { class:'host-picker' });
       pickerWrap.hidden = currentScope !== 'hosts';
 
-      const markDirty = () => { dirtySeasons.add(seasonId); };
+      const markDirty = () => { dirtySeasons.add(seasonId); editing = true; };
 
       const candidateList = () => {
         const seen = new Set();
@@ -1597,7 +1601,8 @@ const VIEWS = {
         const machineIds = currentScope === 'hosts' ? [...selected].sort() : [];
         if (currentScope === 'hosts' && !machineIds.length) { cardMsg.textContent = t('seasonsErrHosts'); return null; }
         const untilCheck = validateUntil(untilInput.value);
-        if (!untilCheck.ok) { cardMsg.textContent = t('seasonsErrUntil'); return null; }
+        // A half-filled date reads as empty: without this it would mean 'no end'.
+        if (!untilCheck.ok || (untilInput.validity && untilInput.validity.badInput)) { cardMsg.textContent = t('seasonsErrUntil'); return null; }
         cardMsg.textContent = '';
         return { season: seasonId, action, scope: currentScope, machineIds, reasonEn, reasonVi, until: untilCheck.value };
       };
@@ -2395,7 +2400,12 @@ function featurePicker(chosen, extra) {
 const pickerField = (key, picker) => el('div', { class:'pick-field' }, el('span', { class:'muted', text: t(key) }), picker.node);
 const planText = (l) => l ? t('grantPlayersN').replace('{n}', String(l.maxPlayers)) + ', ' + (l.expires ? t('grantUntil').replace('{d}', l.expires) : t('grantForever')) : t('grantFree');
 /** The name of the server with this computer id; the id itself when no server with a name has it. */
-const serverName = (machine) => { const m = allMachines().find((x) => x.machine === machine || (x.setup && x.setup.legacyMachine === machine)); return m ? hostName(m) : machine; };
+/** The machine with this id. Its own id counts first; an old id only when the Hub has proof of it, never when a server just claims it. */
+const machineOf = (id) => { const all = allMachines(); return all.find((x) => x.machine === id) || all.find((x) => provenOldId(x) === id) || null; };
+const provenOldId = (m) => (m.setup && m.setup.legacyMachine && m.setup.legacyMachineVerified === true ? m.setup.legacyMachine : null);
+const serverName = (machine) => { const m = machineOf(machine); return m ? hostName(m) : machine; };
+/** Name and the end of the id, where two servers with the same name must not be mixed up. */
+const serverNameId = (machine) => { const name = serverName(machine), end = '…' + machine.slice(-4); return name === machine || name.endsWith(end) ? name : name + ' · ' + end; };
 const hostName = (m) => (m.host && m.host.latest && m.host.latest.game && m.host.latest.game.name) || (m.setup && m.setup.game && m.setup.game.name) || t('grantUnnamed') + ' …' + m.machine.slice(-4);
 /** The running licence of a computer: the newest one that is not withdrawn and not over. */
 const licenceOf = (machine) => (state.licences || []).find((l) => l.machine === machine && !l.revoked && (!l.expires || l.expires >= state.today)) || null;

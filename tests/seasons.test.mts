@@ -878,7 +878,7 @@ test('console Seasons UI renders EN/VI, searches host picker, confirms emergency
   const dialog = seasonsView.findAll((n) => n.attrs.role === 'dialog')[0];
   assert.ok(dialog, 'Emergency stop must open explicit role="dialog" confirmation');
   assert.equal(dialog.attrs['aria-modal'], 'true');
-  assert.match(dialog.textTree(), /MU Beta/, 'the dialog names the chosen server');
+  assert.match(dialog.textTree(), new RegExp('MU Beta · …' + MACHINE_B.slice(-4)), 'the dialog names the chosen server and shows the end of its id');
   assert.doesNotMatch(dialog.textTree(), new RegExp(MACHINE_B));
   assert.equal(apiCalls.filter((c) => c.action === 'seasons' && (c.body as { action?: string } | undefined)?.action === 'emergency-stop').length, 0);
 
@@ -1136,6 +1136,14 @@ test('console Seasons UI handles rollover until, Escape/Tab dialog trap, backgro
   assert.doesNotMatch(classicCard.textTree(), /2026-03-03/);
   await (classicCard.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Turn off')[0].listeners.click ?? [])[0]?.({});
   assert.match(classicCard.textTree(), /Choose a time in the future/);
+
+  // A half-filled date reads as empty in a browser: an error, not a switch without an end
+  classicUntil.value = '';
+  (classicUntil as unknown as { validity: unknown }).validity = { badInput: true };
+  await (classicCard.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Turn off')[0].listeners.click ?? [])[0]?.({});
+  assert.match(classicCard.textTree(), /Choose a time in the future/);
+  assert.doesNotMatch(seasonsView.textTree(), /dev-dyn/, 'nothing was sent');
+  (classicUntil as unknown as { validity: unknown }).validity = { badInput: false };
 
   // Dynamic POST /api/seasons updates audit log AND preserves dirty Arena draft
   classicUntil.value = '';
