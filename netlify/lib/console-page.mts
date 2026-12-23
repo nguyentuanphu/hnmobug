@@ -164,9 +164,46 @@ const T = {
 Object.assign(T.en, { boxWho:'Who runs it', boxPlan:'Plan', boxServer:'Server', boxWeek:'This week', playersShort:'players', lastReportShort:'report', factCrashes:'{n} crashes', factModified:'files modified', factOver:'too many players', factAsked:'asks for a plan', factDisabled:'account disabled', countryIp:'Place', seasonsRun:'Seasons', giveHere:'Give this server a plan', featureBox:'Features: {n} of {t} on', featureFree:'The feature switch is off, so every server has every feature which you haven\u2019t blocked, with or without a licence.', featureOn:'on', featureOff:'off', featureBlocked:'blocked by you', featureLicensed:'in the licence', grantSummary:'Open to choose servers and a plan', grantSummaryN:'{n} servers chosen', grantSummaryOne:'chosen: {name}', grantButtonOne:'Give to this host', grantAskOne:'Give this licence to {name}?', factCrash:'1 crash', askedFor:'asks for {n} players', requestOf:'Server', licenceFor:'Server', otherId:'Computer id', licenceProblems:{ expired:'The licence is over', withdrawn:'The licence was withdrawn', broken:'The licence file is damaged', signature:'The licence is not genuine' }, sources:{ fb:'Facebook', yt:'YouTube', google:'Google', friend:'A friend', other:'Other', unknown:'Not known' }, statPeak:'most players', statSilent:'no news' });
 Object.assign(T.vi, { boxWho:'Ai quản lý', boxPlan:'Gói', boxServer:'Máy chủ', boxWeek:'Tuần này', playersShort:'người chơi', lastReportShort:'báo cáo', factCrashes:'sập {n} lần', factModified:'file bị sửa', factOver:'quá số người', factAsked:'đang xin gói', factDisabled:'tài khoản bị khoá', countryIp:'Nơi đặt máy', seasonsRun:'Season', giveHere:'Cấp gói cho máy này', featureBox:'Tính năng: đang bật {n} / {t}', featureFree:'Công tắc tính năng đang tắt, nên mọi máy chủ đều có mọi tính năng anh chưa chặn, có giấy phép hay không cũng vậy.', featureOn:'đang bật', featureOff:'đang tắt', featureBlocked:'anh đang chặn', featureLicensed:'có trong giấy phép', grantSummary:'Bấm để chọn máy chủ và gói', grantSummaryN:'đã chọn {n} máy chủ', grantSummaryOne:'đã chọn: {name}', grantButtonOne:'Cấp cho host này', grantAskOne:'Cấp gói này cho {name}?', factCrash:'sập 1 lần', askedFor:'xin {n} người', requestOf:'Máy chủ', licenceFor:'Máy chủ', otherId:'Mã máy', licenceProblems:{ expired:'Giấy phép đã hết hạn', withdrawn:'Giấy phép đã bị thu hồi', broken:'File giấy phép bị hỏng', signature:'Giấy phép không thật' }, sources:{ fb:'Facebook', yt:'YouTube', google:'Google', friend:'Bạn bè', other:'Khác', unknown:'Chưa rõ' }, statPeak:'đông nhất', statSilent:'im lặng' });
 let lang = (() => { try { return localStorage.getItem('hnmo-console-lang') === 'en' ? 'en' : 'vi'; } catch { return 'vi'; } })();
+// Plain words for the tabs Overview, Owners, Seasons, Downloads, Security, Keys and HVR (owner, 24 Dec 2026).
+Object.assign(T.en, { home:'Overview', owners:'Owners', homeTodo:'What needs you today', homeNothing:'Nothing needs you right now.', homeRequests:'Licence requests to answer: {n}', homeBugs:'Bug reports to look at: {n}', homeProblems:'Servers with a problem: {n}', homeExpiring:'Licences which end within 14 days: {n}',
+  homeSeasonOff:'{name} is switched off', homeDownloadsOff:'Switched off for download: {names}', homeNumbers:'In short', homeServers:'Real servers', homeActive:'Heard from this week', homePlayers:'Most players at once', homeLicences:'Licences in use', homeOwners:'Owners with an account', homeTests:'Test machines', homeProblemList:'Servers with a problem', open:'Open',
+  ownersHint:'One line per owner with everything they have. Servers without a linked account are at the end.', ownerNone:'Servers without an account', ownerServers:'{n} servers', ownerServer:'1 server', ownerLicences:'{n} licences', ownerLicence:'1 licence', ownerLastSign:'last sign-in', ownerNever:'never signed in', ownerListServers:'Servers', ownerListLicences:'Licences', ownerListSigns:'Last sign-ins', ownerSince:'Account since', ownerHow:'Signs in with', ownerNoLicence:'No licence, free plan', ownersEmpty:'No servers yet.', ownersFailed:'Could not load the owners.',
+  moreActions:'More actions', technical:'Technical details', deviceGone:'removed browser',
+  seasonsTitle:'Switch seasons on and off', seasonsHint:'Works for all servers or only for those you choose. Every change is recorded below.', seasonsTurnOffHint:'Turn off: servers which run now go on until they stop or restart, then they can\u2019t start this season.', seasonsEmergencyHint:'Emergency stop: players get a message, everything is saved, then the season stops at once.', seasonsHow:'What the buttons do',
+  seasonsAllOn:'on for everybody', seasonsScope:'For whom', seasonsScopeGlobal:'All servers', seasonsScopeHosts:'Only the servers I choose', seasonsPickSearch:'Search servers by name or season…', seasonsConfirmHostsCount:'{n} chosen servers', seasonsConfirmHostsOne:'1 chosen server', seasonsErrHosts:'Choose at least one server.',
+  seasonsReady:'Message', seasonsReadyOwn:'Write my own', seasonsReasonEn:'Message in English', seasonsReasonVi:'Message in Vietnamese', seasonsUntil:'On again by itself (Sydney time)', seasonsUntilHint:'Empty: it stays off until you turn it on again.', seasonsUntilPreview:'On again: {syd} Sydney time', seasonsUntilActive:'on again', seasonsUntilExpired:'was on again {syd}', seasonsUntilNone:'until you turn it on again', seasonsErrUntil:'Choose a time in the future, or leave it empty.', seasonsIn2h:'In 2 hours', seasonsTomorrow:'Tomorrow 8:00', seasonsNoTime:'No time',
+  seasonsStatusExpired:'ON', seasonsConfirmSeason:'Season', seasonsConfirmScope:'For whom', seasonsConfirmReasonEn:'Message (English)', seasonsConfirmReasonVi:'Message (Vietnamese)', seasonsConfirmUntil:'On again', seasonsAuditTitle:'What was changed', seasonsAuditColActor:'Browser', seasonsAuditColSeason:'Season', seasonsAuditColRev:'No.',
+  readyReasons:[['Scheduled maintenance', 'Bảo trì định kỳ'], ['We are correcting an urgent fault', 'Đang sửa lỗi gấp'], ['A new version is being installed', 'Đang cập nhật phiên bản mới'], ['Temporarily closed by HNMO', 'HNMO tạm đóng']],
+  downloadsTitle:'What people can download', downloadsHint:'Each switch works at once on hnmo.au.', downloadsClientTitle:'Game for players', downloadsClientHint:'The client download on hnmo.au.', downloadsServerTitle:'Server for hosts, all systems', downloadsServerHint:'The main switch: off closes the three systems below too.', downloadsWindowsTitle:'Server for Windows', downloadsWindowsHint:'', downloadsMacosTitle:'Server for macOS', downloadsMacosHint:'', downloadsLinuxTitle:'Server for Linux', downloadsLinuxHint:'', downloadsAutoUpdatesTitle:'Updates of servers in use', downloadsAutoUpdatesHint:'Off: servers in use aren\u2019t offered a new version.', downloadsMasterOff:'OFF (main switch is off)', downloadsMacosComingSoonHint:'It isn\u2019t open yet. The website shows "coming soon".', downloadsCacheNote:'Links copied before turning a switch OFF may still work for a short time.', downloadsAuditDevice:'Browser',
+  secIn:'Signed in browsers', secKeys:'Signing keys', secMade:'ready', secNotMade:'not made yet', licKeyTitle:'Key for licences', managedKeysTitle:'Keys the Hub makes by itself', managedKeysHint:'You never have to do anything here. Change a key only if it may have leaked.', managedKeyRotate:'Change this key', managedKeyRotateAsk:'Change this key now? What was signed with the old key only must be signed again.', managedKeySourceEnv:'set in Netlify', managedKeySourceBlob:'ready', managedKeyNotCreated:'made at first use', managedKeyPurposeHvr:'Releases of HVR', managedKeyPurposeAdminAuth:'Google sign-in in the admin panel', managedKeyPurposeHvrAuth:'Google sign-in in HVR', managedKeyPurposeHubLink:'Link between a server and its account',
+  managedKeyAuditTitle:'What happened with the keys', managedKeyAuditDevice:'Browser', managedKeyAuditActionCreate:'made by itself', managedKeyAuditActionRotate:'changed', managedKeyAuditActionView:'list looked at', managedKeyAuditActionRetire:'old key stopped',
+  keysTitle:'All keys in one list', keysHint:'Open a line to see where a key lives and what to do if it leaks. The keys themselves are never shown.', keysAllGood:'Everything is in order.', keysLook:'Keys to look at: {n}', keysStOk:'in order', keysStExternal:'kept elsewhere', keysTechName:'Technical name',
+  hvrTitle:'HVR, remote control for servers', hvrHint:'Download HVR here. Copies in use update by themselves.', hvrDownloadExe:'HVR for Windows, one file', hvrDownloadZip:'HVR for Windows, everything', hvrDownloadLinux:'HVR for Linux servers', hvrDownloadsTitle:'Downloads', hvrManageTitle:'Change or stop the version on offer', hvrManageHint:'New versions arrive by themselves. Empty the version and save: no version is offered, and new ones wait for you.', hvrNone:'No version of HVR has been published yet.' });
+Object.assign(T.vi, { home:'Tổng quan', owners:'Chủ server', homeTodo:'Việc cần anh hôm nay', homeNothing:'Hiện không có việc gì cần anh.', homeRequests:'{n} yêu cầu giấy phép chờ trả lời', homeBugs:'{n} báo lỗi chờ xem', homeProblems:'{n} máy chủ có vấn đề', homeExpiring:'{n} giấy phép hết hạn trong 14 ngày tới',
+  homeSeasonOff:'{name} đang bị tắt', homeDownloadsOff:'Đang tắt tải xuống: {names}', homeNumbers:'Tóm tắt', homeServers:'Máy chủ thật', homeActive:'Có tin trong tuần', homePlayers:'Đông nhất cùng lúc', homeLicences:'Giấy phép đang dùng', homeOwners:'Chủ có tài khoản', homeTests:'Máy test', homeProblemList:'Máy chủ có vấn đề', open:'Mở',
+  ownersHint:'Mỗi chủ một dòng, gồm mọi thứ của họ. Máy chủ chưa liên kết tài khoản nằm ở cuối.', ownerNone:'Máy chủ chưa có tài khoản', ownerServers:'{n} máy chủ', ownerServer:'1 máy chủ', ownerLicences:'{n} giấy phép', ownerLicence:'1 giấy phép', ownerLastSign:'đăng nhập', ownerNever:'chưa đăng nhập', ownerListServers:'Máy chủ', ownerListLicences:'Giấy phép', ownerListSigns:'Các lần đăng nhập gần đây', ownerSince:'Có tài khoản từ', ownerHow:'Đăng nhập bằng', ownerNoLicence:'Chưa có giấy phép, dùng gói miễn phí', ownersEmpty:'Chưa có máy chủ nào.', ownersFailed:'Không tải được danh sách chủ server.',
+  moreActions:'Thao tác khác', technical:'Chi tiết kỹ thuật', deviceGone:'trình duyệt đã xoá',
+  seasonsTitle:'Bật và tắt season', seasonsHint:'Áp dụng cho mọi máy chủ hoặc chỉ những máy anh chọn. Mọi thay đổi đều được ghi lại bên dưới.', seasonsTurnOffHint:'Tắt: máy chủ đang chạy vẫn chạy tới khi dừng hoặc khởi động lại, sau đó không mở được season này.', seasonsEmergencyHint:'Dừng khẩn cấp: người chơi nhận thông báo, dữ liệu được lưu, rồi season dừng ngay.', seasonsHow:'Các nút làm gì',
+  seasonsAllOn:'đang mở cho mọi người', seasonsScope:'Áp dụng cho', seasonsScopeGlobal:'Tất cả máy chủ', seasonsScopeHosts:'Chỉ máy chủ được chọn', seasonsPickSearch:'Tìm máy chủ theo tên hoặc season…', seasonsConfirmHostsCount:'{n} máy chủ đã chọn', seasonsConfirmHostsOne:'1 máy chủ đã chọn', seasonsErrHosts:'Chọn ít nhất một máy chủ.',
+  seasonsReady:'Lời nhắn', seasonsReadyOwn:'Tự viết', seasonsReasonEn:'Lời nhắn tiếng Anh', seasonsReasonVi:'Lời nhắn tiếng Việt', seasonsUntil:'Tự mở lại lúc (giờ Sydney)', seasonsUntilHint:'Để trống: tắt cho tới khi anh bật lại.', seasonsUntilPreview:'Mở lại: {syd} giờ Sydney', seasonsUntilActive:'mở lại lúc', seasonsUntilExpired:'đã mở lại lúc {syd}', seasonsUntilNone:'tới khi anh bật lại', seasonsErrUntil:'Chọn một thời điểm ở tương lai, hoặc để trống.', seasonsIn2h:'2 giờ nữa', seasonsTomorrow:'8 giờ sáng mai', seasonsNoTime:'Không hẹn giờ',
+  seasonsStatusExpired:'Đang BẬT', seasonsConfirmTitle:'Dừng khẩn cấp {season}?', seasonsConfirmWarn:'Người chơi nhận thông báo trong game, dữ liệu được lưu, rồi season dừng ngay. Season không mở lại được cho tới khi anh bật lại hoặc hết giờ đã hẹn.', seasonsConfirmSeason:'Season', seasonsConfirmScope:'Áp dụng cho', seasonsConfirmReasonEn:'Lời nhắn (tiếng Anh)', seasonsConfirmReasonVi:'Lời nhắn (tiếng Việt)', seasonsConfirmUntil:'Mở lại', seasonsConfirmAction:'Dừng khẩn cấp', seasonsAuditTitle:'Những gì đã thay đổi', seasonsAuditColActor:'Trình duyệt', seasonsAuditColSeason:'Season', seasonsAuditColRev:'Số',
+  downloadsTitle:'Mọi người tải được gì', downloadsHint:'Mỗi công tắc có tác dụng ngay trên hnmo.au.', downloadsClientTitle:'Game cho người chơi', downloadsClientHint:'Bản tải cho người chơi trên hnmo.au.', downloadsServerTitle:'Server cho host, mọi hệ điều hành', downloadsServerHint:'Công tắc chính: tắt là cả ba hệ điều hành bên dưới cũng đóng.', downloadsWindowsTitle:'Server cho Windows', downloadsWindowsHint:'', downloadsMacosTitle:'Server cho macOS', downloadsMacosHint:'', downloadsLinuxTitle:'Server cho Linux', downloadsLinuxHint:'', downloadsAutoUpdatesTitle:'Cập nhật cho máy chủ đang dùng', downloadsAutoUpdatesHint:'Tắt: máy chủ đang dùng không được mời lên bản mới.', downloadsMacosComingSoon:'Chưa mở', downloadsMacosComingSoonHint:'Chưa mở. Trang web đang ghi "sắp có".', downloadsCacheNote:'Link đã chép trước khi tắt có thể vẫn dùng được thêm một lúc ngắn.', downloadsAuditDevice:'Trình duyệt',
+  secIn:'Trình duyệt đã đăng nhập', secKeys:'Khoá ký', secMade:'đã có', secNotMade:'chưa tạo', licKeyTitle:'Khoá cho giấy phép', managedKeysTitle:'Khoá Hub tự tạo', managedKeysHint:'Anh không cần làm gì ở đây. Chỉ đổi khoá khi nghi bị lộ.', managedKeyRotate:'Đổi khoá này', managedKeyRotateAsk:'Đổi khoá này ngay? Những gì chỉ ký bằng khoá cũ sẽ phải ký lại.', managedKeySourceEnv:'đặt ở Netlify', managedKeySourceBlob:'đã có', managedKeyNotCreated:'tự tạo khi cần', managedKeyPurposeHvr:'Bản phát hành HVR', managedKeyPurposeAdminAuth:'Đăng nhập Google ở admin panel', managedKeyPurposeHvrAuth:'Đăng nhập Google ở HVR', managedKeyPurposeHubLink:'Liên kết máy chủ với tài khoản',
+  managedKeyAuditTitle:'Những gì đã xảy ra với các khoá', managedKeyAuditDevice:'Trình duyệt', managedKeyAuditActionCreate:'tự tạo', managedKeyAuditActionRotate:'đã đổi', managedKeyAuditActionView:'xem danh sách', managedKeyAuditActionRetire:'ngừng khoá cũ',
+  keysTitle:'Mọi khoá trong một danh sách', keysHint:'Bấm vào một dòng để xem khoá nằm ở đâu và phải làm gì nếu bị lộ. Bản thân khoá không bao giờ hiện ra.', keysAllGood:'Mọi thứ đều ổn.', keysLook:'{n} khoá cần xem', keysStOk:'ổn', keysStExternal:'giữ ở nơi khác', keysTechName:'Tên kỹ thuật',
+  hvrTitle:'HVR, điều khiển máy chủ từ xa', hvrHint:'Tải HVR ở đây. Các bản đang dùng tự cập nhật.', hvrDownloadExe:'HVR cho Windows, một file', hvrDownloadZip:'HVR cho Windows, trọn bộ', hvrDownloadLinux:'HVR cho máy chủ Linux', hvrDownloadsTitle:'Tải xuống', hvrManageTitle:'Đổi hoặc ngừng phiên bản đang đưa ra', hvrManageHint:'Bản mới tự lên. Để trống phiên bản rồi lưu: không đưa ra bản nào, và bản mới phải chờ anh.', hvrNone:'Chưa có bản HVR nào.' });
+/** What a key is for, in plain words, by the id of the inventory. */
+const KEY_NAMES = {
+  'key-hvr':['Releases of HVR', 'Bản phát hành HVR'], 'key-admin-auth':['Google sign-in in the admin panel', 'Đăng nhập Google ở admin panel'], 'key-hvr-auth':['Google sign-in in HVR', 'Đăng nhập Google ở HVR'], 'key-hub-link':['Link between a server and its account', 'Liên kết máy chủ với tài khoản'],
+  'key-release':['Releases of HNMO', 'Bản phát hành HNMO'], 'key-licence':['Licences', 'Giấy phép'], 'oidc-hnmo':['GitHub may publish HNMO', 'GitHub được đăng bản HNMO'], 'hmac-release-publish':['Old key for publishing HNMO', 'Khoá cũ để đăng bản HNMO'], 'oidc-dktx':['GitHub may publish HVR', 'GitHub được đăng bản HVR'],
+  'env-licence-key-secret':['Main key which protects the other keys', 'Khoá chính bảo vệ các khoá khác'], 'env-session-secret':['Your sign-in to this console', 'Đăng nhập console của anh'], 'env-console-slug':['Secret address of this console', 'Địa chỉ bí mật của console'], 'store-console-creds':['Your password and 6-digit code', 'Mật khẩu và mã 6 số của anh'],
+  'env-hub-salt':['Counting visits per day', 'Đếm lượt truy cập theo ngày'], 'env-update-token-secret':['Update downloads of servers', 'Tải bản cập nhật của máy chủ'], 'env-account-secrets':['Accounts of the owners', 'Tài khoản của chủ server'], 'env-google-oauth':['Sign in with Google', 'Đăng nhập bằng Google'],
+  'env-email-resend':['Sending e-mail', 'Gửi email'], 'env-payments':['Payments', 'Thanh toán'], 'store-vapid':['Notifications on your phone', 'Thông báo về điện thoại'], 'cf-turnstile':['Check against robots at sign-in', 'Chặn robot khi đăng nhập'],
+  'cf-r2-and-edge':['Storage and address at Cloudflare', 'Kho lưu và tên miền ở Cloudflare'],
+};
 const t = (k) => T[lang][k] ?? T.en[k] ?? k;
 const parseCsv = (val) => String(val || '').split(/[\\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
-let state = null, tab = 'hosts', hostFilter = 'all';
+let state = null, tab = 'home', hostFilter = 'all';
 const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'on') for (const [ev, fn] of Object.entries(v)) e.addEventListener(ev, fn); else if (k === 'text') e.textContent = v; else e.setAttribute(k, v); } for (const kid of kids) if (kid != null) e.append(kid); return e; };
 const when = (iso) => iso ? new Intl.DateTimeFormat(lang === 'vi' ? 'vi-VN' : 'en-AU', { timeZone:'Australia/Sydney', dateStyle:'medium', timeStyle:'short' }).format(new Date(iso)) : '';
 const shortAt = (iso) => { if (!iso) return ''; const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone:'Australia/Sydney', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false }).formatToParts(new Date(iso)).map((x) => [x.type, x.value])); return p.hour + ':' + p.minute + ' ' + p.day + '/' + p.month; };
@@ -179,6 +216,21 @@ const valueName = (value) => !value || /^unknown$/i.test(value) ? t('unknown') :
 /** A feature's name; a part of a feature ("feature:part") keeps its part behind the name. */
 const featureName = (id) => { const [main, ...part] = String(id).split(':'); const f = ((state && state.featureCatalog) || []).find((x) => x.id === main); return ((f && f.name && (f.name[lang] || f.name.en)) || main) + (part.length ? ' (' + part.join(':') + ')' : ''); };
 const featureNames = (ids) => (ids || []).map(featureName).join(', ');
+/** A closed box around a part of a page: its name, and in a few words how it stands. */
+const part = (key, title, badge, ...body) => fold(key, [el('strong', { class:'grp-title', text: title }), badge ? el('span', { class:'badge ' + badge[0], text: badge[1] }) : null], { class:'item gap' }, ...body);
+/** A browser by its name, from the id in the logs. */
+const deviceName = (id) => { const d = ((state && state.devices) || []).find((x) => x.id === id); return d ? uaName(d.name) : String(id || '') || t('deviceGone'); };
+const SYDNEY = 'Australia/Sydney';
+/** An instant as a Sydney wall-clock time, in the form a datetime-local field takes. */
+const sydneyLocal = (iso) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone:SYDNEY, year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23' }).formatToParts(new Date(iso)).map((x) => [x.type, x.value])); return p.year + '-' + p.month + '-' + p.day + 'T' + p.hour + ':' + p.minute; };
+/** The instant of a Sydney wall-clock time. In the hour which the clock change skips or repeats, the time of before the change counts. */
+const sydneyToIso = (local) => {
+  const wall = Date.parse(local + ':00Z');
+  if (!Number.isFinite(wall)) return null;
+  if (typeof Temporal !== 'undefined') return new Date(Temporal.ZonedDateTime.from(local + '[' + SYDNEY + ']', { disambiguation:'compatible' }).epochMilliseconds).toISOString();
+  const offsetAt = (ms) => Date.parse(sydneyLocal(new Date(ms).toISOString()) + ':00Z') - ms;
+  return new Date(wall - offsetAt(wall - offsetAt(wall - 24 * 3600000))).toISOString();
+};
 /** A box which is one line until it is opened; which ones are open survives a re-render. */
 const openMem = {};
 function fold(key, head, attrs, ...body) {
@@ -268,7 +320,7 @@ menu.addEventListener('click', () => {
   menu.setAttribute('aria-expanded', String(menu.getAttribute('aria-expanded') !== 'true'));
 });
 const tabButtons = new Map();
-for (const id of ['hosts', 'stats', 'seasons', 'licences', 'commerce', 'bugs', 'downloads', 'hvr', 'security']) {
+for (const id of ['home', 'hosts', 'owners', 'stats', 'seasons', 'licences', 'commerce', 'bugs', 'downloads', 'hvr', 'security']) {
   const button = el('button', { type:'button', on:{ click:() => goTo(id) } });
   tabButtons.set(id, button);
   tabs.append(button);
@@ -379,6 +431,72 @@ function orderResults(initial) {
 }
 
 const VIEWS = {
+  home() {
+    const wrap = el('div');
+    const real = machines(false), week = Date.now() - 7 * 86400000;
+    const inDays = (d) => (Date.parse(d) - Date.parse(state.today)) / 86400000;
+    const inUse = (state.licences || []).filter((l) => !l.revoked && (!l.expires || l.expires >= state.today));
+    const problems = real.map((m) => ({ m, flags: machineFlags(m).filter(([cls]) => cls === 'bad') })).filter((x) => x.flags.length);
+    const todo = el('div', { class:'todo' });
+    const add = (cls, text, go) => todo.append(el('button', { type:'button', class:'todo-row', on:{ click: go } }, el('span', { class:'badge ' + cls, text: cls === 'bad' ? '!' : '•' }), el('span', { text }), el('span', { class:'muted', text: t('open') })));
+    const openRequests = (state.requests || []).filter((r) => r.status === 'open').length;
+    const expiring = inUse.filter((l) => l.expires && inDays(l.expires) <= 14).length;
+    const say = (key, n) => t(key).replace('{n}', String(n));
+    const nothing = el('p', { class:'ok', text: t('homeNothing') });
+    const settle = () => { nothing.hidden = todo.children.length > 0; };
+    if (openRequests) add('warn', say('homeRequests', openRequests), () => goTo('licences'));
+    if (state.pendingBugs) add('warn', say('homeBugs', state.pendingBugs), () => goTo('bugs'));
+    if (problems.length) add('bad', say('homeProblems', problems.length), () => { const box = view.querySelector('#home-problems'); if (box) { box.open = true; box.scrollIntoView({ block:'start' }); } });
+    if (expiring) add('warn', say('homeExpiring', expiring), () => goTo('licences'));
+    const dp = state.downloadPolicy;
+    if (dp) {
+      const names = [['client', 'downloadsClientTitle'], ['server', 'downloadsServerTitle'], ['windows', 'downloadsWindowsTitle'], ['macos', 'downloadsMacosTitle'], ['linux', 'downloadsLinuxTitle'], ['autoUpdates', 'downloadsAutoUpdatesTitle']].filter(([k]) => dp[k] === false).map(([, k]) => t(k));
+      if (names.length) add('warn', t('homeDownloadsOff').replace('{names}', names.join(', ')), () => goTo('downloads'));
+    }
+    api('seasons').then((d) => { for (const r of (d && d.rules) || []) if (r.active) add('warn', t('homeSeasonOff').replace('{name}', seasonNames([r.season])), () => goTo('seasons')); settle(); }).catch(() => {});
+    settle();
+    wrap.append(el('div', { class:'card' }, el('h2', { text: t('homeTodo') }), nothing, todo));
+    const peak = real.reduce((n, m) => Math.max(n, (m.host && m.host.latest && m.host.latest.players && m.host.latest.players.peak) || 0), 0);
+    const owners = el('span', { text:'…' });
+    const showOwners = (d) => { owners.textContent = String(new Set(Object.values((d && d.byMachine) || {}).map((x) => x.owner && x.owner.accountId).filter(Boolean)).size); };
+    if (state.hostsEnrichment) showOwners(state.hostsEnrichment);
+    else api('hosts').then((d) => { if (d && d.summary) state.hostsEnrichment = d; showOwners(d); }).catch(() => { owners.textContent = '–'; });
+    wrap.append(el('div', { class:'card' }, el('h2', { text: t('homeNumbers') }), el('div', { class:'stats' }, stat('homeServers', String(real.length)), stat('homeActive', String(real.filter((m) => m.host && Date.parse(m.host.lastSeen) > week).length)),
+      stat('homePlayers', String(peak)), stat('homeLicences', String(inUse.length)), el('div', {}, el('span', { class:'k', text: t('homeOwners') }), owners), stat('homeTests', String(machines(true).length)))));
+    if (problems.length) wrap.append(fold('home-problems', [el('strong', { class:'grp-title', text: t('homeProblemList') }), el('span', { class:'badge bad', text: String(problems.length) })], { class:'item gap', id:'home-problems' },
+      grow('home-problems', problems, ({ m, flags }) => el('div', { class:'line-row' }, el('div', {}, el('strong', { text: hostName(m) }), el('div', { class:'chips' }, ...flags.map(([cls, text]) => el('span', { class:'badge ' + cls, text })))), el('button', { type:'button', text: t('open'), on:{ click: () => openServer(m.machine) } })), ({ m }) => hostName(m), 10)));
+    return wrap;
+  },
+  owners() {
+    const wrap = el('div', {}, el('p', { class:'muted', text: t('ownersHint') }));
+    const box = el('div');
+    const draw = (data) => {
+      const byM = (data && data.byMachine) || {}, groups = new Map();
+      for (const m of allMachines()) {
+        const o = (byM[m.machine] && byM[m.machine].owner) || null, id = (o && o.accountId) || '';
+        if (!groups.has(id)) groups.set(id, { id, owner:o, list:[] });
+        groups.get(id).list.push(m);
+      }
+      const all = [...groups.values()].sort((a, b) => !a.id - !b.id || String(b.owner && b.owner.lastLoginAt).localeCompare(String(a.owner && a.owner.lastLoginAt)));
+      const nameOf = (g) => g.id ? (g.owner.displayName || g.owner.email || ownerDisplayText(g.owner)) : t('ownerNone');
+      const some = (n, one, many) => n === 1 ? t(one) : t(many).replace('{n}', String(n));
+      box.replaceChildren(all.length ? grow('owners', all, (g) => {
+        const o = g.owner || {}, licences = (state.licences || []).filter((l) => l.machine && !l.revoked && g.list.some((m) => m.machine === l.machine || (m.setup && m.setup.legacyMachine === l.machine)));
+        const facts = [g.id && o.displayName && o.email ? o.email : '', some(g.list.length, 'ownerServer', 'ownerServers'), licences.length ? some(licences.length, 'ownerLicence', 'ownerLicences') : '', g.id ? (o.lastLoginAt ? t('ownerLastSign') + ' ' + short(o.lastLoginAt) : t('ownerNever')) : ''].filter(Boolean).join(' · ');
+        const section = (key, rows) => el('section', { class:'host-group' }, el('strong', { text: t(key) }), ...rows);
+        return fold('owner-' + g.id, [el('strong', { class:'grp-title', text: nameOf(g) }), o.disabledAt ? el('span', { class:'badge bad', text: t('factDisabled') }) : null, el('span', { class:'muted facts', text: facts })], { class:'item gap' },
+          g.id ? el('div', { class:'stats' }, stat('ownerSince', short(o.createdAt) || '–'), stat('ownerHow', ownerDisplayText(o))) : null,
+          section('ownerListServers', [grow('owner-servers-' + g.id, g.list, (m) => el('div', { class:'line-row' }, el('div', {}, el('strong', { text: hostName(m) }), m.test ? el('span', { class:'badge warn', text: t('hostsFilterTest') }) : null, el('div', { class:'muted', text: [planText(licenceOf(m.machine)), m.host ? t('lastReportShort') + ' ' + short(m.host.lastSeen) : t('noReport')].join(' · ') })),
+            el('button', { type:'button', text: t('open'), on:{ click: () => openServer(m.machine) } })), (m) => hostName(m) + ' ' + m.machine, 10)]),
+          section('ownerListLicences', licences.length ? licences.map((l) => el('div', { text: serverName(l.machine) + ': ' + planText(l) })) : [el('p', { class:'muted', text: t('ownerNoLicence') })]),
+          g.id && (o.signInHistory || []).length ? section('ownerListSigns', [grow('owner-signs-' + g.id, o.signInHistory, (x) => el('div', { class:'muted', text: when(x.at) + ' · ' + x.method + ' · IP ' + (x.ip || '–') }), null, 5)]) : null);
+      }, (g) => JSON.stringify([g.owner, g.list.map(hostName)]), 20) : el('p', { class:'muted', text: t('ownersEmpty') }));
+    };
+    if (state.hostsEnrichment) draw(state.hostsEnrichment); else box.append(el('p', { class:'muted', text:'…' }));
+    api('hosts').then((d) => { if (d && d.summary) { state.hostsEnrichment = d; if (!box.querySelector || !box.querySelector('details[open]')) draw(d); } }).catch(() => { if (!state.hostsEnrichment) box.replaceChildren(el('p', { class:'bad', text: t('ownersFailed') })); });
+    wrap.append(box);
+    return wrap;
+  },
   hosts() { return unifiedHostsView(); },
   requests() {
     const wrap = el('div');
@@ -853,13 +971,15 @@ const VIEWS = {
   },
   security() {
     const wrap = el('div');
-    const keyCard = el('div', { class:'card' }, el('h2', { text: t('makeKey') }));
-    if (state.licenceKey) keyCard.append(el('p', { class:'ok', text: t('keyMade') + ' · ' + when(state.licenceKey.made) }), el('p', { class:'muted', text: t('keyHint') }), el('pre', { text: state.licenceKey.publicPem }));
-    else keyCard.append(el('button', { type:'button', class:'primary', text: t('makeKey'), on:{ click: async () => { await api('make-key', {}); await load(); } } }));
+    const keyCard = part('sec-lic', t('licKeyTitle'), state.licenceKey ? ['ok', t('secMade')] : ['warn', t('secNotMade')]);
+    const keyBody = keyCard.children[1];
+    if (state.licenceKey) keyBody.append(el('p', { class:'ok', text: t('keyMade') + ' · ' + when(state.licenceKey.made) }), el('p', { class:'muted', text: t('keyHint') }), el('pre', { text: state.licenceKey.publicPem }));
+    else keyBody.append(el('button', { type:'button', class:'primary', text: t('makeKey'), on:{ click: async () => { await api('make-key', {}); await load(); } } }));
     const relKey = state.releaseKey;
     const relResult = el('span', { class:'muted' });
     const makeRel = async (replace) => { try { await api('make-release-key', replace ? { replace: true } : {}); await load(); } catch (err) { relResult.textContent = String(err.message || err); } };
-    const relCard = el('div', { class:'card' }, el('h2', { text: t('relKeyTitle') }));
+    const relPart = part('sec-rel', t('relKeyTitle'), relKey ? ['ok', t('secMade')] : ['warn', t('secNotMade')]);
+    const relCard = relPart.children[1];
     if (relKey) relCard.append(el('p', { class:'ok', text: t('relKeyMade') + ' · ' + when(relKey.made) }), el('p', { class:'muted', text: t('relKeyHint') }),
       el('p', { text: t('relKeyId') + ': ' + relKey.keyId }), el('details', {}, el('summary', { text: t('showPublicKey') }), el('pre', { text: relKey.publicPem })),
       el('div', { class:'row' }, el('button', { type:'button', class:'danger', text: t('replaceRelKey'), on:{ click: () => { if (confirm(t('replaceRelKeyAsk'))) makeRel(true); } } }), relResult));
@@ -884,29 +1004,29 @@ const VIEWS = {
       relCard.append(el('div', { style:'margin-top:12px' }, box));
     }
     // Trusted browsers: one short line each, details on tap (owner, 14 Dec 2026).
-    const devList = el('div', { style:'padding:0 1rem .6rem' }, el('p', { class:'muted', text:t('trustHint') }));
+    const devList = el('div', {}, el('p', { class:'muted', text:t('trustHint') }));
     const devSum = el('strong', { text: t('devices') + ' (' + state.devices.length + ')' });
     const devs = [...state.devices].sort((a, b) => (b.current ? 1 : 0) - (a.current ? 1 : 0) || String(b.lastSeen).localeCompare(String(a.lastSeen)));
     devList.append(grow('devices', devs, (d) => el('div', { class:'row device' },
       el('details', { style:'flex:1;min-width:0' }, el('summary', { text: uaName(d.name) + ' · ' + t('lastSeenAt') + ' ' + shortAt(d.lastSeen) + (d.current ? ' (' + t('thisDevice') + ')' : '') }),
         el('div', { class:'muted', text: when(d.added) + ' → ' + when(d.lastSeen) }), el('div', { class:'muted', style:'word-break:break-word', text: d.name })),
       el('button', { type:'button', class:'danger', text: t('forget'), on:{ click: async (e) => { await api('forget-device', { device: d.id }); state.devices = state.devices.filter((x) => x.id !== d.id); devs.splice(devs.indexOf(d), 1); e.target.closest('.device').remove(); devSum.textContent = t('devices') + ' (' + state.devices.length + ')'; } } })), (d) => d.name, 10));
-    const devices = el('div', { class:'card' }, el('details', { class:'grp' }, el('summary', { class:'grp-head' }, devSum), devList));
+    const devices = fold('sec-devices', [devSum], { class:'item gap' }, devList);
     const latest = state.latest || {};
     const tagInput = el('input', { value: latest.tag || '' });
     const urlInput = el('input', { value: latest.url || '', placeholder: 'https://' });
     const notesInput = el('textarea', { rows: '3' }); notesInput.value = latest.notes || '';
     const latestResult = el('span', { class:'muted' });
-    const latestCard = el('form', { class:'card' }, el('h2', { text: t('latestTitle') }), el('p', { class:'muted', text: t('latestHint') }),
+    const latestCard = el('form', {}, el('p', { class:'muted', text: t('latestHint') }),
       latest.frozen ? el('p', { class:'warn' }, el('span', { text: t('latestHeld') + (latest.highWaterTag || '?') + '. ' }), el('button', { type:'button', text: t('latestResume'), on:{ click: async () => { try { await api('latest-resume', {}); latestResult.textContent = t('latestResumed'); await load(); } catch (err) { latestResult.textContent = String(err.message || err); } } } })) : null,
       el('label', {}, el('span', { class:'muted', text: t('latestTag') }), tagInput),
       el('label', {}, el('span', { class:'muted', text: t('latestUrl') }), urlInput),
       el('label', {}, el('span', { class:'muted', text: t('latestNotes') }), notesInput),
       el('div', { class:'row', style:'margin-top:8px' }, el('button', { class:'primary', type:'submit', text: t('save') }), latestResult));
     latestCard.addEventListener('submit', async (e) => { e.preventDefault(); try { const saved = await api('latest', { tag: tagInput.value, url: urlInput.value, notes: notesInput.value }); latestResult.textContent = saved.held ? t('latestHeldSaved') : t('saved'); await load(); } catch (err) { latestResult.textContent = String(err.message || err); } });
-    const pushCard = el('div', { class:'card' }, el('h2', { text: t('notifications') }), el('p', { class:'muted', text: t('pushIosHint') }));
+    const pushCard = part('sec-push', t('notifications'), null, el('p', { class:'muted', text: t('pushIosHint') }));
     const pushBody = el('div', {}, el('p', { class:'muted', text: '…' }));
-    pushCard.append(pushBody);
+    pushCard.children[1].append(pushBody);
     const b64ToU8 = (b64) => { const p = '='.repeat((4 - b64.length % 4) % 4); const raw = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, (c) => c.charCodeAt(0)); };
     const loadPush = async () => {
       try {
@@ -949,13 +1069,13 @@ const VIEWS = {
       } catch (e) { pushBody.replaceChildren(el('p', { class:'bad', text: String(e.message || e) })); }
     };
     loadPush();
-    const dirBox = el('div', { class:'card' }, el('h2', { text:t('directoryTitle') }), el('p', { class:'muted', text:'…' }));
+    const dirBox = el('div', {}, el('p', { class:'muted', text:'…' }));
     const loadDir = async () => {
       try {
         const res = await api('directory');
         const entries = res.entries || [];
-        if (!entries.length) { dirBox.replaceChildren(el('h2', { text:t('directoryTitle') }), el('p', { class:'muted', text:t('directoryEmpty') })); return; }
-        dirBox.replaceChildren(el('h2', { text:t('directoryTitle') + ' (' + entries.length + ')' }), ...entries.map(e => {
+        if (!entries.length) { dirBox.replaceChildren(el('p', { class:'muted', text:t('directoryEmpty') })); return; }
+        dirBox.replaceChildren(...entries.map(e => {
           const row = el('div', { class:'row', style:'justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)' },
             el('span', { text: e.code + ' · ' + e.name + ' (' + e.region + ') · ' + e.connectUrl + (e.blocked ? ' [' + t('directoryBlocked') + ']' : '') }),
             el('div', { class:'row' },
@@ -967,13 +1087,8 @@ const VIEWS = {
       } catch {}
     };
     loadDir();
-    const managedCard = el('div', { class:'card' },
-      el('div', { class:'host-head' },
-        el('h2', { text: t('managedKeysTitle') }),
-        el('button', { type:'button', text: t('keysAndSecrets'), on:{ click: () => goTo('keys') } })
-      ),
-      el('p', { class:'muted', text: t('managedKeysHint') })
-    );
+    const managedPart = part('sec-managed', t('managedKeysTitle'), null, el('p', { class:'muted', text: t('managedKeysHint') }), el('div', { class:'row' }, el('button', { type:'button', text: t('keysAndSecrets'), on:{ click: () => goTo('keys') } })));
+    const managedCard = managedPart.children[1];
     const mkStatus = state.managedKeys || {};
     const mkErr = el('p', { class:'bad', role:'alert' });
     const purposeMeta = [
@@ -984,23 +1099,19 @@ const VIEWS = {
     ];
     for (const pm of purposeMeta) {
       const info = mkStatus[pm.id] || { configured:false, source:null, keyId:null, publicPem:null, made:null, envOverridden:false, blobConfigured:false, blobKeyId:null, blobMade:null };
-      const box = el('div', { style:'margin-top:12px;padding-top:12px;border-top:1px solid var(--line)' });
+      const tech = [el('p', { class:'muted', text: t(pm.hint) })];
       const badgeCls = info.configured ? 'ok' : 'warn';
       const badgeText = info.source === 'env' ? t('managedKeySourceEnv') : info.source === 'blob' ? t('managedKeySourceBlob') : t('managedKeyNotCreated');
-      box.append(
-        el('div', { class:'host-head' }, el('strong', { text: t(pm.title) }), el('span', { class:'badge ' + badgeCls, text: badgeText })),
-        el('p', { class:'muted', text: t(pm.hint) })
-      );
-      if (info.envOverridden) box.append(el('p', { class:'warn', text: t('managedKeyEnvOverrideHint') }));
+      if (info.envOverridden) tech.push(el('p', { class:'warn', text: t('managedKeyEnvOverrideHint') }));
       if (info.keyId) {
         const retiredPart = typeof info.retiredCount === 'number' && info.retiredCount > 0 ? (' · ' + t('managedKeyRetired') + ': ' + info.retiredCount) : '';
-        box.append(el('p', { text: t('managedKeyKeyId') + ': ' + info.keyId + retiredPart }));
+        tech.push(el('p', { text: t('managedKeyKeyId') + ': ' + info.keyId + retiredPart }));
       }
       if (info.blobConfigured) {
-        box.append(el('p', { class:'muted', text: t('managedKeyMade') + ' · ' + when(info.blobMade) + (info.blobKeyId ? ' (' + info.blobKeyId + ')' : '') }));
+        tech.push(el('p', { class:'muted', text: t('managedKeyMade') + ' · ' + when(info.blobMade) + (info.blobKeyId ? ' (' + info.blobKeyId + ')' : '') }));
       }
       if (info.publicPem) {
-        box.append(el('details', {}, el('summary', { text: t('showPublicKey') }), el('pre', { text: info.publicPem })));
+        tech.push(el('details', {}, el('summary', { text: t('showPublicKey') }), el('pre', { text: info.publicPem })));
       }
       const btn = el('button', {
         type:'button',
@@ -1019,8 +1130,7 @@ const VIEWS = {
           },
         },
       });
-      box.append(el('div', { class:'row', style:'margin-top:6px' }, btn));
-      managedCard.append(box);
+      managedCard.append(fold('managed-' + pm.id, [el('strong', { class:'grp-title', text: t(pm.title) }), el('span', { class:'badge ' + badgeCls, text: badgeText })], {}, ...tech, el('div', { class:'row' }, btn)));
     }
     managedCard.append(mkErr);
 
@@ -1031,20 +1141,9 @@ const VIEWS = {
         : action === 'retire-hmac'
           ? t('managedKeyAuditActionRetire')
           : t('managedKeyAuditActionCreate');
-    const managedAuditEntries = state.managedKeyAudit || [];
-    const managedAuditCard = el('div', { class:'card' }, el('h3', { text: t('managedKeyAuditTitle') }));
-    if (!managedAuditEntries.length) {
-      managedAuditCard.append(el('p', { class:'muted', text: t('managedKeyAuditEmpty') }));
-    } else {
-      for (const a of managedAuditEntries) {
-        const idPart = a.keyId ? (' · keyId ' + a.keyId) : '';
-        managedAuditCard.append(
-          el('p', { class:'muted', text: when(a.timestamp) + ' · ' + a.purpose + ' (' + fmtKeyAuditAction(a.action) + ')' + idPart + ' · ' + t('managedKeyAuditDevice') + ': ' + a.deviceId })
-        );
-      }
-    }
+    const managedAuditCard = part('sec-audit', t('managedKeyAuditTitle'), null, keyAuditList('sec-key-audit', state.managedKeyAudit, fmtKeyAuditAction));
 
-    wrap.append(keyCard, relCard, managedCard, managedAuditCard, latestCard, pushCard, dirBox, devices);
+    wrap.append(devices, pushCard, part('sec-latest', t('latestTitle'), latest.frozen ? ['warn', t('latestResume')] : latest.tag ? ['ok', latest.tag] : null, latestCard), part('sec-dir', t('directoryTitle'), null, dirBox), el('h2', { text: t('secKeys') }), keyCard, relPart, managedPart, managedAuditCard);
     return wrap;
   },
   stats() {
@@ -1088,29 +1187,26 @@ const VIEWS = {
     const statusMsg = el('span', { class:'muted', role:'status' });
     const updatedLine = el('p', { class:'muted' });
     const itemsBox = el('div');
-    const auditBox = el('div', { class:'card' });
+    const auditBox = el('div');
     const drawAudit = () => {
       const entries = Array.isArray(dp.audit) ? dp.audit : [];
-      const kids = [el('h3', { text: t('downloadsAuditTitle') })];
+      const kids = [];
       if (!entries.length) {
         kids.push(el('p', { class:'muted', text: t('downloadsAuditEmpty') }));
       } else {
-        for (const entry of entries.slice(0, 20)) {
+        kids.push(grow('downloads-audit', entries, (entry) => {
           const changed = Array.isArray(entry.changed) ? entry.changed : [];
           const diffText = changed.length
             ? changed.map((k) => {
                 const bv = entry.before && entry.before[k] !== false ? t('downloadsOn') : t('downloadsOff');
                 const av = entry.after && entry.after[k] !== false ? t('downloadsOn') : t('downloadsOff');
-                return k + ': ' + bv + ' -> ' + av;
+                return t(({ client:'downloadsClientTitle', server:'downloadsServerTitle', windows:'downloadsWindowsTitle', macos:'downloadsMacosTitle', linux:'downloadsLinuxTitle', autoUpdates:'downloadsAutoUpdatesTitle' })[k] || k) + ': ' + bv + ' → ' + av;
               }).join(' · ')
             : t('downloadsAuditNoDiff');
-          kids.push(el('div', { class:'row' },
-            el('span', { class:'muted', text: (entry.timestamp ? when(entry.timestamp) : '') + ' · ' + t('downloadsAuditDevice') + ': ' + String(entry.deviceId || '') }),
-            el('code', { text: diffText })
-          ));
-        }
+          return el('div', { class:'line-row' }, el('div', {}, el('div', { text: diffText }), el('div', { class:'muted', text: (entry.timestamp ? when(entry.timestamp) : '') + ' · ' + t('downloadsAuditDevice') + ': ' + deviceName(entry.deviceId) })));
+        }, null, 10));
       }
-      auditBox.replaceChildren(...kids);
+      auditBox.replaceChildren(part('downloads-audit', t('downloadsAuditTitle'), null, ...kids));
     };
     const draw = () => {
       updatedLine.textContent = t('downloadsUpdatedAt') + ': ' + (dp.updatedAt ? when(dp.updatedAt) : t('none'));
@@ -1126,7 +1222,7 @@ const VIEWS = {
         const own = dp[key] !== false;
         const macPending = key === 'macos' && Boolean(dp.macosComingSoon);
         const badgeText = macPending
-          ? (own ? t('downloadsMacosComingSoon') : (t('downloadsOff') + ' · macOS version coming soon'))
+          ? (own ? t('downloadsMacosComingSoon') : t('downloadsOff'))
           : (own ? (effective ? t('downloadsOn') : t('downloadsMasterOff')) : t('downloadsOff'));
         const badgeCls = macPending ? (own ? 'warn' : 'bad') : (effective ? 'ok' : 'bad');
         const btn = el('button', {
@@ -1150,39 +1246,22 @@ const VIEWS = {
             },
           },
         });
-        const cardKids = [
-          el('div', { class:'host-head' },
-            el('h3', { text: t(titleKey) }),
-            el('span', { class:'badge ' + badgeCls, text: badgeText })
-          ),
-          el('p', { class:'muted', text: t(hintKey) }),
-        ];
-        if (macPending) {
-          const tagNote = dp.latestTag ? (' [' + dp.latestTag + (dp.macosTag ? ' · macOS: ' + dp.macosTag : '') + ']') : '';
-          cardKids.push(el('p', { class:'warn', text: (dp.macosMessage || 'macOS version coming soon') + tagNote + ' — ' + t('downloadsMacosComingSoonHint') }));
-        }
-        cardKids.push(el('div', { class:'row' }, btn));
-        return el('div', { class:'card' }, ...cardKids);
+        return el('div', { class:'line-row' + (['windows', 'macos', 'linux'].includes(key) ? ' sub' : '') },
+          el('div', {}, el('strong', { text: t(titleKey) }), el('span', { class:'badge ' + badgeCls, text: badgeText }),
+            t(hintKey) ? el('div', { class:'muted', text: t(hintKey) }) : null, macPending ? el('div', { class:'muted', text: t('downloadsMacosComingSoonHint') }) : null), btn);
       }));
       drawAudit();
     };
-    const headerCard = el('div', { class:'card' },
-      el('h2', { text: t('downloadsTitle') }),
-      el('p', { class:'muted', text: t('downloadsHint') }),
-      el('p', { class:'warn', text: t('downloadsCacheNote') }),
-      el('p', { class:'muted', text: t('downloadsEdgeNote') }),
-      el('p', { class:'muted', text: t('downloadsStatusUrl') + ': ' + location.origin + '/api/download-status' }),
-      updatedLine,
-      el('div', { class:'row' }, statusMsg)
-    );
+    const headerCard = el('div', { class:'card' }, el('h2', { text: t('downloadsTitle') }), el('p', { class:'muted', text: t('downloadsHint') }), itemsBox, el('div', { class:'row' }, updatedLine, statusMsg));
+    const techBox = part('downloads-tech', t('technical'), null, el('p', { text: t('downloadsCacheNote') }), el('p', { class:'muted', text: t('downloadsEdgeNote') }), el('p', { class:'muted', text: t('downloadsStatusUrl') + ': ' + location.origin + '/api/download-status' }));
     draw();
     api('download-policy').then((fresh) => { dp = fresh; state.downloadPolicy = fresh; draw(); }).catch(() => {});
-    wrap.append(headerCard, itemsBox, auditBox);
+    wrap.append(headerCard, auditBox, techBox);
     return wrap;
   },
   seasons() {
     const SEASON_IDS = ['s6', 's9', 'arena', 'classic'];
-    const seasonLabel = (s) => t('season-' + s);
+    const seasonLabel = (s) => seasonNames([s]);
     const wrap = el('div');
     const dialogHost = el('div');
     const statusMsg = el('span', { class:'muted', role:'status' });
@@ -1236,9 +1315,11 @@ const VIEWS = {
       const utcMs = localAsUtc.getTime() - offsetMs;
       return Number.isFinite(utcMs) ? new Date(utcMs).toISOString() : null;
     };
+    /** The field gives a Sydney wall-clock time; a full time with its zone is taken as it is. */
+    const untilToIso = (val) => { const s = String(val || '').trim(); return /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$/.test(s) ? sydneyToIso(s) : parseIsoUtcStrict(s); };
 
     const parseUntilPreview = (val) => {
-      const iso = parseIsoUtcStrict(val);
+      const iso = untilToIso(val);
       if (!iso) return '';
       return t('seasonsUntilPreview').replace('{utc}', iso).replace('{syd}', when(iso));
     };
@@ -1246,24 +1327,23 @@ const VIEWS = {
     const validateUntil = (val) => {
       const s = String(val || '').trim();
       if (!s) return { ok:true, value:null };
-      const iso = parseIsoUtcStrict(s);
+      const iso = untilToIso(s);
       if (!iso || Date.parse(iso) <= Date.now()) return { ok:false, value:null };
       return { ok:true, value: iso };
     };
 
+    const hostsText = (ids) => (ids.length === 1 ? t('seasonsConfirmHostsOne') : t('seasonsConfirmHostsCount').replace('{n}', String(ids.length))) + (ids.length ? ' (' + ids.map(serverName).join(', ') + ')' : '');
     const formatScopeShort = (rule) => {
       if (!rule) return '—';
       if (rule.scope === 'global') return t('seasonsScopeGlobal');
       const ids = Array.isArray(rule.machineIds) ? rule.machineIds : [];
-      return t('seasonsConfirmHostsCount').replace('{n}', String(ids.length)) + (ids.length ? ' (' + ids.join(', ') + ')' : '');
+      return hostsText(ids);
     };
 
     const formatRuleSummary = (rule) => {
       if (!rule) return t('seasonsStatusOn');
       const modeLbl = rule.mode === 'emergency-stop' ? t('seasonsStatusEmergency') : t('seasonsStatusOff');
-      const scopeLbl = rule.scope === 'global' ? 'global' : ('hosts[' + (rule.machineIds || []).join(',') + ']');
-      const untilLbl = rule.until ? ('until ' + rule.until) : 'no-expiry';
-      return modeLbl + ' · ' + scopeLbl + ' · ' + untilLbl + ' · EN: ' + rule.reasonEn + ' · VI: ' + rule.reasonVi;
+      return [modeLbl, formatScopeShort(rule), rule.until ? t('seasonsUntilActive') + ' ' + when(rule.until) : t('seasonsUntilNone'), lang === 'vi' ? rule.reasonVi : rule.reasonEn].join(' · ');
     };
 
     const actionLabel = (act) => act === 'emergency-stop'
@@ -1323,16 +1403,16 @@ const VIEWS = {
       } } });
       const scopeDesc = payload.scope === 'global'
         ? t('seasonsScopeGlobal')
-        : t('seasonsConfirmHostsCount').replace('{n}', String(payload.machineIds.length)) + ' (' + payload.machineIds.join(', ') + ')';
+        : hostsText(payload.machineIds);
       const dlg = el('div', { class:'card season-dialog', role:'dialog', 'aria-modal':'true', tabindex:'-1', 'aria-label': t('seasonsConfirmTitle').replace('{season}', seasonLabel(payload.season)) },
         el('h2', { class:'bad', text: t('seasonsConfirmTitle').replace('{season}', seasonLabel(payload.season)) }),
         el('p', { class:'warn', text: t('seasonsConfirmWarn') }),
         el('dl', {},
-          el('dt', { text: t('seasonsConfirmSeason') }), el('dd', { text: seasonLabel(payload.season) + ' (' + payload.season + ')' }),
+          el('dt', { text: t('seasonsConfirmSeason') }), el('dd', { text: seasonLabel(payload.season) }),
           el('dt', { text: t('seasonsConfirmScope') }), el('dd', { text: scopeDesc }),
           el('dt', { text: t('seasonsConfirmReasonEn') }), el('dd', { text: payload.reasonEn }),
           el('dt', { text: t('seasonsConfirmReasonVi') }), el('dd', { text: payload.reasonVi }),
-          el('dt', { text: t('seasonsConfirmUntil') }), el('dd', { text: payload.until ? (payload.until + ' (' + when(payload.until) + ')') : t('seasonsUntilNone') })
+          el('dt', { text: t('seasonsConfirmUntil') }), el('dd', { text: payload.until ? when(payload.until) : t('seasonsUntilNone') })
         ),
         dlgErr,
         el('div', { class:'row' }, confirmBtn, cancelBtn)
@@ -1384,8 +1464,8 @@ const VIEWS = {
         for (const a of rows.slice(0, auditShown)) {
           tbody.append(el('tr', {},
             el('td', { text: when(a.timestamp) }),
-            el('td', { text: String(a.deviceId || '') }),
-            el('td', { text: String(a.season || '') }),
+            el('td', { text: deviceName(a.deviceId) }),
+            el('td', { text: a.season ? seasonLabel(a.season) : '' }),
             el('td', { text: actionLabel(a.action) }),
             el('td', { text: String(a.revision ?? '') }),
             el('td', { text: formatRuleSummary(a.before) + ' → ' + formatRuleSummary(a.after) })
@@ -1463,7 +1543,7 @@ const VIEWS = {
         const q = searchInput.value.trim().toLowerCase();
         const items = candidateList().filter((item) => {
           if (!q) return true;
-          return [item.machine, item.gameName, item.hostName, item.version, item.seasons.join(' ')].join(' ').toLowerCase().includes(q);
+          return [item.machine, item.gameName, item.hostName, item.version, item.seasons.length ? seasonNames(item.seasons) : ''].join(' ').toLowerCase().includes(q);
         });
         selectedLine.textContent = t('seasonsPickSelected').replace('{n}', String(selected.size));
         if (!items.length) {
@@ -1479,8 +1559,8 @@ const VIEWS = {
             else selected.delete(item.machine);
             selectedLine.textContent = t('seasonsPickSelected').replace('{n}', String(selected.size));
           });
-          const title = (item.gameName || t('seasonsUnknownHost')) + ' · ' + item.machine;
-          const meta = [item.hostName, item.version ? ('v' + item.version) : '', item.seasons.join(', '), item.offline ? t('seasonsOfflineTag') : ''].filter(Boolean).join(' · ');
+          const title = (item.gameName || t('seasonsUnknownHost')) + ' · …' + item.machine.slice(-4);
+          const meta = [item.hostName, item.version ? ('v' + item.version) : '', item.seasons.length ? seasonNames(item.seasons) : '', item.offline ? t('seasonsOfflineTag') : ''].filter(Boolean).join(' · ');
           return el('label', { class:'host-picker-item' }, cb, el('div', {}, el('div', { text: title }), meta ? el('div', { class:'muted', text: meta }) : null));
         }));
       };
@@ -1495,12 +1575,17 @@ const VIEWS = {
       pickerWrap.append(searchInput, el('div', { class:'row' }, selectedLine, clearBtn), listBox);
       if (currentScope === 'hosts') drawPicker();
 
-      const reasonEnInput = el('input', { maxlength:'300', value: rule ? rule.reasonEn : '', placeholder:'Scheduled maintenance' });
-      const reasonViInput = el('input', { maxlength:'300', value: rule ? rule.reasonVi : '', placeholder:'Bảo trì định kỳ' });
-      const untilInput = el('input', { maxlength:'40', value: rule && rule.until ? rule.until : '', placeholder:'2026-12-22T06:00:00Z' });
+      const reasonEnInput = el('input', { maxlength:'300', value: rule ? rule.reasonEn : '', placeholder: T.en.readyReasons[0][0] });
+      const reasonViInput = el('input', { maxlength:'300', value: rule ? rule.reasonVi : '', placeholder: T.en.readyReasons[0][1] });
+      const untilInput = el('input', { type:'datetime-local', value: rule && rule.until && !entry.expired ? sydneyLocal(rule.until) : '' });
+      const setUntil = (value) => { markDirty(); untilInput.value = value; untilPreview.textContent = parseUntilPreview(value); };
+      const ready = T.en.readyReasons;
+      const readySelect = el('select', {}, el('option', { value:'', text: t('seasonsReadyOwn') }), ...ready.map((x, i) => el('option', { value: String(i), text: x[lang === 'vi' ? 1 : 0] })));
+      const readyNow = rule ? ready.findIndex((x) => x[0] === rule.reasonEn && x[1] === rule.reasonVi) : -1;
+      readySelect.value = readyNow < 0 ? '' : String(readyNow);
+      readySelect.addEventListener('change', () => { const x = ready[Number(readySelect.value)]; if (readySelect.value === '' || !x) return; markDirty(); reasonEnInput.value = x[0]; reasonViInput.value = x[1]; });
       const untilPreview = el('div', { class:'muted', text: parseUntilPreview(untilInput.value) });
-      reasonEnInput.addEventListener('input', markDirty);
-      reasonViInput.addEventListener('input', markDirty);
+      for (const input of [reasonEnInput, reasonViInput]) input.addEventListener('input', () => { markDirty(); readySelect.value = ''; });
       untilInput.addEventListener('input', () => { markDirty(); untilPreview.textContent = parseUntilPreview(untilInput.value); });
       const cardMsg = el('p', { class:'bad', role:'alert' });
 
@@ -1587,27 +1672,24 @@ const VIEWS = {
       } } }) : null;
 
       const untilDesc = rule
-        ? (rule.until
-          ? (entry.expired
-            ? t('seasonsUntilExpired').replace('{utc}', rule.until).replace('{syd}', when(rule.until))
-            : (t('seasonsUntilActive') + ' ' + rule.until + ' (' + when(rule.until) + ')'))
-          : t('seasonsUntilNone'))
+        ? (rule.until ? (entry.expired ? t('seasonsUntilExpired').replace('{syd}', when(rule.until)) : t('seasonsUntilActive') + ' ' + when(rule.until)) : t('seasonsUntilNone'))
         : '';
-      const currentLine = rule ? el('p', { class:'muted', text: t('seasonsRuleCurrent') + ': ' + formatScopeShort(rule) + ' · ' + untilDesc }) : null;
-      return el('div', { class:'card', 'data-season': seasonId },
-        el('div', { class:'host-head' },
-          el('h3', { text: seasonLabel(seasonId) + ' (' + seasonId + ')' }),
-          el('span', { class:'badge ' + badgeCls, text: badgeText })
-        ),
-        currentLine,
+      const facts = entry.active ? formatScopeShort(rule) + ' · ' + untilDesc : [t('seasonsAllOn'), untilDesc].filter(Boolean).join(' · ');
+      return fold('season-' + seasonId, [el('strong', { class:'grp-title', text: seasonLabel(seasonId) }), el('span', { class:'badge ' + badgeCls, text: badgeText }), el('span', { class:'muted facts', text: facts })], { class:'item gap', 'data-season': seasonId },
+        turnOnBtn ? el('div', { class:'row' }, turnOnBtn) : null,
         el('label', {}, el('span', { class:'muted', text: t('seasonsScope') }), scopeSelect),
         pickerWrap,
-        el('div', { class:'grid', style:'margin-top:8px' },
+        el('label', {}, el('span', { class:'muted', text: t('seasonsReady') }), readySelect),
+        el('div', { class:'grid' },
           el('label', {}, el('span', { class:'muted', text: t('seasonsReasonEn') }), reasonEnInput),
           el('label', {}, el('span', { class:'muted', text: t('seasonsReasonVi') }), reasonViInput)
         ),
-        el('label', { style:'margin-top:8px' }, el('span', { class:'muted', text: t('seasonsUntil') }), untilInput, el('span', { class:'muted', text: t('seasonsUntilHint') }), untilPreview),
-        el('div', { class:'row', style:'margin-top:10px' }, turnOffBtn, emergencyBtn, turnOnBtn),
+        el('div', {}, el('label', {}, el('span', { class:'muted', text: t('seasonsUntil') }), untilInput),
+          el('div', { class:'row', style:'margin-top:8px' }, el('button', { type:'button', text: t('seasonsIn2h'), on:{ click: () => setUntil(sydneyLocal(new Date(Date.now() + 2 * 3600000).toISOString())) } }),
+            el('button', { type:'button', text: t('seasonsTomorrow'), on:{ click: () => setUntil(new Date(Date.parse(sydneyLocal(new Date().toISOString()).slice(0, 10) + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10) + 'T08:00') } }),
+            el('button', { type:'button', text: t('seasonsNoTime'), on:{ click: () => setUntil('') } })),
+          el('div', { class:'muted', text: t('seasonsUntilHint') }), untilPreview),
+        el('div', { class:'row' }, turnOffBtn, emergencyBtn),
         cardMsg
       );
     };
@@ -1628,14 +1710,8 @@ const VIEWS = {
       cardsBox.replaceChildren(...nextCards);
     };
 
-    const headerCard = el('div', { class:'card' },
-      el('h2', { text: t('seasonsTitle') }),
-      el('p', { class:'muted', text: t('seasonsHint') }),
-      el('p', { class:'muted', text: t('seasonsTurnOffHint') }),
-      el('p', { class:'warn', text: t('seasonsEmergencyHint') }),
-      revLine,
-      el('div', { class:'row' }, statusMsg)
-    );
+    const headerCard = el('div', { class:'card' }, el('h2', { text: t('seasonsTitle') }), el('p', { class:'muted', text: t('seasonsHint') }), el('div', { class:'row' }, statusMsg));
+    const howBox = part('seasons-how', t('seasonsHow'), null, el('p', { text: t('seasonsTurnOffHint') }), el('p', { text: t('seasonsEmergencyHint') }), revLine);
     drawCards();
     drawAudit();
     const getEpoch = seasonWriteSeq;
@@ -1651,7 +1727,7 @@ const VIEWS = {
       drawCards();
       drawAudit();
     }).catch(() => {});
-    wrap.append(headerCard, cardsBox, auditBox, dialogHost);
+    wrap.append(headerCard, cardsBox, howBox, auditBox, dialogHost);
     return wrap;
   },
   hvr() {
@@ -1660,19 +1736,16 @@ const VIEWS = {
     const storageUrl = state.hvrStorageUrl || '';
     const hvrKey = state.hvrReleaseKey || null;
     const mb = (bytes) => bytes ? (bytes / (1024 * 1024)).toFixed(2) + ' MB' : '';
-    const assetMeta = (entry) => entry ? (' · ' + mb(entry.size) + ' · SHA-256: ' + entry.sha256.slice(0, 16) + '…') : '';
+    const assetMeta = (entry) => entry ? (' · ' + mb(entry.size)) : '';
 
-    const statusCard = el('div', { class:'card' },
-      el('h2', { text: t('hvrTitle') }),
-      el('p', { class:'muted', text: t('hvrHint') }),
+    const techPart = part('hvr-tech', t('technical'), storageUrl && hvrKey ? null : ['warn', t('keysStMissing')],
       el('p', { class: storageUrl ? 'ok' : 'warn', text: t('hvrStorageLabel') + ': ' + (storageUrl ? (storageUrl + '/hvr/') : t('hvrNotConfigured')) }),
       el('p', { class: hvrKey ? 'ok' : 'warn', text: t('hvrKeyLabel') + ': ' + (hvrKey ? ('Key ID ' + hvrKey.keyId) : t('hvrNoRelKey')) }),
       el('p', { class: 'ok', text: t('hvrAuthLabel') + ': ' + t('hvrAuthOidc') }),
-      el('div', { class:'row', style:'margin-bottom:8px' }, el('button', { type:'button', text: t('hvrManageKeysBtn'), on:{ click: () => goTo('keys') } })),
-      el('p', { class:'muted', text: t('hvrEndpointLabel') + ': ' + location.origin + '/api/hvr/latest' })
-    );
+      el('p', { class:'muted', text: t('hvrEndpointLabel') + ': ' + location.origin + '/api/hvr/latest' }),
+      el('div', { class:'row' }, el('button', { type:'button', text: t('hvrManageKeysBtn'), on:{ click: () => goTo('keys') } })));
 
-    const dlCard = el('div', { class:'card' }, el('h2', { text: t('hvrDownloadsTitle') }));
+    const dlCard = el('div', { class:'card' }, el('h2', { text: t('hvrTitle') }), el('p', { class:'muted', text: t('hvrHint') }));
     if (hl && hl.tag) {
       const releaseBase = storageUrl ? (storageUrl + '/hvr/releases/' + encodeURIComponent(hl.tag)) : '';
       const dlHref = (kind, fallbackFile) => releaseBase ? (releaseBase + '/' + fallbackFile) : ('/download/hvr?asset=' + kind);
@@ -1680,9 +1753,8 @@ const VIEWS = {
       dlCard.append(
         el('div', { class:'host-head', style:'margin-bottom:8px' },
           el('strong', { text: t('hvrCurrent') + ': v' + hl.tag }),
-          el('span', { class:'badge ok', text: 'v' + hl.tag + (hl.commit ? ' · ' + hl.commit.slice(0, 8) : '') })
+          el('span', { class:'badge ok', text: when(hl.published) })
         ),
-        el('p', { class:'muted', text: when(hl.published) + (hl.keyId ? ' · Key ' + hl.keyId : '') }),
         (hl.notes || hl.notesVi) ? el('p', { text: (lang === 'vi' && hl.notesVi) ? hl.notesVi : (hl.notes || hl.notesVi) }) : null,
         el('div', { style:'display:flex;flex-direction:column;gap:8px;margin-top:10px' },
           el('div', { class:'row', style:'justify-content:space-between;flex-wrap:wrap;gap:8px' },
@@ -1707,8 +1779,7 @@ const VIEWS = {
     const notesEnInput = el('textarea', { rows:'2' }); notesEnInput.value = (hl && hl.notes) || '';
     const notesViInput = el('textarea', { rows:'2' }); notesViInput.value = (hl && hl.notesVi) || '';
     const formMsg = el('span', { class:'muted', role:'status' });
-    const manageForm = el('form', { class:'card' },
-      el('h2', { text: t('hvrManageTitle') }),
+    const manageForm = el('form', {},
       el('p', { class:'muted', text: t('hvrManageHint') }),
       (hl && hl.frozen)
         ? el('p', { class:'warn' },
@@ -1734,19 +1805,21 @@ const VIEWS = {
       }
     });
 
-    const checklistCard = el('div', { class:'card' },
+    const checklistCard = el('div', {},
       el('p', { class:'muted', text: t('hvrChecklist') }),
       el('pre', { text: 'Secrets: DKTX_R2_ACCOUNT_ID, DKTX_R2_ACCESS_KEY_ID, DKTX_R2_SECRET_ACCESS_KEY, DKTX_R2_BUCKET (= hnmo-hvr)\\nOIDC: GitHub Actions id-token: write -> https://hnmo.au (environment: hvr-release)\\nVariables: HUB_URL = https://hnmo.au · Repo key pin: hvr-release-key.json (keyId ' + (hvrKey ? hvrKey.keyId : '<auto>') + ')' })
     );
 
-    wrap.append(statusCard, dlCard, manageForm, checklistCard);
+    techPart.children[1].append(checklistCard);
+    wrap.append(dlCard, part('hvr-manage', t('hvrManageTitle'), hl && hl.frozen ? ['warn', t('hvrResume')] : null, manageForm), techPart);
     return wrap;
   },
   keys() {
     const wrap = el('div');
     const msg = el('span', { class:'muted', role:'status' });
-    const tableBox = el('div', { class:'table-wrap' }, el('p', { class:'muted', style:'padding:1rem', text: '…' }));
-    const auditCard = el('div', { class:'card' }, el('h3', { text: t('managedKeyAuditTitle') }));
+    const tableBox = el('div', {}, el('p', { class:'muted', text: '…' }));
+    const auditCard = el('div');
+    const sumLine = el('p', { class:'muted' });
     const whereLabel = (w) => {
       if (w === 'netlify') return t('keysWhereNetlify');
       if (w === 'hub-store') return t('keysWhereStore');
@@ -1776,32 +1849,22 @@ const VIEWS = {
           ? t('managedKeyAuditActionRetire')
           : t('managedKeyAuditActionCreate');
 
-    const drawAudit = (entries) => {
-      const kids = [el('h3', { text: t('managedKeyAuditTitle') })];
-      const rows = Array.isArray(entries) ? entries : [];
-      if (!rows.length) {
-        kids.push(el('p', { class:'muted', text: t('managedKeyAuditEmpty') }));
-      } else {
-        for (const a of rows) {
-          const idPart = a.keyId ? (' · keyId ' + a.keyId) : '';
-          kids.push(el('p', { class:'muted', text: when(a.timestamp) + ' · ' + a.purpose + ' (' + fmtAction(a.action) + ')' + idPart + ' · ' + t('managedKeyAuditDevice') + ': ' + a.deviceId }));
-        }
-      }
-      auditCard.replaceChildren(...kids);
-    };
+    const drawAudit = (entries) => { auditCard.replaceChildren(part('keys-audit', t('managedKeyAuditTitle'), null, keyAuditList('keys-audit', entries, fmtAction))); };
 
+    const needsLook = (st) => !['ok', 'retired', 'external'].includes(st);
     const draw = (data) => {
-      const tbody = el('tbody');
-      for (const row of (data.inventory || [])) {
+      const cards = [];
+      const rows = [...(data.inventory || [])].sort((a, b) => needsLook(b.status) - needsLook(a.status));
+      const look = rows.filter((x) => needsLook(x.status)).length;
+      sumLine.textContent = look ? t('keysLook').replace('{n}', String(look)) : t('keysAllGood');
+      sumLine.setAttribute('class', look ? 'warn' : 'ok');
+      for (const row of rows) {
         const [stCls, stText] = statusMeta(row.status);
         const whereKids = [el('div', { text: whereLabel(row.where) })];
         if (row.whereDetail) whereKids.push(el('div', { class:'muted', text: pickText(row.whereDetail) }));
 
         const purpKids = [el('div', { text: pickText(row.purpose) })];
         if (row.keyId) purpKids.push(el('div', { class:'muted', text: t('managedKeyKeyId') + ': ' + row.keyId }));
-
-        const stKids = [el('span', { class:'badge ' + stCls, text: stText })];
-        if (row.statusDetail) stKids.push(el('div', { class:'muted', style:'margin-top:4px', text: pickText(row.statusDetail) }));
 
         const actKids = [];
         if (row.rotatePurpose) {
@@ -1842,24 +1905,12 @@ const VIEWS = {
         }
         const leakEl = el('div', { class:'leak-note', text: t('keysLeakTitle') + ' ' + pickText(row.leakSteps) });
 
-        tbody.append(el('tr', {},
-          el('td', {}, el('strong', { text: row.name })),
-          el('td', {}, ...whereKids),
-          el('td', {}, ...purpKids),
-          el('td', {}, dateText(row)),
-          el('td', {}, ...stKids),
-          el('td', {}, actKids.length ? el('div', { class:'row' }, ...actKids) : null, leakEl)
-        ));
+        const line = (key, ...kids) => el('div', {}, el('span', { class:'k muted', text: t(key) }), ...kids);
+        cards.push(fold('key-' + row.id, [el('strong', { class:'grp-title', text: KEY_NAMES[row.id] ? KEY_NAMES[row.id][lang === 'vi' ? 1 : 0] : row.name }), el('span', { class:'badge ' + stCls, text: stText })], { class:'item gap' },
+          row.statusDetail ? el('p', { text: pickText(row.statusDetail) }) : null, leakEl, actKids.length ? el('div', { class:'row' }, ...actKids) : null,
+          line('keysColWhere', ...whereKids), line('keysColDate', el('div', { text: dateText(row) })), line('keysTechName', el('div', { text: row.name })), line('keysColPurpose', ...purpKids)));
       }
-      const thead = el('thead', {}, el('tr', {},
-        el('th', { text: t('keysColName') }),
-        el('th', { text: t('keysColWhere') }),
-        el('th', { text: t('keysColPurpose') }),
-        el('th', { text: t('keysColDate') }),
-        el('th', { text: t('keysColStatus') }),
-        el('th', { text: t('keysColActions') })
-      ));
-      tableBox.replaceChildren(el('table', { class:'secrets-table' }, thead, tbody));
+      tableBox.replaceChildren(...cards);
       drawAudit(data.audit);
     };
 
@@ -1877,7 +1928,7 @@ const VIEWS = {
         el('h2', { text: t('keysTitle') }),
         el('button', { type:'button', text: t('reload'), on:{ click: () => { refresh(); } } })
       ),
-      el('p', { class:'muted', text: t('keysHint') }),
+      el('p', { class:'muted', text: t('keysHint') }), sumLine,
       el('div', { class:'row' }, msg)
     );
 
@@ -1901,6 +1952,13 @@ function allMachines() {
 }
 function machines(test) {
   return allMachines().filter((m) => !!m.test === test);
+}
+/** What happened with the keys, newest first: a few lines, more on tap. */
+function keyAuditList(key, rows, actionText) {
+  const names = { hvr:'managedKeyPurposeHvr', 'admin-auth':'managedKeyPurposeAdminAuth', 'hvr-auth':'managedKeyPurposeHvrAuth', 'hub-link':'managedKeyPurposeHubLink', 'keys-secrets':'keysTitle' };
+  if (!Array.isArray(rows) || !rows.length) return el('p', { class:'muted', text: t('managedKeyAuditEmpty') });
+  return grow(key, rows, (a) => el('div', { class:'line-row' }, el('div', {}, el('div', { text: (names[a.purpose] ? t(names[a.purpose]) : a.purpose) + ': ' + actionText(a.action) }),
+    el('div', { class:'muted', text: when(a.timestamp) + ' · ' + t('managedKeyAuditDevice') + ': ' + deviceName(a.deviceId) + (a.keyId ? ' · ' + t('managedKeyKeyId') + ' ' + a.keyId : '') }))), null, 10);
 }
 function stat(key, value, cls) { return el('div', {}, el('span', { class:'k', text: t(key) }), el('span', { class: cls || '', text: value })); }
 function swipeable(card, ask, run) {
@@ -1982,6 +2040,17 @@ function planDisplayText(plan, h, s) {
   if (s && s.licensee) return t('hostsPlanPaid') + ' · ' + s.licensee;
   return t('hostsPlanFree1');
 }
+/** What needs a look at a server: [colour, words]. */
+function machineFlags(m, owner) {
+  const h = m.host, latest = h ? h.latest : null, p = latest ? latest.players : null, hl = latest ? latest.health : null;
+  return [
+    h && h.licenceProblem ? ['bad', t('licenceProblems')[h.licenceProblem] || h.licenceProblem] : null,
+    p && p.peak > (p.limit || 10) ? ['bad', t('factOver')] : null,
+    hl && hl.integrity === 'modified' ? ['bad', t('factModified')] : null,
+    hl && hl.crashes ? ['warn', hl.crashes === 1 ? t('factCrash') : t('factCrashes').replace('{n}', String(hl.crashes))] : null,
+    owner && owner.disabledAt ? ['bad', t('factDisabled')] : null,
+    (state.requests || []).some((r) => r.status === 'open' && r.machine === m.machine) ? ['warn', t('factAsked')] : null].filter(Boolean);
+}
 function machineCard(m, enriched, onOwnerChanged) {
   const h = m.host, s = m.setup, latest = h ? h.latest : null;
   const muName = (latest && latest.game && latest.game.name) || (s && s.game.name) || '';
@@ -1999,15 +2068,8 @@ function machineCard(m, enriched, onOwnerChanged) {
   const p = latest ? latest.players : null, hl = latest ? latest.health : null;
   const limit = p ? (p.limit || 10) : 10;
   const problem = h && h.licenceProblem ? (t('licenceProblems')[h.licenceProblem] || h.licenceProblem) : '';
-  const asks = (state.requests || []).some((r) => r.status === 'open' && r.machine === m.machine);
   // What needs a look, already on the closed line.
-  const flags = [
-    problem ? ['bad', problem] : null,
-    p && p.peak > limit ? ['bad', t('factOver')] : null,
-    hl && hl.integrity === 'modified' ? ['bad', t('factModified')] : null,
-    hl && hl.crashes ? ['warn', hl.crashes === 1 ? t('factCrash') : t('factCrashes').replace('{n}', String(hl.crashes))] : null,
-    owner.disabledAt ? ['bad', t('factDisabled')] : null,
-    asks ? ['warn', t('factAsked')] : null].filter(Boolean);
+  const flags = machineFlags(m, owner);
   const facts = [hostName ? '👤 ' + hostName : t('noHost'), p ? p.peak + '/' + limit + ' ' + t('playersShort') : t('noReport'), seasonsText, h ? t('lastReportShort') + ' ' + short(h.lastSeen) : ''].filter(Boolean).join(' · ');
   const shell = fold('host-' + m.machine, [
     el('strong', { class:'grp-title host-name', text: muName || t('noMuName') + ' …' + m.machine.slice(-4) }),
@@ -2261,13 +2323,13 @@ function unifiedHostsView() {
       return true;
     });
 
-    const listKids = [];
+    const listKids = [], lastKids = [];
     const realHosts = base.filter((m) => !m.test);
     if (!filtered.length) {
       listKids.push(el('p', { class:'muted', text: hostFilter === 'test' ? t('none2') : t('none') }));
     } else {
       if (hostFilter === 'all' && realHosts.length) {
-        listKids.push(el('div', { class:'row', style:'margin-bottom:12px' }, el('button', { type:'button', text: t('allTest'), on:{ click: async () => { if (!confirm(t('allTestAsk'))) return; await api('mark', { machines: realHosts.map((m) => m.machine), test: true }); await load(); } } })));
+        lastKids.push(part('hosts-more', t('moreActions'), null, el('button', { type:'button', class:'danger', text: t('allTest'), on:{ click: async () => { if (!confirm(t('allTestAsk'))) return; await api('mark', { machines: realHosts.map((m) => m.machine), test: true }); await load(); } } })));
       }
       listKids.push(el('p', { class:'muted', text: t('swipeHint') }));
       listKids.push(grow('hosts-' + hostFilter, filtered, (m) => {
@@ -2275,7 +2337,7 @@ function unifiedHostsView() {
         return swipeable(machineCard(m, meta, refreshHosts), t('askMachine'), () => forget('machine', m.machine));
       }, (m) => JSON.stringify({ m, meta: byM[m.machine] || null })));
     }
-    listWrap.replaceChildren(...listKids);
+    listWrap.replaceChildren(...listKids, ...lastKids);
     drawAudit((enriched && enriched.audit) || []);
   };
 
@@ -2446,10 +2508,12 @@ function issueForm(start) {
   const licensee = el('input', { value: start.licensee || '', required:'' });
   const players = el('input', { type:'number', min:'1', value: String(start.maxPlayers || 30) });
   const expires = el('input', { type:'date' });
-  const machine = el('input', { value: start.machine || '', placeholder:'8e5abdd396d53501' });
+  const listId = 'servers-' + (start.request || 'new');
+  const machine = el('input', { value: start.machine || '', placeholder: t('seasonsPickSearch'), list: listId });
+  const servers = el('datalist', { id: listId }, ...allMachines().map((m) => el('option', { value: m.machine, label: hostName(m), text: hostName(m) })));
   const features = featurePicker(Array.isArray(start.features) ? start.features : []);
   const result = el('span', { class:'muted', role:'status' });
-  f.append(field('name', licensee), field('maxPlayers', players), field('expires', expires), field('machine', machine), pickerField('issueFeatures', features), el('div', { class:'row' }, el('button', { class:'primary', type:'submit', text: t('issue') }), result));
+  f.append(field('name', licensee), field('maxPlayers', players), field('expires', expires), field('machine', machine), servers, pickerField('issueFeatures', features), el('div', { class:'row' }, el('button', { class:'primary', type:'submit', text: t('issue') }), result));
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
@@ -2524,16 +2588,18 @@ function applyHash() {
   if (h === '#stats') { if (state) goTo('stats'); else tab = 'stats'; return; }
   if (h === '#seasons') { if (state) goTo('seasons'); else tab = 'seasons'; return; }
   if (h === '#keys') { if (state) goTo('keys'); else tab = 'keys'; return; }
-  if (h.startsWith('#host=') && state) {
-    const target = decodeURIComponent(h.slice(6));
-    const isTest = machines(true).some((m) => m.machine === target);
-    hostFilter = isTest ? 'test' : 'all';
-    const key = 'hosts-' + hostFilter, at = (isTest ? machines(true) : allMachines()).findIndex((m) => m.machine === target);
-    growMem[key] = { q:'', n:Math.max(growMem[key]?.n ?? 20, at + 1) };
-    goTo('hosts');
-    const card = view.querySelector('[data-machine="' + CSS.escape(target) + '"]');
-    if (card) { card.open = true; card.scrollIntoView({ block:'center' }); }
-  }
+  if (h.startsWith('#host=') && state) openServer(decodeURIComponent(h.slice(6)));
+}
+/** Goes to one server in the tab of the servers and opens its box. */
+function openServer(target) {
+  const isTest = machines(true).some((m) => m.machine === target);
+  hostFilter = isTest ? 'test' : 'all';
+  const key = 'hosts-' + hostFilter, at = (isTest ? machines(true) : allMachines()).findIndex((m) => m.machine === target);
+  growMem[key] = { q:'', n:Math.max(growMem[key]?.n ?? 20, at + 1) };
+  openMem['host-' + target] = true;
+  goTo('hosts');
+  const card = view.querySelector('[data-machine="' + CSS.escape(target) + '"]');
+  if (card) card.scrollIntoView({ block:'center' });
 }
 window.addEventListener('hashchange', applyHash);
 fetch(BASE + '/api/status', { credentials: 'same-origin' }).then((r) => r.json()).then((s) => {

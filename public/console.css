@@ -192,3 +192,15 @@ details.grp > .fold-body { display: grid; gap: .9rem; padding: .9rem 1rem 1rem; 
 .host-name { margin-bottom: 0; }
 .host-group { display: grid; gap: .5rem; padding-bottom: .9rem; border-bottom: 1px solid var(--line); }
 .features { display: grid; gap: .7rem; margin: .4rem 0 0; padding: 0; list-style: none; }
+
+/* Overview: what to do, and lines with one button at the end */
+.todo { display: grid; gap: .5rem; }
+.todo-row { display: flex; align-items: center; gap: .7rem; width: 100%; text-align: start; }
+.todo-row > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.line-row { display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding-block: .7rem; border-bottom: 1px solid var(--line); }
+.line-row > div:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.line-row > button { flex: none; }
+.line-row .badge { margin-inline-start: .5rem; }
+.line-row .chips .badge { margin-inline-start: 0; }
+.line-row.sub { padding-inline-start: 1.2rem; }
+.fold-body .k { display: block; font-size: .875rem; }
