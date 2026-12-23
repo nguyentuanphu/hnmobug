@@ -425,6 +425,19 @@ test('the console page script parses and keeps valid regex escapes and feature U
     assert.match(hostsViText, /Vô hiệu hóa tài khoản/);
     assert.match(hostsViText, /Xóa tài khoản/);
 
+    // "Give this server a plan": the server is the first of the list, ticked and named, although an old search and others are in the way.
+    vm.runInContext(`lang = 'en'; globalThis.oldAll = allMachines; allMachines = () => Array.from({ length: 14 }, (_, i) => ({ machine: 'ff00ff00ff00ff' + String(i).padStart(2, '0'), host: null, setup: { game: { name: 'Realm ' + i } }, test: false })); growMem['grant-hosts'] = { q: 'Realm 1', n: 10 };`, ctx);
+    const giveCard = vm.runInContext(`globalThis.oldGoTo = goTo; goTo = () => {}; machineCard({ machine: 'ff00ff00ff00ff13', host: null, setup: null, test: false }, {})`, ctx) as FakeEl;
+    const giveBtn = giveCard.findAll((n) => n.tagName === 'BUTTON' && n.textContent === (vm.runInContext(`t('giveHere')`, ctx) as string))[0];
+    assert.ok(giveBtn);
+    try { (giveBtn.listeners.click ?? [])[0]?.({ preventDefault: () => {} }); } catch { /* the fake page can't look up the form to scroll to it */ }
+    const giveForm = vm.runInContext(`grantForm()`, ctx) as FakeEl;
+    const giveRows = giveForm.findAll((n) => n.tagName === 'LABEL' && /Realm \d/.test(n.textTree()));
+    assert.match(giveRows[0].textTree(), /Realm 13/);
+    assert.equal((giveRows[0].findAll((n) => n.tagName === 'INPUT')[0] as unknown as { checked: boolean }).checked, true);
+    assert.match(giveForm.textTree(), /chosen: Realm 13/);
+    vm.runInContext(`allMachines = oldAll; goTo = oldGoTo; grantMem.picked.clear();`, ctx);
+
     // Verify Re-enable account button renders when disabledAt is set and calls action: 'enable'.
     vm.runInContext(`lang = 'en';`, ctx);
     const disabledCard = vm.runInContext(
