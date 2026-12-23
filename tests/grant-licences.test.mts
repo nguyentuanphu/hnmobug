@@ -1,0 +1,167 @@
+// The owner gives licences from the console: one host or many at once (24 Dec 2026).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { sign as signSession } from '../netlify/lib/auth.mts';
+import { usePurgerForTests } from '../netlify/lib/cdn.mts';
+import { sydneyDay } from '../netlify/lib/day.mts';
+import { licenceKeys, useStoreForTests, type LicenceRecord } from '../netlify/lib/hub.mts';
+import { makeLicenceKey } from '../netlify/lib/keys.mts';
+import { checkLicence } from '../netlify/lib/license.mts';
+import { activeLicence } from '../netlify/lib/shop.mts';
+import consoleFn from '../netlify/functions/console.mts';
+import requestFn from '../netlify/functions/report.mts';
+import { memoryStore } from './memory-store.mts';
+
+process.env.LICENCE_KEY_SECRET ??= 'grant-test-secret-0123456789abcdef0123456789';
+process.env.SESSION_SECRET ??= 'grant-test-session-0123456789abcdef012345678';
+process.env.CONSOLE_SLUG ??= 'grant-test-slug-0123456789';
+const CTX = { ip: '198.51.100.7', geo: { country: { code: 'AU' } } } as never;
+const A = 'a1a1a1a1a1a1a1a1', B = 'b2b2b2b2b2b2b2b2', C = 'c3c3c3c3c3c3c3c3';
+const GRANT = { package: 'standard-year', maxPlayers: 200, expires: null as string | null, folders: 1, seasons: ['s6', 's9'], features: ['payments-vip'] };
+
+async function setup(t: { after(fn: () => void): void }) {
+  const store = memoryStore();
+  useStoreForTests(store);
+  usePurgerForTests(async () => {});
+  t.after(() => { useStoreForTests(null as never); usePurgerForTests(null as never); });
+  await store.setJSON('keys/licence', makeLicenceKey());
+  await store.setJSON('devices/dev1', { id: 'dev1' });
+  const token = signSession({ d: 'dev1', exp: Date.now() + 3600_000 });
+  const cookie = `hnmo_session=${token}; hnmo_device=${token}`;
+  const call = async (action: string, body: unknown) => {
+    const res = await consoleFn(new Request(`https://hnmo.au/c/${process.env.CONSOLE_SLUG}/api/${action}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Console': '1', Cookie: cookie }, body: JSON.stringify(body) }), CTX);
+    return { status: res.status, body: await res.json() as { error?: string; results: { machine: string; state: string; less: boolean; waiting?: boolean; licence?: string; now: { maxPlayers: number } | null }[] } };
+  };
+  const ask = async (machine: string) => {
+    const token2 = machine.repeat(3).slice(0, 43);
+    const res = await requestFn(new Request('https://hnmo.au/api/request', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ machine, version: '1.0.8', name: 'Host ' + machine.slice(0, 2), contact: 'x@example.com', players: 50, message: '', token: token2 }) }), CTX);
+    const out = await res.json() as { request?: string; error?: string };
+    assert.ok(out.request, JSON.stringify(out));
+    return async () => (await (await requestFn(new Request('https://hnmo.au/api/licence', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ machine, request: out.request, token: token2 }) }), CTX)).json()) as { status: string; licence?: string };
+  };
+  const signed = async (file: string) => { const l = checkLicence(file, sydneyDay(), await licenceKeys(store)); assert.equal(l.valid, true); return l; };
+  return { store, call, ask, signed };
+}
+
+test('two hosts at once: the one that asked gets it on its next question, the other with its next request', async (t) => {
+  const { store, call, ask, signed } = await setup(t);
+  const pollA = await ask(A);
+  assert.equal((await pollA()).status, 'open');
+  const { status, body } = await call('grant-licences', { machines: [A, B, A], grant: GRANT, batch: 'batch-0001' });
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.deepEqual(body.results.map((r) => [r.machine, r.state, r.waiting]), [[A, 'given', false], [B, 'given', true]]);
+
+  const answerA = await pollA();
+  assert.equal(answerA.status, 'issued');
+  const fileA = await signed(answerA.licence!);
+  assert.equal((fileA as unknown as { maxPlayers: number }).maxPlayers, 200);
+  const pollB = await ask(B);
+  const answerB = await pollB();
+  assert.equal(answerB.status, 'issued');
+  await signed(answerB.licence!);
+  assert.notEqual(answerA.licence, answerB.licence);
+  assert.equal((await activeLicence(store, B))?.machine, B);
+});
+
+test('the same press twice gives one licence, and a later one changes it instead of adding a second', async (t) => {
+  const { store, call } = await setup(t);
+  const first = await call('grant-licences', { machines: [A], grant: GRANT, batch: 'batch-0001' });
+  const again = await call('grant-licences', { machines: [A], grant: GRANT, batch: 'batch-0001' });
+  assert.equal(again.body.results[0].licence, first.body.results[0].licence);
+  assert.equal((await activeLicence(store, A))?.revision, 1);
+  const more = await call('grant-licences', { machines: [A], grant: { ...GRANT, maxPlayers: 500, folders: 3 }, batch: 'batch-0002' });
+  assert.equal(more.body.results[0].licence, first.body.results[0].licence);
+  const now = await activeLicence(store, A);
+  assert.equal(now?.revision, 2);
+  assert.equal(now?.maxPlayers, 500);
+  assert.equal(now?.folders, 3);
+  assert.equal((await store.list({ prefix: 'licences/' })).blobs.length, 1);
+});
+
+test('a licence issued by hand is changed too, and its host gets the new file with the next request', async (t) => {
+  const { store, call, ask } = await setup(t);
+  const poll = await ask(A);
+  const req = (await store.list({ prefix: 'requests/' })).blobs[0].key.slice('requests/'.length);
+  const issued = await call('issue', { request: req, licensee: 'HN', maxPlayers: 50, expires: null, machine: A }) as unknown as { body: { licence: LicenceRecord } };
+  assert.equal((await poll()).status, 'issued');
+  const given = await call('grant-licences', { machines: [A], grant: GRANT, batch: 'batch-0003' });
+  assert.equal(given.body.results[0].licence, issued.body.licence.id);
+  assert.equal(given.body.results[0].waiting, true);
+  const next = await (await ask(A))();
+  assert.equal(next.status, 'issued');
+  assert.notEqual(next.licence, issued.body.licence.file);
+});
+
+test('preview writes nothing and names the hosts that would get less; a withdrawn licence is never brought back', async (t) => {
+  const { store, call } = await setup(t);
+  const made = await call('grant-licences', { machines: [A], grant: GRANT, batch: 'batch-0001' });
+  const before = (await store.list()).blobs.length;
+  const look = await call('grant-licences', { machines: [A, C], grant: { ...GRANT, maxPlayers: 20 }, preview: true });
+  assert.deepEqual(look.body.results.map((r) => [r.machine, r.less, r.now?.maxPlayers ?? null]), [[A, true, 200], [C, false, null]]);
+  const same = await call('grant-licences', { machines: [A], grant: GRANT, preview: true });
+  assert.equal(same.body.results[0].less, false);
+  assert.equal((await store.list()).blobs.length, before);
+  await call('revoke', { licence: made.body.results[0].licence });
+  const fresh = await call('grant-licences', { machines: [A], grant: GRANT, batch: 'batch-0004' });
+  assert.equal(fresh.body.results[0].state, 'given');
+  assert.notEqual(fresh.body.results[0].licence, made.body.results[0].licence);
+  assert.ok(((await store.get(`licences/${made.body.results[0].licence}`, { type: 'json' })) as LicenceRecord).revoked);
+});
+
+test('wrong input changes nothing', async (t) => {
+  const { store, call } = await setup(t);
+  const before = (await store.list()).blobs.length;
+  for (const body of [
+    { machines: [], grant: GRANT, batch: 'batch-0001' }, { machines: ['nope'], grant: GRANT, batch: 'batch-0001' },
+    { machines: [A], grant: { ...GRANT, maxPlayers: 0 }, batch: 'batch-0001' }, { machines: [A], grant: { ...GRANT, seasons: [] }, batch: 'batch-0001' },
+    { machines: [A], grant: { ...GRANT, expires: '2020-01-01' }, batch: 'batch-0001' }, { machines: [A], grant: { ...GRANT, expires: '2027-02-31' }, batch: 'batch-0001' },
+    { machines: [A], grant: { ...GRANT, folders: 51 }, batch: 'batch-0001' }, { machines: [A], grant: GRANT, batch: '' },
+  ]) assert.equal((await call('grant-licences', body)).status, 400, JSON.stringify(body));
+  assert.equal((await store.list()).blobs.length, before);
+});
+
+test('a host that bought more since the question keeps it', async (t) => {
+  const { store, call } = await setup(t);
+  await call('grant-licences', { machines: [A], grant: GRANT, batch: 'batch-0001' });
+  const look = await call('grant-licences', { machines: [A], grant: { ...GRANT, maxPlayers: 250 }, preview: true });
+  const now = look.body.results[0].now as unknown as { id: string; revision: number };
+  await call('grant-licences', { machines: [A], grant: { ...GRANT, maxPlayers: 300, folders: 2 }, batch: 'batch-0002' });
+  const press = await call('grant-licences', { machines: [A], grant: { ...GRANT, maxPlayers: 250 }, batch: 'batch-0003', seen: { [A]: `${now.id}:${now.revision}` } });
+  assert.equal(press.body.results[0].state, 'error');
+  assert.equal((press.body.results[0] as unknown as { error: string }).error, 'licence-changed');
+  assert.equal((await activeLicence(store, A))?.maxPlayers, 300);
+});
+
+test('two presses at the same moment make one licence', async (t) => {
+  const { store, call } = await setup(t);
+  const both = await Promise.all(['batch-0001', 'batch-0002'].map((batch) => call('grant-licences', { machines: [A], grant: GRANT, batch, seen: { [A]: '' } })));
+  assert.equal(both.filter((r) => r.body.results[0].state === 'given').length, 1);
+  assert.equal((await store.list({ prefix: 'licences/' })).blobs.length, 1);
+});
+
+test('a waiting licence that has ended is not handed out: the request stays open', async (t) => {
+  const { store, call, ask } = await setup(t);
+  const made = await call('grant-licences', { machines: [A], grant: GRANT, batch: 'batch-0001' });
+  const key = `licences/${made.body.results[0].licence}`;
+  await store.setJSON(key, { ...(await store.get(key, { type: 'json' })) as LicenceRecord, expires: '2026-01-01' });
+  assert.equal((await (await ask(A))()).status, 'open');
+});
+
+test('the requests are read once however many hosts there are, and the audit entry comes first', async (t) => {
+  const { store, call } = await setup(t);
+  for (let i = 0; i < 20; i++) await store.setJSON(`requests/r${i}`, { id: `r${i}`, at: '2026-12-24T00:00:00Z', machine: (i + 16).toString(16).repeat(8), status: 'open' });
+  let reads = 0;
+  const get = store.get.bind(store);
+  store.get = ((key: string, o: never) => { if (key.startsWith('requests/')) reads++; return get(key, o); }) as typeof store.get;
+  const machines = Array.from({ length: 10 }, (_, i) => (i + 160).toString(16).repeat(8));
+  const { body } = await call('grant-licences', { machines, grant: { ...GRANT, package: '' }, batch: 'batch-0001' });
+  assert.ok(body.results.every((r) => r.state === 'given'));
+  assert.ok(reads <= 40, String(reads));
+  const audit = (await store.list({ prefix: 'audit/grant-' })).blobs;
+  assert.equal(audit.length, 1);
+  assert.equal(((await store.get(audit[0].key, { type: 'json' })) as { results: unknown[] }).results.length, 10);
+  assert.equal(((await store.get(`licences/${body.results[0].licence}`, { type: 'json' })) as { package: string }).package, 'console');
+});

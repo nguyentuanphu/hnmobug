@@ -1045,8 +1045,8 @@ function unfit(base: ShopLicenceRecord | null, order: ShopOrder, today: string):
   return null;
 }
 
-async function deliveryFor(ctx: EffectContext, machine: string): Promise<Ledger['deliver']> {
-  const open = (await listJson<RequestRecord>(ctx.store, 'requests/')).filter(r => r.machine === machine && r.status === 'open').sort((a, b) => b.at.localeCompare(a.at))[0] ?? null;
+async function deliveryFor(ctx: Pick<EffectContext, 'store'>, machine: string, requests?: RequestRecord[]): Promise<Ledger['deliver']> {
+  const open = (requests ?? await listJson<RequestRecord>(ctx.store, 'requests/')).filter(r => r.machine === machine && r.status === 'open').sort((a, b) => b.at.localeCompare(a.at))[0] ?? null;
   return open ? { request: open.id, pending: null } : { request: null, pending: machine };
 }
 
@@ -1485,12 +1485,142 @@ export async function listOrders(store: Store, now = new Date()): Promise<ShopOr
 
 export { amountText };
 
+// ---------- packages the owner gives by hand ----------
+
+/** What the owner gives a computer from the console: the whole entitlement, not something on top of it. */
+export interface Grant {
+  /** The package it came from, or null for numbers chosen by hand. */
+  package: string | null;
+  maxPlayers: number;
+  /** The last day (YYYY-MM-DD), or null for one that never ends. */
+  expires: string | null;
+  seasons: Season[];
+  folders: number;
+  features: string[];
+}
+
+export interface GrantView { id: string; revision: number; licensee: string; maxPlayers: number; expires: string | null; seasons: Season[] | null; folders: number; features: string[] }
+
+export interface GrantResult {
+  machine: string;
+  /** The licence the computer has now, or null. */
+  now: GrantView | null;
+  /** The computer would lose something it has now (players, days, a Season, a folder or a feature). */
+  less: boolean;
+  /** given: written; waiting: it comes with the computer's next request; error: nothing changed. */
+  state: 'preview' | 'given' | 'error';
+  waiting?: boolean;
+  licence?: string;
+  error?: string;
+}
+
+const grantView = (r: ShopLicenceRecord): GrantView => ({
+  id: r.id, revision: r.revision ?? 0, licensee: r.licensee, maxPlayers: r.maxPlayers, expires: r.expires, seasons: r.seasons ?? null,
+  folders: foldersOf(r), features: mergeFeatureIds(r.features, r.bonusFeatures),
+});
+
+/** Whether the grant takes something away from a licence that is running. */
+export function grantsLess(now: GrantView | null, grant: Grant): boolean {
+  if (!now) return false;
+  return grant.maxPlayers < now.maxPlayers
+    || (grant.expires !== null && (now.expires === null || grant.expires < now.expires))
+    || grant.folders < now.folders
+    || (now.seasons ?? ALL_SEASONS).some(s => !grant.seasons.includes(s))
+    || now.features.some(f => !grant.features.includes(f));
+}
+
+/** Checks what the console sent; null when a number, day or Season is wrong. */
+export function readGrant(value: unknown, today = sydneyDay()): Grant | null {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Record<string, unknown>;
+  const maxPlayers = whole(v.maxPlayers, 1, 100_000);
+  const folders = whole(v.folders ?? 1, 1, MAX_FOLDERS);
+  const seasons = normalizeSeasons(v.seasons);
+  const expires = v.expires === null || v.expires === undefined || v.expires === '' ? null : v.expires;
+  if (maxPlayers === null || folders === null || seasons.length === 0) return null;
+  if (expires !== null && (typeof expires !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(expires)
+    || Number.isNaN(Date.parse(expires)) || new Date(expires).toISOString().slice(0, 10) !== expires || expires < today)) return null;
+  const pack = typeof v.package === 'string' && /^[a-z0-9-]{1,40}$/.test(v.package) ? v.package : null;
+  return { package: pack, maxPlayers, folders, seasons, expires, features: normalizeFeatureIds(v.features) };
+}
+
+/** The running licence of each computer (the shop's own one first, else the newest one issued by hand for it), and its newest one of any kind. */
+async function runningLicences(store: Store, machines: string[], today: string): Promise<{ found: Map<string, ShopLicenceRecord>; last: Map<string, string> }> {
+  const all = (await listJson<ShopLicenceRecord>(store, 'licences/')).sort((a, b) => b.issued.localeCompare(a.issued));
+  const runs = (r: ShopLicenceRecord | null | undefined): r is ShopLicenceRecord => !!r && !r.revoked && (!r.expires || r.expires >= today);
+  const found = new Map<string, ShopLicenceRecord>();
+  const last = new Map<string, string>();
+  for (const machine of machines) {
+    last.set(machine, all.find(r => r.machine === machine)?.id ?? '');
+    const own = await activeLicence(store, machine, today);
+    const record = own && own.machine === machine ? own : all.find(r => r.machine === machine && runs(r));
+    if (record) found.set(machine, record);
+  }
+  return { found, last };
+}
+
+/**
+ * Gives computers a licence (owner, 24 Dec 2026: one host or many at once). A running licence is changed (same id, next
+ * revision), so a computer never has two. An open request gets it at once; otherwise it waits for the next request.
+ * `batch` names one press of the button: the same batch again changes nothing twice. `seen` is what the owner was shown
+ * ("licence:revision", or "" for none): when a computer has something else by now, for example because it bought more, it
+ * stays as it is and the answer says licence-changed.
+ */
+export async function grantLicences(store: Store, hosts: { machine: string; name: string; seen?: string }[], grant: Grant, options: { batch: string; preview?: boolean }, now = new Date()): Promise<GrantResult[]> {
+  const today = sydneyDay(now);
+  const { found: running, last } = await runningLicences(store, hosts.map(h => h.machine), today);
+  const results: GrantResult[] = [];
+  const key = options.preview ? '' : await signingKey(store);
+  const requests = options.preview ? [] : await listJson<RequestRecord>(store, 'requests/');
+  for (const { machine, name, seen } of hosts) {
+    const current = running.get(machine) ?? null;
+    const view = current ? grantView(current) : null;
+    const less = grantsLess(view, grant);
+    if (options.preview) {
+      results.push({ machine, now: view, less, state: 'preview' });
+      continue;
+    }
+    try {
+      // The new id comes from the computer and its last licence, so two presses at the same moment meet at one licence.
+      const id = current?.id ?? newLicenceId(now, createHash('sha256').update(`${machine}:${last.get(machine)}`).digest('hex'));
+      const deliver = await deliveryFor({ store }, machine, requests);
+      const request = deliver?.request ? await readRequest(store, deliver.request) : null;
+      let error = '';
+      const done = await commitEffect(store, id, `grant:${options.batch}`, now, async (base, ledger, rev) => {
+        if (base && base.machine !== machine) error = 'machine-moved';
+        else if (base?.revoked) error = 'licence-revoked';
+        else if ((base ? `${base.id}:${base.revision ?? 0}` : '') !== (seen ?? (current ? `${current.id}:${current.revision ?? 0}` : ''))) error = 'licence-changed';
+        else if (grant.folders + heldBy(aliveHolds(ledger.holds, now)) > MAX_FOLDERS) error = 'no-capacity';
+        if (error) return { noop: true };
+        const bonus = base?.bonusPlayers ?? 0;
+        const record = buildRecord({
+          licensee: base?.licensee ?? (request?.name || name || 'HNMO host'), id, machine,
+          maxPlayers: grant.maxPlayers, expires: grant.expires, seasons: grant.seasons,
+          package: grant.package ?? 'console',
+          // Players bought on top stay marked as bought while they fit; the number given is the whole number.
+          ...(bonus && bonus < grant.maxPlayers ? { bonusPlayers: bonus } : {}),
+          bonusFolders: grant.folders - 1,
+          bonusFeatures: grant.features,
+          lifetimePlan: grant.expires === null,
+          featureAddonOnly: false,
+        }, null, base, now, rev, key);
+        return { deliver, record: { ...record, requestId: deliver?.request ?? null, ...(base?.accountId ? { accountId: base.accountId } : {}) } };
+      });
+      if (done.state === 'noop' || done.state === 'review') results.push({ machine, now: view, less, state: 'error', error: error || 'licence-changed' });
+      else results.push({ machine, now: view, less, state: 'given', licence: id, waiting: !done.ledger.deliver?.request });
+    } catch {
+      results.push({ machine, now: view, less, state: 'error', error: 'storage' });
+    }
+  }
+  return results;
+}
+
 /** A new request of a computer that a licence is waiting for (a move or a second machine) gets it at once. */
 export async function deliverPending(store: Store, request: RequestRecord, now = new Date()): Promise<boolean> {
   const id = await store.get(`pending-licences/${request.machine}`);
   if (typeof id !== 'string') return false;
   const record = await readLicence(store, id);
-  if (!record || record.revoked) return false;
+  if (!record || record.revoked || (record.expires && record.expires < sydneyDay(now))) return false;
   await store.setJSON(`requests/${request.id}`, { ...request, status: 'issued', licenceId: record.id, licenceRevision: record.revision, licence: record.file, decidedAt: now.toISOString() });
   await store.setJSON(`licences/${record.id}`, { ...record, requestId: request.id });
   await store.delete(`pending-licences/${request.machine}`);

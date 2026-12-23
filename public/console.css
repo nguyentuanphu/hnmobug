@@ -163,3 +163,18 @@ button.more { margin-top: .4rem; width: 100%; }
 .season-dialog dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .35rem .75rem; margin: .75rem 0; font-size: .92rem; }
 .season-dialog dt { color: var(--muted); }
 .season-dialog dd { margin: 0; overflow-wrap: anywhere; }
+
+/* Lists to tick: hosts and features */
+.grant { display: grid; gap: .8rem; }
+.grant h2, .grant h3, .grant p { margin: 0; }
+.pick-field { display: grid; gap: .3rem; min-width: 0; align-self: start; }
+details.picker { border: 1px solid var(--line); border-radius: .4rem; background: var(--bg); }
+details.picker > summary { padding: .6rem .75rem; color: var(--text); font-size: 1rem; }
+.pick-list { border-top: 1px solid var(--line); padding: .3rem .5rem .5rem; }
+label.pick-row { display: flex; align-items: flex-start; gap: .2rem; margin: 0; padding: .5rem .4rem; border-bottom: 1px solid var(--line); cursor: pointer; }
+.pick-row > span { min-width: 0; overflow-wrap: anywhere; }
+.pick-row .muted { display: block; font-size: .875rem; }
+.pick-row .badge { margin-inline-start: .5rem; }
+.pick-row input { flex: none; margin-top: .2rem; }
+.pick-other { display: block; padding: .5rem .4rem 0; }
+.pick-result { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding-block: .3rem; }
