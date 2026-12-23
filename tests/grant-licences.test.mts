@@ -173,3 +173,47 @@ test('a new request is told to ask again within the hour, an old one every six h
   assert.equal((await pollInfo(memoryStore() as never, request(1), now)).retryAfterSeconds, 3300);
   assert.equal((await pollInfo(memoryStore() as never, request(7), now)).retryAfterSeconds, 21_600);
 });
+
+test('a linked server fetches what it was given without a request; nobody else gets it', async (t) => {
+  const { store, call, signed } = await setup(t);
+  const { createSession } = await import('../netlify/lib/accounts.mts');
+  const { recordMachineAccountLink, unlinkHostLink } = await import('../netlify/lib/host-links.mts');
+  const portalFn = (await import('../netlify/functions/account-portal.mts')).default;
+  const day = 86_400_000;
+  const token = async (id: string) => {
+    await store.setJSON(`accounts/${id}`, { id });
+    return (await createSession(store, id, 'server' as never, '198.51.100.7')).bearerToken;
+  };
+  const [owner, other] = [await token('acc-owner'), await token('acc-other')];
+  const fetchIt = async (bearer: string | null, body: unknown = { machine: A }) => {
+    const res = await portalFn(new Request('https://hnmo.au/api/account/host-licence', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-HNMO-Account': '1', ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) }, body: JSON.stringify(body) }), CTX);
+    return { status: res.status, body: await res.json() as { state?: string; licence?: string; revision?: number; id?: string } };
+  };
+  const link = (accountId: string, at: number) => recordMachineAccountLink(store, { machine: A, accountId, method: 'google', purpose: 'account' }, new Date(at));
+
+  await call('grant-licences', { machines: [A], grant: GRANT, batch: 'batch-0001' });
+  assert.equal((await fetchIt(null)).status, 403, 'neither signed in nor from the site');
+  assert.equal((await fetchIt(owner)).status, 409, 'not linked');
+  assert.equal((await fetchIt(owner, null)).status, 400);
+  await link('acc-owner', Date.now() - day);
+  assert.equal((await fetchIt(other)).status, 409, 'linked to somebody else');
+
+  const first = (await fetchIt(owner)).body;
+  assert.equal(first.state, 'new');
+  assert.equal((await signed(first.licence!) as unknown as { maxPlayers: number }).maxPlayers, 200);
+  const have = { machine: A, haveId: first.id, haveRevision: first.revision };
+  assert.deepEqual([(await fetchIt(owner, have)).body.state, (await fetchIt(owner, have)).body.licence], ['current', undefined]);
+
+  // The owner changes the plan: the next question brings it.
+  await call('grant-licences', { machines: [A], grant: { ...GRANT, maxPlayers: 500 }, batch: 'batch-0002' });
+  const next = (await fetchIt(owner, have)).body;
+  assert.deepEqual([next.state, next.id, next.revision], ['new', first.id, 2]);
+
+  // Unlinked, then taken by another account: the licence is older than that link, so it isn't handed over.
+  await unlinkHostLink(store, 'acc-owner', A, new Date());
+  assert.equal((await fetchIt(owner)).status, 409);
+  await link('acc-other', Date.now() + 1000);
+  const taken = (await fetchIt(other)).body;
+  assert.deepEqual([taken.state, taken.licence], ['other-account', undefined]);
+});

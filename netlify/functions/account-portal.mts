@@ -26,6 +26,7 @@ import {
 } from '../lib/host-links.mts';
 import { cleanFolder, wipeAccountHostIps } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
+import { licenceForLinkedHost } from '../lib/shop.mts';
 import { turnstileSiteKey, verifyTurnstile } from '../lib/turnstile.mts';
 
 const html = (body: string, status = 200) =>
@@ -151,6 +152,29 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       return json({ error: 'not-linked', linked: false, rev: refreshed.rev }, 409);
     }
     return json({ ok: true, hostLink: refreshed.hostLink });
+  }
+
+  // A linked server fetches its own licence, new or changed, without a request (1.0.9).
+  if (path === '/api/account/host-licence' && req.method === 'POST') {
+    if (!passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
+    const auth = await readAuthenticatedAccount(req, store, now);
+    if (!auth) return json({ error: 'sign-in-required' }, 401);
+    const raw = await req.text();
+    if (raw.length > 20_000) return json({ error: 'too-big' }, 413);
+    let body: Record<string, unknown>;
+    try {
+      body = (raw ? JSON.parse(raw) : {}) as Record<string, unknown>;
+    } catch {
+      return json({ error: 'invalid-json' }, 400);
+    }
+    const machine = cleanMachine(body?.machine);
+    if (!machine) return json({ error: 'machine-required' }, 400);
+    const link = await readHostLink(store, machine);
+    if (!link || !link.active || link.disabled || link.deleted || link.accountId !== auth.account.id) return json({ error: 'not-linked' }, 409);
+    const have = typeof body.haveId === 'string' && Number.isSafeInteger(body.haveRevision)
+      ? { id: body.haveId, revision: body.haveRevision as number } : null;
+    const answer = await licenceForLinkedHost(store, { machine, accountId: auth.account.id, since: link.accountSince ?? link.createdAt }, have, now);
+    return json({ ok: true, ...answer, retryAfterSeconds: 3300 });
   }
 
   if (path === '/api/account/unlink-server' && req.method === 'POST') {

@@ -1616,6 +1616,24 @@ export async function grantLicences(store: Store, hosts: { machine: string; name
   return results;
 }
 
+export type HostLicenceAnswer =
+  | { state: 'none' | 'current' | 'other-account' }
+  | { state: 'new'; id: string; revision: number; licence: string };
+
+/**
+ * The licence a linked server may fetch without a request (owner, 24 Dec 2026: what the owner gives arrives by itself).
+ * The caller has checked the account's session and its active link to the computer. A licence goes only to the account it
+ * belongs to; one without an account only when the link is older than the licence, so nobody gets it by linking later.
+ */
+export async function licenceForLinkedHost(store: Store, link: { machine: string; accountId: string; since: string }, have: { id: string; revision: number } | null, now = new Date()): Promise<HostLicenceAnswer> {
+  const record = await activeLicence(store, link.machine, sydneyDay(now));
+  if (!record || record.machine !== link.machine) return { state: 'none' };
+  if (record.accountId ? record.accountId !== link.accountId : !(Date.parse(link.since) <= Date.parse(record.issued))) return { state: 'other-account' };
+  const revision = record.revision ?? 0;
+  if (have && have.id === record.id && have.revision >= revision) return { state: 'current' };
+  return { state: 'new', id: record.id, revision, licence: record.file };
+}
+
 /** A new request of a computer that a licence is waiting for (a move or a second machine) gets it at once. */
 export async function deliverPending(store: Store, request: RequestRecord, now = new Date()): Promise<boolean> {
   const id = await store.get(`pending-licences/${request.machine}`);
