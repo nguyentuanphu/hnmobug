@@ -10,6 +10,7 @@ import { VALID_SEASONS, type Season } from './keys.mts';
 
 export const TCP_PROBE_TIMEOUT_MS = 1800;
 export const HTTPS_PROBE_TIMEOUT_MS = 2500;
+export const DNS_TIMEOUT_MS = 1500;
 export const MAX_TOTAL_CHECK_MS = 8500;
 export const MAX_HTTPS_BODY_BYTES = 65_536;
 export const MAX_HTTPS_REDIRECTS = 5;
@@ -82,6 +83,110 @@ const RESERVED_IPV6_CIDRS: readonly string[] = [
   'fec0::/10',
   'ff00::/8',
 ];
+
+/** What a host reads when the hub refuses the check, by the refusal's code. */
+export const REFUSAL_TEXTS: Record<string, { detailEn: string; detailVi: string }> = {
+  'post-only': {
+    detailEn: 'Please use the button in the admin panel.',
+    detailVi: 'Vui lòng dùng nút trong trang quản trị.',
+  },
+  'invalid-requester-ip': {
+    detailEn: 'The Hub could not see your server\'s own public address. This also happens when its traffic leaves through Cloudflare (for example WARP).',
+    detailVi: 'Hub không thấy địa chỉ công khai của máy chủ. Điều này cũng xảy ra khi máy chủ ra Internet qua Cloudflare (ví dụ WARP).',
+  },
+  'limit': {
+    detailEn: 'Too many checks. Please try again later.',
+    detailVi: 'Đã kiểm tra quá nhiều lần. Vui lòng thử lại sau.',
+  },
+  'too-big': {
+    detailEn: 'The request is too large.',
+    detailVi: 'Yêu cầu quá lớn.',
+  },
+  'invalid-json': {
+    detailEn: 'The Hub could not read the request.',
+    detailVi: 'Hub không đọc được yêu cầu.',
+  },
+  'invalid-machine': {
+    detailEn: 'The Hub could not read this computer\'s id.',
+    detailVi: 'Hub không đọc được mã của máy này.',
+  },
+  'host-link-unavailable': {
+    detailEn: 'The Hub can\'t check host accounts right now. Please try again later.',
+    detailVi: 'Hub tạm thời không kiểm tra được tài khoản host. Vui lòng thử lại sau.',
+  },
+  'proof-required': {
+    detailEn: 'This server is not linked to a Hub account, or the link has expired. Please sign in again in the admin panel.',
+    detailVi: 'Máy chủ này chưa liên kết với tài khoản Hub, hoặc liên kết đã hết hạn. Vui lòng đăng nhập lại trong trang quản trị.',
+  },
+  'not-linked': {
+    detailEn: 'This server is not linked to a Hub account yet.',
+    detailVi: 'Máy chủ này chưa liên kết với tài khoản Hub.',
+  },
+  'unlinked': {
+    detailEn: 'The link with your Hub account was removed. Please sign in again in the admin panel.',
+    detailVi: 'Liên kết với tài khoản Hub đã bị gỡ. Vui lòng đăng nhập lại trong trang quản trị.',
+  },
+  'superseded': {
+    detailEn: 'This server has a newer link with a Hub account. Please sign in again in the admin panel.',
+    detailVi: 'Máy chủ này đã có liên kết mới hơn với tài khoản Hub. Vui lòng đăng nhập lại trong trang quản trị.',
+  },
+  'link-revoked': {
+    detailEn: 'The link with your Hub account is no longer valid. Please sign in again in the admin panel.',
+    detailVi: 'Liên kết với tài khoản Hub không còn hiệu lực. Vui lòng đăng nhập lại trong trang quản trị.',
+  },
+  'account-deleted': {
+    detailEn: 'The linked Hub account no longer exists.',
+    detailVi: 'Tài khoản Hub đã liên kết không còn tồn tại.',
+  },
+  'account-disabled': {
+    detailEn: 'The linked Hub account is disabled.',
+    detailVi: 'Tài khoản Hub đã liên kết đang bị khóa.',
+  },
+  'caller-ip-forbidden': {
+    detailEn: 'The Hub only tests the address your server asks from.',
+    detailVi: 'Hub chỉ kiểm tra địa chỉ mà máy chủ của bạn dùng để gửi yêu cầu.',
+  },
+  'arbitrary-ports-forbidden': {
+    detailEn: 'The Hub only tests HNMO\'s public ports.',
+    detailVi: 'Hub chỉ kiểm tra các cổng công khai của HNMO.',
+  },
+  'invalid-port': {
+    detailEn: 'One of the ports is not a public HNMO port, so it can\'t be tested.',
+    detailVi: 'Có cổng không phải là cổng công khai của HNMO nên không kiểm tra được.',
+  },
+  'invalid-probe-ports': {
+    detailEn: 'The Hub could not read the choice of ports.',
+    detailVi: 'Hub không đọc được lựa chọn cổng.',
+  },
+  'invalid-classic-connect': {
+    detailEn: 'The Hub could not read the choice of ports.',
+    detailVi: 'Hub không đọc được lựa chọn cổng.',
+  },
+  'invalid-game-server-count': {
+    detailEn: 'The number of game servers must be 1 to 6.',
+    detailVi: 'Số máy chủ game phải từ 1 đến 6.',
+  },
+  'invalid-seasons': {
+    detailEn: 'The Hub does not know one of the seasons.',
+    detailVi: 'Hub không nhận ra một trong các mùa đã chọn.',
+  },
+  'nothing-to-check': {
+    detailEn: 'There is nothing to check: no season is running and no domain is set.',
+    detailVi: 'Không có gì để kiểm tra: chưa có mùa nào chạy và chưa đặt tên miền.',
+  },
+  'invalid-domain': {
+    detailEn: 'This is not a valid domain. Example: https://play.example.com',
+    detailVi: 'Tên miền không hợp lệ. Ví dụ: https://play.example.com',
+  },
+  'https-only': {
+    detailEn: 'The domain must begin with https://',
+    detailVi: 'Tên miền phải bắt đầu bằng https://',
+  },
+  'domain-target-forbidden': {
+    detailEn: 'This domain does not point to your server\'s address. Please correct its DNS record.',
+    detailVi: 'Tên miền này không trỏ về địa chỉ máy chủ của bạn. Vui lòng sửa bản ghi DNS.',
+  },
+};
 
 function ipv4ToUint32(ip: string): number | null {
   if (isIP(ip) !== 4) return null;
@@ -173,26 +278,16 @@ export function isCloudflareIp(rawIp: string): boolean {
 }
 
 /**
- * Resolves the verified requester IP strictly from the socket / Netlify connection IP.
- * Trusts `CF-Connecting-IP` ONLY when the immediate peer IP is a verified Cloudflare edge IP;
- * fails closed if no valid public requester IP can be established.
+ * The asking host's address: the connection's own (Netlify's), never a header's. The hub isn't behind Cloudflare, and
+ * Cloudflare's addresses are shared by all its customers, whose Workers can set CF-Connecting-IP to anybody's address;
+ * a request from there is refused, so the hub can't be sent to somebody else's ports.
  */
-export function resolveRequesterIp(req: Request, context: { ip?: string } = {}): { ok: true; ip: string; viaCloudflare: boolean } | { ok: false; error: string } {
+export function resolveRequesterIp(req: Request, context: { ip?: string } = {}): { ok: true; ip: string } | { ok: false; error: string } {
   const socketIp = clientIp(req, context);
-  if (!socketIp) {
+  if (!socketIp || isCloudflareIp(socketIp) || !isPublicReachableIp(socketIp)) {
     return { ok: false, error: 'invalid-requester-ip' };
   }
-  if (isCloudflareIp(socketIp)) {
-    const cfIp = normalizeIp(req.headers.get('cf-connecting-ip') || '');
-    if (!cfIp || !isPublicReachableIp(cfIp)) {
-      return { ok: false, error: 'invalid-requester-ip' };
-    }
-    return { ok: true, ip: cfIp, viaCloudflare: true };
-  }
-  if (!isPublicReachableIp(socketIp)) {
-    return { ok: false, error: 'invalid-requester-ip' };
-  }
-  return { ok: true, ip: socketIp, viaCloudflare: false };
+  return { ok: true, ip: socketIp };
 }
 
 export type ReachabilityRole = 'web' | 'connect' | 'classicConnect' | 'game' | 'chat' | 'httpsRoot' | 'seasonsJson';
@@ -436,7 +531,7 @@ export function parseReachabilityRequest(body: Record<string, unknown>): { ok: t
 export interface TcpProbeOutcome {
   ok: boolean;
   latencyMs: number;
-  errorCode?: 'timeout' | 'refused' | 'unreachable' | 'error';
+  errorCode?: 'timeout' | 'refused' | 'unreachable' | 'error' | 'no-time';
 }
 
 export interface HttpsGetOutcome {
@@ -475,21 +570,32 @@ export async function defaultResolveDns(hostname: string): Promise<string[]> {
   return [...new Set(ips.map((ip) => normalizeIp(ip)).filter(Boolean))];
 }
 
+/** The result, or `late` when it isn't there in time (whatever it still does then is no longer waited for). */
+async function within<T>(work: Promise<T>, ms: number, late: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([work, new Promise<T>((resolve) => { timer = setTimeout(() => resolve(late), ms); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * Verifies that every DNS-resolved IP of `hostname` is publicly routable AND matches either
- * the verified `requesterIp` directly or Cloudflare's edge ranges (blocking SSRF & third-party targets).
+ * Verifies that every DNS-resolved IP of `hostname` is publicly routable AND is
+ * the verified `requesterIp` (blocking SSRF & third-party targets). A domain behind Cloudflare shows only Cloudflare's
+ * addresses, so nothing tells whose it is: the hub doesn't fetch it ('behind-cloudflare').
  */
 export async function resolveAndVerifyDomainTarget(
   hostname: string,
   requesterIp: string,
   resolveDns: (hostname: string) => Promise<string[]> = defaultResolveDns,
 ): Promise<
-  | { ok: true; ips: string[]; mode: 'direct' | 'cloudflare' }
-  | { ok: false; reason: 'dns-unresolved' | 'unsafe-ip' | 'ip-mismatch' | 'ip-family-mismatch' }
+  | { ok: true; ips: string[] }
+  | { ok: false; reason: 'dns-unresolved' | 'behind-cloudflare' | 'unsafe-ip' | 'ip-mismatch' | 'ip-family-mismatch' }
 > {
   let rawIps: string[];
   try {
-    rawIps = await resolveDns(hostname);
+    rawIps = await within(resolveDns(hostname), DNS_TIMEOUT_MS, []);
   } catch {
     return { ok: false, reason: 'dns-unresolved' };
   }
@@ -525,7 +631,7 @@ export async function resolveAndVerifyDomainTarget(
     return { ok: false, reason: 'ip-family-mismatch' };
   }
 
-  return { ok: true, ips, mode: sawCloudflare ? 'cloudflare' : 'direct' };
+  return sawCloudflare ? { ok: false, reason: 'behind-cloudflare' } : { ok: true, ips };
 }
 
 /** Performs a minimal TCP connect probe with zero payload sent and immediate socket teardown. */
@@ -658,6 +764,9 @@ function singlePinnedHttpsGet(opts: {
       req.destroy(err);
     });
     req.on('error', reject);
+    // `timeout` above only counts silence; a site which sends a byte now and then is cut off here.
+    const hardLimit = setTimeout(() => req.destroy(Object.assign(new Error('HTTPS request timed out'), { code: 'ETIMEDOUT' })), opts.timeoutMs);
+    req.on('close', () => clearTimeout(hardLimit));
     req.end();
   });
 }
@@ -803,7 +912,7 @@ export interface ReachabilityCheckItem {
   role: ReachabilityRole;
   port: number;
   target: string;
-  status: 'pass' | 'fail';
+  status: 'pass' | 'fail' | 'untested';
   ok: boolean;
   latencyMs: number;
   httpStatus?: number | null;
@@ -823,11 +932,12 @@ export interface ReachabilityReport {
   machine: string;
   requesterIp: string;
   domain: string | null;
-  domainMode: 'direct' | 'cloudflare' | null;
   summary: {
     total: number;
     passed: number;
     failed: number;
+    /** The hub couldn't try it: says nothing about the host's network. */
+    untested: number;
   };
   items: ReachabilityCheckItem[];
 }
@@ -894,6 +1004,32 @@ function buildTcpItem(probe: PlannedTcpProbe, requesterIp: string, outcome: TcpP
       detailVi: `Cổng TCP ${probe.port} kết nối được từ Internet.`,
       remediationEn: null,
       remediationVi: null,
+    };
+  }
+
+  const noIpv6 = outcome.errorCode === 'unreachable' && isIP(requesterIp) === 6;
+  if (noIpv6 || outcome.errorCode === 'error' || outcome.errorCode === 'no-time') {
+    return {
+      key: probe.key,
+      kind: 'tcp',
+      realm: probe.realm,
+      role: probe.role,
+      port: probe.port,
+      target,
+      status: 'untested',
+      ok: false,
+      latencyMs: outcome.latencyMs,
+      errorCode: noIpv6 ? 'no-ipv6' : outcome.errorCode,
+      titleEn,
+      titleVi,
+      detailEn: noIpv6
+        ? `Port ${probe.port} was not tested: your server asked over IPv6 and the Hub could not reach it that way.`
+        : `Port ${probe.port} was not tested: the Hub could not finish this test.`,
+      detailVi: noIpv6
+        ? `Chưa kiểm tra được cổng ${probe.port}: máy chủ của bạn kết nối bằng IPv6 và Hub không kết nối lại được qua IPv6.`
+        : `Chưa kiểm tra được cổng ${probe.port}: Hub không hoàn thành được lần kiểm tra này.`,
+      remediationEn: noIpv6 ? 'Try again over IPv4, or ask a friend outside your network to open your address.' : 'Please try again in a few minutes.',
+      remediationVi: noIpv6 ? 'Hãy thử lại qua IPv4, hoặc nhờ bạn bè ở ngoài mạng của bạn mở địa chỉ máy chủ.' : 'Vui lòng thử lại sau vài phút.',
     };
   }
 
@@ -1030,9 +1166,9 @@ export async function runReachabilityCheck(
   const now = deps.now ? deps.now() : new Date();
   const deadlineMs = Date.now() + MAX_TOTAL_CHECK_MS;
 
-  let domainMode: 'direct' | 'cloudflare' | null = null;
   let pinnedDomainIps: string[] = [];
   let dnsUnresolved = false;
+  let behindCloudflare = false;
 
   if (input.domain && input.hostname) {
     const dnsVerdict = await resolveAndVerifyDomainTarget(input.hostname, requesterIp, resolveDns);
@@ -1049,11 +1185,11 @@ export async function runReachabilityCheck(
         };
       }
       if (dnsVerdict.reason === 'unsafe-ip' || dnsVerdict.reason === 'ip-mismatch') {
-        return { ok: false, status: 403, error: 'domain-target-forbidden' };
+        return { ok: false, status: 403, error: 'domain-target-forbidden', ...REFUSAL_TEXTS['domain-target-forbidden'] };
       }
-      dnsUnresolved = true;
+      behindCloudflare = dnsVerdict.reason === 'behind-cloudflare';
+      dnsUnresolved = !behindCloudflare;
     } else {
-      domainMode = dnsVerdict.mode;
       pinnedDomainIps = dnsVerdict.ips;
     }
   }
@@ -1068,7 +1204,7 @@ export async function runReachabilityCheck(
         const probe = input.tcpProbes[idx];
         const remaining = deadlineMs - Date.now();
         if (remaining <= 100) {
-          tcpItems[idx] = buildTcpItem(probe, requesterIp, { ok: false, latencyMs: 0, errorCode: 'timeout' });
+          tcpItems[idx] = buildTcpItem(probe, requesterIp, { ok: false, latencyMs: 0, errorCode: 'no-time' });
           continue;
         }
         const outcome = await probeTcp(requesterIp, probe.port, Math.min(TCP_PROBE_TIMEOUT_MS, remaining));
@@ -1085,6 +1221,28 @@ export async function runReachabilityCheck(
     if (!input.domain || !input.hostname) return;
     const rootTarget = `${input.domain}/`;
     const seasonsTarget = `${input.domain}/data/seasons.json`;
+    if (behindCloudflare) {
+      httpsItems.push({
+        key: 'https:root',
+        kind: 'https',
+        realm: null,
+        role: 'httpsRoot',
+        port: 443,
+        target: rootTarget,
+        status: 'untested',
+        ok: false,
+        latencyMs: 0,
+        httpStatus: null,
+        errorCode: 'behind-cloudflare',
+        titleEn: 'HTTPS Website (/)',
+        titleVi: 'Website HTTPS (/)',
+        detailEn: `${input.hostname} is behind Cloudflare, so the Hub can't see that it is yours and doesn't open it.`,
+        detailVi: `${input.hostname} nằm sau Cloudflare nên Hub không xác nhận được tên miền là của bạn và không mở nó.`,
+        remediationEn: `Open ${rootTarget} yourself on a phone with mobile data (Wi-Fi off).`,
+        remediationVi: `Hãy tự mở ${rootTarget} trên điện thoại bằng dữ liệu di động (tắt Wi-Fi).`,
+      });
+      return;
+    }
     if (dnsUnresolved) {
       httpsItems.push(
         {
@@ -1132,23 +1290,24 @@ export async function runReachabilityCheck(
     }
 
     const remaining = Math.max(400, Math.min(HTTPS_PROBE_TIMEOUT_MS, deadlineMs - Date.now()));
+    const late: HttpsGetOutcome = { ok: false, statusCode: null, redirected: false, latencyMs: remaining, errorCode: 'timeout' };
     const [rootOutcome, seasonsOutcome] = await Promise.all([
-      probeHttps({
+      within(probeHttps({
         origin: input.domain,
         hostname: input.hostname,
         path: '/',
         pinnedIps: pinnedDomainIps,
         followSameOriginRedirects: true,
         timeoutMs: remaining,
-      }),
-      probeHttps({
+      }), remaining, late),
+      within(probeHttps({
         origin: input.domain,
         hostname: input.hostname,
         path: '/data/seasons.json',
         pinnedIps: pinnedDomainIps,
         followSameOriginRedirects: false,
         timeoutMs: remaining,
-      }),
+      }), remaining, late),
     ]);
 
     if (rootOutcome.ok) {
@@ -1243,21 +1402,22 @@ export async function runReachabilityCheck(
 
   const items = [...tcpItems, ...httpsItems];
   const passed = items.filter((item) => item.ok).length;
-  const failed = items.length - passed;
+  const untested = items.filter((item) => item.status === 'untested').length;
+  const failed = items.length - passed - untested;
 
   return {
     ok: true,
     report: {
-      ok: failed === 0 && items.length > 0,
+      ok: passed === items.length && items.length > 0,
       checkedAt: now.toISOString(),
       machine,
       requesterIp,
       domain: input.domain,
-      domainMode,
       summary: {
         total: items.length,
         passed,
         failed,
+        untested,
       },
       items,
     },

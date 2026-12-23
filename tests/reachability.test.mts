@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import net from 'node:net';
 import { upsertVerifiedAccount } from '../netlify/lib/accounts.mts';
 import {
@@ -25,6 +26,7 @@ import {
   defaultProbeTcp,
   isAllowedHnmoPublicPort,
   isCloudflareIp,
+  REFUSAL_TEXTS,
   isPublicReachableIp,
   resolveRequesterIp,
   validateReachabilityDomain,
@@ -123,7 +125,7 @@ test('reachability auth: requires POST, valid machine, configured hub-link key, 
   // Missing receipt -> 401
   const noReceipt = await reachabilityFn(postJson({ machine: MACHINE_A }), { ip: PUBLIC_HOST_IP });
   assert.equal(noReceipt.status, 401);
-  assert.deepEqual(await noReceipt.json(), { error: 'proof-required' });
+  assert.equal(((await noReceipt.json()) as { error: string }).error, 'proof-required');
 
   // Tampered receipt -> 401
   const tampered: HostLinkReceiptEnvelope = {
@@ -167,20 +169,20 @@ test('reachability auth: requires POST, valid machine, configured hub-link key, 
   assert.notEqual(newerReceipt.payload, receipt.payload);
   const staleRes = await reachabilityFn(postJson({ machine: MACHINE_A, receipt }), { ip: PUBLIC_HOST_IP });
   assert.equal(staleRes.status, 403);
-  assert.deepEqual(await staleRes.json(), { error: 'superseded' });
+  assert.equal(((await staleRes.json()) as { error: string }).error, 'superseded');
 
   // Unlinked machine -> 403
   await unlinkHostLink(store, accountId, MACHINE_A);
   const unlinkedRes = await reachabilityFn(postJson({ machine: MACHINE_A, receipt: newerReceipt }), { ip: PUBLIC_HOST_IP });
   assert.equal(unlinkedRes.status, 403);
-  assert.deepEqual(await unlinkedRes.json(), { error: 'unlinked' });
+  assert.equal(((await unlinkedRes.json()) as { error: string }).error, 'unlinked');
 
   // Disabled account -> 403
   const { accountId: accB, receipt: receiptB } = await seedLinkedHost(MACHINE_B, 'disabled-reach@example.com');
   await disableHostAccount(store, accB, 'console-dev');
   const disabledRes = await reachabilityFn(postJson({ machine: MACHINE_B, receipt: receiptB }), { ip: PUBLIC_HOST_IP });
   assert.equal(disabledRes.status, 403);
-  assert.deepEqual(await disabledRes.json(), { error: 'account-disabled' });
+  assert.equal(((await disabledRes.json()) as { error: string }).error, 'account-disabled');
 
   // Unconfigured hub-link key -> fail closed 503
   delete process.env.HUB_LINK_SIGNING_PRIVATE_KEY_PEM;
@@ -188,7 +190,7 @@ test('reachability auth: requires POST, valid machine, configured hub-link key, 
   await store.delete(`${HOST_LINK_PREFIX}${MACHINE_B}`);
   const missingKeyRes = await reachabilityFn(postJson({ machine: MACHINE_A, receipt: newerReceipt }), { ip: PUBLIC_HOST_IP });
   assert.equal(missingKeyRes.status, 503);
-  assert.deepEqual(await missingKeyRes.json(), { error: 'host-link-unavailable' });
+  assert.equal(((await missingKeyRes.json()) as { error: string }).error, 'host-link-unavailable');
 });
 
 test('reachability abuse-proofing: requester IP pinning, CF-Connecting-IP spoofing guard, private/SSRF blocking, and DNS verification', async (t) => {
@@ -230,18 +232,12 @@ test('reachability abuse-proofing: requester IP pinning, CF-Connecting-IP spoofi
     postJson({}, { 'cf-connecting-ip': '127.0.0.1' }),
     { ip: PUBLIC_HOST_IP },
   );
-  assert.deepEqual(spoofAttempt, { ok: true, ip: PUBLIC_HOST_IP, viaCloudflare: false });
+  assert.deepEqual(spoofAttempt, { ok: true, ip: PUBLIC_HOST_IP });
 
-  // Verified Cloudflare peer trusts cf-connecting-ip when public
-  const viaCf = resolveRequesterIp(
-    postJson({}, { 'cf-connecting-ip': PUBLIC_HOST_IP }),
-    { ip: CF_EDGE_IPV4 },
-  );
-  assert.deepEqual(viaCf, { ok: true, ip: PUBLIC_HOST_IP, viaCloudflare: true });
-
-  // Verified Cloudflare peer with missing or private cf-connecting-ip fails closed
-  assert.equal(resolveRequesterIp(postJson({}), { ip: CF_EDGE_IPV6 }).ok, false);
-  assert.equal(resolveRequesterIp(postJson({}, { 'cf-connecting-ip': '10.0.0.1' }), { ip: CF_EDGE_IPV4 }).ok, false);
+  // Cloudflare's addresses are shared by all its customers, and a Worker sets cf-connecting-ip as it likes: refused.
+  for (const edge of [CF_EDGE_IPV4, CF_EDGE_IPV6]) {
+    assert.deepEqual(resolveRequesterIp(postJson({}, { 'cf-connecting-ip': OTHER_PUBLIC_IP }), { ip: edge }), { ok: false, error: 'invalid-requester-ip' });
+  }
 
   // Private/loopback/reserved requester socket IP fails closed 400
   for (const badCtxIp of ['127.0.0.1', '10.0.0.1', '169.254.169.254', '::1', '']) {
@@ -253,7 +249,7 @@ test('reachability abuse-proofing: requester IP pinning, CF-Connecting-IP spoofi
   for (const key of ['ip', 'targetIp', 'host']) {
     const res = await handleReachability(postJson({ machine: MACHINE_A, receipt, [key]: '8.8.8.8' }), { ip: PUBLIC_HOST_IP });
     assert.equal(res.status, 400);
-    assert.deepEqual(await res.json(), { error: 'caller-ip-forbidden' });
+    assert.equal(((await res.json()) as { error: string }).error, 'caller-ip-forbidden');
   }
 
   // Domain validation rejects HTTP, off-443 ports, credentials, IP literals, localhost, .internal
@@ -296,7 +292,7 @@ test('reachability abuse-proofing: requester IP pinning, CF-Connecting-IP spoofi
       },
     );
     assert.equal(res.status, 403, `rejects DNS ${badDnsIps.join(',')}`);
-    assert.deepEqual(await res.json(), { error: 'domain-target-forbidden' });
+    assert.equal(((await res.json()) as { error: string }).error, 'domain-target-forbidden');
   }
   assert.equal(probedAny, false);
 });
@@ -403,7 +399,6 @@ test('reachability HTTPS probes, mixed pass/fail EN+VI remediation hints, and Cl
   assert.equal(res.status, 200);
   const body = (await res.json()) as ReachabilityReport;
   assert.equal(body.ok, false);
-  assert.equal(body.domainMode, 'direct');
   assert.deepEqual(body.summary, { total: 6, passed: 3, failed: 3 });
 
   const connectItem = body.items.find((i) => i.key === 's6:connect:44406')!;
@@ -422,31 +417,30 @@ test('reachability HTTPS probes, mixed pass/fail EN+VI remediation hints, and Cl
   assert.match(seasonsItem.remediationEn!, /Cloudflare/);
   assert.match(seasonsItem.remediationVi!, /Cloudflare/);
 
-  // 2. Cloudflare Tunnel mode (`probePorts: false`, DNS resolves to Cloudflare edge IPv4/IPv6)
+  // 2. A domain behind Cloudflare doesn't show whose it is: nothing is sent to it, the ports are still tested
+  let fetched = 0;
   const cfRes = await handleReachability(
-    postJson({
-      machine: MACHINE_A,
-      receipt,
-      probePorts: false,
-      domain: 'https://tunnel.my-mu.example',
-    }),
+    postJson({ machine: MACHINE_A, receipt, webPort: null, chatPort: null, domain: 'https://somebody-elses.example' }),
     { ip: PUBLIC_HOST_IP },
     {
       resolveDns: async () => [CF_EDGE_IPV4, CF_EDGE_IPV6],
-      probeHttps: async ({ path }) => ({
-        ok: true,
-        statusCode: 200,
-        redirected: false,
-        bodyText: path === '/data/seasons.json' ? '{"seasons":[{"id":"s6"}]}' : '<html></html>',
-        latencyMs: 25,
-      }),
+      probeTcp: async () => ({ ok: true, latencyMs: 1 }),
+      probeHttps: async () => {
+        fetched++;
+        return { ok: true, statusCode: 200, redirected: false, bodyText: '{}', latencyMs: 1 };
+      },
     },
   );
   assert.equal(cfRes.status, 200);
   const cfBody = (await cfRes.json()) as ReachabilityReport;
-  assert.equal(cfBody.ok, true);
-  assert.equal(cfBody.domainMode, 'cloudflare');
-  assert.deepEqual(cfBody.summary, { total: 2, passed: 2, failed: 0 });
+  assert.equal(fetched, 0);
+  assert.equal(cfBody.ok, false);
+  assert.deepEqual(cfBody.summary, { total: 3, passed: 2, failed: 0, untested: 1 });
+  const cfItem = cfBody.items[2];
+  assert.equal(cfItem.status, 'untested');
+  assert.equal(cfItem.errorCode, 'behind-cloudflare');
+  assert.match(cfItem.detailEn, /Cloudflare/);
+  assert.match(cfItem.detailVi, /Cloudflare/);
 
   // 3. DNS unresolved -> 200 with red fail items and EN+VI hints
   const dnsMissingRes = await handleReachability(
@@ -487,7 +481,7 @@ test('reachability HTTPS probes, mixed pass/fail EN+VI remediation hints, and Cl
     { ip: PUBLIC_HOST_IP },
   );
   assert.equal(emptyRes.status, 400);
-  assert.deepEqual(await emptyRes.json(), { error: 'nothing-to-check' });
+  assert.equal(((await emptyRes.json()) as { error: string }).error, 'nothing-to-check');
 });
 
 test('reachability rate limits per-host and per-IP (429 Retry-After) and stores zero raw IPs or scan results', async (t) => {
@@ -582,7 +576,7 @@ test('reachability audit fixes: UTF-8 body limit, signature/rotation, not-linked
   assert.ok(bigUtf8.length < 8192 && Buffer.byteLength(bigUtf8, 'utf8') > 8192);
   const bigUtf8Res = await reachabilityFn(postJson(bigUtf8), { ip: PUBLIC_HOST_IP });
   assert.equal(bigUtf8Res.status, 413);
-  assert.deepEqual(await bigUtf8Res.json(), { error: 'too-big' });
+  assert.equal(((await bigUtf8Res.json()) as { error: string }).error, 'too-big');
 
   // 0b. The signature decides, not the key number next to it: host sign-in accepts receipts without one, too.
   const withoutKeyId = await handleReachability(
@@ -598,21 +592,21 @@ test('reachability audit fixes: UTF-8 body limit, signature/rotation, not-linked
     { ip: PUBLIC_HOST_IP },
   );
   assert.equal(forgedRes.status, 401);
-  assert.deepEqual(await forgedRes.json(), { error: 'proof-required' });
+  assert.equal(((await forgedRes.json()) as { error: string }).error, 'proof-required');
 
   // 0c. Valid receipt when host-links/<machine> record is absent -> 403 not-linked (distinct from account-deleted)
   const { receipt: orphanReceipt } = await seedLinkedHost(MACHINE_B, 'orphan-reach@example.com');
   await store.delete(`${HOST_LINK_PREFIX}${MACHINE_B}`);
   const notLinkedRes = await reachabilityFn(postJson({ machine: MACHINE_B, receipt: orphanReceipt }), { ip: PUBLIC_HOST_IP });
   assert.equal(notLinkedRes.status, 403);
-  assert.deepEqual(await notLinkedRes.json(), { error: 'not-linked' });
+  assert.equal(((await notLinkedRes.json()) as { error: string }).error, 'not-linked');
 
   // 0d. Rotated hub-link key invalidates receipts signed by prior key -> 401 proof-required
   const savedKeyPem = process.env.HUB_LINK_SIGNING_PRIVATE_KEY_PEM;
   process.env.HUB_LINK_SIGNING_PRIVATE_KEY_PEM = otherPair.privatePem;
   const rotatedRes = await reachabilityFn(postJson({ machine: MACHINE_A, receipt }), { ip: PUBLIC_HOST_IP });
   assert.equal(rotatedRes.status, 401);
-  assert.deepEqual(await rotatedRes.json(), { error: 'proof-required' });
+  assert.equal(((await rotatedRes.json()) as { error: string }).error, 'proof-required');
   process.env.HUB_LINK_SIGNING_PRIVATE_KEY_PEM = savedKeyPem;
 
   // 1. connectPort 44405 is accepted and deduplicated with includeClassicConnect: true; 44404 and 44500 rejected 400
@@ -725,4 +719,63 @@ test('reachability audit fixes: UTF-8 body limit, signature/rotation, not-linked
   assert.equal(allReport.items[37].ok, true);
   assert.equal(allReport.items[38].key, 'https:seasonsJson');
   assert.equal(allReport.items[38].ok, true);
+});
+
+test('reachability stays within its time when the name server or the website never finishes', async (t) => {
+  const { seedLinkedHost } = setupEnv(t);
+  const { receipt } = await seedLinkedHost(MACHINE_A);
+  const never = <T,>(): Promise<T> => new Promise<T>(() => {});
+  const keepAlive = setInterval(() => {}, 1000);
+  t.after(() => clearInterval(keepAlive));
+  const run = async (deps: ReachabilityDeps) => {
+    const start = Date.now();
+    const res = await handleReachability(
+      postJson({ machine: MACHINE_A, receipt, webPort: null, chatPort: null, domain: 'https://slow.my-mu.example' }),
+      { ip: PUBLIC_HOST_IP },
+      { probeTcp: async () => ({ ok: true, latencyMs: 1 }), ...deps },
+    );
+    assert.equal(res.status, 200);
+    return { ms: Date.now() - start, report: (await res.json()) as ReachabilityReport };
+  };
+  const [slowDns, slowSite] = await Promise.all([
+    run({ resolveDns: () => never() }),
+    run({ resolveDns: async () => [PUBLIC_HOST_IP], probeHttps: () => never() }),
+  ]);
+  assert.ok(slowDns.ms < 4000 && slowSite.ms < 4000, `${slowDns.ms} ms, ${slowSite.ms} ms`);
+  assert.equal(slowDns.report.summary.passed, 2, 'the ports are still tested');
+  assert.deepEqual(slowSite.report.items.slice(2).map((i) => i.errorCode), ['timeout', 'timeout']);
+});
+
+test('reachability says "not tested" instead of blaming the firewall when it could not test', async (t) => {
+  const { seedLinkedHost } = setupEnv(t);
+  const { receipt } = await seedLinkedHost(MACHINE_A);
+  const check = async (ip: string, errorCode: 'unreachable' | 'error') => {
+    const res = await handleReachability(postJson({ machine: MACHINE_A, receipt, webPort: null, chatPort: null }), { ip }, {
+      probeTcp: async () => ({ ok: false, latencyMs: 1, errorCode }),
+    });
+    return (await res.json()) as ReachabilityReport;
+  };
+  const v6 = await check(PUBLIC_HOST_IPV6, 'unreachable'); // the hub itself may have no IPv6
+  assert.deepEqual(v6.summary, { total: 2, passed: 0, failed: 0, untested: 2 });
+  assert.match(v6.items[0].detailEn, /IPv6/);
+  assert.match(v6.items[0].detailVi, /IPv6/);
+  const v4 = await check(PUBLIC_HOST_IP, 'error');
+  assert.equal(v4.summary.untested, 2);
+  assert.doesNotMatch(v4.items[0].detailEn, /timed out|firewall/i);
+});
+
+test('every refusal of the port check is explained in English and Vietnamese', async (t) => {
+  const { seedLinkedHost } = setupEnv(t);
+  await seedLinkedHost(MACHINE_A);
+  const res = await reachabilityFn(postJson({ machine: MACHINE_A }), { ip: PUBLIC_HOST_IP });
+  assert.deepEqual(await res.json(), { error: 'proof-required', ...REFUSAL_TEXTS['proof-required'] });
+
+  const sources = ['../netlify/lib/reachability.mts', '../netlify/functions/reachability.mts']
+    .map((file) => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
+  const codes = new Set([...sources.matchAll(/(?:error: |refuse\()'([a-z0-9-]+)'/g)].map((m) => m[1]));
+  for (const code of ['account-deleted', 'account-disabled', 'unlinked', 'superseded', 'link-revoked', 'not-linked']) codes.add(code);
+  assert.ok(codes.size > 20, `${codes.size} codes`);
+  for (const code of codes) {
+    assert.ok(REFUSAL_TEXTS[code]?.detailEn && REFUSAL_TEXTS[code]?.detailVi, `text for ${code}`);
+  }
 });

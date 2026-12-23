@@ -8,6 +8,7 @@ import { resolveHubLinkKey } from '../lib/hub-keys.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 import {
   parseReachabilityRequest,
+  REFUSAL_TEXTS,
   resolveRequesterIp,
   runReachabilityCheck,
   type ReachabilityDeps,
@@ -28,18 +29,22 @@ const HOST_LIMIT_DAY = 30;
 const WINDOW_15M_MS = 15 * 60_000;
 const WINDOW_DAY_MS = 24 * 3600_000;
 
+/** A refusal with its texts for the host. */
+const refuse = (error: string, status: number, headers: Record<string, string> = {}): Response =>
+  json({ error, ...REFUSAL_TEXTS[error] }, status, { ...NO_STORE_HEADERS, ...headers });
+
 export async function handleReachability(
   req: Request,
   context: { ip?: string } = {},
   deps: ReachabilityDeps = {},
 ): Promise<Response> {
   if (req.method !== 'POST') {
-    return json({ error: 'POST only' }, 405, NO_STORE_HEADERS);
+    return refuse('post-only', 405);
   }
 
   const requester = resolveRequesterIp(req, context);
   if (!requester.ok) {
-    return json({ error: requester.error }, 400, NO_STORE_HEADERS);
+    return refuse(requester.error, 400);
   }
 
   const store = hub();
@@ -49,41 +54,41 @@ export async function handleReachability(
 
   const ipShort = await consumeRateLimit(store, `reach-15m/ip-${ipKey}`, IP_LIMIT_15M, WINDOW_15M_MS, now);
   if (!ipShort.allowed) {
-    return json({ error: 'limit' }, 429, { ...NO_STORE_HEADERS, 'Retry-After': String(ipShort.retryAfterSeconds) });
+    return refuse('limit', 429, { 'Retry-After': String(ipShort.retryAfterSeconds) });
   }
   const ipDay = await consumeRateLimit(store, `reach-day-${day}/ip-${ipKey}`, IP_LIMIT_DAY, WINDOW_DAY_MS, now);
   if (!ipDay.allowed) {
-    return json({ error: 'limit' }, 429, { ...NO_STORE_HEADERS, 'Retry-After': String(ipDay.retryAfterSeconds) });
+    return refuse('limit', 429, { 'Retry-After': String(ipDay.retryAfterSeconds) });
   }
 
   const raw = await req.text();
   if (Buffer.byteLength(raw, 'utf8') > MAX_BODY_BYTES) {
-    return json({ error: 'too-big' }, 413, NO_STORE_HEADERS);
+    return refuse('too-big', 413);
   }
   let body: Record<string, unknown>;
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return json({ error: 'invalid-json' }, 400, NO_STORE_HEADERS);
+      return refuse('invalid-json', 400);
     }
     body = parsed as Record<string, unknown>;
   } catch {
-    return json({ error: 'invalid-json' }, 400, NO_STORE_HEADERS);
+    return refuse('invalid-json', 400);
   }
 
   const machine = cleanMachine(body.machine);
   if (!machine) {
-    return json({ error: 'invalid-machine' }, 400, NO_STORE_HEADERS);
+    return refuse('invalid-machine', 400);
   }
 
   const hubLinkKey = await resolveHubLinkKey(store);
   if (!hubLinkKey) {
-    return json({ error: 'host-link-unavailable' }, 503, NO_STORE_HEADERS);
+    return refuse('host-link-unavailable', 503);
   }
 
   const receiptProof = await verifyHostLinkReceiptProof(store, machine, body.receipt ?? body.hostLink, now);
   if (!receiptProof.valid) {
-    return json({ error: 'proof-required' }, 401, NO_STORE_HEADERS);
+    return refuse('proof-required', 401);
   }
 
   const status = await readHostLinkStatus(store, machine);
@@ -103,22 +108,22 @@ export async function handleReachability(
           : staleRev
             ? 'superseded'
             : 'link-revoked');
-    return json({ error: reason }, 403, NO_STORE_HEADERS);
+    return refuse(reason, 403);
   }
 
   // Enforce per-host rate limits ONLY after verifying Ed25519 receipt so unauthenticated callers cannot exhaust host quota.
   const hostShort = await consumeRateLimit(store, `reach-15m/m-${machine}`, HOST_LIMIT_15M, WINDOW_15M_MS, now);
   if (!hostShort.allowed) {
-    return json({ error: 'limit' }, 429, { ...NO_STORE_HEADERS, 'Retry-After': String(hostShort.retryAfterSeconds) });
+    return refuse('limit', 429, { 'Retry-After': String(hostShort.retryAfterSeconds) });
   }
   const hostDay = await consumeRateLimit(store, `reach-day-${day}/m-${machine}`, HOST_LIMIT_DAY, WINDOW_DAY_MS, now);
   if (!hostDay.allowed) {
-    return json({ error: 'limit' }, 429, { ...NO_STORE_HEADERS, 'Retry-After': String(hostDay.retryAfterSeconds) });
+    return refuse('limit', 429, { 'Retry-After': String(hostDay.retryAfterSeconds) });
   }
 
   const parsedInput = parseReachabilityRequest(body);
   if (!parsedInput.ok) {
-    return json({ error: parsedInput.error }, 400, NO_STORE_HEADERS);
+    return refuse(parsedInput.error, 400);
   }
 
   const outcome = await runReachabilityCheck(parsedInput.value, machine, requester.ip, deps);
