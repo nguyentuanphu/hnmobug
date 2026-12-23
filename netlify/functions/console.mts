@@ -59,7 +59,7 @@ import {
   enableHostAccount,
   listHostAccountAuditSafe,
 } from '../lib/host-links.mts';
-import { hvrStorage, releaseStorage, type LatestRelease } from '../lib/updates.mts';
+import { hvrStorage, offeredVersion, releaseStorage, type LatestRelease } from '../lib/updates.mts';
 import { deleteLicence, deleteMachine, listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
 import { cleanShortCode, type DirectoryEntry } from '../lib/directory.mts';
 import {
@@ -531,6 +531,14 @@ self.addEventListener('notificationclick', (event) => {
       hostFeatures,
       ipAudit: ipAudit.slice(0, 20),
     }, 200, renewal);
+  }
+
+  // After "Release to everyone" a job is started by hand (owner, 23 Dec 2026): the console says so until it has run.
+  if (action === 'release-step' && req.method === 'GET') {
+    const released = (await readLatest(store))?.tag ?? '';
+    if (!released) return json({ state: 'none', released: '', offered: '' });
+    const offered = await offeredVersion();
+    return json({ state: offered === null ? 'unknown' : offered === released ? 'done' : 'left', released, offered: offered ?? '' });
   }
 
   if (req.method !== 'POST') return json({ error: 'unknown' }, 404);

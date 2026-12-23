@@ -165,6 +165,16 @@ const parseJson = (bytes: Uint8Array): unknown => {
   }
 };
 
+/** The version the hosts' update check names now: latest.json at the root of the release storage. '' when there is none, null without a usable answer. */
+export async function offeredVersion(now = new Date()): Promise<string | null> {
+  const base = releaseStorage()?.replace(/\/+$/, '');
+  if (!base) return null;
+  const file = await fetchObject(`${base}/latest.json?at=${now.getTime()}`, 64 * 1024); // the query passes the CDN's copy
+  if (file.status === 'missing') return '';
+  const doc = file.status === 'ok' ? parseJson(file.bytes) as Record<string, unknown> | null | undefined : null;
+  return doc?.artifactType === 'hnmo-latest' && typeof doc.version === 'string' && /^\d+\.\d+\.\d+$/.test(doc.version) ? doc.version : null;
+}
+
 /** HNMO's manifest.json.sig format ({schemaVersion: 1, algorithm: Ed25519, keyId, signature}); the launcher verifies it. */
 function looksLikeSignature(bytes: Uint8Array): boolean {
   const sig = parseJson(bytes) as Record<string, unknown> | undefined;

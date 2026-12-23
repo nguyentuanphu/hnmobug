@@ -22,6 +22,7 @@
 - Testers for a new release (owner, 23 Dec 2026, `lib/test-release.mts`): a publish with `test: true` stores the release
   in `config/test-release` and leaves `config/latest` alone. Only the linked hosts the owner picked get it from
   `/api/update-check`, with proof of their link; everyone else and the download page stay on the public release until the
-  owner presses "Release to everyone", also with no tester. No timer. A stored or withdrawn version is never replaced. The button
+  owner presses "Release to everyone", also with no tester. No timer: the job "HNMO release to everyone" in HNMO is started by hand
+  afterwards, and the console says that this step is left until `latest.json` names the version (`release-step`). A stored or withdrawn version is never replaced. The button
   releases macOS only when the job had reported its files for the test; later ones follow with the job's own request.
   An answer to a tester has `tester: true`, and `testVersion: true` while a version waits.

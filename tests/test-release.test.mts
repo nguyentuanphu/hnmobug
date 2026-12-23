@@ -381,3 +381,31 @@ test('the release job sends a test to its own address, which an older hub does n
   assert.equal(answer.commitSha, 'abcdef1234567', 'the job checks the commit it sent');
   assert.equal((await latest(s))?.tag, '1.0.9');
 });
+
+test('after "Release to everyone" the console says that one step is left, until the update check names the version', async (t) => {
+  const s = await released(t);
+  await stage(s, '1.0.10');
+  let file: () => Response = () => new Response(JSON.stringify({ artifactType: 'hnmo-latest', version: '1.0.9' }));
+  const storage = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) =>
+    String(url).startsWith(`${BASE}/latest.json`) ? file() : storage(url, init)) as typeof fetch;
+  t.after(() => { globalThis.fetch = storage; });
+  const step = async () => (await consoleCall(s, 'release-step')).json();
+
+  assert.deepEqual(await step(), { state: 'done', released: '1.0.9', offered: '1.0.9' });
+  assert.equal((await consoleCall(s, 'test-release', { action: 'release', tag: '1.0.10' })).status, 200);
+  assert.deepEqual(await step(), { state: 'left', released: '1.0.10', offered: '1.0.9' });
+  file = () => new Response(JSON.stringify({ artifactType: 'hnmo-latest', version: '1.0.10' }));
+  assert.deepEqual(await step(), { state: 'done', released: '1.0.10', offered: '1.0.10' });
+
+  // Without an answer it never says that everything is done.
+  file = () => new Response(null, { status: 503 });
+  assert.deepEqual(await step(), { state: 'unknown', released: '1.0.10', offered: '' });
+  file = () => new Response('<html>');
+  assert.equal((await step() as { state: string }).state, 'unknown');
+  file = () => new Response(null, { status: 404 });
+  assert.equal((await step() as { state: string }).state, 'left');
+
+  await consoleCall(s, 'latest', { tag: '', url: '', notes: '' });
+  assert.equal((await step() as { state: string }).state, 'none');
+});
