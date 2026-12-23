@@ -24,6 +24,9 @@ import consoleFn from '../netlify/functions/console.mts';
 import latestFn from '../netlify/functions/latest.mts';
 import updateCheckFn from '../netlify/functions/update-check.mts';
 import { memoryStore } from './memory-store.mts';
+
+// The website holds the macOS download of one version back (see download-policy.mts); these tests look at the open state.
+process.env.MACOS_DOWNLOAD_HOLD = '';
 // Owner, 20 Dec 2026: self-delete is off in production; these tests exercise the wipe path behind the switch.
 process.env.HNMO_ACCOUNT_SELF_DELETE = '1';
 

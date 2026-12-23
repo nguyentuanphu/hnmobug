@@ -18,6 +18,9 @@ import { handleUpdateFile } from '../netlify/functions/update-file.mts';
 import { memoryStore } from './memory-store.mts';
 import { BASE as REL_BASE, makeTestReleaseKey, manifestOf, NOW as REL_NOW, send as sendPublish, setup as setupReleaseFixture, signed as signedPublish, signManifestBytes } from './release-fixtures.mts';
 
+// The website holds the macOS download of one version back (see download-policy.mts); these tests look at the open state.
+process.env.MACOS_DOWNLOAD_HOLD = '';
+
 process.env.SESSION_SECRET ??= 's'.repeat(40);
 process.env.LICENCE_KEY_SECRET ??= 'k'.repeat(40);
 process.env.CONSOLE_SLUG ??= 'a1b2c3d4e5f6a7b8';
@@ -589,6 +592,30 @@ test('macOS release decoupling: 1.0.8 without macOS serves 1.0.7 to macOS, block
   assert.equal(macLatestReady.tag_name, '1.0.8');
   assert.equal(macLatestReady.macos_available, true);
   assert.equal(macLatestReady.macos_coming_soon, false);
+
+  // Held back: the website keeps saying "coming soon", the version stays published.
+  process.env.MACOS_DOWNLOAD_HOLD = '1.0.8';
+  try {
+    const stHeld = (await (await latestFn(new Request('https://hub.example/api/download-status'))).json()) as Record<string, unknown>;
+    assert.equal(stHeld.macos, false);
+    assert.equal(stHeld.macosComingSoon, true);
+    assert.equal(stHeld.macosTag, '1.0.8');
+    assert.equal(stHeld.windows, true);
+    const dlHeld = await latestFn(new Request('https://hub.example/download?os=macos', { headers: { Cookie: hostCookie } }));
+    assert.equal(dlHeld.status, 503);
+    assert.match(await dlHeld.text(), new RegExp(MACOS_COMING_SOON_MESSAGE));
+    const upHeld = await updateCheckFn(
+      new Request('https://hub.example/api/update-check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ machineId: MACHINE, buildStamp: 'HNMO-mac', target: 'macos' }),
+      }),
+      CTX,
+    );
+    assert.equal(((await upHeld.json()) as { manifestVersion: string }).manifestVersion, '1.0.8');
+  } finally {
+    process.env.MACOS_DOWNLOAD_HOLD = '';
+  }
 
   const macUpReady = (await (await updateCheckFn(
     new Request('https://hub.example/api/update-check', {
