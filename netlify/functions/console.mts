@@ -803,12 +803,17 @@ self.addEventListener('notificationclick', (event) => {
         store.get(`hosts/${machine}`, { type: 'json' }) as Promise<HostRecord | null>,
         store.get(`setups/${machine}`, { type: 'json' }) as Promise<SetupRecord | null>,
       ]);
-      return { machine, name: cleanText(host?.latest?.game?.name ?? setup?.game?.name, 100) };
+      const was = (body.seen as Record<string, unknown> | undefined)?.[machine];
+      return { machine, name: cleanText(host?.latest?.game?.name ?? setup?.game?.name, 100), ...(typeof was === 'string' ? { seen: was.slice(0, 80) } : {}) };
     }));
+    // The audit entry is there before the first change, so a press that stops half-way still shows; the results follow.
+    const at = new Date().toISOString();
+    const audit = { at, action: 'grant', deviceId: session.d, grant, machines };
+    const auditKey = `audit/grant-${at}-${batch}`;
+    if (body.preview !== true) await store.setJSON(auditKey, { ...audit, results: null });
     const results = await grantLicences(store, hosts, grant, { batch, preview: body.preview === true });
     if (body.preview !== true) {
-      const at = new Date().toISOString();
-      await store.setJSON(`audit/grant-${at}-${batch}`, { at, action: 'grant', deviceId: session.d, grant, results: results.map(({ now: _now, ...r }) => r) });
+      await store.setJSON(auditKey, { ...audit, results: results.map(({ now: _now, ...r }) => r) });
     }
     return json({ ok: true, results });
   }

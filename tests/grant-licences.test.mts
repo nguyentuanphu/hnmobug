@@ -122,3 +122,46 @@ test('wrong input changes nothing', async (t) => {
   ]) assert.equal((await call('grant-licences', body)).status, 400, JSON.stringify(body));
   assert.equal((await store.list()).blobs.length, before);
 });
+
+test('a host that bought more since the question keeps it', async (t) => {
+  const { store, call } = await setup(t);
+  await call('grant-licences', { machines: [A], grant: GRANT, batch: 'batch-0001' });
+  const look = await call('grant-licences', { machines: [A], grant: { ...GRANT, maxPlayers: 250 }, preview: true });
+  const now = look.body.results[0].now as unknown as { id: string; revision: number };
+  await call('grant-licences', { machines: [A], grant: { ...GRANT, maxPlayers: 300, folders: 2 }, batch: 'batch-0002' });
+  const press = await call('grant-licences', { machines: [A], grant: { ...GRANT, maxPlayers: 250 }, batch: 'batch-0003', seen: { [A]: `${now.id}:${now.revision}` } });
+  assert.equal(press.body.results[0].state, 'error');
+  assert.equal((press.body.results[0] as unknown as { error: string }).error, 'licence-changed');
+  assert.equal((await activeLicence(store, A))?.maxPlayers, 300);
+});
+
+test('two presses at the same moment make one licence', async (t) => {
+  const { store, call } = await setup(t);
+  const both = await Promise.all(['batch-0001', 'batch-0002'].map((batch) => call('grant-licences', { machines: [A], grant: GRANT, batch, seen: { [A]: '' } })));
+  assert.equal(both.filter((r) => r.body.results[0].state === 'given').length, 1);
+  assert.equal((await store.list({ prefix: 'licences/' })).blobs.length, 1);
+});
+
+test('a waiting licence that has ended is not handed out: the request stays open', async (t) => {
+  const { store, call, ask } = await setup(t);
+  const made = await call('grant-licences', { machines: [A], grant: GRANT, batch: 'batch-0001' });
+  const key = `licences/${made.body.results[0].licence}`;
+  await store.setJSON(key, { ...(await store.get(key, { type: 'json' })) as LicenceRecord, expires: '2026-01-01' });
+  assert.equal((await (await ask(A))()).status, 'open');
+});
+
+test('the requests are read once however many hosts there are, and the audit entry comes first', async (t) => {
+  const { store, call } = await setup(t);
+  for (let i = 0; i < 20; i++) await store.setJSON(`requests/r${i}`, { id: `r${i}`, at: '2026-12-24T00:00:00Z', machine: (i + 16).toString(16).repeat(8), status: 'open' });
+  let reads = 0;
+  const get = store.get.bind(store);
+  store.get = ((key: string, o: never) => { if (key.startsWith('requests/')) reads++; return get(key, o); }) as typeof store.get;
+  const machines = Array.from({ length: 10 }, (_, i) => (i + 160).toString(16).repeat(8));
+  const { body } = await call('grant-licences', { machines, grant: { ...GRANT, package: '' }, batch: 'batch-0001' });
+  assert.ok(body.results.every((r) => r.state === 'given'));
+  assert.ok(reads <= 40, String(reads));
+  const audit = (await store.list({ prefix: 'audit/grant-' })).blobs;
+  assert.equal(audit.length, 1);
+  assert.equal(((await store.get(audit[0].key, { type: 'json' })) as { results: unknown[] }).results.length, 10);
+  assert.equal(((await store.get(`licences/${body.results[0].licence}`, { type: 'json' })) as { package: string }).package, 'console');
+});
