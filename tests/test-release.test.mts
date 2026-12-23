@@ -398,6 +398,10 @@ test('after "Release to everyone" the console says that one step is left, until 
   file = () => new Response(JSON.stringify({ artifactType: 'hnmo-latest', version: '1.0.10' }));
   assert.deepEqual(await step(), { state: 'done', released: '1.0.10', offered: '1.0.10' });
 
+  // The owner went back: the job never does, so the console must not ask for it.
+  file = () => new Response(JSON.stringify({ artifactType: 'hnmo-latest', version: '1.0.11' }));
+  assert.deepEqual(await step(), { state: 'newer', released: '1.0.10', offered: '1.0.11' });
+
   // Without an answer it never says that everything is done.
   file = () => new Response(null, { status: 503 });
   assert.deepEqual(await step(), { state: 'unknown', released: '1.0.10', offered: '' });

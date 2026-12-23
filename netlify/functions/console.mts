@@ -538,7 +538,7 @@ self.addEventListener('notificationclick', (event) => {
     const released = (await readLatest(store))?.tag ?? '';
     if (!released) return json({ state: 'none', released: '', offered: '' });
     const offered = await offeredVersion();
-    return json({ state: offered === null ? 'unknown' : offered === released ? 'done' : 'left', released, offered: offered ?? '' });
+    return json({ state: offered === null ? 'unknown' : offered === released ? 'done' : offered && compareTags(offered, released) > 0 ? 'newer' : 'left', released, offered: offered ?? '' });
   }
 
   if (req.method !== 'POST') return json({ error: 'unknown' }, 404);
