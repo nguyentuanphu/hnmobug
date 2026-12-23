@@ -399,7 +399,7 @@ test('reachability HTTPS probes, mixed pass/fail EN+VI remediation hints, and Cl
   assert.equal(res.status, 200);
   const body = (await res.json()) as ReachabilityReport;
   assert.equal(body.ok, false);
-  assert.deepEqual(body.summary, { total: 6, passed: 3, failed: 3 });
+  assert.deepEqual(body.summary, { total: 6, passed: 3, failed: 3, untested: 0 });
 
   const connectItem = body.items.find((i) => i.key === 's6:connect:44406')!;
   assert.equal(connectItem.status, 'fail');
