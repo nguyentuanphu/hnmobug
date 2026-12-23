@@ -178,3 +178,17 @@ label.pick-row { display: flex; align-items: flex-start; gap: .2rem; margin: 0; 
 .pick-row input { flex: none; margin-top: .2rem; }
 .pick-other { display: block; padding: .5rem .4rem 0; }
 .pick-result { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding-block: .3rem; }
+
+/* One line per server, request or licence; open it for the rest */
+.swipe details.grp { border-radius: .6rem; }
+details.grp.gap, .grow details.grp.gap { margin-bottom: .6rem; }
+details.grp { overflow-wrap: anywhere; }
+details.grp > summary.grp-head { font-size: 1rem; }
+details.grp > summary.grp-head > .grp-title { flex: 1 1 0; min-width: min(9rem, 60%); }
+details.grp > summary.grp-head > .facts { flex: 1 1 100%; margin-inline-start: 1.3rem; font-size: .875rem; }
+details.grp[open] > summary.grp-head { border-bottom: 1px solid var(--line); }
+details.grp > .fold-body { display: grid; gap: .9rem; padding: .9rem 1rem 1rem; }
+.fold-body p { margin-bottom: 0; }
+.host-name { margin-bottom: 0; }
+.host-group { display: grid; gap: .5rem; padding-bottom: .9rem; border-bottom: 1px solid var(--line); }
+.features { display: grid; gap: .7rem; margin: .4rem 0 0; padding: 0; list-style: none; }

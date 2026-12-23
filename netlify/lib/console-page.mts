@@ -102,7 +102,7 @@ const T = {
     hostsSummary:'{total} servers: {google} Google, {email} email code, {offline} offline',
     hostsReportsOffNote:'Note: servers that turned Hub reporting off do not appear here.',
     hostsFilterAll:'All', hostsFilterGoogle:'Google', hostsFilterEmail:'Email code', hostsFilterOffline:'Offline', hostsFilterTest:'Test machines',
-    hostsColServer:'Server', hostsColOwner:'Owner', hostsColPlan:'Plan', hostsColRealTest:'Real/test',
+    hostsColServer:'Server', hostsColHost:'Host', hostsColOwner:'Owner', hostsColPlan:'Plan', hostsColRealTest:'Real/test',
     hostsOwnerGoogle:'Google', hostsOwnerEmail:'Email code', hostsOwnerOffline:'Offline', hostsOwnerOfflineNote:'no Hub account', hostsOwnerDisabled:'Disabled',
     hostsPlanFree1:'Free, 1 season', hostsPlanFreeAll:'Free, all seasons (linked)', hostsPlanTrial:'Trial ({days} days left)', hostsPlanPaid:'Paid',
     hostsDrawerTitle:'Owner & sign-in details', hostsOwnerAccount:'Owner account', hostsOwnerName:'Display name', hostsOwnerMethods:'Sign-in methods', hostsOwnerCreated:'Created', hostsOwnerLastSignIn:'Last sign-in', hostsOwnerOtherServers:'Other servers of this owner', hostsOwnerNoOtherServers:'None', hostsOwnerHistory:'Sign-in history (times, method & IP)', hostsOwnerNoHistory:'No sign-in events recorded yet.', hostsOwnerIpHash:'IP', hostsMethodGoogle:'Google', hostsMethodEmail:'Email code',
@@ -150,7 +150,7 @@ const T = {
     hostsSummary:'{total} máy chủ: {google} Google, {email} mã email, {offline} offline',
     hostsReportsOffNote:'Lưu ý: các máy chủ tắt báo cáo sẽ không hiện ở đây.',
     hostsFilterAll:'Tất cả', hostsFilterGoogle:'Google', hostsFilterEmail:'Mã email', hostsFilterOffline:'Offline', hostsFilterTest:'Máy test',
-    hostsColServer:'Máy chủ', hostsColOwner:'Chủ sở hữu', hostsColPlan:'Gói', hostsColRealTest:'Thật/test',
+    hostsColServer:'Máy chủ', hostsColHost:'Người quản lý', hostsColOwner:'Chủ sở hữu', hostsColPlan:'Gói', hostsColRealTest:'Thật/test',
     hostsOwnerGoogle:'Google', hostsOwnerEmail:'Mã email', hostsOwnerOffline:'Offline', hostsOwnerOfflineNote:'không có tài khoản Hub', hostsOwnerDisabled:'Đã vô hiệu hóa',
     hostsPlanFree1:'Miễn phí, 1 season', hostsPlanFreeAll:'Miễn phí, tất cả season (đã liên kết)', hostsPlanTrial:'Dùng thử (còn {days} ngày)', hostsPlanPaid:'Trả phí',
     hostsDrawerTitle:'Chi tiết chủ sở hữu & đăng nhập', hostsOwnerAccount:'Tài khoản chủ sở hữu', hostsOwnerName:'Tên hiển thị', hostsOwnerMethods:'Cách đăng nhập', hostsOwnerCreated:'Ngày tạo', hostsOwnerLastSignIn:'Đăng nhập gần nhất', hostsOwnerOtherServers:'Các máy chủ khác của cùng chủ', hostsOwnerNoOtherServers:'Không có', hostsOwnerHistory:'Lịch sử đăng nhập (thời gian, phương thức & IP)', hostsOwnerNoHistory:'Chưa có lịch sử đăng nhập.', hostsOwnerIpHash:'IP', hostsMethodGoogle:'Google', hostsMethodEmail:'Mã email',
@@ -160,6 +160,9 @@ const T = {
     hostsAuditTitle:'Nhật ký xem email & thao tác tài khoản', hostsAuditEmpty:'Chưa có lượt xem hay thay đổi nào.', hostsAuditViewed:'đã xem danh sách máy chủ ({n} máy)', hostsAuditDisabled:'đã vô hiệu hóa tài khoản', hostsAuditEnabled:'đã mở lại tài khoản', hostsAuditDeleted:'đã xóa tài khoản', hostsAuditCount:'{n} mục · mới nhất {t}', hostsAuditMore:'Xem thêm {n} mục', hostsAuditColTime:'Thời gian', hostsAuditColAction:'Thao tác', hostsAuditColDevice:'Thiết bị',
     seasons:'Season', seasonsTitle:'Công tắc bật/tắt Season từ xa', seasonsHint:'Điều khiển từng realm qua chính sách featurePolicy ký Ed25519 hiện có. Mọi thay đổi đều tăng số revision và ghi nhật ký trước/sau.', seasonsTurnOffHint:'Tắt: máy chủ đang chạy vẫn tiếp tục chạy cho đến lần dừng, khởi động lại, cập nhật hoặc crash kế tiếp và không thể khởi động lại khi đang tắt.', seasonsEmergencyHint:'Dừng khẩn cấp: gửi thông báo trong game (EN/VI), lưu dữ liệu, rồi dừng êm (không bao giờ force-kill), đồng thời chặn khởi động lại như nút Tắt.', seasonsRev:'Phiên bản chính sách', seasonsStatusOn:'Đang BẬT', seasonsStatusOff:'Đã tắt', seasonsStatusEmergency:'Dừng khẩn cấp', seasonsStatusExpired:'Hết hạn (Đang BẬT)', seasonsScope:'Phạm vi', seasonsScopeGlobal:'Tất cả máy chủ (global)', seasonsScopeHosts:'Chỉ các máy đã chọn', seasonsPickSearch:'Tìm máy chủ theo tên, mã máy hoặc season…', seasonsPickSelected:'Đã chọn {n}', seasonsPickClear:'Bỏ chọn hết', seasonsPickEmpty:'Không có máy chủ phù hợp.', seasonsOfflineTag:'không có trong danh sách hiện tại', seasonsReasonEn:'Lý do (Tiếng Anh, bắt buộc)', seasonsReasonVi:'Lý do (Tiếng Việt, bắt buộc)', seasonsUntil:'Tự mở lại lúc (tùy chọn ISO-8601 UTC)', seasonsUntilHint:'Để trống nếu không giới hạn thời gian. Ví dụ: 2026-12-22T06:00:00Z', seasonsUntilPreview:'UTC: {utc} · Sydney: {syd}', seasonsUntilActive:'Hiệu lực đến', seasonsUntilExpired:'Đã hết hạn lúc {utc} ({syd}) — realm đang BẬT', seasonsUntilNone:'Không tự hết hạn (cho đến khi bật lại)', seasonsBtnTurnOff:'Tắt', seasonsBtnEmergency:'Dừng khẩn cấp', seasonsBtnTurnOn:'Bật lại', seasonsErrReasonEn:'Nhập lý do tiếng Anh (không trống, tối đa 300 ký tự).', seasonsErrReasonVi:'Nhập lý do tiếng Việt (không trống, tối đa 300 ký tự).', seasonsErrHosts:'Chọn ít nhất một mã máy chủ hợp lệ.', seasonsErrUntil:'Nhập thời điểm ISO-8601 UTC ở tương lai (vd: 2026-12-22T06:00:00Z) hoặc để trống.', seasonsErrSave:'Không lưu được công tắc season.', seasonsWarnAuditPending:'Công tắc season đã có hiệu lực, nhưng nhật ký đang chờ ghi đồng bộ và sẽ tự thử lại.', seasonsWarnAuditError:'Không thể tải đầy đủ nhật ký. Đang hiển thị các mục hiện có hoặc đang chờ.', seasonsConfirmTitle:'Xác nhận dừng khẩn cấp: {season}', seasonsConfirmWarn:'Thao tác này gửi thông báo trong game (EN/VI), lưu dữ liệu người chơi, dừng êm (không force-kill), và chặn khởi động lại realm cho đến khi bật lại hoặc hết hạn.', seasonsConfirmSeason:'Realm', seasonsConfirmScope:'Phạm vi', seasonsConfirmHostsCount:'{n} máy đã chọn', seasonsConfirmReasonEn:'Lý do (EN)', seasonsConfirmReasonVi:'Lý do (VI)', seasonsConfirmUntil:'Đến lúc', seasonsConfirmAction:'Xác nhận dừng khẩn cấp', seasonsConfirmCancel:'Huỷ', seasonsAuditTitle:'Nhật ký thay đổi công tắc season', seasonsAuditEmpty:'Chưa có thay đổi công tắc season nào.', seasonsAuditColTime:'Thời gian', seasonsAuditColActor:'Thiết bị', seasonsAuditColSeason:'Realm', seasonsAuditColAction:'Thao tác', seasonsAuditColRev:'Rev', seasonsAuditColDiff:'Trước → Sau', seasonsActionTurnOff:'Tắt', seasonsActionEmergency:'Dừng khẩn cấp', seasonsActionTurnOn:'Bật lại', seasonsUnknownHost:'(server chưa có tên)', seasonsRuleCurrent:'Quy tắc hiện tại' },
 };
+// Words instead of codes (owner, 24 Dec 2026).
+Object.assign(T.en, { boxWho:'Who runs it', boxPlan:'Plan', boxServer:'Server', boxWeek:'This week', playersShort:'players', lastReportShort:'report', factCrashes:'{n} crashes', factModified:'files modified', factOver:'too many players', factAsked:'asks for a plan', factDisabled:'account disabled', countryIp:'Place', seasonsRun:'Seasons', giveHere:'Give this server a plan', featureBox:'Features: {n} of {t} on', featureFree:'The feature switch is off, so every server has every feature which you haven\u2019t blocked, with or without a licence.', featureOn:'on', featureOff:'off', featureBlocked:'blocked by you', featureLicensed:'in the licence', grantSummary:'Open to choose servers and a plan', grantSummaryN:'{n} servers chosen', grantSummaryOne:'chosen: {name}', grantButtonOne:'Give to this host', grantAskOne:'Give this licence to {name}?', factCrash:'1 crash', askedFor:'asks for {n} players', requestOf:'Server', licenceFor:'Server', otherId:'Computer id', licenceProblems:{ expired:'The licence is over', withdrawn:'The licence was withdrawn', broken:'The licence file is damaged', signature:'The licence is not genuine' }, sources:{ fb:'Facebook', yt:'YouTube', google:'Google', friend:'A friend', other:'Other', unknown:'Not known' }, statPeak:'most players', statSilent:'no news' });
+Object.assign(T.vi, { boxWho:'Ai quản lý', boxPlan:'Gói', boxServer:'Máy chủ', boxWeek:'Tuần này', playersShort:'người chơi', lastReportShort:'báo cáo', factCrashes:'sập {n} lần', factModified:'file bị sửa', factOver:'quá số người', factAsked:'đang xin gói', factDisabled:'tài khoản bị khoá', countryIp:'Nơi đặt máy', seasonsRun:'Season', giveHere:'Cấp gói cho máy này', featureBox:'Tính năng: đang bật {n} / {t}', featureFree:'Công tắc tính năng đang tắt, nên mọi máy chủ đều có mọi tính năng anh chưa chặn, có giấy phép hay không cũng vậy.', featureOn:'đang bật', featureOff:'đang tắt', featureBlocked:'anh đang chặn', featureLicensed:'có trong giấy phép', grantSummary:'Bấm để chọn máy chủ và gói', grantSummaryN:'đã chọn {n} máy chủ', grantSummaryOne:'đã chọn: {name}', grantButtonOne:'Cấp cho host này', grantAskOne:'Cấp gói này cho {name}?', factCrash:'sập 1 lần', askedFor:'xin {n} người', requestOf:'Máy chủ', licenceFor:'Máy chủ', otherId:'Mã máy', licenceProblems:{ expired:'Giấy phép đã hết hạn', withdrawn:'Giấy phép đã bị thu hồi', broken:'File giấy phép bị hỏng', signature:'Giấy phép không thật' }, sources:{ fb:'Facebook', yt:'YouTube', google:'Google', friend:'Bạn bè', other:'Khác', unknown:'Chưa rõ' }, statPeak:'đông nhất', statSilent:'im lặng' });
 let lang = (() => { try { return localStorage.getItem('hnmo-console-lang') === 'en' ? 'en' : 'vi'; } catch { return 'vi'; } })();
 const t = (k) => T[lang][k] ?? T.en[k] ?? k;
 const parseCsv = (val) => String(val || '').split(/[\\s,]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
@@ -168,6 +171,22 @@ const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag)
 const when = (iso) => iso ? new Intl.DateTimeFormat(lang === 'vi' ? 'vi-VN' : 'en-AU', { timeZone:'Australia/Sydney', dateStyle:'medium', timeStyle:'short' }).format(new Date(iso)) : '';
 const shortAt = (iso) => { if (!iso) return ''; const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone:'Australia/Sydney', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false }).formatToParts(new Date(iso)).map((x) => [x.type, x.value])); return p.hour + ':' + p.minute + ' ' + p.day + '/' + p.month; };
 const uaName = (ua) => { ua = String(ua || ''); const has = (x) => ua.includes(x); const dev = has('iPhone') ? 'iPhone' : has('iPad') ? 'iPad' : has('Android') ? 'Android' : has('Windows') ? 'Windows' : (has('Mac OS X') || has('Macintosh')) ? 'Mac' : has('Linux') ? 'Linux' : '?'; const br = has('Edg/') ? 'Edge' : has('Firefox/') ? 'Firefox' : (has('CriOS') || has('Chrome/')) ? 'Chrome' : has('Safari/') ? 'Safari' : ''; return br ? dev + ' · ' + br : dev; };
+const SEASON_NAMES = { s6:'Season 6.3', s9:'Season 9', arena:'Arena', classic:'Classic 0.97d' };
+const seasonNames = (ids) => (Array.isArray(ids) && ids.length ? ids : ['s6']).map((id) => SEASON_NAMES[id] || id).join(', ');
+const countryName = (code) => { try { return /^[A-Z]{2}$/.test(code || '') ? new Intl.DisplayNames([lang], { type:'region' }).of(code) : (code || ''); } catch { return code || ''; } };
+/** A value of a list in the statistics; the server's "unknown" in the language of the page. */
+const valueName = (value) => !value || /^unknown$/i.test(value) ? t('unknown') : value;
+/** A feature's name; a part of a feature ("feature:part") keeps its part behind the name. */
+const featureName = (id) => { const [main, ...part] = String(id).split(':'); const f = ((state && state.featureCatalog) || []).find((x) => x.id === main); return ((f && f.name && (f.name[lang] || f.name.en)) || main) + (part.length ? ' (' + part.join(':') + ')' : ''); };
+const featureNames = (ids) => (ids || []).map(featureName).join(', ');
+/** A box which is one line until it is opened; which ones are open survives a re-render. */
+const openMem = {};
+function fold(key, head, attrs, ...body) {
+  const box = el('details', { ...attrs, class:'grp ' + ((attrs && attrs.class) || '') }, el('summary', { class:'grp-head' }, ...head), el('div', { class:'fold-body' }, ...body));
+  if (openMem[key]) box.open = true;
+  box.addEventListener('toggle', () => { openMem[key] = box.open; });
+  return box;
+}
 // Lists that grow over time (owner, 14 Dec 2026): show the first few, a search box once the list is long, and
 // "Show more". What was typed and how far it was opened survive a re-render of the tab.
 const growMem = {};
@@ -367,14 +386,14 @@ const VIEWS = {
     const reqs = [...state.requests].sort((a, b) => (b.status === 'open') - (a.status === 'open') || String(b.at).localeCompare(String(a.at)));
     wrap.append(grow('requests', reqs, (r) => {
       const status = r.status === 'open' ? 'warn' : r.status === 'issued' ? 'ok' : 'muted';
-      const card = el('article', { class:'card manage-card' },
-        el('div', { class:'host-head' }, el('h3', { text: r.name }), el('span', { class:'badge ' + status, text:t(r.status) })),
-        el('div', { class:'muted', text:when(r.at) }),
-        el('div', { class:'stats' }, stat('contact', r.contact || '–'), stat('asked', r.players || '–'),
-          stat('machine', r.machine), stat('version', r.version), r.licensee ? stat('licence', r.licensee) : null),
-        r.message ? el('p', { text:r.message }) : null);
-      if (r.status === 'open') card.append(issueForm({ request:r.id, licensee:r.name, maxPlayers:r.players || 30, machine:r.machine }),
+      const parts = [
+        el('div', { class:'stats' }, stat('requestOf', serverName(r.machine)), stat('contact', r.contact || '–'), stat('asked', r.players || '–'),
+          stat('version', r.version), r.licensee ? stat('licence', r.licensee) : null, stat('machine', r.machine)),
+        r.message ? el('p', { text:r.message }) : null];
+      if (r.status === 'open') parts.push(issueForm({ request:r.id, licensee:r.name, maxPlayers:r.players || 30, machine:r.machine }),
         el('div', { class:'row' }, el('button', { type:'button', class:'danger', text:t('decline'), on:{ click:async () => { await api('decline', { request:r.id }); await load(); } } })));
+      const card = fold('request-' + r.id, [el('strong', { class:'grp-title', text:r.name }), el('span', { class:'badge ' + status, text:t(r.status) }),
+        el('span', { class:'muted facts', text:[r.players ? t('askedFor').replace('{n}', String(r.players)) : '', when(r.at)].filter(Boolean).join(' · ') })], { class:'item' }, ...parts);
       return swipeable(card, t('askRequest'), () => forget('request', r.id));
     }, (r) => JSON.stringify(r), 10));
     return wrap;
@@ -791,7 +810,7 @@ const VIEWS = {
     // Requests and licences on one tab (owner, 14 Dec 2026): requests first, then the issue form and every licence.
     const open = state.requests.filter((r) => r.status === 'open').length;
     const wrap = el('div', {}, el('h2', { text: t('requests') + ' (' + open + ')' }), VIEWS.requests(),
-      grantForm(), el('details', { class:'card' }, el('summary', { text: t('grantManual') }), issueForm({})), el('h2', { text: t('licences') }));
+      grantForm(), fold('grant-manual', [el('strong', { class:'grp-title', text: t('grantManual') })], { class:'item gap' }, issueForm({})), el('h2', { text: t('licences') }));
     wrap.append(grow('licences', state.licences, (l) => {
       const copy = el('button', { type:'button', text: t('copy'), on:{ click: async () => { await navigator.clipboard.writeText(l.file); copy.textContent = t('copied'); } } });
       const expired = l.expires && l.expires < state.today;
@@ -800,17 +819,17 @@ const VIEWS = {
       const cloneIps = l.clone
         ? [...new Set([l.clone.firstRun && l.clone.firstRun.ip, ...(l.clone.sightings || []).map((x) => x.ip)].filter(Boolean))]
         : [];
-      return el('article', { class:'card manage-card' },
-        el('div', { class:'host-head' }, el('h3', { text:l.licensee }),
-          el('span', { class:'badge ' + (l.revoked ? 'bad' : expired ? 'warn' : 'ok'), text:t(status) })),
-        el('div', { class:'stats' }, stat('licence', l.id), stat('maxPlayers', l.maxPlayers),
-          stat('expires', l.expires || t('noExpiry')), stat('machine', l.machine || t('unbound'))),
-        licFeatures.length ? el('div', { class:'muted', text:t('features') + ': ' + licFeatures.join(', ') }) : null,
+      return fold('licence-' + l.id, [el('strong', { class:'grp-title', text:l.licensee }),
+        el('span', { class:'badge ' + (l.revoked ? 'bad' : expired ? 'warn' : 'ok'), text:t(status) }),
+        el('span', { class:'muted facts', text:[planText(l), l.machine ? serverName(l.machine) : t('unbound')].join(' · ') })], { class:'item gap' },
+        el('div', { class:'stats' }, stat('licenceFor', l.machine ? serverName(l.machine) : t('unbound')), stat('maxPlayers', l.maxPlayers),
+          stat('expires', l.expires || t('noExpiry')), stat('licence', l.id), l.machine ? stat('machine', l.machine) : null),
+        licFeatures.length ? el('div', { class:'muted', text:t('hostLicensedFeatures') + ': ' + featureNames(licFeatures) }) : null,
         l.revoked ? el('div', { class:'muted', text:when(l.revoked) }) : null,
         l.revokedReason ? el('div', { class:'bad', text:l.revokedReason }) : null,
         l.clone && l.clone.flagged ? el('div', { class:'warn', text:t('cloneFlagged') + (l.clone.reason ? ': ' + l.clone.reason : '') + (cloneIps.length ? ' · IP: ' + cloneIps.join(', ') : '') }) : null,
         l.manyComputers ? el('div', { class:'muted', text:t('manyOk') }) : null,
-        l.computers.length ? el('div', { class:'muted', text:t('computers') + ': ' + l.computers.map((c) => c.machine + (c.legacy ? ' (' + t('oldId') + ' ' + c.legacy + ')' : '') + ' ' + when(c.last)).join(' · ') }) : null,
+        l.computers.length ? el('div', { class:'muted', text:t('computers') + ': ' + l.computers.map((c) => serverName(c.machine) + ' (' + c.machine + ')' + (c.legacy ? ' (' + t('oldId') + ' ' + c.legacy + ')' : '') + ' ' + when(c.last)).join(' · ') }) : null,
         el('div', { class:'row' }, copy, el('button', { type:'button', class:l.revoked ? '' : 'danger', text:t(l.revoked ? 'undo' : 'revoke'), on:{ click:async () => { await api('revoke', { licence:l.id, undo:!!l.revoked }); await load(); } } }), el('button', { type:'button', class:'danger', text:t('deleteLicence'), on:{ click:async () => { if (!confirm(t('deleteLicenceAsk'))) return; await api('delete-licence', { licence:l.id }); await load(); } } })));
     }, (l) => JSON.stringify(l)));
     return wrap;
@@ -1030,10 +1049,11 @@ const VIEWS = {
   },
   stats() {
     const wrap = el('div', {}, el('p', { class:'muted', text: '…' }));
-    const mapCard = (titleKey, obj) => {
+    const sourceName = (k) => t('sources')[k] || k;
+    const mapCard = (titleKey, obj, nameOf = (k) => k) => {
       const entries = Object.entries(obj || {}).sort((a, b) => b[1] - a[1]);
       return el('div', { class:'card' }, el('h3', { text: t(titleKey) }),
-        entries.length ? grow('stats-' + titleKey, entries, ([k, v]) => el('div', { class:'row' }, el('span', { text: k }), el('strong', { text: String(v) })), ([k]) => k, 10) : el('p', { class:'muted', text: t('none') }));
+        entries.length ? grow('stats-' + titleKey, entries, ([k, v]) => el('div', { class:'row' }, el('span', { text: nameOf(k) }), el('strong', { text: String(v) })), ([k]) => nameOf(k), 10) : el('p', { class:'muted', text: t('none') }));
     };
     api('stats').then((s) => {
       const summary = el('div', { class:'card stats' },
@@ -1042,23 +1062,23 @@ const VIEWS = {
         stat('statsPeak', String(s.highestPeak)),
         stat('statsUptime', String(s.totalUptimeHours)));
       const dlCard = el('div', { class:'card' }, el('h3', { text: t('statsDownloads') }),
-        el('p', { text: Object.entries(s.downloads?.total || {}).map(([k, v]) => k + ': ' + v).join(' · ') || t('none') }),
-        grow('stats-dl', s.downloads?.byDay || [], (d) => el('div', { class:'muted', text: d.day + ': ' + Object.entries(d.counts).filter(([, v]) => v > 0).map(([k, v]) => k + '=' + v).join(', ') }), null, 14));
+        el('p', { text: Object.entries(s.downloads?.total || {}).map(([k, v]) => sourceName(k) + ': ' + v).join(' · ') || t('none') }),
+        grow('stats-dl', s.downloads?.byDay || [], (d) => el('div', { class:'muted', text: d.day + ': ' + Object.entries(d.counts).filter(([, v]) => v > 0).map(([k, v]) => sourceName(k) + ' ' + v).join(', ') }), null, 14));
       const gd = s.gatedDownloads || { total: 0, byOs: {}, byDay: [] };
-      const gatedOsSummary = Object.entries(gd.byOs || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ': ' + v).join(' · ');
+      const gatedOsSummary = Object.entries(gd.byOs || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => valueName(k) + ': ' + v).join(' · ');
       const gatedCard = el('div', { class:'card' }, el('h3', { text: t('statsGatedDownloads') }),
         el('p', { text: t('statsGatedTotal') + ': ' + String(gd.total || 0) + (gatedOsSummary ? (' (' + gatedOsSummary + ')') : '') }),
         gd.byDay?.length
           ? grow('stats-gated-dl', gd.byDay, (d) => {
-              const osParts = Object.entries(d.byOs || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + '=' + v).join(', ');
+              const osParts = Object.entries(d.byOs || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => valueName(k) + '=' + v).join(', ');
               return el('div', { class:'muted', text: d.day + ': ' + String(d.total) + (osParts ? (' (' + osParts + ')') : '') });
             }, null, 14)
           : el('p', { class:'muted', text: t('none') }));
       const weekCard = el('div', { class:'card' }, el('h3', { text: t('statsNewWeek') }),
         s.newPerWeek?.length ? grow('stats-week', s.newPerWeek, (w) => el('div', { class:'row' }, el('span', { text: w.week }), el('strong', { text: String(w.count) })), null, 12) : el('p', { class:'muted', text: t('none') }));
       const hostsCard = el('div', { class:'card' }, el('h3', { text: t('statsHosts') }),
-        s.hosts?.length ? grow('stats-hosts', s.hosts, (h) => el('div', { class:'muted', text: h.gameName + ' · ' + h.country + ' · ' + h.os + ' · v' + h.version + ' · ' + h.runDays + ' ' + t('statsRunDays') + ' (' + h.uptimeHours + 'h, peak ' + h.peakPlayers + ')' + (h.silent ? ' [silent]' : '') }), (h) => JSON.stringify(h), 15) : el('p', { class:'muted', text: t('none') }));
-      wrap.replaceChildren(summary, mapCard('statsCountries', s.byCountry), mapCard('statsOs', s.byOs), mapCard('statsVersions', s.byVersion), mapCard('statsSources', s.bySource), weekCard, dlCard, gatedCard, hostsCard);
+        s.hosts?.length ? grow('stats-hosts', s.hosts, (h) => el('div', { class:'muted', text: (h.gameName === '(unnamed)' ? t('grantUnnamed') : h.gameName) + ' · ' + valueName(countryName(h.country)) + ' · ' + valueName(h.os) + ' · v' + valueName(h.version) + ' · ' + h.runDays + ' ' + t('statsRunDays') + ' (' + h.uptimeHours + ' h, ' + t('statPeak') + ' ' + h.peakPlayers + ')' + (h.silent ? ' · ' + t('statSilent') : '') }), (h) => JSON.stringify(h), 15) : el('p', { class:'muted', text: t('none') }));
+      wrap.replaceChildren(summary, mapCard('statsCountries', s.byCountry, (c) => valueName(countryName(c))), mapCard('statsOs', s.byOs, valueName), mapCard('statsVersions', s.byVersion, valueName), mapCard('statsSources', s.bySource, sourceName), weekCard, dlCard, gatedCard, hostsCard);
     }).catch((e) => wrap.replaceChildren(el('p', { class:'bad', text: String(e.message || e) })));
     return wrap;
   },
@@ -1972,35 +1992,47 @@ function machineCard(m, enriched, onOwnerChanged) {
   const ownerText = ownerDisplayText(owner);
   const planText = planDisplayText(plan, h, s);
   const planCls = h && h.licenceProblem ? 'bad' : (plan && (plan.kind === 'paid' || plan.kind === 'free-all-seasons')) ? 'ok' : (plan && plan.kind === 'trial') ? 'warn' : '';
-  const seasonsArr = (latest && latest.game && latest.game.seasons) || (s && s.game && s.game.seasons) || [];
-  const seasonsText = Array.isArray(seasonsArr) && seasonsArr.length ? seasonsArr.join(', ') : 's6';
-  const card = el('div', { class:'card host', 'data-machine': m.machine });
-  card.append(el('div', { class:'host-head' },
-    el('div', {}, el('h3', { class:'host-name', text: muName || t('noMuName') }),
-      el('div', { class: hostName ? '' : 'warn', text: hostName ? '👤 ' + hostName + (contact ? ' · ' + contact : '') : t('noHost') })),
-    el('div', { class:'row' },
-      m.test ? el('span', { class:'badge warn', text: t('hostsFilterTest') }) : null,
-      el('span', { class:'badge ' + planCls, text: planText }))));
-  card.append(el('div', { class:'stats' },
-    el('div', {}, el('span', { class:'k', text: t('hostsColOwner') }), el('span', { class: owner.disabledAt ? 'bad' : owner.kind === 'offline' ? 'muted' : 'ok', text: ownerText })),
-    el('div', {}, el('span', { class:'k', text: t('hostsColPlan') }), el('span', { class: planCls, text: planText })),
-    el('div', {}, el('span', { class:'k', text: t('hostsColServer') }), el('span', { text: m.machine + ' · ' + seasonsText + (latest && latest.version ? (' · v' + latest.version) : (s && s.version ? (' · v' + s.version) : '')) })),
-    el('div', {}, el('span', { class:'k', text: t('hostsColRealTest') }), el('span', { text: m.test ? t('test') : t('real') }))));
+  const seasonsText = seasonNames((latest && latest.game && latest.game.seasons) || (s && s.game && s.game.seasons));
+  const version = (latest && latest.version) || (s && s.version) || '';
   const machineIp = (s && s.ip) || (h && h.lastIp) || '';
   const machineCountry = (s && s.country) || '';
-  if (s || machineIp) card.append(el('div', { class:'muted', text: '🌐 ' + (machineIp || '-') + (machineCountry ? ' · ' + machineCountry : '') }));
-  if (h) {
-    const p = latest.players, hl = latest.health;
-    card.append(el('div', { class:'stats' },
-      stat('players', p.peak + ' / ' + (p.limit || 10), p.peak > (p.limit || 10) ? 'bad' : ''),
-      stat('accounts', p.accounts + ' / ' + p.characters),
-      stat('health', hl.crashes + ' / ' + hl.errors, hl.crashes ? 'warn' : ''),
-      stat('files', t('integrity')[hl.integrity] ?? hl.integrity, hl.integrity === 'modified' ? 'bad' : hl.integrity === 'ok' ? 'ok' : ''),
-      stat('version', latest.version || '-'),
-      stat('lastSeen', short(h.lastSeen))));
-    if (p.graceStarted) card.append(el('div', { class:'warn', text: t('grace') + ' ' + when(p.graceStarted) }));
-    if (h.licenceProblem) card.append(el('div', { class:'bad', text: h.licenceProblem }));
-  } else card.append(el('div', { class:'muted', text: t('noReport') }));
+  const p = latest ? latest.players : null, hl = latest ? latest.health : null;
+  const limit = p ? (p.limit || 10) : 10;
+  const problem = h && h.licenceProblem ? (t('licenceProblems')[h.licenceProblem] || h.licenceProblem) : '';
+  const asks = (state.requests || []).some((r) => r.status === 'open' && r.machine === m.machine);
+  // What needs a look, already on the closed line.
+  const flags = [
+    problem ? ['bad', problem] : null,
+    p && p.peak > limit ? ['bad', t('factOver')] : null,
+    hl && hl.integrity === 'modified' ? ['bad', t('factModified')] : null,
+    hl && hl.crashes ? ['warn', hl.crashes === 1 ? t('factCrash') : t('factCrashes').replace('{n}', String(hl.crashes))] : null,
+    owner.disabledAt ? ['bad', t('factDisabled')] : null,
+    asks ? ['warn', t('factAsked')] : null].filter(Boolean);
+  const facts = [hostName ? '👤 ' + hostName : t('noHost'), p ? p.peak + '/' + limit + ' ' + t('playersShort') : t('noReport'), seasonsText, h ? t('lastReportShort') + ' ' + short(h.lastSeen) : ''].filter(Boolean).join(' · ');
+  const shell = fold('host-' + m.machine, [
+    el('strong', { class:'grp-title host-name', text: muName || t('noMuName') + ' …' + m.machine.slice(-4) }),
+    m.test ? el('span', { class:'badge warn', text: t('hostsFilterTest') }) : null,
+    el('span', { class:'badge ' + planCls, text: planText }),
+    el('span', { class:'muted facts', text: facts }),
+    flags.length ? el('span', { class:'facts chips' }, ...flags.map(([cls, text]) => el('span', { class:'badge ' + cls, text }))) : null], { class:'host-fold', 'data-machine': m.machine });
+  const card = shell.children[1];
+  const group = (key, ...kids) => card.append(el('section', { class:'host-group' }, el('strong', { text: t(key) }), el('div', { class:'stats' }, ...kids)));
+  group('boxWho', stat('hostsColHost', hostName || t('noHost')), contact ? stat('contact', contact) : null,
+    stat('hostsColOwner', ownerText, owner.disabledAt ? 'bad' : owner.kind === 'offline' ? 'muted' : 'ok'),
+    machineIp || machineCountry ? stat('countryIp', [countryName(machineCountry), machineIp].filter(Boolean).join(' · ')) : null);
+  group('boxServer', stat('seasonsRun', seasonsText), stat('version', version || '-'), stat('hostsColPlan', planText, planCls), stat('lastSeen', h ? short(h.lastSeen) : t('noReport')));
+  if (h) group('boxWeek', stat('players', p.peak + ' / ' + limit, p.peak > limit ? 'bad' : ''),
+    stat('accounts', p.accounts + ' / ' + p.characters),
+    stat('health', hl.crashes + ' / ' + hl.errors, hl.crashes ? 'warn' : ''),
+    stat('files', t('integrity')[hl.integrity] ?? hl.integrity, hl.integrity === 'modified' ? 'bad' : hl.integrity === 'ok' ? 'ok' : ''));
+  if (p && p.graceStarted) card.append(el('div', { class:'warn', text: t('grace') + ' ' + when(p.graceStarted) }));
+  if (problem) card.append(el('div', { class:'bad', text: problem }));
+  card.append(el('div', { class:'row' }, el('button', { type:'button', class:'primary', text: t('giveHere'), on:{ click: () => {
+    grantMem.picked = new Set([m.machine]); grantMem.results = null; openMem.grant = true; delete growMem['grant-hosts'];
+    goTo('licences');
+    const box = view.querySelector('#grant-box');
+    if (box) box.scrollIntoView({ block:'start' });
+  } } })));
   const info = [];
   if (h) {
     const f = latest.features;
@@ -2010,8 +2042,8 @@ function machineCard(m, enriched, onOwnerChanged) {
   if (s) {
     const sy = s.system, g = s.game;
     info.push(t('system') + ': ' + sy.os + ' · ' + sy.arch + ' · ' + sy.cpu + ' · ' + sy.cores + ' cores · ' + sy.ramGb + ' GB RAM · ' + (sy.freeDiskGb ?? '?') + ' GB free · ' + sy.dotnet);
-    info.push(t('game') + ': ' + [g.seasons.join(', '), g.servers.length + ' servers', g.publicAddress, g.language].filter(Boolean).join(' · '));
-    if (machineIp || machineCountry) info.push(t('place') + ': ' + [machineIp, machineCountry].filter(Boolean).join(', '));
+    info.push(t('game') + ': ' + [seasonNames(g.seasons), g.servers.length + ' servers', g.publicAddress, g.language].filter(Boolean).join(' · '));
+    if (machineIp || machineCountry) info.push(t('place') + ': ' + [machineIp, countryName(machineCountry)].filter(Boolean).join(', '));
     info.push(t('firstSetup') + ': ' + when(s.firstAt) + ' · ' + s.times + ' ' + t('sentTimes'));
   } else if (machineIp) {
     info.push(t('place') + ': ' + machineIp);
@@ -2084,10 +2116,7 @@ function machineCard(m, enriched, onOwnerChanged) {
       ownerBtns));
   }
   const hf = hostFeatureInfo(m);
-  card.append(el('div', { class:'muted host-features' },
-    t('hostLicensedFeatures') + ': ' + (hf.licensedFeatures.length ? hf.licensedFeatures.join(', ') : t('none'))
-    + ' · ' + t('hostEffectiveFeatures') + ': ' + (hf.enabledFeatures.length ? hf.enabledFeatures.join(', ') : t('none'))
-    + (hf.disabledFeatures.length ? ' · ' + t('hostDisabledFeatures') + ': ' + hf.disabledFeatures.join(', ') : '')));
+  card.append(featureList(m, hf));
   const curOv = (state.featurePolicy && state.featurePolicy.hostOverrides && state.featurePolicy.hostOverrides[m.machine]) || {};
   const legOv = (s && s.legacyMachine && s.legacyMachineVerified === true && state.featurePolicy && state.featurePolicy.hostOverrides && state.featurePolicy.hostOverrides[s.legacyMachine]) || null;
   const ovEnInput = featurePicker(curOv.enable || [], true);
@@ -2105,10 +2134,7 @@ function machineCard(m, enriched, onOwnerChanged) {
   const ovCount = (curOv.enable ? curOv.enable.length : 0) + (curOv.disable ? curOv.disable.length : 0);
   card.append(el('details', {},
     el('summary', { text: t('hostOverridesTitle') + (ovCount ? ' (' + ovCount + ')' : '') }),
-    el('div', { class:'muted', style:'margin-bottom:6px' },
-      t('hostLicensedFeatures') + ': ' + (hf.licensedFeatures.length ? hf.licensedFeatures.join(', ') : t('none'))
-      + ' · ' + t('hostEffectiveFeatures') + ': ' + (hf.enabledFeatures.length ? hf.enabledFeatures.join(', ') : t('none'))
-      + (legOv ? ' · ' + t('oldId') + ' ' + s.legacyMachine + ': +' + ((legOv.enable || []).join(',') || '-') + ' / -' + ((legOv.disable || []).join(',') || '-') : '')),
+    legOv ? el('div', { class:'muted', style:'margin-bottom:6px', text: t('oldId') + ' ' + s.legacyMachine + ': ' + t('hostEnable') + ' ' + (featureNames(legOv.enable) || '-') + ' · ' + t('hostDisable') + ' ' + (featureNames(legOv.disable) || '-') }) : null,
     el('div', { class:'grid' },
       pickerField('hostEnable', ovEnInput),
       pickerField('hostDisable', ovDisInput),
@@ -2120,7 +2146,27 @@ function machineCard(m, enriched, onOwnerChanged) {
   card.append(el('div', { class:'row' },
     el('button', { type:'button', text: m.test ? t('markReal') : t('markTest'), on:{ click: async () => { await api('mark', { machine: m.machine, test: !m.test }); await load(); } } }),
     el('button', { type:'button', class:'danger', text: t('deleteMachine'), on:{ click: async () => { if (!confirm(t('deleteMachineAsk'))) return; await api('delete-machine', { machine: m.machine }); await load(); } } })));
-  return card;
+  return shell;
+}
+/** Every feature of one server by name, with what it does and whether it is on. */
+function featureList(m, hf) {
+  const catalog = (state.featureCatalog || []).map((f) => f.id);
+  const ids = [...new Set([...catalog, ...hf.licensedFeatures, ...hf.enabledFeatures, ...hf.disabledFeatures])];
+  const free = !(state.featurePolicy && state.featurePolicy.enforceFeatureGates);
+  const row = (id) => {
+    const f = (state.featureCatalog || []).find((x) => x.id === id);
+    const blocked = hf.disabledFeatures.includes(id), on = hf.enabledFeatures.includes(id);
+    return el('li', { class:'feature' }, el('div', { class:'row' }, el('strong', { text: featureName(id) }),
+      el('span', { class:'badge ' + (blocked ? 'bad' : on ? 'ok' : ''), text: t(blocked ? 'featureBlocked' : on ? 'featureOn' : 'featureOff') }),
+      hf.licensedFeatures.includes(id) ? el('span', { class:'badge', text: t('featureLicensed') }) : null),
+      f && f.summary ? el('div', { class:'muted', text: f.summary[lang] || f.summary.en }) : null);
+  };
+  const box = el('details', {}, el('summary', { text: t('featureBox').replace('{n}', String(ids.filter((id) => hf.enabledFeatures.includes(id)).length)).replace('{t}', String(ids.length)) }),
+    free ? el('p', { class:'muted', text: t('featureFree') }) : null, el('ul', { class:'features' }, ...ids.map(row)));
+  const key = 'features-' + m.machine;
+  if (openMem[key]) box.open = true;
+  box.addEventListener('toggle', () => { openMem[key] = box.open; });
+  return box;
 }
 function unifiedHostsView() {
   const wrap = el('div');
@@ -2135,14 +2181,15 @@ function unifiedHostsView() {
   // Collapsed by default (owner, 19 Dec): one summary line; open it for a compact table, 10 rows at a time.
   let auditOpen = false;
   let auditShown = 10;
+  const accountName = (id) => { for (const x of Object.values((enriched && enriched.byMachine) || {})) if (x.owner && x.owner.accountId === id) return x.owner.email || x.owner.displayName || id; return id; };
   const drawAudit = (entries) => {
     const rows = Array.isArray(entries) ? entries : [];
     const actionText = (a) => a.action === 'disable'
-      ? t('hostsAuditDisabled') + (a.accountId ? ' (' + a.accountId + ')' : '')
+      ? t('hostsAuditDisabled') + (a.accountId ? ' (' + accountName(a.accountId) + ')' : '')
       : a.action === 'enable'
-        ? t('hostsAuditEnabled') + (a.accountId ? ' (' + a.accountId + ')' : '')
+        ? t('hostsAuditEnabled') + (a.accountId ? ' (' + accountName(a.accountId) + ')' : '')
         : a.action === 'delete'
-          ? t('hostsAuditDeleted') + (a.accountId ? ' (' + a.accountId + ')' : '')
+          ? t('hostsAuditDeleted') + (a.accountId ? ' (' + accountName(a.accountId) + ')' : '')
           : t('hostsAuditViewed').replace('{n}', String(a.serversViewed ?? 0));
     const head = el('summary', { style:'cursor:pointer;font-weight:700' }, t('hostsAuditTitle'));
     if (rows.length) head.append(el('span', { class:'muted', style:'font-weight:400;margin-left:8px', text: '(' + t('hostsAuditCount').replace('{n}', String(rows.length)).replace('{t}', when(rows[0].timestamp)) + ')' }));
@@ -2285,7 +2332,9 @@ function featurePicker(chosen, extra) {
 }
 const pickerField = (key, picker) => el('div', { class:'pick-field' }, el('span', { class:'muted', text: t(key) }), picker.node);
 const planText = (l) => l ? t('grantPlayersN').replace('{n}', String(l.maxPlayers)) + ', ' + (l.expires ? t('grantUntil').replace('{d}', l.expires) : t('grantForever')) : t('grantFree');
-const hostName = (m) => (m.host && m.host.latest && m.host.latest.game && m.host.latest.game.name) || (m.setup && m.setup.game && m.setup.game.name) || t('grantUnnamed');
+/** The name of the server with this computer id; the id itself when no server with a name has it. */
+const serverName = (machine) => { const m = allMachines().find((x) => x.machine === machine || (x.setup && x.setup.legacyMachine === machine)); return m ? hostName(m) : machine; };
+const hostName = (m) => (m.host && m.host.latest && m.host.latest.game && m.host.latest.game.name) || (m.setup && m.setup.game && m.setup.game.name) || t('grantUnnamed') + ' …' + m.machine.slice(-4);
 /** The running licence of a computer: the newest one that is not withdrawn and not over. */
 const licenceOf = (machine) => (state.licences || []).find((l) => l.machine === machine && !l.revoked && (!l.expires || l.expires >= state.today)) || null;
 const grantMem = { picked: new Set(), hideTest: true, plan: null, values: null, results: null };
@@ -2298,12 +2347,15 @@ function grantForm() {
   hosts.sort((a, b) => asking.has(b.machine) - asking.has(a.machine));
   const known = new Set(hosts.map((h) => h.machine));
   for (const m of [...grantMem.picked]) if (!known.has(m)) grantMem.picked.delete(m);
+  // The chosen ones first, so a server chosen elsewhere is always in sight.
+  hosts.sort((a, b) => grantMem.picked.has(b.machine) - grantMem.picked.has(a.machine));
   const nameOf = (machine) => { const h = hosts.find((x) => x.machine === machine); return h ? hostName(h) : machine; };
 
   const listBox = el('div');
   const button = el('button', { class:'primary', type:'submit' });
   const status = el('span', { class:'muted', role:'status' });
-  const count = () => { const n = grantMem.picked.size; button.disabled = !n; button.textContent = n ? t('grantButton').replace('{n}', String(n)) : t('grantPick'); };
+  const chosen = el('span', { class:'muted facts' });
+  const count = () => { const n = grantMem.picked.size; button.disabled = !n; button.textContent = n === 1 ? t('grantButtonOne') : n ? t('grantButton').replace('{n}', String(n)) : t('grantPick'); chosen.textContent = n === 1 ? t('grantSummaryOne').replace('{name}', () => nameOf([...grantMem.picked][0])) : n ? t('grantSummaryN').replace('{n}', String(n)) : t('grantSummary'); };
   const shown = () => hosts.filter((h) => !grantMem.hideTest || !h.test || asking.has(h.machine) || grantMem.picked.has(h.machine));
   const drawHosts = () => {
     const rows = shown();
@@ -2312,7 +2364,7 @@ function grantForm() {
       box.checked = grantMem.picked.has(h.machine);
       box.addEventListener('change', () => { if (box.checked) grantMem.picked.add(h.machine); else grantMem.picked.delete(h.machine); count(); });
       return el('label', { class:'pick-row' }, box, el('span', {}, el('strong', { text: hostName(h) }), asking.has(h.machine) ? el('span', { class:'badge warn', text: t('grantAsked') }) : null,
-        el('span', { class:'muted', text: t('grantNow') + ': ' + planText(licenceOf(h.machine)) + ' · ' + h.machine })));
+        el('span', { class:'muted', text: t('grantNow') + ': ' + planText(licenceOf(h.machine)) + ' · ' + t('otherId') + ' ' + h.machine })));
     }, (h) => hostName(h) + ' ' + h.machine, 10) : el('p', { class:'muted', text: t('none') }));
     count();
   };
@@ -2348,7 +2400,7 @@ function grantForm() {
   const resultBox = el('div', { 'aria-live':'polite' });
   const drawResults = () => resultBox.replaceChildren(...(grantMem.results || []).map((r) => el('div', { class:'pick-result' },
     el('span', { class:'badge ' + (r.state !== 'given' ? 'bad' : r.waiting ? 'warn' : 'ok'), text: t(r.state !== 'given' ? 'grantBad' : r.waiting ? 'grantWaiting' : 'grantGiven') }), el('span', { text: nameOf(r.machine) + (r.error === 'licence-changed' ? ': ' + t('grantChanged') : r.error ? ' (' + r.error + ')' : '') }))));
-  const f = el('form', { class:'card grant' }, el('h2', { text: t('grantTitle') }), el('p', { class:'muted', text: t('grantHint') }),
+  const f = el('form', { class:'grant' }, el('p', { class:'muted', text: t('grantHint') }),
     el('h3', { text: t('grantHosts') }), el('div', { class:'row' }, all, none, el('label', { class:'check' }, hide, el('span', { text: t('grantRealOnly') }))), listBox,
     el('h3', { text: t('grantPackage') }),
     el('div', { class:'grid' }, el('label', {}, el('span', { class:'muted', text: t('grantPackage').replace(/^2. /, '') }), planSelect), el('label', {}, el('span', { class:'muted', text: t('maxPlayers') }), players), el('label', {}, el('span', { class:'muted', text: t('expires') }), expires), el('label', {}, el('span', { class:'muted', text: t('grantFolders') }), folders)),
@@ -2367,7 +2419,7 @@ function grantForm() {
     try {
       const look = await api('grant-licences', { machines, grant, preview:true });
       const less = look.results.filter((r) => r.less);
-      const ask = t('grantAsk').replace('{n}', String(machines.length)) + (less.length ? '\\n\\n' + t('grantLess') + '\\n' + less.map((r) => nameOf(r.machine) + ': ' + planText(r.now)).join('\\n') : '');
+      const ask = (machines.length === 1 ? t('grantAskOne').replace('{name}', () => nameOf(machines[0]) + ' (' + machines[0] + ')') : t('grantAsk').replace('{n}', String(machines.length))) + (less.length ? '\\n\\n' + t('grantLess') + '\\n' + less.map((r) => nameOf(r.machine) + ': ' + planText(r.now)).join('\\n') : '');
       if (!confirm(ask)) { count(); return; }
       // Ten hosts at a time, with what was shown for each: a host that bought something meanwhile stays as it is.
       const batch = crypto.randomUUID();
@@ -2385,7 +2437,8 @@ function grantForm() {
   });
   drawHosts();
   drawResults();
-  return f;
+  if (grantMem.results) openMem.grant = true;
+  return fold('grant', [el('strong', { class:'grp-title', text: t('grantTitle') }), chosen], { class:'item gap', id:'grant-box' }, f);
 }
 function issueForm(start) {
   const f = el('form', { class:'grid' });
@@ -2479,7 +2532,7 @@ function applyHash() {
     growMem[key] = { q:'', n:Math.max(growMem[key]?.n ?? 20, at + 1) };
     goTo('hosts');
     const card = view.querySelector('[data-machine="' + CSS.escape(target) + '"]');
-    if (card) { const d = card.querySelector('details'); if (d) d.open = true; card.scrollIntoView({ block:'center' }); }
+    if (card) { card.open = true; card.scrollIntoView({ block:'center' }); }
   }
 }
 window.addEventListener('hashchange', applyHash);

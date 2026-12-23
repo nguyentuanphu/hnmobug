@@ -225,7 +225,7 @@ test('the console page script parses and keeps valid regex escapes and feature U
       setups: [],
       devices: [],
       pendingBugs: 0,
-      featureCatalog: [{ id: 'payments-vip' }, { id: 'scale-bots' }],
+      featureCatalog: [{ id: 'payments-vip', name: { en: 'Payment pack', vi: 'Thanh toán' }, summary: { en: 'Top-ups', vi: 'Nạp tiền' } }, { id: 'scale-bots', name: { en: 'Many bots', vi: 'Nhiều bot' } }, { id: 'studio-content', name: { en: 'Studio', vi: 'Studio' } }],
       featurePolicy: {
         enforceFeatureGates: true,
         globalDisable: [],
@@ -247,16 +247,25 @@ test('the console page script parses and keeps valid regex escapes and feature U
   const card = vm.runInContext(`machineCard({ machine: 'aa11bb22cc33dd44', host: null, setup: { ip: '198.51.100.99', country: 'AU', system: { os:'Windows', arch:'x64', cpu:'x', cores:4, ramGb:16, freeDiskGb:50, dotnet:'8' }, game: { seasons:['s6'], servers:['main'], name:'G', address:'g.example', language:'en' }, host: { name:'Alice', contact:'' }, firstAt:'2026-12-16T00:00:00Z', times:1, version:'1.0.8' }, test: false })`, ctx) as FakeEl;
   const cardText = card.textTree();
   assert.match(cardText, /198\.51\.100\.99/, 'Hosts card exposes normalized real IP to authenticated owner');
-  assert.match(cardText, /AU/);
-  assert.match(cardText, /Licensed features: payments-vip, studio-content/);
-  assert.match(cardText, /Effective enabled: payments-vip, scale-bots/);
-  assert.match(cardText, /Blocked features: studio-content/);
+  assert.match(cardText, /Australia/, 'a country by its name');
+  // Names and what each one does, never the codes (owner, 24 Dec 2026).
+  assert.match(cardText, /Features: 2 of 3 on/);
+  assert.match(cardText, /Payment pack on in the licence Top-ups/);
+  assert.match(cardText, /Many bots on/);
+  assert.match(cardText, /Studio blocked by you in the licence/);
+  assert.doesNotMatch(cardText, /payments-vip|scale-bots|studio-content|\bs6\b/);
+  assert.match(cardText, /Season 6\.3/);
+  // One line per server until it is opened: the rest is in the closed box.
+  assert.equal(card.tagName, 'DETAILS');
+  const line = (card.children[0] as FakeEl).textTree();
+  assert.match(line, /G Free, 1 season 👤 Alice/);
+  assert.doesNotMatch(line, /198\.51\.100\.99|Save overrides|aa11bb22cc33dd44/);
   assert.match(cardText, /Save overrides/);
   assert.match(cardText, /Clear overrides/);
 
   const form = vm.runInContext(`issueForm({ request: 'req-1', licensee: 'Alpha', maxPlayers: 50, machine: 'aa11bb22cc33dd44' })`, ctx) as FakeEl;
   const inputs = form.findAll((n) => n.tagName === 'INPUT');
-  assert.equal(inputs.length, 6); // licensee, maxPlayers, expires, machine and one box per feature
+  assert.equal(inputs.length, 7); // licensee, maxPlayers, expires, machine and one box per feature
   assert.match(form.textTree(), /No features chosen/);
   inputs[4].checked = true;
   inputs[5].checked = true;
@@ -415,6 +424,19 @@ test('the console page script parses and keeps valid regex escapes and feature U
     assert.match(hostsViText, /Miễn phí, tất cả season \(đã liên kết\)/);
     assert.match(hostsViText, /Vô hiệu hóa tài khoản/);
     assert.match(hostsViText, /Xóa tài khoản/);
+
+    // "Give this server a plan": the server is the first of the list, ticked and named, although an old search and others are in the way.
+    vm.runInContext(`lang = 'en'; globalThis.oldAll = allMachines; allMachines = () => Array.from({ length: 14 }, (_, i) => ({ machine: 'ff00ff00ff00ff' + String(i).padStart(2, '0'), host: null, setup: { game: { name: 'Realm ' + i } }, test: false })); growMem['grant-hosts'] = { q: 'Realm 1', n: 10 };`, ctx);
+    const giveCard = vm.runInContext(`globalThis.oldGoTo = goTo; goTo = () => {}; machineCard({ machine: 'ff00ff00ff00ff13', host: null, setup: null, test: false }, {})`, ctx) as FakeEl;
+    const giveBtn = giveCard.findAll((n) => n.tagName === 'BUTTON' && n.textContent === (vm.runInContext(`t('giveHere')`, ctx) as string))[0];
+    assert.ok(giveBtn);
+    try { (giveBtn.listeners.click ?? [])[0]?.({ preventDefault: () => {} }); } catch { /* the fake page can't look up the form to scroll to it */ }
+    const giveForm = vm.runInContext(`grantForm()`, ctx) as FakeEl;
+    const giveRows = giveForm.findAll((n) => n.tagName === 'LABEL' && /Realm \d/.test(n.textTree()));
+    assert.match(giveRows[0].textTree(), /Realm 13/);
+    assert.equal((giveRows[0].findAll((n) => n.tagName === 'INPUT')[0] as unknown as { checked: boolean }).checked, true);
+    assert.match(giveForm.textTree(), /chosen: Realm 13/);
+    vm.runInContext(`allMachines = oldAll; goTo = oldGoTo; grantMem.picked.clear();`, ctx);
 
     // Verify Re-enable account button renders when disabledAt is set and calls action: 'enable'.
     vm.runInContext(`lang = 'en';`, ctx);
