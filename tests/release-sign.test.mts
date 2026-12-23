@@ -40,6 +40,9 @@ function setup(t: { after: (fn: () => void) => void }, key: string | undefined =
 // A real file list names the program files (package-signing.py required_files) and version.json.
 const PROGRAM = ['server/HNMO.Startup.dll', 'server/HNMO.GameLogic.dll', 'server/HNMO.Integrity.dll', 'server/HNMO.GameServer.dll',
   'server/HNMO.Persistence.dll', 'web/HNMO.dll', 'version.json'];
+// The packages of one system: the server is one program file, with the native library beside it.
+const WIN_SINGLE = ['server/HNMO.Startup.exe', 'server/HNMO.Security.Native.dll', 'web/HNMO.exe', 'version.json'];
+const LINUX_SINGLE = ['server/HNMO.Startup', 'server/libHNMO.Security.Native.so', 'web/HNMO', 'version.json'];
 const entries = (paths: string[] = PROGRAM) => paths.map((path, i) => ({ path, sha256: String(i % 10).repeat(64) }));
 const manifest = (tag: string, extra: Record<string, unknown> = {}) => Buffer.from(JSON.stringify({ version: tag, channel: 'official', files: entries().map((e) => ({ ...e, size: 1 })), ...extra }));
 const integrity = () => Buffer.from(JSON.stringify({ buildStamp: 'x', files: entries() }));
@@ -65,6 +68,17 @@ test('the request signature is HMAC-SHA256 over "release-sign\\n<tag>\\n<kind>\\
   assert.equal(signRequestSignature('k'.repeat(32), '1.2.3', 'manifest', digest, '1800000000'),
     createHmac('sha256', 'k'.repeat(32)).update(`release-sign\n1.2.3\nmanifest\n${digest}\n1800000000`).digest('hex'));
   assert.equal(signRequestSignature('k'.repeat(32), '1.2.3', 'manifest', digest, '1800000000'), '694d4666a0f4247765c454a96625a3eae74e6e934911dac7eb9e9b08838eaba5');
+});
+
+test('the single-file packages of Windows and Linux are signed, as integrity list and as update manifest', async (t) => {
+  const { store } = setup(t);
+  await makeReleaseKey(store, false);
+  let stamp = NOW;
+  for (const layout of [WIN_SINGLE, LINUX_SINGLE]) {
+    const doc = { version: '1.0.8', channel: 'official', files: entries([...layout, 'web/wwwroot/js/main.min.js']) };
+    assert.equal((await send(signed('1.0.8', 'integrity', listOf(doc.files), ++stamp))).status, 200);
+    assert.equal((await send(signed('1.0.8', 'manifest', Buffer.from(JSON.stringify(doc)), ++stamp))).status, 200);
+  }
 });
 
 test('a good request returns an Ed25519 signature over the exact bytes that verifies against the public key, and is noted', async (t) => {
@@ -391,6 +405,13 @@ test('latest: no prefix, wrong fields, files, another tag and kind mixes are ref
     ['integrity', listOf(entries(PROGRAM.filter((p) => p !== 'server/HNMO.GameLogic.dll'))), 'missing-program-files'],
     ['integrity', listOf(entries(PROGRAM.filter((p) => p !== 'server/HNMO.Integrity.dll'))), 'missing-program-files'],
     ['integrity', listOf(entries(PROGRAM.filter((p) => p !== 'web/HNMO.dll'))), 'missing-program-files'],
+    // Single-file packages: every part of one system, and no other server .dll beside it.
+    ...[WIN_SINGLE, LINUX_SINGLE].flatMap((layout) => layout.map((left): [string, Buffer, string] =>
+      ['integrity', listOf(entries(layout.filter((p) => p !== left))), 'missing-program-files'])),
+    ['integrity', listOf(entries(['server/HNMO.Startup.exe', 'server/libHNMO.Security.Native.so', 'web/HNMO', 'version.json'])), 'missing-program-files'],
+    ['integrity', listOf(entries([...WIN_SINGLE, 'server/HNMO.GameLogic.dll'])), 'mixed-layout'],
+    ['integrity', listOf(entries([...LINUX_SINGLE, 'server/vi/HNMO.GameLogic.resources.DLL'])), 'mixed-layout'],
+    ['manifest', Buffer.from(JSON.stringify({ version: '1.0.6', channel: 'official', files: entries(WIN_SINGLE.slice(1)) })), 'missing-program-files'],
     ['integrity', listOf(entries([...PROGRAM, 'C:/Windows/win.ini'])), 'bad-path'],
     ['integrity', listOf(entries([...PROGRAM, '/etc/hosts'])), 'bad-path'],
     ['integrity', listOf(entries([...PROGRAM, '../x.dll'])), 'bad-path'],
