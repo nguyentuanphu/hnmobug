@@ -294,3 +294,68 @@ test('a token for a test release opens its files only while it is offered', asyn
   await consoleCall(s, 'test-release', { action: 'withdraw', tag: '1.0.10' });
   assert.equal((await file()).status, 403);
 });
+
+test('an older test version stays away from everyone after a newer one is stored, withdrawn or not', async (t) => {
+  const s = await released(t);
+  await stage(s, '1.0.10');
+  await consoleCall(s, 'test-release', { action: 'withdraw', tag: '1.0.10' });
+  await stage(s, '1.0.11');
+  const res = await send(signed('1.0.10', stamp++));
+  assert.equal(res.status, 409);
+  assert.equal((await res.json() as { error: string }).error, 'waiting');
+  assert.equal((await latest(s))!.tag, '1.0.9');
+});
+
+test('the form for the latest release does not take a version that waits or was withdrawn', async (t) => {
+  const s = await released(t);
+  await stage(s, '1.0.10');
+  assert.equal((await consoleCall(s, 'latest', { tag: '1.0.10', url: '' })).status, 409);
+  await consoleCall(s, 'test-release', { action: 'withdraw', tag: '1.0.10' });
+  assert.equal((await consoleCall(s, 'latest', { tag: '1.0.10', url: '' })).status, 409);
+  assert.equal((await latest(s))!.tag, '1.0.9');
+});
+
+test('macOS files the release job has not reported are not released with the button', async (t) => {
+  const s = await released(t);
+  const releaseKey = await s.seedReleaseKey();
+  s.stageSignedPerOs('1.0.10', releaseKey, { includeMacos: false });
+  assert.equal((await send(signedTest('1.0.10'))).status, 200);
+  s.stageSignedPerOs('1.0.10', releaseKey, { includeMacos: true });
+  assert.equal((await consoleCall(s, 'test-release', { action: 'release', tag: '1.0.10' })).status, 200);
+  const record = (await latest(s))!;
+  assert.equal(record.tag, '1.0.10');
+  assert.notEqual(record.macosTag, '1.0.10');
+  assert.equal((await check(OTHER, { target: 'macos' })).body.manifestVersion === '1.0.10', false);
+});
+
+test('a tester hears that it is one, also while nothing waits', async (t) => {
+  const s = await released(t);
+  const proof = await link(s, TESTER);
+  assert.equal((await check(TESTER, { hostLink: proof })).body.tester, undefined);
+  await setTester(s, TESTER);
+  const quiet = (await check(TESTER, { hostLink: proof })).body;
+  assert.equal(quiet.tester, true);
+  assert.equal(quiet.testVersion, undefined);
+  await stage(s, '1.0.10');
+  assert.equal((await check(TESTER, { hostLink: proof })).body.tester, true);
+  assert.equal((await check(TESTER)).body.tester, undefined);
+});
+
+test('a host whose link ended is not counted, and broken records stop neither the console nor a deletion', async (t) => {
+  const s = await released(t);
+  await stage(s, '1.0.10');
+  const proof = await link(s, TESTER);
+  await setTester(s, TESTER);
+  await check(TESTER, { hostLink: proof, version: '1.0.10' });
+  const view = async () => ((await (await consoleCall(s, 'state')).json()) as { testRelease: { onTest: number; active: number } }).testRelease;
+  assert.deepEqual([(await view()).onTest, (await view()).active], [1, 1]);
+  await unlinkHostLink(s.store, OWNER, TESTER);
+  assert.deepEqual([(await view()).onTest, (await view()).active], [0, 0]);
+
+  await s.store.setJSON('config/testers', { [OTHER]: null });
+  await s.store.setJSON('config/test-release', {});
+  await s.store.setJSON('audit/test-releases', [null]);
+  assert.equal((await consoleCall(s, 'state')).status, 200);
+  assert.equal(await deleteMachine(s.store, TESTER), true);
+  assert.equal((await stage(s, '1.0.11')).status, 200);
+});

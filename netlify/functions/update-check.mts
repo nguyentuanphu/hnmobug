@@ -137,7 +137,7 @@ export default async (req: Request, context: { ip?: string }) => {
   }
   const latest = normalizeLatest(await store.get('config/latest', { type: 'json' }));
   // A tester (lib/test-release.mts) gets the release that waits for "Release to everyone"; a macOS one only once its files are there.
-  const waiting = await testReleaseFor(store, machineId, body.hostLink, body.version, latest, now);
+  const { tester, test: waiting } = await testReleaseFor(store, machineId, body.hostLink, body.version, latest, now);
   const test = waiting && (target !== 'macos' || waiting.hasMacos) ? waiting : null;
   if (!latest?.tag && !test) {
     return json({ error: 'none', limits, featurePolicy }, 404);
@@ -182,6 +182,8 @@ export default async (req: Request, context: { ip?: string }) => {
   const testClient = test && policy.client ? testClientLinks(test.tag) : null;
   return json({
     manifestVersion: offerTag,
+    // A tester's HNMO looks for a new version more often.
+    ...(tester ? { tester: true } : {}),
     // Only for a tester: HNMO shows the words "test version", and its website offers the desktop client of the same version.
     ...(test ? { testVersion: true } : {}),
     ...(testClient ? { testClient } : {}),

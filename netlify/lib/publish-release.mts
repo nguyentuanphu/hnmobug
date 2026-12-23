@@ -26,7 +26,7 @@ import {
 } from './latest-state.mts';
 import { resolveLegacyPriorMacos, verifyRelease, type Verification, type VerificationReason } from './release-check.mts';
 import { authorizeHnmoReleaseRequest, LOCKOUT_SECONDS, MAX_BAD, WINDOW_SECONDS } from './release-sign.mts';
-import { isTestedBuild, logRelease, readTestRelease, stageProblem, stageTestRelease, testReleaseWaits } from './test-release.mts';
+import { heldForTest, isTestedBuild, logRelease, readTestRelease, stageProblem, stageTestRelease, testReleaseWaits } from './test-release.mts';
 import type { LatestRelease, MacosHistoryEntry } from './updates.mts';
 
 export { LOCKOUT_SECONDS, MAX_BAD, WINDOW_SECONDS };
@@ -332,7 +332,7 @@ export async function publishRelease(req: Request, context: { ip?: string }, sto
     const test = await readTestRelease(store);
     if (isTest) return publishTestRelease(store, tag, stageProblem(test, tag), reqMacosSha, reqCommitSha, now);
     // Stored as a test: only the owner's button offers it to everyone (and a withdrawn one not at all).
-    if (test?.tag === tag) return json({ error: 'waiting' }, 409);
+    if (heldForTest(test, tag, beforeRecord)) return json({ error: 'waiting' }, 409);
   }
   if (before !== 'changed' && before !== 'macos-added') {
     if (before === 'same') {
@@ -421,8 +421,11 @@ export async function releaseTestToEveryone(store: Store, tag: string, by: strin
   if (!isTestedBuild(test, checked)) return answer('manifest-mismatch', tag);
   // Withdrawn in another window while the files were checked.
   if (!testReleaseWaits(await readTestRelease(store), before)) return json({ error: 'not-waiting' }, 409);
-  const res = await commitPublic(store, tag, checked, before, test.macosManifestSha256 ?? '', test.macosCommitSha ?? '', now);
-  if (res.ok) await logRelease(store, tag, by, now);
+  // macOS files the job has not reported were never offered to a macOS tester: they follow with the job's own request.
+  const offered = test.hasMacos ? checked : { ...checked, hasMacos: false, macosManifestSha256: undefined };
+  const res = await commitPublic(store, tag, offered, before, test.macosManifestSha256 ?? '', test.macosCommitSha ?? '', now);
+  // Pressed twice: the second press changes nothing.
+  if (res.ok && (await res.clone().json() as { changed?: boolean }).changed) await logRelease(store, tag, by, now);
   return res;
 }
 

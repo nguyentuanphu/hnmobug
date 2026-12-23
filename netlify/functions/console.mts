@@ -35,7 +35,7 @@ import { makeReleaseKey, publicReleaseKey, releaseKey, signNotes } from '../lib/
 import { purge } from '../lib/cdn.mts';
 import { DOWNLOAD_POLICY_FIELDS, purgeDownloadPolicy, readDownloadPolicyAuditSafe, readDownloadPolicySafe, readLatestSafe, resolveDownloadStatus, saveDownloadPolicyWithAudit, type DownloadPolicy, type DownloadPolicyAuditEntry, type DownloadPolicyPatch } from '../lib/download-policy.mts';
 import { releaseTestToEveryone } from '../lib/publish-release.mts';
-import { setTester, testReleaseView, withdrawTestRelease } from '../lib/test-release.mts';
+import { heldForTest, readTestRelease, setTester, testReleaseView, withdrawTestRelease } from '../lib/test-release.mts';
 import { compareTags, computeNextMacosState, executePurgesWithPending, normalizeLatest, purgeLatest, readLatest, shouldPurgeDownloadPolicy, TAG, updateLatest } from '../lib/latest-state.mts';
 import { resolveLegacyPriorMacos, verifyRelease } from '../lib/release-check.mts';
 import { publicHvrReleaseKey, purgeHvrLatest, readHvrLatest, resolveHvrSigningKey, updateHvrLatest, verifyHvrRelease, type HvrManifestDoc } from '../lib/hvr-latest.mts';
@@ -845,6 +845,9 @@ self.addEventListener('notificationclick', (event) => {
     const url = cleanText(body.url, 500);
     if (url && !/^https:\/\/[^\s]+$/.test(url)) return json({ error: 'The link starts with https://.' }, 400);
     if (tag && !/^\d+\.\d+\.\d+$/.test(tag)) return json({ error: 'The version is like 1.0.0.' }, 400);
+    if (tag && heldForTest(await readTestRelease(store), tag, (await readLatestSafe(store)).latest)) {
+      return json({ error: `HNMO ${tag} is a test version. Use "Release to everyone" in "Test a new release first"; a withdrawn version is not released.` }, 409);
+    }
     let manifestSha256: string | undefined;
     let hasMacos: boolean | undefined;
     let macosManifestSha256: string | undefined;

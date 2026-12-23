@@ -419,8 +419,6 @@ export async function deleteMachine(store: Store, machineId: string): Promise<bo
     await store.delete(key);
   }
 
-  await forgetTester(store, machine);
-
   for (const ip of await wipeMachineIps(store, machine)) erasedIps.add(ip);
   await scrubMachineFromClones(store, machine, erasedIps);
 
@@ -444,6 +442,7 @@ export async function deleteMachine(store: Store, machineId: string): Promise<bo
   }
 
   await scrubLinkedAccountSignInIps(store, accountIds, erasedIps);
+  await forgetTester(store, machine);
   return true;
 }
 

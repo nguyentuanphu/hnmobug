@@ -24,6 +24,8 @@ export interface TestRelease {
   withdrawn?: string;
   manifestSha256: string;
   targetManifestSha256?: Record<string, string>;
+  /** Versions stored as a test before this one: they never go public without the button either. */
+  earlier?: string[];
   hasMacos: boolean;
   macosManifestSha256?: string;
   macosCommitSha?: string;
@@ -45,12 +47,23 @@ export interface TestReleaseLogEntry {
 
 type VerifiedOk = Extract<Verification, { ok: true }>;
 
+const validTestRelease = (raw: TestRelease | null): TestRelease | null =>
+  raw && typeof raw.tag === 'string' && TAG.test(raw.tag) && typeof raw.manifestSha256 === 'string' ? raw : null;
+
 export const readTestRelease = async (store: Store): Promise<TestRelease | null> => {
-  const raw = (await store.get(TEST_RELEASE_KEY, { type: 'json' })) as TestRelease | null;
-  return raw && typeof raw.tag === 'string' && TAG.test(raw.tag) && typeof raw.manifestSha256 === 'string' ? raw : null;
+  return validTestRelease((await store.get(TEST_RELEASE_KEY, { type: 'json' })) as TestRelease | null);
 };
 
-const readTesters = async (store: Store): Promise<Testers> => ((await store.get(TESTERS_KEY, { type: 'json' })) as Testers | null) ?? {};
+const validTesters = (raw: Testers | null): Testers =>
+  Object.fromEntries(Object.entries(raw && typeof raw === 'object' ? raw : {}).filter(([, tester]) => typeof tester?.accountId === 'string'));
+
+const readTesters = async (store: Store): Promise<Testers> => validTesters((await store.get(TESTERS_KEY, { type: 'json' })) as Testers | null);
+
+const validLog = (raw: TestReleaseLogEntry[] | null): TestReleaseLogEntry[] => (Array.isArray(raw) ? raw.filter((entry) => typeof entry?.action === 'string') : []);
+
+/** True for a version stored as a test (also a withdrawn one) that was never offered to everyone: only the button may. */
+export const heldForTest = (test: TestRelease | null, tag: string, latest: LatestRelease | null): boolean =>
+  Boolean(test && (test.tag === tag || test.earlier?.includes(tag)) && (!latest?.highWaterTag || compareTags(tag, latest.highWaterTag) > 0));
 
 /**
  * True while a test release is offered to testers: not withdrawn, and newer than every version ever offered to everyone
@@ -59,15 +72,19 @@ const readTesters = async (store: Store): Promise<Testers> => ((await store.get(
 export const testReleaseWaits = (test: TestRelease | null, latest: LatestRelease | null): test is TestRelease =>
   Boolean(test && !test.withdrawn && (!latest?.highWaterTag || compareTags(test.tag, latest.highWaterTag) > 0));
 
+/** The file lists per system without macOS (its files may come later, with their own fields). */
+const targetsOf = (record: { targetManifestSha256?: Record<string, string> }): string =>
+  JSON.stringify(Object.entries(record.targetManifestSha256 ?? {}).filter(([target]) => target !== 'macos').sort(([a], [b]) => (a < b ? -1 : 1)));
+
 /** True when the checked files are the ones that were tested; macOS files may have been added since. */
 export const isTestedBuild = (test: TestRelease, checked: VerifiedOk): boolean =>
   checked.manifestSha256 === test.manifestSha256
-  && Object.entries(test.targetManifestSha256 ?? {}).every(([target, sha]) => checked.targetManifestSha256?.[target] === sha)
+  && targetsOf(test) === targetsOf(checked)
   && (!test.hasMacos || (checked.hasMacos && checked.macosManifestSha256 === test.macosManifestSha256));
 
 const log = (store: Store, entry: TestReleaseLogEntry): Promise<void> =>
   mutate<TestReleaseLogEntry[], void>(store, TEST_RELEASE_LOG_KEY, async (stored) =>
-    ({ next: [entry, ...(Array.isArray(stored) ? stored : [])].slice(0, MAX_LOG), result: undefined }));
+    ({ next: [entry, ...validLog(stored)].slice(0, MAX_LOG), result: undefined }));
 
 export const logRelease = (store: Store, tag: string, by: string, now: Date): Promise<void> =>
   log(store, { timestamp: now.toISOString(), by, action: 'released', tag });
@@ -80,7 +97,8 @@ export const stageProblem = (test: TestRelease | null, tag: string): 'superseded
 
 /** Stores a checked release as the test release. The same version again only adds macOS files that came later. */
 export async function stageTestRelease(store: Store, tag: string, checked: VerifiedOk, commitSha: string, now: Date): Promise<StageOutcome> {
-  const outcome = await mutate<TestRelease, StageOutcome>(store, TEST_RELEASE_KEY, async (test) => {
+  const outcome = await mutate<TestRelease, StageOutcome>(store, TEST_RELEASE_KEY, async (stored) => {
+    const test = validTestRelease(stored);
     const problem = stageProblem(test, tag);
     if (problem) return { keep: problem };
     const same = test?.tag === tag ? test : null;
@@ -90,6 +108,7 @@ export async function stageTestRelease(store: Store, tag: string, checked: Verif
       next: {
         tag,
         stored: same?.stored ?? now.toISOString(),
+        ...(same ? (same.earlier ? { earlier: same.earlier } : {}) : test ? { earlier: [test.tag, ...(test.earlier ?? [])].slice(0, 50) } : {}),
         manifestSha256: checked.manifestSha256,
         ...(checked.targetManifestSha256 ? { targetManifestSha256: checked.targetManifestSha256 } : {}),
         hasMacos: checked.hasMacos,
@@ -118,7 +137,7 @@ export async function setTester(store: Store, machine: string, on: boolean, by: 
   const link = on ? await readHostLinkStatus(store, machine) : null;
   if (link && (!link.active || !link.accountId)) return 'not-linked';
   const changed = await mutate<Testers, boolean>(store, TESTERS_KEY, async (testers) => {
-    const { [machine]: before, ...others } = testers ?? {};
+    const { [machine]: before, ...others } = validTesters(testers);
     if (!link) return before ? { next: others, result: true } : { keep: false };
     if (before?.accountId === link.accountId) return { keep: false };
     return { next: { ...others, [machine]: { accountId: link.accountId!, since: now.toISOString() } }, result: true };
@@ -136,14 +155,14 @@ export async function forgetTester(store: Store, machine: string): Promise<void>
     return { next: others, result: undefined };
   });
   await mutate<TestReleaseLogEntry[], void>(store, TEST_RELEASE_LOG_KEY, async (stored) =>
-    Array.isArray(stored) && stored.some((entry) => entry.machine === machine)
-      ? { next: stored.filter((entry) => entry.machine !== machine), result: undefined }
+    validLog(stored).some((entry) => entry.machine === machine)
+      ? { next: validLog(stored).filter((entry) => entry.machine !== machine), result: undefined }
       : { keep: undefined });
   await store.delete(`${TESTER_CHECK_PREFIX}${machine}`);
 }
 
 /**
- * The test release for this computer, or null. It must be a tester, and its HNMO must prove the link with the receipt it
+ * Whether this computer is a tester, and the test release that waits for it. It must be picked, and its HNMO must prove the link with the receipt it
  * got when it was linked (signed by the hub for this computer) while that link is still active with the same account.
  * Servers that send no receipt (every HNMO before 1.0.9) cost no extra store read.
  */
@@ -154,19 +173,20 @@ export async function testReleaseFor(
   version: unknown,
   latest: LatestRelease | null,
   now: Date,
-): Promise<TestRelease | null> {
-  if (!receipt) return null;
+): Promise<{ tester: boolean; test: TestRelease | null }> {
+  const no = { tester: false, test: null };
+  if (!receipt) return no;
   const tester = (await readTesters(store))[machine];
-  if (!tester) return null;
+  if (!tester) return no;
   const proof = await verifyHostLinkReceiptProof(store, machine, receipt, now);
-  if (!proof.valid || proof.claims.accountId !== tester.accountId) return null;
+  if (!proof.valid || proof.claims.accountId !== tester.accountId) return no;
   const link = await readHostLinkStatus(store, machine);
-  if (!link.active || link.accountId !== tester.accountId) return null;
+  if (!link.active || link.accountId !== tester.accountId) return no;
   if (typeof version === 'string' && TAG.test(version) && version.length <= 40) {
     await store.setJSON(`${TESTER_CHECK_PREFIX}${machine}`, { version, checkedAt: now.toISOString() } satisfies TesterCheck);
   }
   const test = await readTestRelease(store);
-  return testReleaseWaits(test, latest) ? test : null;
+  return { tester: true, test: testReleaseWaits(test, latest) ? test : null };
 }
 
 /** Where a test release's own desktop client is: a tester's website offers it instead of the public one. */
@@ -184,7 +204,9 @@ export const testClientLinks = (tag: string): { url: string; manifestUrl: string
 export interface TestReleaseView {
   release: { tag: string; stored: string; withdrawn: string | null; hasMacos: boolean; waiting: boolean } | null;
   testers: { machine: string; since: string; linked: boolean; version: string; checkedAt: string }[];
-  /** How many testers run the test release. */
+  /** How many testers still have an active link. */
+  active: number;
+  /** How many of those run the test release. */
   onTest: number;
   log: TestReleaseLogEntry[];
 }
@@ -214,7 +236,8 @@ export async function testReleaseView(store: Store, latest: LatestRelease | null
       ? { tag: test.tag, stored: test.stored, withdrawn: test.withdrawn ?? null, hasMacos: test.hasMacos, waiting: testReleaseWaits(test, latest) }
       : null,
     testers: list,
-    onTest: test ? list.filter((tester) => tester.version === test.tag).length : 0,
-    log: Array.isArray(entries) ? entries.slice(0, 30) : [],
+    active: list.filter((tester) => tester.linked).length,
+    onTest: test ? list.filter((tester) => tester.linked && tester.version === test.tag).length : 0,
+    log: validLog(entries).slice(0, 30),
   };
 }
