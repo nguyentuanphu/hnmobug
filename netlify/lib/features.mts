@@ -7,6 +7,7 @@
 import { ensureLicenceKey, type Store } from './hub.mts';
 import { mergeFeatureIds, normalizeFeatureIds, privatePem, signPayload, VALID_SEASONS, type Season } from './keys.mts';
 import { mutate } from './ledger.mts';
+import { readLimits } from './limits.mts';
 import { verifyWithPems } from './license.mts';
 import { cleanMachine } from './report.mts';
 
@@ -156,6 +157,11 @@ export interface SignedFeaturePolicy extends FeatureEvaluation {
   expiresAt: string;
   /** Active (non-expired) season switches affecting this host only; `[]` when none. Optional when verifying pre-i335 policies. */
   seasonSwitches?: SignedSeasonSwitch[];
+  /**
+   * The owner's "One folder per computer" switch. HNMO 1.0.8 lets more folders run only when this is signed as false;
+   * the unsigned `limits.enforce` beside it is for older servers. Optional when verifying older policies.
+   */
+  folderLimitEnforced?: boolean;
   /** Base64 UTF-8 JSON of the signed claims above (omitted only if no hub licence key exists yet). */
   payload?: string;
   /** Base64 Ed25519 signature over `HNMO-FEATURE-POLICY-V1\n` + payload UTF-8 bytes. */
@@ -880,6 +886,7 @@ export async function buildSignedFeaturePolicy(
     issuedAt,
     expiresAt,
     seasonSwitches,
+    folderLimitEnforced: (await readLimits(store)).enforce,
   };
 
   const hasWrapSecret = typeof process.env.LICENCE_KEY_SECRET === 'string' && process.env.LICENCE_KEY_SECRET.length >= 32;
@@ -966,6 +973,7 @@ export function verifySignedFeaturePolicy(
     if (!listsEqual(claims.enabledFeatures, policy.enabledFeatures)) return false;
     if (!listsEqual(claims.disabledFeatures, policy.disabledFeatures)) return false;
     if (!seasonSwitchesEqual(claims.seasonSwitches, policy.seasonSwitches, policy.machine)) return false;
+    if (claims.folderLimitEnforced !== policy.folderLimitEnforced) return false;
     const exp = Date.parse(String(claims.expiresAt ?? ''));
     if (!Number.isFinite(exp) || exp <= now.getTime()) return false;
     return true;
