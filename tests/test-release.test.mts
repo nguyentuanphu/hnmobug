@@ -9,6 +9,7 @@ import { signAdminHostLinkReceipt, unlinkHostLink, type HostLinkClaims } from '.
 import { publishMessage, publishSignature } from '../netlify/lib/publish-release.mts';
 import consoleFn from '../netlify/functions/console.mts';
 import latestFn from '../netlify/functions/latest.mts';
+import publishFn, { config as publishConfig } from '../netlify/functions/publish-release.mts';
 import updateCheckFn from '../netlify/functions/update-check.mts';
 import { handleUpdateFile } from '../netlify/functions/update-file.mts';
 import { BASE, KEY, NOW, ctx, latest, manifestOf, publish, send, setup, signed, type Fixture } from './release-fixtures.mts';
@@ -358,4 +359,25 @@ test('a host whose link ended is not counted, and broken records stop neither th
   assert.equal((await consoleCall(s, 'state')).status, 200);
   assert.equal(await deleteMachine(s.store, TESTER), true);
   assert.equal((await stage(s, '1.0.11')).status, 200);
+});
+
+test('the release job sends a test to its own address, which an older hub does not have', async (t) => {
+  assert.deepEqual(publishConfig.path, ['/api/publish-release', '/api/publish-test-release']);
+  const s = await released(t);
+  s.release('1.0.10');
+  const post = (body: unknown) => publishFn(new Request('https://hub.example/api/publish-test-release', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }), ctx);
+  // A public publish sent there is refused: that address never offers anything to everyone.
+  const at = stamp++;
+  const publicBody = { tag: '1.0.10', timestamp: at, signature: publishSignature(KEY, '1.0.10', String(at)) };
+  assert.equal((await post(publicBody)).status, 400);
+  assert.equal((await latest(s))?.tag, '1.0.9');
+
+  const res = await post(signedTest('1.0.10', { commitSha: 'abcdef1234567' }));
+  assert.equal(res.status, 200);
+  const answer = await res.json() as Record<string, unknown>;
+  assert.equal(answer.test, true);
+  assert.equal(answer.commitSha, 'abcdef1234567', 'the job checks the commit it sent');
+  assert.equal((await latest(s))?.tag, '1.0.9');
 });

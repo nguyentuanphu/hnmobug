@@ -324,6 +324,7 @@ export async function publishRelease(req: Request, context: { ip?: string }, sto
   const binding = parseOptionalBuildBinding(auth.body);
   if (!binding.ok || !TAG.test(tag) || tag.length > 40) return json({ error: 'invalid-request' }, 400);
   const { reqMacosSha, reqCommitSha, isTest } = binding;
+  if (!isTest && new URL(req.url).pathname.endsWith('/publish-test-release')) return json({ error: 'invalid-request' }, 400);
 
   // Cheap answers first (no storage calls): already the latest (with macOS), held by the owner, or not above high-water.
   const beforeRecord = await readLatest(store);
@@ -409,6 +410,7 @@ async function publishTestRelease(
     changed: outcome === 'stored',
     manifestSha256: checked.manifestSha256,
     ...(checked.macosManifestSha256 ? { macosManifestSha256: checked.macosManifestSha256 } : {}),
+    ...(reqCommitSha ? { commitSha: reqCommitSha } : {}),
   });
 }
 
