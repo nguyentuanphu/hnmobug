@@ -6,6 +6,8 @@
 // same-tag publish once macOS lands updates `macosTag = tag`. Going back, unpublishing and resuming stay console actions
 // (a manual downgrade or unpublish freezes this endpoint until the owner resumes it). The write is a compare-and-set
 // (lib/latest-state.mts). The request is signed with RELEASE_PUBLISH_KEY: HMAC-SHA256 over "publish-release\n<tag>\n<unix seconds>".
+// With `test: true` (signed over "publish-test-release\n…") the release only goes to the testers and waits for the owner's
+// "Release to everyone" (lib/test-release.mts); until then a public publish of that version is refused with "waiting".
 import { createHmac } from 'node:crypto';
 import { json, type Store } from './hub.mts';
 import {
@@ -24,6 +26,7 @@ import {
 } from './latest-state.mts';
 import { resolveLegacyPriorMacos, verifyRelease, type Verification, type VerificationReason } from './release-check.mts';
 import { authorizeHnmoReleaseRequest, LOCKOUT_SECONDS, MAX_BAD, WINDOW_SECONDS } from './release-sign.mts';
+import { isTestedBuild, logRelease, readTestRelease, stageProblem, stageTestRelease, testReleaseWaits } from './test-release.mts';
 import type { LatestRelease, MacosHistoryEntry } from './updates.mts';
 
 export { LOCKOUT_SECONDS, MAX_BAD, WINDOW_SECONDS };
@@ -31,15 +34,18 @@ export { LOCKOUT_SECONDS, MAX_BAD, WINDOW_SECONDS };
 export interface PublishOptions {
   macosManifestSha256?: string;
   commitSha?: string;
+  /** Store it as the test release instead of offering it to everyone. */
+  test?: boolean;
 }
 
 export const publishMessage = (tag: string, timestamp: string, options?: PublishOptions): string => {
   const macSha = options?.macosManifestSha256?.toLowerCase();
   const commit = options?.commitSha?.toLowerCase();
+  const kind = options?.test ? 'publish-test-release' : 'publish-release';
   if (macSha === undefined && commit === undefined) {
-    return `publish-release\n${tag}\n${timestamp}`;
+    return `${kind}\n${tag}\n${timestamp}`;
   }
-  return `publish-release\n${tag}\n${timestamp}\n${macSha ?? ''}\n${commit ?? ''}`;
+  return `${kind}\n${tag}\n${timestamp}\n${macSha ?? ''}\n${commit ?? ''}`;
 };
 
 export const publishSignature = (key: string, tag: string, timestamp: string, options?: PublishOptions): string =>
@@ -256,6 +262,7 @@ const parseOptionalBuildBinding = (body: Record<string, unknown>): {
   hasReqCommitSha: boolean;
   reqMacosSha: string;
   reqCommitSha: string;
+  isTest: boolean;
 } | { ok: false } => {
   const hasReqMacosSha = Object.prototype.hasOwnProperty.call(body, 'macosManifestSha256') && body.macosManifestSha256 !== undefined;
   const hasReqCommitSha = Object.prototype.hasOwnProperty.call(body, 'commitSha') && body.commitSha !== undefined;
@@ -264,10 +271,11 @@ const parseOptionalBuildBinding = (body: Record<string, unknown>): {
   if (
     (hasReqMacosSha && (typeof body.macosManifestSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(reqMacosSha)))
     || (hasReqCommitSha && (typeof body.commitSha !== 'string' || !COMMIT_SHA.test(reqCommitSha)))
+    || (body.test !== undefined && typeof body.test !== 'boolean')
   ) {
     return { ok: false };
   }
-  return { ok: true, hasReqMacosSha, hasReqCommitSha, reqMacosSha, reqCommitSha };
+  return { ok: true, hasReqMacosSha, hasReqCommitSha, reqMacosSha, reqCommitSha, isTest: body.test === true };
 };
 
 export async function publishRelease(req: Request, context: { ip?: string }, store: Store, now = new Date(Date.now())): Promise<Response> {
@@ -295,10 +303,11 @@ export async function publishRelease(req: Request, context: { ip?: string }, sto
       ) {
         return { ok: false };
       }
-      const sigOptions: PublishOptions | undefined = binding.hasReqMacosSha || binding.hasReqCommitSha
+      const sigOptions: PublishOptions | undefined = binding.hasReqMacosSha || binding.hasReqCommitSha || binding.isTest
         ? {
             ...(binding.hasReqMacosSha ? { macosManifestSha256: binding.reqMacosSha } : {}),
             ...(binding.hasReqCommitSha ? { commitSha: binding.reqCommitSha } : {}),
+            ...(binding.isTest ? { test: true } : {}),
           }
         : undefined;
       return {
@@ -314,11 +323,17 @@ export async function publishRelease(req: Request, context: { ip?: string }, sto
   const tag = typeof auth.body.tag === 'string' ? auth.body.tag : '';
   const binding = parseOptionalBuildBinding(auth.body);
   if (!binding.ok || !TAG.test(tag) || tag.length > 40) return json({ error: 'invalid-request' }, 400);
-  const { reqMacosSha, reqCommitSha } = binding;
+  const { reqMacosSha, reqCommitSha, isTest } = binding;
 
   // Cheap answers first (no storage calls): already the latest (with macOS), held by the owner, or not above high-water.
   const beforeRecord = await readLatest(store);
   const before = decide(tag, beforeRecord);
+  if (before === 'changed') {
+    const test = await readTestRelease(store);
+    if (isTest) return publishTestRelease(store, tag, stageProblem(test, tag), reqMacosSha, reqCommitSha, now);
+    // Stored as a test: only the owner's button offers it to everyone (and a withdrawn one not at all).
+    if (test?.tag === tag) return json({ error: 'waiting' }, 409);
+  }
   if (before !== 'changed' && before !== 'macos-added') {
     if (before === 'same') {
       if (!matchesSameBuild(beforeRecord, reqMacosSha, reqCommitSha)) {
@@ -348,11 +363,7 @@ export async function publishRelease(req: Request, context: { ip?: string }, sto
   }
 
   const checked = await verifyRelease(tag, store);
-  if (!checked.ok) {
-    if (checked.kind === 'storage') return json({ error: 'storage' }, 502);
-    const { ok: _ok, kind: _kind, ...why } = checked;
-    return json({ error: 'not-uploaded', ...why }, 409);
-  }
+  if (!checked.ok) return notUploaded(checked);
 
   if (before === 'macos-added' && beforeRecord?.manifestSha256 && checked.manifestSha256 !== beforeRecord.manifestSha256) {
     return answer('manifest-mismatch', tag);
@@ -370,6 +381,67 @@ export async function publishRelease(req: Request, context: { ip?: string }, sto
     return answer('same', tag, beforeRecord);
   }
 
+  return commitPublic(store, tag, checked, beforeRecord, reqMacosSha, reqCommitSha, now);
+}
+
+/** Stores a release for the testers only; the public record and the CDN stay as they are. */
+async function publishTestRelease(
+  store: Store,
+  tag: string,
+  problem: 'superseded' | 'withdrawn' | null,
+  reqMacosSha: string,
+  reqCommitSha: string,
+  now: Date,
+): Promise<Response> {
+  if (problem) return json({ error: problem }, 409);
+  const checked = await verifyRelease(tag, store);
+  if (!checked.ok) return notUploaded(checked);
+  if (reqMacosSha && (!checked.hasMacos || checked.macosManifestSha256 !== reqMacosSha)) {
+    return answer('manifest-mismatch', tag, null, checked.hasMacos ? 'manifest-mismatch' : checked.macosReason ?? 'archive-missing');
+  }
+  const outcome = await stageTestRelease(store, tag, checked, reqCommitSha, now);
+  if (outcome === 'manifest-mismatch') return answer(outcome, tag);
+  if (outcome === 'superseded' || outcome === 'withdrawn') return json({ error: outcome }, 409);
+  return json({
+    ok: true,
+    tag,
+    test: true,
+    changed: outcome === 'stored',
+    manifestSha256: checked.manifestSha256,
+    ...(checked.macosManifestSha256 ? { macosManifestSha256: checked.macosManifestSha256 } : {}),
+  });
+}
+
+/** The owner's "Release to everyone": offers the test release `tag` to everyone, only while its files are the tested ones. */
+export async function releaseTestToEveryone(store: Store, tag: string, by: string, now = new Date(Date.now())): Promise<Response> {
+  const [test, before] = await Promise.all([readTestRelease(store), readLatest(store)]);
+  if (!testReleaseWaits(test, before) || test.tag !== tag) return json({ error: 'not-waiting' }, 409);
+  const checked = await verifyRelease(tag, store);
+  if (!checked.ok) return notUploaded(checked);
+  if (!isTestedBuild(test, checked)) return answer('manifest-mismatch', tag);
+  // Withdrawn in another window while the files were checked.
+  if (!testReleaseWaits(await readTestRelease(store), before)) return json({ error: 'not-waiting' }, 409);
+  const res = await commitPublic(store, tag, checked, before, test.macosManifestSha256 ?? '', test.macosCommitSha ?? '', now);
+  if (res.ok) await logRelease(store, tag, by, now);
+  return res;
+}
+
+const notUploaded = (checked: Extract<Verification, { ok: false }>): Response => {
+  if (checked.kind === 'storage') return json({ error: 'storage' }, 502);
+  const { ok: _ok, kind: _kind, ...why } = checked;
+  return json({ error: 'not-uploaded', ...why }, 409);
+};
+
+/** Offers a checked release to everyone (compare-and-set on config/latest), and purges the CDN. */
+async function commitPublic(
+  store: Store,
+  tag: string,
+  checked: VerifiedOk,
+  beforeRecord: LatestRelease | null,
+  reqMacosSha: string,
+  reqCommitSha: string,
+  now: Date,
+): Promise<Response> {
   let priorLegacy: MacosHistoryEntry | null = null;
   if (!checked.hasMacos) {
     const legacyRes = await resolveLegacyPriorMacos(beforeRecord, tag, store);

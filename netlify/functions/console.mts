@@ -34,7 +34,9 @@ import { consolePage, notFoundPage } from '../lib/console-page.mts';
 import { makeReleaseKey, publicReleaseKey, releaseKey, signNotes } from '../lib/release-sign.mts';
 import { purge } from '../lib/cdn.mts';
 import { DOWNLOAD_POLICY_FIELDS, purgeDownloadPolicy, readDownloadPolicyAuditSafe, readDownloadPolicySafe, readLatestSafe, resolveDownloadStatus, saveDownloadPolicyWithAudit, type DownloadPolicy, type DownloadPolicyAuditEntry, type DownloadPolicyPatch } from '../lib/download-policy.mts';
-import { compareTags, computeNextMacosState, executePurgesWithPending, normalizeLatest, purgeLatest, shouldPurgeDownloadPolicy, updateLatest } from '../lib/latest-state.mts';
+import { releaseTestToEveryone } from '../lib/publish-release.mts';
+import { setTester, testReleaseView, withdrawTestRelease } from '../lib/test-release.mts';
+import { compareTags, computeNextMacosState, executePurgesWithPending, normalizeLatest, purgeLatest, readLatest, shouldPurgeDownloadPolicy, TAG, updateLatest } from '../lib/latest-state.mts';
 import { resolveLegacyPriorMacos, verifyRelease } from '../lib/release-check.mts';
 import { publicHvrReleaseKey, purgeHvrLatest, readHvrLatest, resolveHvrSigningKey, updateHvrLatest, verifyHvrRelease, type HvrManifestDoc } from '../lib/hvr-latest.mts';
 import { retireHnmoHmacKey } from '../lib/github-oidc.mts';
@@ -516,6 +518,7 @@ self.addEventListener('notificationclick', (event) => {
       pendingBugs: blobs.length,
       issuesUrl: process.env.ISSUES_URL || '',
       latest: latestRaw ?? null,
+      testRelease: await testReleaseView(store, normalizeLatest(latestRaw)),
       downloadPolicy,
       hvrLatest: await readHvrLatest(store),
       hvrReleaseKey: hvrKey ? publicHvrReleaseKey(hvrKey) : null,
@@ -748,6 +751,25 @@ self.addEventListener('notificationclick', (event) => {
   }
 
   // Owner-only Host Accounts actions: disable (revokes link receipts/host-links), enable, or delete (same PII cleanup as /api/account/me).
+  // Testers for a new release (i366): "Release to everyone", "Withdraw", and which linked hosts get it first.
+  if (action === 'test-release') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const tag = cleanText(body.tag, 40);
+    if (!TAG.test(tag)) return json({ error: 'tag' }, 400);
+    if (body.action === 'release') return releaseTestToEveryone(store, tag, trusted);
+    if (body.action !== 'withdraw') return json({ error: 'action' }, 400);
+    return await withdrawTestRelease(store, tag, await readLatest(store), trusted) ? json({ ok: true, tag }) : json({ error: 'not-waiting' }, 409);
+  }
+
+  if (action === 'tester') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const machine = cleanText(body.machine, 80).toLowerCase();
+    if (!/^[0-9a-f]{8,32}$/.test(machine) || typeof body.on !== 'boolean') return json({ error: 'machine' }, 400);
+    return await setTester(store, machine, body.on, trusted) === 'ok' ? json({ ok: true, machine, on: body.on }) : json({ error: 'not-linked' }, 409);
+  }
+
   if (action === 'host-account-action') {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;

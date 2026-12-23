@@ -19,3 +19,7 @@
   `config/latest` (publish, the console's "latest", unpublish, resume) goes through `updateLatest` in
   `lib/latest-state.mts` (ETag compare-and-set, never a bare `setJSON`). A manual downgrade or unpublish keeps
   `highWaterTag` and freezes the endpoint until the owner resumes it in the console.
+- Testers for a new release (owner, 23 Dec 2026, `lib/test-release.mts`): a publish with `test: true` stores the release
+  in `config/test-release` and leaves `config/latest` alone. Only the linked hosts the owner picked get it from
+  `/api/update-check`, with proof of their link; everyone else and the download page stay on the public release until the
+  owner presses "Release to everyone", also with no tester. No timer. A stored or withdrawn version is never replaced.

@@ -661,7 +661,7 @@ const updateTokenSecret = (): Buffer => {
 };
 
 /** Mints a short-lived signed update token for one licence + machine + manifest version. */
-export function signUpdateToken(claims: { licenceId: string; machineId: string; legacyMachineId?: string | null; buildStamp: string; version: string; exp: number }): string {
+export function signUpdateToken(claims: { licenceId: string; machineId: string; legacyMachineId?: string | null; buildStamp: string; version: string; test?: boolean; exp: number }): string {
   const body = Buffer.from(JSON.stringify(claims)).toString('base64url');
   return `${body}.${createHmac('sha256', updateTokenSecret()).update(body).digest('base64url')}`;
 }

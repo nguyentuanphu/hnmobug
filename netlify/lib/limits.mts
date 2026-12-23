@@ -18,6 +18,7 @@ import {
   type SetupRecord,
   type Store,
 } from './hub.mts';
+import { forgetTester } from './test-release.mts';
 
 const DAY = 24 * 3600 * 1000;
 export const ACTIVE_DAYS = 14;
@@ -417,6 +418,8 @@ export async function deleteMachine(store: Store, machineId: string): Promise<bo
   for (const key of [`hosts/${machine}`, `setups/${machine}`, `marks/${machine}`, `limit-folders/${machine}`]) {
     await store.delete(key);
   }
+
+  await forgetTester(store, machine);
 
   for (const ip of await wipeMachineIps(store, machine)) erasedIps.add(ip);
   await scrubMachineFromClones(store, machine, erasedIps);
