@@ -199,6 +199,11 @@
     Cache-Control = "public, max-age=60, stale-while-revalidate=300"
 
 [[headers]]
+  for = "/api/reachability"
+  [headers.values]
+    Cache-Control = "no-store"
+
+[[headers]]
   for = "/api/hub-link/*"
   [headers.values]
     Cache-Control = "no-store"
