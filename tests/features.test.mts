@@ -18,6 +18,7 @@ import {
 } from '../netlify/lib/features.mts';
 import { licenceKeys, useStoreForTests } from '../netlify/lib/hub.mts';
 import { makeLicenceKey } from '../netlify/lib/keys.mts';
+import { saveLimits } from '../netlify/lib/limits.mts';
 import { checkLicence } from '../netlify/lib/license.mts';
 import { DEFAULT_CATALOGUE, forSale, issueOrder, payosSignature, readCatalogue, readOrder, saveCatalogue, savePayos, type Package, type ShopOrder } from '../netlify/lib/shop.mts';
 import consoleFn from '../netlify/functions/console.mts';
@@ -1407,4 +1408,20 @@ test('12. Main 7808174456 parity: high revision (> 2099) preserved and monotonic
   assert.equal(signed.enabledFeatures.includes('payments-vip'), false);
   assert.equal(signed.enabledFeatures.includes('whitelabel-classic'), false);
   assert.equal(verifySignedFeaturePolicy(signed, makeKey.publicPem), true);
+});
+
+test('the "One folder per computer" switch is signed into the policy, off and on (HNMO 1.0.8 ignores the unsigned one)', async (t) => {
+  const { store, makeKey } = setupEnv(t);
+  await store.setJSON('keys/licence', makeKey);
+  const claimsOf = async () => {
+    const policy = await buildSignedFeaturePolicy(store, MACHINE_A);
+    assert.ok(verifySignedFeaturePolicy(policy, (await licenceKeys(store))));
+    assert.equal(verifySignedFeaturePolicy({ ...policy, folderLimitEnforced: !policy.folderLimitEnforced }, (await licenceKeys(store))), false);
+    return JSON.parse(Buffer.from(policy.payload!, 'base64').toString('utf8')) as { folderLimitEnforced?: unknown };
+  };
+  assert.equal((await claimsOf()).folderLimitEnforced, false, 'off by default');
+  await saveLimits(store, true);
+  assert.equal((await claimsOf()).folderLimitEnforced, true);
+  await saveLimits(store, false);
+  assert.equal((await claimsOf()).folderLimitEnforced, false);
 });
