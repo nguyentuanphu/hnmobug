@@ -203,12 +203,24 @@ function payloadProblem(bytes: Buffer, tag: string, kind: SignKind): string | nu
  */
 const REQUIRED_FILES = ['version.json', 'server/HNMO.Startup.dll', 'server/HNMO.GameLogic.dll', 'server/HNMO.Integrity.dll',
   'server/HNMO.GameServer.dll', 'server/HNMO.Persistence.dll'];
+/**
+ * The packages of one system (since 1.0.8): the server is a single program file with those assemblies inside, so the
+ * list names that file, the web program and the native library of the same system. Such a package has no other .dll in
+ * server/ (package-signing.py refuses one), so a list that names one is neither layout and is refused.
+ */
+const SINGLE_FILE_LAYOUTS = [
+  ['version.json', 'server/HNMO.Startup.exe', 'web/HNMO.exe', 'server/HNMO.Security.Native.dll'],
+  ['version.json', 'server/HNMO.Startup', 'web/HNMO', 'server/libHNMO.Security.Native.so'],
+];
 function filesProblem(files: unknown): string | null {
   const seen = listedPaths(files);
   if (typeof seen === 'string') return seen;
   const has = (p: string) => seen.has(p.toLowerCase());
-  if (!REQUIRED_FILES.every(has) || !['web/HNMO.dll', 'web/HNMO.exe', 'web/HNMO'].some(has)) return 'missing-program-files';
-  return null;
+  if (REQUIRED_FILES.every(has) && ['web/HNMO.dll', 'web/HNMO.exe', 'web/HNMO'].some(has)) return null;
+  const single = SINGLE_FILE_LAYOUTS.find((layout) => layout.every(has));
+  if (!single) return 'missing-program-files';
+  const allowed = new Set(single.map((p) => p.toLowerCase()));
+  return [...seen].some((p) => p.startsWith('server/') && p.endsWith('.dll') && !allowed.has(p)) ? 'mixed-layout' : null;
 }
 
 /** The listed paths in lower case, or why the list is refused. */
