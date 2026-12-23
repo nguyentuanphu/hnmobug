@@ -256,8 +256,10 @@ test('the console page script parses and keeps valid regex escapes and feature U
 
   const form = vm.runInContext(`issueForm({ request: 'req-1', licensee: 'Alpha', maxPlayers: 50, machine: 'aa11bb22cc33dd44' })`, ctx) as FakeEl;
   const inputs = form.findAll((n) => n.tagName === 'INPUT');
-  assert.equal(inputs.length, 5); // licensee, maxPlayers, expires, machine, features
-  inputs[4].value = 'payments-vip, scale-bots';
+  assert.equal(inputs.length, 6); // licensee, maxPlayers, expires, machine and one box per feature
+  assert.match(form.textTree(), /No features chosen/);
+  inputs[4].checked = true;
+  inputs[5].checked = true;
   const submitHandler = form.listeners.submit[0];
   return Promise.resolve(submitHandler({ preventDefault: () => {} })).then(async () => {
     const issueCall = apiCalls.find((c) => c.action === 'issue');

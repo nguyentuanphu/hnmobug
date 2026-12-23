@@ -75,7 +75,7 @@ import { readReportSettings, saveReportSettings } from '../lib/report-settings.m
 import { readNotifySettings, saveNotifySettings } from '../lib/notify.mts';
 import { deletePushSubscription, listPushSubscriptions, savePushSubscription, resolveVapid, sendPushToAll } from '../lib/push.mts';
 import { computeHubStats } from '../lib/stats.mts';
-import { amountText, bankSettings, cancelTransfer, listOrders, markTransferPaid, paymentStatus, providers, readCatalogue, saveBankSettings, saveCatalogue, savePayos, ShopError } from '../lib/shop.mts';
+import { amountText, bankSettings, cancelTransfer, grantLicences, listOrders, markTransferPaid, paymentStatus, providers, readCatalogue, readGrant, saveBankSettings, saveCatalogue, savePayos, ShopError } from '../lib/shop.mts';
 import { cancelDonationTransfer, donationAmountText, listDonations, markDonationPaid, readDonateSettings, removeDonationFromIndex, saveDonateSettings } from '../lib/donate.mts';
 import { licenceOrdersCsv, listLicenceOrders, parseLicenceOrderFilters } from '../lib/licence-orders.mts';
 
@@ -527,6 +527,7 @@ self.addEventListener('notificationclick', (event) => {
       featureCatalog: FEATURE_CATALOG,
       hostFeatures,
       ipAudit: ipAudit.slice(0, 20),
+      plans: (await readCatalogue(store)).filter((p) => p.kind !== 'addon').sort((a, b) => a.order - b.order),
     }, 200, renewal);
   }
 
@@ -785,6 +786,31 @@ self.addEventListener('notificationclick', (event) => {
     await store.setJSON(`licences/${id}`, record);
     if (request) await store.setJSON(`requests/${request.id}`, { ...request, status: 'issued', licenceId: id, licence: file, decidedAt: new Date().toISOString() });
     return json({ ok: true, licence: record });
+  }
+
+  // The owner gives one or several computers a licence at once; with preview it only tells what would change.
+  if (action === 'grant-licences') {
+    const list = Array.isArray(body.machines) ? body.machines : [];
+    const machines = [...new Set(list.map((m) => cleanText(m, 32).toLowerCase()))];
+    if (!machines.length || machines.length > 100 || machines.some((m) => !/^[0-9a-f]{8,32}$/.test(m))) return json({ error: 'machines' }, 400);
+    const grant = readGrant(body.grant);
+    if (!grant) return json({ error: 'grant' }, 400);
+    const batch = cleanText(body.batch, 60);
+    if (body.preview !== true && !/^[A-Za-z0-9-]{8,60}$/.test(batch)) return json({ error: 'batch' }, 400);
+    if (body.preview !== true && !(await licenceKey(store))) return json({ error: 'Make the licence key first (Security).' }, 400);
+    const hosts = await Promise.all(machines.map(async (machine) => {
+      const [host, setup] = await Promise.all([
+        store.get(`hosts/${machine}`, { type: 'json' }) as Promise<HostRecord | null>,
+        store.get(`setups/${machine}`, { type: 'json' }) as Promise<SetupRecord | null>,
+      ]);
+      return { machine, name: cleanText(host?.latest?.game?.name ?? setup?.game?.name, 100) };
+    }));
+    const results = await grantLicences(store, hosts, grant, { batch, preview: body.preview === true });
+    if (body.preview !== true) {
+      const at = new Date().toISOString();
+      await store.setJSON(`audit/grant-${at}-${batch}`, { at, action: 'grant', deviceId: session.d, grant, results: results.map(({ now: _now, ...r }) => r) });
+    }
+    return json({ ok: true, results });
   }
 
   if (action === 'decline') {
