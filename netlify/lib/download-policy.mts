@@ -11,6 +11,13 @@ export const DOWNLOAD_POLICY_KEY = 'config/download-policy';
 export const DOWNLOAD_POLICY_AUDIT_KEY = 'audit/download-policy';
 export const DOWNLOAD_POLICY_TAG = 'download-policy';
 export const MACOS_COMING_SOON_MESSAGE = 'macOS version coming soon';
+
+/**
+ * The macOS version which is published for the updater but not yet offered on the website (owner, 24 Dec 2026: "coming
+ * soon" stays until the owner tried it on a real Mac). To open the download, set this to an empty string.
+ */
+const MACOS_HELD_VERSION = '1.0.8';
+const macosHeldVersion = () => process.env.MACOS_DOWNLOAD_HOLD ?? MACOS_HELD_VERSION;
 export const MAX_DOWNLOAD_POLICY_AUDIT = 50;
 
 export interface DownloadPolicy {
@@ -227,7 +234,7 @@ export function resolveDownloadStatus(
 ): DownloadStatusSummary {
   const latestTag = latest?.tag || null;
   const macosTag = effectiveMacosTag(latest);
-  const macosComingSoon = Boolean(latestTag && !hasCurrentMacos(latest));
+  const macosComingSoon = Boolean(latestTag && (!hasCurrentMacos(latest) || macosTag === macosHeldVersion()));
   return {
     client: policy.client,
     server: policy.server,
