@@ -165,3 +165,11 @@ test('the requests are read once however many hosts there are, and the audit ent
   assert.equal(((await store.get(audit[0].key, { type: 'json' })) as { results: unknown[] }).results.length, 10);
   assert.equal(((await store.get(`licences/${body.results[0].licence}`, { type: 'json' })) as { package: string }).package, 'console');
 });
+
+test('a new request is told to ask again within the hour, an old one every six hours', async () => {
+  const { pollInfo } = await import('../netlify/lib/shop.mts');
+  const now = new Date('2026-12-24T00:00:00Z');
+  const request = (hours: number) => ({ id: 'r', at: new Date(now.getTime() - hours * 3600_000).toISOString(), status: 'open' }) as never;
+  assert.equal((await pollInfo(memoryStore() as never, request(1), now)).retryAfterSeconds, 3300);
+  assert.equal((await pollInfo(memoryStore() as never, request(7), now)).retryAfterSeconds, 21_600);
+});

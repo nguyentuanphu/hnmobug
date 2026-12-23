@@ -38,6 +38,8 @@ input, textarea, select { display: block; min-height: 2.75rem; border: 1px solid
 textarea { resize: vertical; }
 label { display: block; min-width: 0; }
 label > input, label > textarea { margin-top: .25rem; }
+/* iPhones give date fields a width of their own, wider than the card */
+input[type="date"], input[type="datetime-local"] { -webkit-appearance: none; appearance: none; max-width: 100%; }
 .card { min-width: 0; padding: clamp(.9rem, 2.5vw, 1.35rem); margin-bottom: .85rem; background: var(--panel); border: 1px solid var(--line); border-radius: .6rem; overflow-wrap: anywhere; }
 .muted { color: var(--muted); font-size: .875rem; }
 .ok { color: var(--ok); }

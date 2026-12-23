@@ -993,7 +993,8 @@ export interface PollInfo { retryAfterSeconds?: number; order?: { id: string; st
  */
 export async function pollInfo(store: Store, request: RequestRecord, now = new Date()): Promise<PollInfo> {
   const order = await orderByRef(store, 'request', request.id);
-  if (!order) return request.status === 'open' ? { retryAfterSeconds: 21_600 } : {};
+  // Hourly while the request is new (the server's own schedule for its first 6 hours), then every 6 hours.
+  if (!order) return request.status === 'open' ? { retryAfterSeconds: now.getTime() - Date.parse(request.at) < 6 * 3600_000 ? 3300 : 21_600 } : {};
   const age = now.getTime() - Date.parse(order.at);
   const waiting = order.status === 'pending' || order.status === 'awaiting-transfer' || order.status === 'paid';
   let retryAfterSeconds: number | undefined;
