@@ -48,7 +48,7 @@ function setup(t: { after(fn: () => void): void }) {
   const store = memoryStore();
   useStoreForTests(store);
   const saved = { ...process.env };
-  Object.assign(process.env, { LICENCE_STRIPE_TEST_KEY: STRIPE_KEY, LICENCE_STRIPE_WEBHOOK_SECRET: STRIPE_HOOK, ...PAYOS });
+  Object.assign(process.env, { HNMO_ALLOW_TEST_PAYMENTS: '1', LICENCE_STRIPE_TEST_KEY: STRIPE_KEY, LICENCE_STRIPE_WEBHOOK_SECRET: STRIPE_HOOK, ...PAYOS });
   const purged: string[][] = [];
   usePurgerForTests(async tags => { purged.push(tags); });
   const calls: { url: string; body: string }[] = [];
