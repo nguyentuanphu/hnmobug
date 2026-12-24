@@ -134,6 +134,8 @@ export interface ShopLicenceRecord extends LicenceRecord {
   confirmedFrom?: { machine: string; accountId: string }[];
   /** The licence which took this one's place on another computer (the paid move). */
   movedTo?: string;
+  /** Players and seasons come from an upgrade, which is bought for the time already paid: the next renewal gives what its plan has. */
+  upgraded?: boolean;
 }
 
 const CURRENCIES: Currency[] = ['vnd', 'aud', 'usd'];
@@ -596,7 +598,7 @@ export interface Hold {
 interface Effect {
   rev: number; at: string;
   /** What a move needs of the licence it withdrew. */
-  snapshot?: { licensee: string; maxPlayers: number; seasons: Season[]; expires: string | null; package: string; bonusPlayers: number; bonusFolders: number; bonusFeatures?: string[]; lifetimePlan?: boolean; featureAddonOnly?: boolean; accountId?: string };
+  snapshot?: { licensee: string; maxPlayers: number; seasons: Season[]; expires: string | null; package: string; bonusPlayers: number; bonusFolders: number; bonusFeatures?: string[]; lifetimePlan?: boolean; featureAddonOnly?: boolean; upgraded?: boolean; accountId?: string };
 }
 /**
  * The one authoritative record of a licence's shop changes: its entitlement (until it is copied to licences/<id>), the
@@ -669,11 +671,12 @@ type Fields = Omit<LicenceBody, 'issued' | 'folders' | 'revision' | 'features' |
   bonusFeatures?: string[];
   lifetimePlan?: boolean;
   featureAddonOnly?: boolean;
+  upgraded?: boolean;
   parentLicenceId?: string | null;
 };
 
 function buildRecord(fields: Fields, requestId: string | null, previous: ShopLicenceRecord | null, now: Date, rev: number, pem: string): ShopLicenceRecord {
-  const { seasons, package: packageId, bonusPlayers, bonusFolders, bonusFeatures, lifetimePlan, featureAddonOnly, parentLicenceId, ...body } = fields;
+  const { seasons, package: packageId, bonusPlayers, bonusFolders, bonusFeatures, lifetimePlan, featureAddonOnly, upgraded, parentLicenceId, ...body } = fields;
   const folders = bonusFolders ? clampFolders(1 + bonusFolders) : undefined;
   const features = mergeFeatureIds(bonusFeatures);
   // Newly issued licences always sign `legacyAllowed: false`; renewals/upgrades preserve pre-cutover `previous?.legacyAllowed`.
@@ -702,6 +705,7 @@ function buildRecord(fields: Fields, requestId: string | null, previous: ShopLic
     ...(features.length > 0 ? { bonusFeatures: features } : {}),
     ...(lifetimePlan !== undefined ? { lifetimePlan } : {}),
     ...(featureAddonOnly !== undefined ? { featureAddonOnly } : {}),
+    ...(upgraded ? { upgraded: true } : {}),
     ...(linkedParent ? { parentLicenceId: linkedParent } : {}),
     ...(allowedConcurrentBoots !== undefined ? { allowedConcurrentBoots } : {}),
     ...(previous?.legacyRetired !== undefined ? { legacyRetired: previous.legacyRetired } : {}),
@@ -1547,6 +1551,7 @@ async function orderOutcome(ctx: EffectContext, base: ShopLicenceRecord | null, 
     package: base.package ?? item.id,
     lifetimePlan: hadLifetimePlan,
     featureAddonOnly: isFeatureOnlyBase,
+    ...(base.upgraded ? { upgraded: true } : {}),
     ...(bonusFeatures.length ? { bonusFeatures } : {}),
   };
   const make = (fields: Fields): ShopLicenceRecord => hasMoved
@@ -1557,12 +1562,14 @@ async function orderOutcome(ctx: EffectContext, base: ShopLicenceRecord | null, 
     if (hadLifetimePlan && item.durationDays !== null && !renewal) return { review: 'licence-changed' };
     const from = base.expires && base.expires >= today ? base.expires : today;
     const lifetime = item.durationDays === null || hadLifetimePlan;
+    const keepsSize = renewal && (hadLifetimePlan || !base.upgraded);
     return { deliver, record: make({
       ...same,
-      maxPlayers: (renewal ? (base.maxPlayers - bonus) : item.maxPlayers ?? 1) + bonus,
+      maxPlayers: (keepsSize ? (base.maxPlayers - bonus) : item.maxPlayers ?? 1) + bonus,
       expires: lifetime ? null : addDays(from, item.durationDays!),
-      seasons: renewal ? seasons : item.seasons,
+      seasons: keepsSize ? seasons : item.seasons,
       package: item.id,
+      upgraded: hadLifetimePlan && base.upgraded === true,
       bonusPlayers: bonus,
       bonusFolders,
       lifetimePlan: lifetime && item.kind === 'plan',
@@ -1586,7 +1593,7 @@ async function orderOutcome(ctx: EffectContext, base: ShopLicenceRecord | null, 
   if (item.addon === 'upgrade') {
     if (isFeatureOnlyBase) return { review: 'licence-changed' };
     const target = (await readCatalogue(ctx.store)).find(p => p.id === item.upgradeTo);
-    return { deliver, record: make({ ...same, maxPlayers: Math.max(basePlayers, target?.maxPlayers ?? basePlayers) + bonus, seasons: target?.seasons ?? seasons, package: target?.id ?? same.package, bonusPlayers: bonus, bonusFolders }) };
+    return { deliver, record: make({ ...same, maxPlayers: Math.max(basePlayers, target?.maxPlayers ?? basePlayers) + bonus, seasons: target?.seasons ?? seasons, package: target?.id ?? same.package, upgraded: true, bonusPlayers: bonus, bonusFolders }) };
   }
   if (item.addon === 'feature') {
     const added = normalizeFeatureIds(item.features);
@@ -1632,6 +1639,7 @@ async function runEffect(store: Store, order: ShopOrder, key: string, renewal: b
             bonusFolders: snapshot.bonusFolders,
             ...(snapshot.lifetimePlan !== undefined ? { lifetimePlan: snapshot.lifetimePlan } : {}),
             ...(snapshot.featureAddonOnly !== undefined ? { featureAddonOnly: snapshot.featureAddonOnly } : {}),
+            ...(snapshot.upgraded ? { upgraded: true } : {}),
             ...(snapshot.bonusFeatures?.length ? { bonusFeatures: snapshot.bonusFeatures } : {}),
           }
         : { licensee: snapshot.licensee, id: order.newLicence!, machine: toMachine, maxPlayers: item.maxPlayers ?? 20, expires: snapshot.expires, seasons: snapshot.seasons, package: item.id, lifetimePlan: snapshot.lifetimePlan, featureAddonOnly: false, parentLicenceId: target };
@@ -1659,6 +1667,7 @@ async function runEffect(store: Store, order: ShopOrder, key: string, renewal: b
             bonusFolders: foldersOf(base) - 1,
             lifetimePlan: hadLifetimePlan,
             featureAddonOnly: base.featureAddonOnly === true,
+            ...(base.upgraded ? { upgraded: true } : {}),
             ...(movedFeatures.length ? { bonusFeatures: movedFeatures } : {}),
             ...(base.accountId ? { accountId: base.accountId } : {}),
           },

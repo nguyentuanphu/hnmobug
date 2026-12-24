@@ -988,7 +988,9 @@ test('L5, L7, L8: strict lowercase 16-hex machine validation, strict base64 chec
   assert.equal(badUpperMoveCheckout.status, 400);
 
   // L7: strict base64 validation rejects whitespace, base64url, unpadded, and non-canonical padding bits.
-  const ck = makeClientKey();
+  // Only a key with a '+' or '/' has another base64url form.
+  let ck = makeClientKey();
+  while (!/[+/]/.test(ck.pubKeySpki)) ck = makeClientKey();
   assert.equal(parseEd25519SpkiBase64(` ${ck.pubKeySpki} `), null);
   assert.equal(parseEd25519SpkiBase64(ck.pubKeySpki.replaceAll('=', '')), null);
   assert.equal(parseEd25519SpkiBase64(ck.pubKeySpki.replaceAll('+', '-').replaceAll('/', '_')), null);

@@ -246,6 +246,42 @@ test('a linked server gets its paid licence and each renewal by itself; one sold
   assert.equal((await fetchFor('acc-buyer', second)).state, 'new');
 });
 
+test('an upgrade counts for the time already paid: the next renewal gives what its plan has, bought players stay', async t => {
+  const { store } = setup(t);
+  await saveCatalogue(store, priced());
+  await store.setJSON('config/bank', { bin: '970436', account: '0123456789', accountName: 'NGUYEN VAN FIXTURE', notePrefix: 'HNMO' });
+  const auth = await ask();
+  const { order } = await (await shopFn(post('/api/licence-checkout', { machine: MACHINE, ...auth, packageId: 'starter-year', currency: 'aud', provider: 'stripe' }))).json() as { order: string };
+  const session = { id: 'cs_test_' + order.replaceAll('-', ''), object: 'checkout.session', metadata: { hnmo_order: order }, currency: 'aud', amount_total: 3000, payment_status: 'paid', payment_intent: null, subscription: 'sub_fixture' };
+  await stripeHook({ id: 'evt_paid', type: 'checkout.session.completed', livemode: false, data: { object: session } });
+  const renew = (id: string) => stripeHook({ id, type: 'invoice.paid', livemode: false, data: { object: { id: 'in_' + id, object: 'invoice', subscription: 'sub_fixture', billing_reason: 'subscription_cycle', payment_intent: 'pi_' + id, currency: 'aud', amount_paid: 3000 } } });
+  const buy = async (packageId: string) => {
+    const bought = await (await shopFn(post('/api/licence-checkout', { machine: MACHINE, ...auth, packageId, currency: 'vnd', provider: 'bank' }))).json() as { order: string };
+    await markTransferPaid(store, bought.order);
+  };
+  const licence = async () => {
+    const checked = checkLicence((await poll(MACHINE, auth)).licence, today(), await licenceKeys(store));
+    assert.ok(checked.valid);
+    return checked;
+  };
+  const starter = await licence();
+  await buy('players-100');
+  await buy('upgrade-to-pro');
+  const pro = await licence();
+  assert.ok(pro.maxPlayers > starter.maxPlayers + 100 && pro.expires === starter.expires);
+  // An add-on in between doesn't make the upgrade a plan.
+  await buy('folders-1');
+  assert.equal((await licence()).maxPlayers, pro.maxPlayers);
+
+  await renew('evt_one');
+  const renewed = await licence();
+  assert.equal(renewed.maxPlayers, starter.maxPlayers + 100);
+  assert.deepEqual(renewed.seasons, starter.seasons);
+  assert.equal(renewed.expires, plus(366 * 2));
+  await renew('evt_two');
+  assert.equal((await licence()).maxPlayers, starter.maxPlayers + 100);
+});
+
 test('PayOS: the payment link for a VND order; only a webhook with the right signature and amount issues', async t => {
   const { store, calls } = setup(t);
   // The documentation's own sample is verified as the documentation says.
