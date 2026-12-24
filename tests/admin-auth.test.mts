@@ -10,6 +10,7 @@ import { ADMIN_AUTH_SIGN_DOMAIN, cleanupAdminAuthEphemera, validateAdminCallback
 import { licenceKeys, useStoreForTests } from '../netlify/lib/hub.mts';
 import { buildKey } from '../netlify/lib/license.mts';
 import { keyIdOf, RELEASE_KEY } from '../netlify/lib/release-sign.mts';
+import portalFn from '../netlify/functions/account-portal.mts';
 import adminAuthFn from '../netlify/functions/admin-auth.mts';
 import { memoryStore } from './memory-store.mts';
 
@@ -281,7 +282,10 @@ test('2. Full Model A Hub Relay happy path: start -> relay -> callback -> exchan
   }), CTX);
   assert.equal(exRes.status, 200);
   assert.equal(exRes.headers.get('cache-control'), 'no-store');
-  const exJson = (await exRes.json()) as { payload: string; signature: string; keyId: string; purpose: string };
+  const exJson = (await exRes.json()) as { payload: string; signature: string; keyId: string; purpose: string; accountToken: string; hostLink: { payload: string } };
+  // The server's tests keep a stand-in for this answer (AdminGoogleAuthTests.cs, BrowserHostAccountSetupTests.cs): same fields.
+  assert.deepEqual(Object.keys(exJson).sort(), ['accountToken', 'hostLink', 'keyId', 'payload', 'purpose', 'signature']);
+  assert.deepEqual(Object.keys(exJson.hostLink).sort(), ['keyId', 'payload', 'signature']);
   const payloadBytes = Buffer.from(exJson.payload, 'base64');
   const signedMsg = Buffer.concat([Buffer.from(ADMIN_AUTH_SIGN_DOMAIN, 'utf8'), payloadBytes]);
   const sigBytes = Buffer.from(exJson.signature, 'base64');
@@ -323,8 +327,17 @@ test('2. Full Model A Hub Relay happy path: start -> relay -> callback -> exchan
     callbackUrl: startBody.callbackUrl,
   }), CTX)).status, 403);
 
-  // Session isolation: ZERO browser portal sessions created, while Console Hosts account + host-link join works via HKDF without ACCOUNT_* env vars!
-  assert.equal((await store.list({ prefix: 'account-sessions/' })).blobs.length, 0, 'account-sessions/ must stay untouched');
+  // Session isolation: ZERO browser portal sessions created, only the server's own one for this computer, while Console Hosts account + host-link join works via HKDF without ACCOUNT_* env vars!
+  const sessions = (await store.list({ prefix: 'account-sessions/' })).blobs;
+  assert.equal(sessions.length, 1);
+  const session = (await store.get(sessions[0].key, { type: 'json' })) as { clientType: string; machine: string };
+  assert.deepEqual([session.clientType, session.machine], ['server', MACHINE]);
+  const hostLicence = await portalFn(new Request('https://hnmo.au/api/account/host-licence', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-HNMO-Account': '1', Authorization: `Bearer ${exJson.accountToken}` },
+    body: JSON.stringify({ machine: MACHINE }),
+  }), CTX);
+  assert.equal(hostLicence.status, 200, 'the server asks for its licence with it');
   assert.equal((await store.list({ prefix: 'accounts/' })).blobs.length, 1);
   assert.equal((await store.list({ prefix: 'host-links/' })).blobs.length, 1);
 });

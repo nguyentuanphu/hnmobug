@@ -173,3 +173,137 @@ test('a new request is told to ask again within the hour, an old one every six h
   assert.equal((await pollInfo(memoryStore() as never, request(1), now)).retryAfterSeconds, 3300);
   assert.equal((await pollInfo(memoryStore() as never, request(7), now)).retryAfterSeconds, 21_600);
 });
+
+test('a linked server fetches what it was given without a request; nobody else gets it', async (t) => {
+  const { store, call, signed } = await setup(t);
+  const { createSession } = await import('../netlify/lib/accounts.mts');
+  const { recordMachineAccountLink, unlinkHostLink } = await import('../netlify/lib/host-links.mts');
+  const portalFn = (await import('../netlify/functions/account-portal.mts')).default;
+  const day = 86_400_000;
+  const token = async (id: string) => {
+    await store.setJSON(`accounts/${id}`, { id });
+    return (await createSession(store, id, 'server' as never, '198.51.100.7')).bearerToken;
+  };
+  const [owner, other] = [await token('acc-owner'), await token('acc-other')];
+  const fetchIt = async (bearer: string | null, body: unknown = { machine: A }) => {
+    const res = await portalFn(new Request('https://hnmo.au/api/account/host-licence', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-HNMO-Account': '1', ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) }, body: JSON.stringify(body) }), CTX);
+    return { status: res.status, body: await res.json() as { state?: string; licence?: string; revision?: number; id?: string } };
+  };
+  const link = (accountId: string, at: number) => recordMachineAccountLink(store, { machine: A, accountId, method: 'google', purpose: 'account' }, new Date(at));
+
+  assert.equal((await fetchIt(null)).status, 403, 'neither signed in nor from the site');
+  assert.equal((await fetchIt(owner)).status, 409, 'not linked');
+  assert.equal((await fetchIt(owner, null)).status, 400);
+  await link('acc-owner', Date.now() - day);
+  assert.equal((await fetchIt(other)).status, 409, 'linked to somebody else');
+  assert.equal((await fetchIt(owner)).body.state, 'none');
+
+  // The owner sees which account gets it; when that changes before the press, nothing is given.
+  const look = (await call('grant-licences', { machines: [A, B], grant: GRANT, preview: true })).body.results as unknown as { account: { id: string } | null }[];
+  assert.deepEqual(look.map((r) => r.account?.id ?? null), ['acc-owner', null]);
+  assert.equal((await call('grant-licences', { machines: [A], grant: GRANT, batch: 'batch-0000', accounts: { [A]: 'acc-other' } })).body.results[0].state, 'error');
+  assert.equal((await fetchIt(owner)).body.state, 'none');
+
+  await call('grant-licences', { machines: [A], grant: GRANT, batch: 'batch-0001', accounts: { [A]: 'acc-owner' } });
+  const first = (await fetchIt(owner)).body;
+  assert.equal(first.state, 'new');
+  assert.equal((await signed(first.licence!) as unknown as { maxPlayers: number }).maxPlayers, 200);
+  const have = { machine: A, haveId: first.id, haveRevision: first.revision };
+  assert.deepEqual([(await fetchIt(owner, have)).body.state, (await fetchIt(owner, have)).body.licence], ['current', undefined]);
+
+  // The owner changes the plan: the next question brings it.
+  await call('grant-licences', { machines: [A], grant: { ...GRANT, maxPlayers: 500 }, batch: 'batch-0002' });
+  const next = (await fetchIt(owner, have)).body;
+  assert.deepEqual([next.state, next.id, next.revision], ['new', first.id, 2]);
+
+  // Another account takes the computer: it never gets the first one's licence, not even after a later change.
+  await unlinkHostLink(store, 'acc-owner', A, new Date());
+  assert.equal((await fetchIt(owner)).status, 409);
+  await link('acc-other', Date.now() - day);
+  assert.equal((await fetchIt(other)).body.state, 'other-account');
+  await call('grant-licences', { machines: [A], grant: { ...GRANT, maxPlayers: 600 }, batch: 'batch-0003' });
+  const taken = (await fetchIt(other)).body;
+  assert.deepEqual([taken.state, taken.licence], ['other-account', undefined]);
+  const seen = (await call('grant-licences', { machines: [A], grant: GRANT, preview: true })).body.results as unknown as { account: unknown; otherAccount: boolean }[];
+  assert.deepEqual([seen[0].account, seen[0].otherAccount], [null, true]);
+});
+
+test('a linked server keeps its sign-in as long as it asks; an ended one never comes back', async (t) => {
+  const { store } = await setup(t);
+  const { ACCOUNT_SESSION_DAYS, createSession, readAuthenticatedAccount } = await import('../netlify/lib/accounts.mts');
+  const { renewSession } = await import('../netlify/lib/server-sessions.mts');
+  const { recordMachineAccountLink } = await import('../netlify/lib/host-links.mts');
+  const portalFn = (await import('../netlify/functions/account-portal.mts')).default;
+  const day = 86_400_000;
+  await store.setJSON('accounts/acc-1', { id: 'acc-1' });
+  await recordMachineAccountLink(store, { machine: A, accountId: 'acc-1', method: 'google', purpose: 'account' }, new Date(Date.now() - 40 * day));
+  const bearer = (token: string) => new Request('https://hnmo.au/api/account/host-licence', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-HNMO-Account': '1', Authorization: `Bearer ${token}` }, body: JSON.stringify({ machine: A }) });
+  const ask = async (token: string) => (await (await portalFn(bearer(token), CTX)).json()) as { ok?: boolean; accountToken?: string };
+
+  const fresh = await createSession(store, 'acc-1', 'desktop', '198.51.100.7');
+  assert.equal((await ask(fresh.bearerToken)).accountToken, undefined, 'the first half: nothing to renew');
+
+  const old = await createSession(store, 'acc-1', 'desktop', '198.51.100.7', new Date(Date.now() - 20 * day));
+  const { accountToken } = await ask(old.bearerToken);
+  assert.ok(accountToken && accountToken !== old.bearerToken);
+  const later = new Date(Date.now() + 29 * day);
+  assert.equal((await readAuthenticatedAccount(bearer(accountToken), store, later))?.account.id, 'acc-1');
+  assert.equal(await readAuthenticatedAccount(bearer(old.bearerToken), store, later), null, 'the old token keeps its own end');
+  assert.equal(await readAuthenticatedAccount(bearer(accountToken), store, new Date(Date.now() + (ACCOUNT_SESSION_DAYS + 1) * day)), null);
+
+  // Signed out between the reading and the renewal.
+  const auth = await readAuthenticatedAccount(bearer(accountToken), store, later);
+  await store.delete(`account-sessions/${old.session.id}`);
+  assert.equal(await renewSession(store, auth!, A, later), null);
+  assert.equal(await store.get(`account-sessions/${old.session.id}`, { type: 'json' }), null);
+});
+
+test('a licence without an account is not handed to whoever links the computer', async (t) => {
+  const { store, call } = await setup(t);
+  const { licenceForLinkedHost } = await import('../netlify/lib/shop.mts');
+  const { recordMachineAccountLink } = await import('../netlify/lib/host-links.mts');
+  await call('grant-licences', { machines: [B], grant: GRANT, batch: 'batch-0001' });
+  await recordMachineAccountLink(store, { machine: B, accountId: 'acc-late', method: 'google', purpose: 'account' }, new Date(0));
+  assert.deepEqual(await licenceForLinkedHost(store, { machine: B, accountId: 'acc-late' }, null), { state: 'other-account' });
+
+  // Given again after the link: now it is meant for that account.
+  await call('grant-licences', { machines: [B], grant: { ...GRANT, maxPlayers: 300 }, batch: 'batch-0002' });
+  assert.equal((await licenceForLinkedHost(store, { machine: B, accountId: 'acc-late' }, null)).state, 'new');
+});
+
+test('a server asks for a licence with its account only; the owner reads the address, and the licence belongs to the account', async (t) => {
+  const { store, call } = await setup(t);
+  const { createSession, upsertVerifiedAccount } = await import('../netlify/lib/accounts.mts');
+  const { recordMachineAccountLink } = await import('../netlify/lib/host-links.mts');
+  const day = 86_400_000;
+  const account = await upsertVerifiedAccount(store as never, { email: 'host.one@example.com', method: 'google', googleSub: 'g-1' });
+  const bearer = (await createSession(store as never, account.id, 'server' as never, '198.51.100.7')).bearerToken;
+  const askWith = async (machine: string, authorization: string) => {
+    const res = await requestFn(new Request('https://hnmo.au/api/request', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-HNMO-Account': '1', Authorization: authorization },
+      body: JSON.stringify({ machine, version: '1.0.9', name: 'HNMO host', contact: '', players: 0, message: '', token: 't'.repeat(32) }) }), CTX);
+    return { status: res.status, body: await res.json() as { request?: string } };
+  };
+  assert.equal((await askWith(A, 'Bearer wrong')).status, 401);
+  assert.equal((await askWith(A, `Bearer ${bearer}`)).status, 409, 'this computer is not linked to the account');
+  const link = (machine: string, accountId: string, at: number) => recordMachineAccountLink(store, { machine, accountId, method: 'google', purpose: 'account' }, new Date(at));
+  await link(A, account.id, Date.now() - day);
+  const asked = await askWith(A, `Bearer ${bearer}`);
+  assert.equal(asked.status, 200);
+
+  const session = signSession({ d: 'dev1', exp: Date.now() + 3600_000 });
+  const listed = await consoleFn(new Request(`https://hnmo.au/c/${process.env.CONSOLE_SLUG}/api/state`, { headers: { 'X-Console': '1', Cookie: `hnmo_session=${session}; hnmo_device=${session}` } }), CTX);
+  const state = await listed.json() as { requests: { id: string; accountId?: string; accountEmail?: string; tokenHash?: string }[] };
+  assert.deepEqual(state.requests.map((r) => [r.id, r.accountId, r.accountEmail, r.tokenHash]), [[asked.body.request, account.id, 'host.one@example.com', undefined]]);
+
+  // The question before a grant names the address, not a code; a licence of another account is told apart from "not linked".
+  type Look = { account: { email: string } | null; otherAccount: boolean }[];
+  const look = async () => (await call('grant-licences', { machines: [A], grant: GRANT, preview: true })).body.results as unknown as Look;
+  assert.equal((await look())[0].account?.email, 'host.one@example.com');
+  const issued = await call('issue', { request: asked.body.request, licensee: 'Host One', maxPlayers: 50, machine: A });
+  assert.equal((issued.body as unknown as { licence: { accountId?: string } }).licence.accountId, account.id);
+  await call('grant-licences', { machines: [B], grant: GRANT, batch: 'batch-0001' });
+  assert.deepEqual((await call('grant-licences', { machines: [B], grant: GRANT, preview: true })).body.results.map((r) => (r as unknown as Look[0]).otherAccount), [false]);
+});

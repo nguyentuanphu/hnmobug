@@ -3,6 +3,7 @@
 // starts a new trust period. The first visit uses the hub key to set the password and create the authenticator key.
 // API under /c/<slug>/api/: status, setup, login, logout, state, make-key, make-release-key, issue, decline, revoke,
 // forget-device, mark (a test machine or a real host), latest (the newest release HNMO servers are told about). Every change needs the session cookie and the X-Console header (no cross-site requests).
+import { accountEmail, linkLicenceToAccount, type AccountRecord } from '../lib/accounts.mts';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { base32Encode, checkPassword, checkTotp, cookie, cookies, hashPassword, sign, unsign, SESSION_DAYS, TRUST_DAYS } from '../lib/auth.mts';
 import { makeLicenceKey, mergeFeatureIds, normalizeFeatureIds, privatePem, signLicence, VALID_SEASONS, type LicenceBody } from '../lib/keys.mts';
@@ -444,6 +445,8 @@ self.addEventListener('notificationclick', (event) => {
       readDownloadPolicySafe(store),
     ]);
     const today = sydneyDay();
+    const askers = new Map(await Promise.all([...new Set(requests.flatMap((r) => r.accountId ?? []))].map(async (id) =>
+      [id, accountEmail((await store.get(`accounts/${id}`, { type: 'json' })) as AccountRecord | null) || id] as const)));
     const markOf = (machine: string) => marks.find((m) => m.machine === machine);
     const { blobs } = await store.list({ prefix: 'pending/' });
 
@@ -504,7 +507,7 @@ self.addEventListener('notificationclick', (event) => {
       releaseKey: relKey ? publicReleaseKey(relKey) : null,
       releaseSigns,
       hosts: hosts.sort((a, b) => b.lastSeen.localeCompare(a.lastSeen)).map((h) => ({ ...h, test: isTestMachine(h.latest.test, markOf(h.machine)), marked: !!markOf(h.machine) })),
-      requests: requests.map(({ tokenHash: _hidden, ...r }) => r).sort((a, b) => b.at.localeCompare(a.at)),
+      requests: requests.map(({ tokenHash: _hidden, ...r }) => ({ ...r, ...(r.accountId ? { accountEmail: askers.get(r.accountId) } : {}) })).sort((a, b) => b.at.localeCompare(a.at)),
       licences: licences.sort((a, b) => b.issued.localeCompare(a.issued)).map(({ file, ...l }) => ({ ...l, file, computers: seen.find((s) => s.licenceId === l.id)?.computers ?? [], clone: clones.find((c) => c.licenceId === l.id) ?? null })),
       clones: clones.filter((c) => c.flagged),
       setups: setups.sort((a, b) => b.at.localeCompare(a.at)).map((s) => ({
@@ -782,8 +785,10 @@ self.addEventListener('notificationclick', (event) => {
     const features = normalizeFeatureIds(body.features);
     const licence: LicenceBody = { licensee, maxPlayers, expires, machine, issued: new Date().toISOString(), id, ...(features.length ? { features } : {}) };
     const file = signLicence(licence, privatePem(key));
-    const record: LicenceRecord = { ...licence, requestId, revoked: null, file };
+    const accountId = request?.accountId && request.machine === machine ? request.accountId : null;
+    const record: LicenceRecord = { ...licence, requestId, revoked: null, file, ...(accountId ? { accountId } : {}) };
     await store.setJSON(`licences/${id}`, record);
+    if (accountId) await linkLicenceToAccount(store, accountId, id);
     if (request) await store.setJSON(`requests/${request.id}`, { ...request, status: 'issued', licenceId: id, licence: file, decidedAt: new Date().toISOString() });
     return json({ ok: true, licence: record });
   }
@@ -804,7 +809,8 @@ self.addEventListener('notificationclick', (event) => {
         store.get(`setups/${machine}`, { type: 'json' }) as Promise<SetupRecord | null>,
       ]);
       const was = (body.seen as Record<string, unknown> | undefined)?.[machine];
-      return { machine, name: cleanText(host?.latest?.game?.name ?? setup?.game?.name, 100), ...(typeof was === 'string' ? { seen: was.slice(0, 80) } : {}) };
+      const account = (body.accounts as Record<string, unknown> | undefined)?.[machine];
+      return { machine, name: cleanText(host?.latest?.game?.name ?? setup?.game?.name, 100), ...(typeof was === 'string' ? { seen: was.slice(0, 80) } : {}), ...(typeof account === 'string' ? { account: account.slice(0, 80) } : {}) };
     }));
     // The audit entry is there before the first change, so a press that stops half-way still shows; the results follow.
     const at = new Date().toISOString();

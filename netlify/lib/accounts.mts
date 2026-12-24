@@ -54,11 +54,28 @@ export interface AccountRecord {
 export interface AccountSession {
   id: string;
   accountId: string;
-  clientType: 'web' | 'desktop' | 'mobile';
+  clientType: 'web' | 'desktop' | 'mobile' | 'server';
+  /** The computer of a server's session: it serves only this one (lib/server-sessions.mts). */
+  machine?: string;
+  /** The HNMO folder on that computer, once it is known. */
+  folder?: string;
+  /** When a server first used it; only then do the older ones of its folder end. */
+  usedAt?: string;
+  /** Ended by a newer sign-in of the same folder or by unlinking the computer. */
+  endedAt?: string;
   createdAt: string;
   expiresAt: string;
   lastSeenAt: string;
   ip: string;
+}
+
+export interface AuthenticatedAccount {
+  account: AccountRecord;
+  session: AccountSession;
+  /** When the token that came with the request ends (ms); the session itself may go on longer. */
+  tokenExp: number;
+  /** Whether it came as a bearer token, not as the browser's cookie. */
+  bearer: boolean;
 }
 
 export interface EmailChallengeRecord {
@@ -180,6 +197,15 @@ export function accountIpHash(ip: string, env: NodeJS.ProcessEnv = process.env):
   return createHash('sha256').update(`${hashSalt(env)}|ip|${ip.trim()}`, 'utf8').digest('hex').slice(0, 24);
 }
 
+/** The address of an account as the owner of the Hub reads it; empty when it has none or it can't be opened. */
+export function accountEmail(account: Pick<AccountRecord, 'emailSealed'> | null | undefined, env: NodeJS.ProcessEnv = process.env): string {
+  try {
+    return account?.emailSealed ? openAccountText(account.emailSealed, env) : '';
+  } catch {
+    return '';
+  }
+}
+
 export function maskEmail(email: string): string {
   const [local, domain] = email.split('@');
   if (!local || !domain) return '***';
@@ -292,6 +318,7 @@ export async function createSession(
   ip: string,
   now = new Date(),
   env: NodeJS.ProcessEnv = process.env,
+  server?: { machine: string; folder?: string },
 ): Promise<{ session: AccountSession; cookieValue: string; bearerToken: string }> {
   const id = randomUUID();
   const createdAt = now.toISOString();
@@ -300,15 +327,27 @@ export async function createSession(
     id,
     accountId,
     clientType,
+    ...(server ? { machine: server.machine, ...(server.folder ? { folder: server.folder } : {}) } : {}),
     createdAt,
     expiresAt,
     lastSeenAt: createdAt,
     ip: normalizeIp(ip) || 'unknown',
   };
+  const signed = signAccountValue({ sid: id, aid: accountId, exp: Date.parse(expiresAt) }, env);
   await store.setJSON(`account-sessions/${id}`, session);
-  const expMs = Date.parse(expiresAt);
-  const signed = signAccountValue({ sid: id, aid: accountId, exp: expMs }, env);
   return { session, cookieValue: signed, bearerToken: signed };
+}
+
+/** The signed content of the request's account token (bearer first, else the cookie), while it holds; the session isn't looked at. */
+export function readAccountToken(
+  req: Request,
+  now = new Date(),
+  env: NodeJS.ProcessEnv = process.env,
+): { sid: string; aid: string; exp: number; bearer: boolean } | null {
+  const { present, token } = parseBearerHeader(req);
+  const parsed = unsignAccountValue<{ sid?: string; aid?: string; exp?: number }>(present ? token : cookies(req)[ACCOUNT_COOKIE], env);
+  if (!parsed?.sid || !parsed.aid || typeof parsed.exp !== 'number' || parsed.exp <= now.getTime()) return null;
+  return { sid: parsed.sid, aid: parsed.aid, exp: parsed.exp, bearer: present };
 }
 
 export async function readAuthenticatedAccount(
@@ -316,18 +355,16 @@ export async function readAuthenticatedAccount(
   store: Store = hub(),
   now = new Date(),
   env: NodeJS.ProcessEnv = process.env,
-): Promise<{ account: AccountRecord; session: AccountSession } | null> {
-  const { present, token } = parseBearerHeader(req);
-  const rawToken = present ? token : cookies(req)[ACCOUNT_COOKIE];
-  const parsed = unsignAccountValue<{ sid?: string; aid?: string; exp?: number }>(rawToken, env);
-  if (!parsed?.sid || !parsed.aid || typeof parsed.exp !== 'number' || parsed.exp <= now.getTime()) return null;
+): Promise<AuthenticatedAccount | null> {
+  const parsed = readAccountToken(req, now, env);
+  if (!parsed) return null;
 
   const session = (await store.get(`account-sessions/${parsed.sid}`, { type: 'json' })) as AccountSession | null;
-  if (!session || session.accountId !== parsed.aid || Date.parse(session.expiresAt) <= now.getTime()) return null;
+  if (!session || session.endedAt || session.accountId !== parsed.aid || Date.parse(session.expiresAt) <= now.getTime()) return null;
 
   const account = (await store.get(`accounts/${session.accountId}`, { type: 'json' })) as AccountRecord | null;
   if (!account || account.deletedAt || account.disabledAt) return null;
-  return { account, session };
+  return { account, session, tokenExp: parsed.exp, bearer: parsed.bearer };
 }
 
 export async function upsertVerifiedAccount(

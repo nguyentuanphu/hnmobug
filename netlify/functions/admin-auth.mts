@@ -3,7 +3,8 @@
 //   POST /api/admin-auth/start     -> registers short-lived PKCE/nonce relay transaction, returns same-origin relayStartUrl
 //   GET  /api/admin-auth/relay     -> (and /auth/admin-relay alias) binds browser cookie + 302 to Google OAuth
 //   GET  /api/admin-auth/callback  -> verifies Google OAuth + ID token JWKS, issues single-use relayCode, 302 to AdminPanel
-//   POST /api/admin-auth/exchange  -> single-use PKCE/callback check, returns raw Ed25519-signed hnmo-admin-oidc-v1 assertion
+//   POST /api/admin-auth/exchange  -> single-use PKCE/callback check, returns raw Ed25519-signed hnmo-admin-oidc-v1 assertion,
+//                                     the host link and the server's own sign-in (accountToken)
 import { createHash, randomBytes, randomUUID, sign as edSign } from 'node:crypto';
 import { canonicalHubOrigin, googleTokenErrorCode, hubSiteOrigin, verifyGoogleIdTokenWithMatcher } from '../lib/accounts.mts';
 import {
@@ -35,6 +36,7 @@ import { mutate } from '../lib/ledger.mts';
 import { cleanFolder } from '../lib/limits.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { cleanMachine } from '../lib/report.mts';
+import { createServerSession } from '../lib/server-sessions.mts';
 import { checkAutoErrorKey } from '../lib/shop.mts';
 
 const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -477,11 +479,21 @@ export async function handleAdminAuth(
     const message = Buffer.concat([Buffer.from(ADMIN_AUTH_SIGN_DOMAIN, 'utf8'), payloadBytes]);
     const signature = edSign(null, message, signingKey.privateKey);
 
+    // The computer is linked now: its server gets a sign-in of its own, with which it asks for its licence. The sign-in to
+    // the admin panel doesn't depend on it.
+    let accountToken: string | undefined;
+    try {
+      accountToken = (await createServerSession(store, { accountId: linkOutcome.accountId, machine: rec.machine, folder: rec.folder, clientType: 'server', ip }, now)).bearerToken;
+    } catch (error) {
+      console.warn(`[admin-auth] no server session: ${error instanceof Error ? error.name : 'error'}`);
+    }
+
     return json({
       payload: payloadBytes.toString('base64'),
       signature: signature.toString('base64'),
       keyId: signingKey.keyId,
       purpose: ADMIN_AUTH_PURPOSE,
+      ...(accountToken ? { accountToken } : {}),
       hostLink: linkOutcome.hostLink,
     }, 200, NO_STORE_HEADERS);
   }
