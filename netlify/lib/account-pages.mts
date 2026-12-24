@@ -372,7 +372,7 @@ ${footerHtml()}
       loading: 'Loading…', failed: 'That didn\\'t work. Check your connection and try again.', busy: 'Too many tries. Please wait a while and try again.', retry: 'Try again',
       licence: 'Licence: ', until: 'Valid until ', forever: 'No end date', before: 'Computer until now', after: 'New computer', now: 'Computer in use',
       again: 'Same computer, installed again', noName: 'Server without a name', seen: 'Last seen: ', never: 'not known',
-      button: 'This is my computer now', sending: 'One moment…',
+      back: 'Computer you used before', button: 'This is my computer now', goBack: 'Go back to this computer', sending: 'One moment…',
       alone: 'After that, the licence works only on the new computer. You can do this yourself once in 90 days.',
       asks: 'After that, the HNMO team checks your request first. The licence stays as it is until then.',
       done: 'Done. This is your computer now. Your server takes it up by itself, usually within an hour. You don\\'t have to do anything else.',
@@ -386,7 +386,7 @@ ${footerHtml()}
       loading: 'Đang tải…', failed: 'Chưa làm được. Hãy kiểm tra kết nối mạng rồi thử lại.', busy: 'Bạn đã thử quá nhiều lần. Hãy đợi một lúc rồi thử lại.', retry: 'Thử lại',
       licence: 'Giấy phép: ', until: 'Dùng đến ', forever: 'Không có ngày hết hạn', before: 'Máy trước đây', after: 'Máy mới', now: 'Máy đang dùng',
       again: 'Vẫn máy cũ, vừa cài lại', noName: 'Máy chủ chưa đặt tên', seen: 'Thấy lần cuối: ', never: 'chưa rõ',
-      button: 'Đây là máy của tôi', sending: 'Đợi một chút…',
+      back: 'Máy từng dùng trước đây', button: 'Đây là máy của tôi', goBack: 'Dùng lại máy này', sending: 'Đợi một chút…',
       alone: 'Sau đó giấy phép chỉ dùng được trên máy mới. Bạn tự làm được một lần trong 90 ngày.',
       asks: 'Sau đó đội ngũ HNMO sẽ xem yêu cầu của bạn trước. Trong lúc chờ, giấy phép vẫn giữ nguyên.',
       done: 'Xong. Đây là máy của bạn. Máy chủ sẽ tự nhận, thường trong vòng một giờ. Bạn không cần làm gì thêm.',
@@ -416,18 +416,18 @@ ${footerHtml()}
     box.append(el('h2', '', t('licence') + l.licensee), el('p', 'confirm-note', l.expires ? t('until') + day(l.expires) : t('forever')));
     if (l.done) box.append(el('p', 'confirm-result', t('done')));
     const dl = el('dl');
-    dl.append(computer(t(l.waiting.length ? 'before' : 'now'), l.current));
+    dl.append(computer(t(l.waiting.some((w) => !w.returning) ? 'before' : 'now'), l.current));
     box.append(dl);
     for (const w of l.waiting) {
       const next = el('dl');
-      next.append(computer(t(w.same ? 'again' : 'after'), w));
+      next.append(computer(t(w.same ? 'again' : w.returning ? 'back' : 'after'), w));
       box.append(next);
       if (w.state === 'ready') {
-        const button = el('button', 'button primary', t(sending === w.ref ? 'sending' : 'button'));
+        const button = el('button', 'button ' + (w.returning ? 'secondary' : 'primary'), t(sending === w.ref ? 'sending' : w.returning ? 'goBack' : 'button'));
         button.type = 'button';
         button.disabled = !!sending;
         button.addEventListener('click', () => send(w.ref));
-        box.append(button, el('p', 'confirm-note', t(l.asksOwner ? 'asks' : 'alone')));
+        box.append(button, el('p', 'confirm-note', t(w.asksOwner ? 'asks' : 'alone')));
       } else {
         const result = el('p', 'confirm-result' + (w.state === 'refused' ? ' bad' : ''), t(w.state));
         if (w.state === 'refused') result.append(' ', supportLink());

@@ -5,7 +5,8 @@
 //
 // computer-confirm/<licence id> holds one record per licence. Every decision is one conditional write to it, so two
 // presses or two computers at once have one result. The licence itself changes after that (rebindLicence, once per
-// decision); when that was interrupted, the next press, look or heartbeat finishes it.
+// decision); when that was interrupted, the next press, look or heartbeat finishes it. The way back to a computer the
+// licence left less than 90 days ago always goes through the owner.
 import { createHash, randomUUID } from 'node:crypto';
 import { sydneyDay } from './day.mts';
 import { listJson, type HostRecord, type LicenceRecord, type SeenRecord, type SetupRecord, type Store } from './hub.mts';
@@ -31,7 +32,7 @@ const PREFIX = 'computer-confirm/';
 interface Computer { machine: string; pubKey: string }
 interface Waiting extends Computer { first: string; last: string }
 interface OpenRequest extends Computer { id: string; from: string; accountId: string; at: string }
-interface Decision extends Computer { id: string; from: string; accountId: string; at: string; by: 'host' | 'owner'; ref: string | null; applied: boolean; revision?: number }
+interface Decision extends Computer { id: string; from: string; accountId: string; at: string; by: 'host' | 'owner'; ref: string | null; applied: boolean; revision?: number; deviceId?: string }
 
 export interface ComputerConfirmRecord {
   licenceId: string;
@@ -79,7 +80,6 @@ export async function noteWaitingComputer(store: Store, licenceId: string, compu
   const at = now.toISOString();
   await mutate<ComputerConfirmRecord, void>(store, PREFIX + licenceId, async (stored) => {
     const record = stored ?? emptyRecord(licenceId);
-    if (isRetiredComputer(record, computer.machine)) return { keep: undefined };
     const first = record.waiting.find((w) => isSame(w, computer))?.first ?? at;
     const others = record.waiting.filter((w) => !isSame(w, computer) && within(w.last, WAITING_DAYS, now));
     return { next: { ...record, waiting: [{ ...computer, first, last: at }, ...others].slice(0, MAX_WAITING) }, result: undefined };
@@ -131,7 +131,7 @@ function waitingNow(licence: LicenceRecord, record: ComputerConfirmRecord | null
   const bound = cleanMachine(licence.machine);
   if (!record || !bound || !isInForce(licence, now)) return [];
   return record.waiting.filter((w) => {
-    if (!within(w.last, WAITING_DAYS, now) || isRetiredComputer(record, w.machine)) return false;
+    if (!within(w.last, WAITING_DAYS, now)) return false;
     if (w.machine !== bound) return true;
     // The same computer with a new key: not while the computer still reports with the key it had.
     const pin = licence.clientPubKeySpki?.[bound];
@@ -139,17 +139,21 @@ function waitingNow(licence: LicenceRecord, record: ComputerConfirmRecord | null
   });
 }
 
+/** Whether the owner decides about this computer: the switch is on, the host confirmed alone lately, or the licence left it lately. */
+const needsOwner = (record: ComputerConfirmRecord | null, machine: string, ownerOnly: boolean, now: Date): boolean =>
+  ownerOnly || within(record?.selfAt, SELF_CONFIRM_DAYS, now) || !!record?.retired.some((r) => r.machine === machine && within(r.at, SELF_CONFIRM_DAYS, now));
+
 const readBoots = async (store: Store, licenceId: string): Promise<LicenceBootsRecord | null> =>
   (await store.get(`licence-boots/${licenceId}`, { type: 'json', consistency: 'strong' })) as LicenceBootsRecord | null;
 
 // ---------- the page ----------
 
 export interface ComputerView { name: string | null; lastSeen: string | null }
-export interface WaitingView extends ComputerView { ref: string; same: boolean; state: 'ready' | 'owner' | 'refused' }
+export interface WaitingView extends ComputerView { ref: string; same: boolean; returning: boolean; asksOwner: boolean; state: 'ready' | 'owner' | 'refused' }
 export interface ConfirmView {
   licensee: string;
   expires: string | null;
-  /** Confirming now asks the owner. */
+  /** Confirming a new computer now asks the owner. */
   asksOwner: boolean;
   current: ComputerView;
   waiting: WaitingView[];
@@ -186,6 +190,8 @@ export async function confirmViews(store: Store, accountId: string, now = new Da
       name: (await describe(store, w.machine)).name,
       lastSeen: w.last,
       same: w.machine === bound,
+      returning: isRetiredComputer(record, w.machine),
+      asksOwner: needsOwner(record, w.machine, ownerOnly, now),
       state: record!.open && isSame(record!.open, w) ? 'owner'
         : record!.refused.some((r) => isSame(r, w) && within(r.at, SELF_CONFIRM_DAYS, now)) ? 'refused' : 'ready',
     })));
@@ -212,6 +218,13 @@ export async function confirmComputer(store: Store, accountId: string, ref: stri
   for (const licence of await licencesOf(store, accountId)) {
     const [record, boots] = await Promise.all([readComputerConfirm(store, licence.id), readBoots(store, licence.id)]);
     if (record?.done?.ref === ref) return (await finish(store, licence.id, now)) ? 'done' : 'changed';
+    if (record?.done && !record.done.applied) {
+      // A decision that was interrupted comes first. This press is done with it when it was for the same computer.
+      const isSameChoice = refOf(licence, record.done) === ref;
+      const finished = await finish(store, licence.id, now);
+      if (isSameChoice) return finished ? 'done' : 'changed';
+      continue;
+    }
     const chosen = waitingNow(licence, record, boots, now).find((w) => refOf(licence, w) === ref);
     if (!chosen) continue;
     const from = cleanMachine(licence.machine)!;
@@ -223,10 +236,10 @@ export async function confirmComputer(store: Store, accountId: string, ref: stri
       if (cur.done?.ref === ref) return { keep: 'done' };
       // Another decision came first: this press was for a page that no longer holds.
       if (cur.done && (!cur.done.applied || (cur.done.revision ?? 0) > (licence.revision ?? 0))) return { keep: 'changed' };
-      if (!cur.waiting.some((w) => isSame(w, computer)) || isRetiredComputer(cur, computer.machine)) return { keep: 'changed' };
+      if (!cur.waiting.some((w) => isSame(w, computer))) return { keep: 'changed' };
       if (cur.refused.some((r) => isSame(r, computer) && within(r.at, SELF_CONFIRM_DAYS, now))) return { keep: 'refused' };
       if (cur.open) return { keep: isSame(cur.open, computer) ? 'owner' : 'changed' };
-      if (ownerOnly || within(cur.selfAt, SELF_CONFIRM_DAYS, now)) {
+      if (needsOwner(cur, computer.machine, ownerOnly, now)) {
         return { next: { ...cur, open: { ...computer, id, from, accountId, at } }, result: 'owner' };
       }
       return { next: { ...cur, selfAt: at, done: { ...computer, id, from, accountId, at, by: 'host', ref, applied: false } }, result: 'done' };
@@ -245,18 +258,20 @@ export async function confirmComputer(store: Store, accountId: string, ref: stri
 export async function decideComputer(store: Store, input: { licenceId: string; id: string; approve: boolean; deviceId: string }, now = new Date()): Promise<'approved' | 'refused' | 'gone'> {
   const { licenceId, id, approve, deviceId } = input;
   const at = now.toISOString();
-  const request = await mutate<ComputerConfirmRecord, OpenRequest | null>(store, PREFIX + licenceId, async (cur) => {
+  const request = await mutate<ComputerConfirmRecord, Omit<OpenRequest, 'at'> | null>(store, PREFIX + licenceId, async (cur) => {
+    // Approved before, perhaps interrupted then: this press finishes it.
+    if (approve && cur?.done?.by === 'owner' && cur.done.id === id) return { keep: cur.done };
     if (!cur?.open || cur.open.id !== id) return { keep: null };
     const { machine, pubKey, from, accountId } = cur.open;
     const next: ComputerConfirmRecord = approve
-      ? { ...cur, open: null, done: { machine, pubKey, id, from, accountId, at, by: 'owner', ref: null, applied: false } }
+      ? { ...cur, open: null, done: { machine, pubKey, id, from, accountId, at, by: 'owner', ref: null, applied: false, deviceId } }
       : { ...cur, open: null, refused: [{ machine, pubKey, at }, ...cur.refused].slice(0, MAX_REFUSED) };
     return { next, result: cur.open };
   });
   if (!request) return 'gone';
-  if (approve && !(await finish(store, licenceId, now))) return 'gone';
-  await audit(store, { id, at, action: approve ? 'approved' : 'refused', by: 'owner', licenceId, accountId: request.accountId, deviceId, from: request.from, to: request.machine });
-  return approve ? 'approved' : 'refused';
+  if (approve) return (await finish(store, licenceId, now)) ? 'approved' : 'gone';
+  await audit(store, { id, at, action: 'refused', by: 'owner', licenceId, accountId: request.accountId, deviceId, from: request.from, to: request.machine });
+  return 'refused';
 }
 
 /**
@@ -267,13 +282,19 @@ export async function finish(store: Store, licenceId: string, now = new Date()):
   const done = (await readComputerConfirm(store, licenceId))?.done;
   if (!done) return false;
   if (done.applied) return true;
-  const licence = await rebindLicence(store, { licenceId, decision: done.id, from: done.from, machine: done.machine, pubKey: done.pubKey }, now);
-  if (licence) await forgetOldComputer(store, licenceId, done.from);
+  const licence = await rebindLicence(store, { licenceId, decision: done.id, from: done.from, machine: done.machine, pubKey: done.pubKey, accountId: done.accountId }, now);
+  if (licence) {
+    await forgetOldComputer(store, licenceId, done.from);
+    await audit(store, {
+      id: done.id, at: done.at, action: done.by === 'host' ? 'confirmed' : 'approved', by: done.by, licenceId, accountId: done.accountId,
+      ...(done.deviceId ? { deviceId: done.deviceId } : {}), from: done.from, to: done.machine,
+    });
+  }
   const moved = done.from !== done.machine;
   await mutate<ComputerConfirmRecord, void>(store, PREFIX + licenceId, async (cur) => {
     if (!cur?.done || cur.done.id !== done.id || cur.done.applied) return { keep: undefined };
     if (!licence) return { next: { ...cur, done: null, selfAt: done.by === 'host' && cur.selfAt === done.at ? null : cur.selfAt }, result: undefined };
-    const retired = moved ? [{ machine: done.from, at: done.at }, ...cur.retired.filter((r) => r.machine !== done.from)] : cur.retired;
+    const retired = moved ? [{ machine: done.from, at: done.at }, ...cur.retired.filter((r) => r.machine !== done.from && r.machine !== done.machine)] : cur.retired;
     return {
       next: {
         ...cur,
@@ -285,9 +306,7 @@ export async function finish(store: Store, licenceId: string, now = new Date()):
       result: undefined,
     };
   });
-  if (!licence) return false;
-  if (done.by === 'host') await audit(store, { id: done.id, at: done.at, action: 'confirmed', by: 'host', licenceId, accountId: done.accountId, from: done.from, to: done.machine });
-  return true;
+  return !!licence;
 }
 
 /** The old computer no longer counts as a second place where the licence runs. */
@@ -308,7 +327,7 @@ async function forgetOldComputer(store: Store, licenceId: string, machine: strin
 
 export interface ConsoleConfirmView {
   ownerOnly: boolean;
-  open: { licence: string; id: string; at: string; from: string; to: string; accountId: string; lastSelfAt: string | null }[];
+  open: { licence: string; id: string; at: string; from: string; to: string; accountId: string; lastSelfAt: string | null; returning: boolean }[];
   audit: ComputerConfirmAuditEntry[];
 }
 
@@ -319,6 +338,6 @@ export async function consoleConfirmView(store: Store): Promise<ConsoleConfirmVi
     store.get(COMPUTER_CONFIRM_AUDIT_KEY, { type: 'json' }) as Promise<ComputerConfirmAuditEntry[] | null>,
   ]);
   const open = records.flatMap((r) => (r.open
-    ? [{ licence: r.licenceId, id: r.open.id, at: r.open.at, from: r.open.from, to: r.open.machine, accountId: r.open.accountId, lastSelfAt: r.selfAt }] : []));
+    ? [{ licence: r.licenceId, id: r.open.id, at: r.open.at, from: r.open.from, to: r.open.machine, accountId: r.open.accountId, lastSelfAt: r.selfAt, returning: isRetiredComputer(r, r.open.machine) }] : []));
   return { ownerOnly, open: open.sort((a, b) => a.at.localeCompare(b.at)), audit: (log ?? []).slice(0, 20) };
 }

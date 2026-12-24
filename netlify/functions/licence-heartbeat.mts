@@ -9,13 +9,12 @@ import { cleanMachine } from '../lib/report.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { type Season } from '../lib/keys.mts';
 import { mutate, TransientError } from '../lib/ledger.mts';
-import { ensureLicenceKey, hub, json, licenceKeys, listJson, type LicenceRecord, type Store } from '../lib/hub.mts';
-import { migrateLicenceWithLedger, reconcileMigratedMachinePointers } from '../lib/shop.mts';
-import { isRetiredComputer, noteWaitingComputer, readComputerConfirm } from '../lib/computer-confirm.mts';
+import { ensureLicenceKey, hub, json, licenceKeys, type LicenceRecord, type Store } from '../lib/hub.mts';
+import { migrateLicenceWithLedger, reconcileMigratedMachinePointers, syncParentAllowedBoots } from '../lib/shop.mts';
+import { finish, isRetiredComputer, noteWaitingComputer, readComputerConfirm } from '../lib/computer-confirm.mts';
 import {
   buildHeartbeatProofMessage,
   claimHeartbeatReplay,
-  countAllowedConcurrentBootsFromList,
   ensureLegacyCutoverUtc,
   EXACT_MACHINE_RE,
   filterActiveBoots,
@@ -127,7 +126,13 @@ export default async (req: Request) => {
     if (!parsed.valid) return json({ error: parsed.reason }, 403);
     if (parsed.id !== licenceId) return json({ error: 'licence-id-mismatch' }, 403);
 
-    const issued = (await store.get(`licences/${licenceId}`, { type: 'json', consistency: 'strong' })) as StoredShopFields | null;
+    const readIssued = async () => (await store.get(`licences/${licenceId}`, { type: 'json', consistency: 'strong' })) as StoredShopFields | null;
+    let [issued, confirmed] = await Promise.all([readIssued(), readComputerConfirm(store, licenceId)]);
+    // A confirmed computer whose change was interrupted (/account?confirm=computer): finished before anything is answered.
+    if (issued && confirmed?.done && !confirmed.done.applied) {
+      await finish(store, licenceId, now);
+      [issued, confirmed] = await Promise.all([readIssued(), readComputerConfirm(store, licenceId)]);
+    }
     if (!issued) return json({ error: 'unknown-licence' }, 404);
 
     // Check pinned per-(licenceId, machine) Ed25519 key BEFORE rate limiting / replay table so spoofed keys cannot exhaust quota.
@@ -164,7 +169,8 @@ export default async (req: Request) => {
     const allowedConcurrentBoots =
       typeof issued.allowedConcurrentBoots === 'number' && Number.isInteger(issued.allowedConcurrentBoots) && issued.allowedConcurrentBoots >= 1
         ? issued.allowedConcurrentBoots
-        : countAllowedConcurrentBootsFromList(licenceId, await listJson<LicenceRecord>(store, 'licences/'), today);
+        // An older licence without the number: counted once and stored; a change of its second computers updates it.
+        : await syncParentAllowedBoots(store, licenceId, today);
 
     const buildLegacyRejected = async (rec: StoredShopFields) => {
       const existingBoots = (await store.get(`licence-boots/${licenceId}`, { type: 'json' })) as LicenceBootsRecord | null;
@@ -200,11 +206,12 @@ export default async (req: Request) => {
     const isCurrentComputer = boundMachine === machine && parsedBound === machine;
 
     // Computers confirmed by the host (/account?confirm=computer).
-    if (boundMachine && parsedBound && !isCurrentComputer) {
-      const confirmed = await readComputerConfirm(store, licenceId);
+    const done = confirmed?.done;
+    const hasFileFromBefore = isCurrentComputer && !!done?.applied && done.machine === machine && (parsed.revision ?? 0) < (done.revision ?? 0);
+    if (boundMachine && parsedBound && (!isCurrentComputer || hasFileFromBefore)) {
       if (boundMachine === machine) {
-        // The confirmed computer still has the file of the old one: it gets the new file.
-        if (existingPin && isRetiredComputer(confirmed, parsedBound)) {
+        // The confirmed computer still has the file of the old one, or its own from before it was away: it gets the new file.
+        if (existingPin && (hasFileFromBefore || isRetiredComputer(confirmed, parsedBound))) {
           outcome = {
             kind: 'ok',
             record: issued,
@@ -213,7 +220,9 @@ export default async (req: Request) => {
           };
         }
       } else if (isRetiredComputer(confirmed, machine)) {
-        // The old computer. Its revision stays below the new file's, so a server folder copied to the new one isn't held back.
+        // The old computer. Its host can ask to go back to it; until the owner approves, it stays withdrawn there.
+        if (hasRealMachineId && !issued.revoked) await noteWaitingComputer(store, licenceId, { machine, pubKey: proofCheck.canonicalPubKeyB64 }, now);
+        // Its revision stays below the new file's, so a server folder copied to the new one isn't held back.
         return json(signHeartbeatLease({
           version: 1,
           licenceId,

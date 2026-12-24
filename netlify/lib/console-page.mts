@@ -167,8 +167,10 @@ Object.assign(T.en, { boxWho:'Who runs it', boxPlan:'Plan', boxServer:'Server', 
 Object.assign(T.vi, { boxWho:'Ai quản lý', boxPlan:'Gói', boxServer:'Máy chủ', boxWeek:'Tuần này', playersShort:'người chơi', lastReportShort:'báo cáo', factCrashes:'sập {n} lần', factModified:'file bị sửa', factOver:'quá số người', factAsked:'đang xin gói', factDisabled:'tài khoản bị khoá', countryIp:'Nơi đặt máy', seasonsRun:'Season', giveHere:'Cấp gói cho máy này', featureBox:'Tính năng: đang bật {n} / {t}', featureFree:'Công tắc tính năng đang tắt, nên mọi máy chủ đều có mọi tính năng anh chưa chặn, có giấy phép hay không cũng vậy.', featureOn:'đang bật', featureOff:'đang tắt', featureBlocked:'anh đang chặn', featureLicensed:'có trong giấy phép', grantSummary:'Bấm để chọn máy chủ và gói', grantSummaryN:'đã chọn {n} máy chủ', grantSummaryOne:'đã chọn: {name}', grantButtonOne:'Cấp cho host này', grantAskOne:'Cấp gói này cho {name}?', factCrash:'sập 1 lần', askedFor:'xin {n} người', requestOf:'Máy chủ', licenceFor:'Máy chủ', otherId:'Mã máy', licenceProblems:{ expired:'Giấy phép đã hết hạn', withdrawn:'Giấy phép đã bị thu hồi', broken:'File giấy phép bị hỏng', signature:'Giấy phép không thật' }, sources:{ fb:'Facebook', yt:'YouTube', google:'Google', friend:'Bạn bè', other:'Khác', unknown:'Chưa rõ' }, statPeak:'đông nhất', statSilent:'im lặng' });
 let lang = (() => { try { return localStorage.getItem('hnmo-console-lang') === 'en' ? 'en' : 'vi'; } catch { return 'vi'; } })();
 // A host's new computer (/account?confirm=computer).
-Object.assign(T.en, { homeComputers:'New computers to approve: {n}', pcTitle:'New computers to approve', pcOld:'Computer until now', pcNew:'New computer', pcSame:'the same computer, installed again', pcAsked:'Asked', pcLast:'Last confirmed alone', pcNever:'never', pcApprove:'Approve', pcRefuse:'Refuse', pcApproveAsk:'Move this licence to {name}? The old computer then goes back to the free plan.', pcRefuseAsk:'Refuse {name}? The licence stays on the old computer.', pcGone:'This request no longer applies: the licence changed or it was answered already.', pcFailed:'That didn\u2019t work. Try again.', pcSettings:'When a host changes computers', pcSelf:'hosts confirm alone, once in 90 days', pcAlways:'you approve every one', pcHint:'After a new installation or a new part, the host confirms the new computer on hnmo.au. They can do it alone once in 90 days for each licence. Another time in that period needs your approval.', pcSwitch:'Every new computer needs my approval', pcHistory:'Lately', pcLog:{ confirmed:'host confirmed alone', asked:'host asked you', approved:'you approved', refused:'you refused' }, pcLogSwitchOn:'you approve every new computer from now on', pcLogSwitchOff:'hosts may confirm alone again' });
-Object.assign(T.vi, { homeComputers:'Máy mới chờ anh duyệt: {n}', pcTitle:'Máy mới chờ anh duyệt', pcOld:'Máy trước đây', pcNew:'Máy mới', pcSame:'vẫn máy cũ, vừa cài lại', pcAsked:'Gửi lúc', pcLast:'Lần cuối tự xác nhận', pcNever:'chưa lần nào', pcApprove:'Duyệt', pcRefuse:'Từ chối', pcApproveAsk:'Chuyển giấy phép này sang {name}? Máy cũ sẽ về gói miễn phí.', pcRefuseAsk:'Từ chối {name}? Giấy phép vẫn ở máy cũ.', pcGone:'Yêu cầu này không còn hiệu lực: giấy phép đã thay đổi hoặc đã được trả lời.', pcFailed:'Chưa làm được. Hãy thử lại.', pcSettings:'Khi host đổi máy', pcSelf:'host tự xác nhận, 90 ngày một lần', pcAlways:'anh duyệt mọi lần', pcHint:'Sau khi cài lại hoặc thay linh kiện, host xác nhận máy mới trên hnmo.au. Mỗi giấy phép, host tự làm được một lần trong 90 ngày. Thêm lần nữa trong thời gian đó thì cần anh duyệt.', pcSwitch:'Mọi máy mới đều cần anh duyệt', pcHistory:'Gần đây', pcLog:{ confirmed:'host tự xác nhận', asked:'host gửi yêu cầu cho anh', approved:'anh đã duyệt', refused:'anh đã từ chối' }, pcLogSwitchOn:'từ giờ anh duyệt mọi máy mới', pcLogSwitchOff:'host lại được tự xác nhận' });
+Object.assign(T.en, { homeComputers:'New computers to approve: {n}', pcTitle:'New computers to approve', pcOld:'Computer until now', pcNew:'New computer', pcSame:'the same computer, installed again', pcAsked:'Asked', pcLast:'Last confirmed alone', pcNever:'never', pcApprove:'Approve', pcRefuse:'Refuse', pcApproveAsk:'Move this licence to {name}? The old computer then goes back to the free plan.', pcRefuseAsk:'Refuse {name}? The licence stays on the old computer.', pcGone:'This request no longer applies: the licence changed or it was answered already.', pcFailed:'That didn\u2019t work. Try again.', pcSettings:'When a host changes computers', pcSelf:'hosts confirm alone, once in 90 days', pcAlways:'you approve every one', pcHint:'After a new installation or a new part, the host confirms the new computer on hnmo.au. They can do it alone once in 90 days for each licence. Another time in that period, or going back to a computer the licence left in that period, needs your approval.', pcSwitch:'Every new computer needs my approval', pcHistory:'Lately', pcLog:{ confirmed:'host confirmed alone', asked:'host asked you', approved:'you approved', refused:'you refused' }, pcLogSwitchOn:'you approve every new computer from now on', pcLogSwitchOff:'hosts may confirm alone again' });
+Object.assign(T.vi, { homeComputers:'Máy mới chờ anh duyệt: {n}', pcTitle:'Máy mới chờ anh duyệt', pcOld:'Máy trước đây', pcNew:'Máy mới', pcSame:'vẫn máy cũ, vừa cài lại', pcAsked:'Gửi lúc', pcLast:'Lần cuối tự xác nhận', pcNever:'chưa lần nào', pcApprove:'Duyệt', pcRefuse:'Từ chối', pcApproveAsk:'Chuyển giấy phép này sang {name}? Máy cũ sẽ về gói miễn phí.', pcRefuseAsk:'Từ chối {name}? Giấy phép vẫn ở máy cũ.', pcGone:'Yêu cầu này không còn hiệu lực: giấy phép đã thay đổi hoặc đã được trả lời.', pcFailed:'Chưa làm được. Hãy thử lại.', pcSettings:'Khi host đổi máy', pcSelf:'host tự xác nhận, 90 ngày một lần', pcAlways:'anh duyệt mọi lần', pcHint:'Sau khi cài lại hoặc thay linh kiện, host xác nhận máy mới trên hnmo.au. Mỗi giấy phép, host tự làm được một lần trong 90 ngày. Thêm lần nữa, hoặc quay lại máy vừa rời đi, trong thời gian đó thì cần anh duyệt.', pcSwitch:'Mọi máy mới đều cần anh duyệt', pcHistory:'Gần đây', pcLog:{ confirmed:'host tự xác nhận', asked:'host gửi yêu cầu cho anh', approved:'anh đã duyệt', refused:'anh đã từ chối' }, pcLogSwitchOn:'từ giờ anh duyệt mọi máy mới', pcLogSwitchOff:'host lại được tự xác nhận' });
+Object.assign(T.en, { revokeExtrasAsk:'Withdraw the paid licence of {host} ({server})? At its next contact with the Hub, usually within an hour, the server goes back to the free plan: players who are in stay in, but nobody new gets in while 10 or more play. You can give it back at any time.', undoAsk:'Give the licence back to {host} ({server})? The server takes up the full plan at its next contact with the Hub, usually within an hour.', declineAsk:'Decline the request of {name}? They get no licence for it and see that it was declined.', forgetDeviceAsk:'Forget this device: {name}? It is no longer trusted and has to sign in to the console from the start.', pushForgetAsk:'Stop notifications on {name}? This device gets no more alerts.', directoryBlockAsk:'Block {name} in the server directory? Players no longer find it there or join with its code. The server itself keeps running.', directoryRemoveAsk:'Remove {name} from the server directory? Players no longer find it there until the server registers again.', limitsOnAsk:'Turn the limits on? From now on servers that are over them are refused.', featuresOnAsk:'Turn the feature rules on? Servers above the free plan then lose features their licence doesn\u2019t have.', killAsk:'Turn these off on every server: {names}? Hosts and players can\u2019t use them until you turn them on again.', downloadsOffAsk:'Turn off: {name}? Hosts and players can\u2019t get it until you turn it on again.', hostDisableAsk:'Change the features of {name}? This takes away: {names}.', withdrawnAuto:'withdrawn automatically', autoTitle:'Withdrawn automatically', autoHint:'The Hub withdrew these by itself in the past, because the licence was seen on several computers. It doesn\u2019t do that any more. Open one and press Give back if the host may go on using it.', twoLicences:'This server also has: {list}. Both licences count until you withdraw one; the bigger one is used for new purchases.', cancelOrderAsk:'Cancel this order: {order}? The host can\\u2019t pay for it any more.', homeTwoLicences:'Servers with two licences after a change of computer: {n}', pcBack:'used before', pcOther:'The new computer already has: {list}' });
+Object.assign(T.vi, { revokeExtrasAsk:'Thu hồi gói trả phí của {host} ({server})? Lần liên lạc Hub kế tiếp, thường trong vòng một giờ, máy chủ sẽ về gói miễn phí: ai đang chơi vẫn chơi tiếp, nhưng không ai vào thêm được khi đã có từ 10 người. Anh trả lại được bất cứ lúc nào.', undoAsk:'Trả lại giấy phép cho {host} ({server})? Máy chủ sẽ dùng lại đủ gói ở lần liên lạc Hub kế tiếp, thường trong vòng một giờ.', declineAsk:'Từ chối yêu cầu của {name}? Họ sẽ không được cấp giấy phép và thấy là đã bị từ chối.', forgetDeviceAsk:'Quên thiết bị này: {name}? Thiết bị sẽ không còn được tin cậy và phải đăng nhập bảng điều khiển lại từ đầu.', pushForgetAsk:'Ngừng gửi thông báo tới {name}? Thiết bị này sẽ không nhận cảnh báo nữa.', directoryBlockAsk:'Chặn {name} trong danh bạ máy chủ? Người chơi sẽ không tìm thấy hoặc vào bằng mã của máy chủ này nữa. Bản thân máy chủ vẫn chạy.', directoryRemoveAsk:'Gỡ {name} khỏi danh bạ máy chủ? Người chơi sẽ không tìm thấy cho đến khi máy chủ đăng ký lại.', limitsOnAsk:'Bật giới hạn? Từ giờ máy chủ nào vượt giới hạn sẽ bị từ chối.', featuresOnAsk:'Bật luật tính năng? Máy chủ trên gói miễn phí sẽ mất những tính năng không có trong giấy phép.', killAsk:'Tắt các mục này trên mọi máy chủ: {names}? Host và người chơi sẽ không dùng được cho đến khi anh bật lại.', downloadsOffAsk:'Tắt: {name}? Host và người chơi sẽ không tải được cho đến khi anh bật lại.', hostDisableAsk:'Đổi tính năng của {name}? Thao tác này lấy đi: {names}.', withdrawnAuto:'tự động thu hồi', autoTitle:'Đã tự động thu hồi', autoHint:'Trước đây Hub đã thu hồi các giấy phép này mà không hỏi anh, vì thấy chúng trên nhiều máy. Giờ Hub không làm vậy nữa. Mở từng giấy phép và bấm Trả lại nếu host được dùng tiếp.', twoLicences:'Máy chủ này còn có: {list}. Cả hai giấy phép đều có hiệu lực cho đến khi anh thu hồi một cái; cái lớn hơn được dùng khi mua thêm.', cancelOrderAsk:'Huỷ đơn này: {order}? Host sẽ không trả tiền cho đơn này được nữa.', homeTwoLicences:'Máy chủ có hai giấy phép sau khi đổi máy: {n}', pcBack:'máy từng dùng', pcOther:'Máy mới đã có sẵn: {list}' });
 // Plain words for the tabs Overview, Owners, Seasons, Downloads, Security, Keys and HVR (owner, 24 Dec 2026).
 Object.assign(T.en, { home:'Overview', owners:'Owners', homeTodo:'What needs you today', homeNothing:'Nothing needs you right now.', homeRequests:'Licence requests to answer: {n}', homeBugs:'Bug reports to look at: {n}', homeProblems:'Servers with a problem: {n}', homeExpiring:'Licences which end within 14 days: {n}',
   homeSeasonOff:'{name} is switched off for everybody', homeSeasonOffSome:'{name} is switched off for chosen servers: {n}', homeDownloadsOff:'Switched off for download: {names}', homeNumbers:'In short', homeServers:'Real servers', homeActive:'Heard from this week', homePlayers:'Most players at once', homeLicences:'Licences in use', homeOwners:'Owners with an account', homeTests:'Test machines', homeProblemList:'Servers with a problem', open:'Open',
@@ -453,6 +455,8 @@ const VIEWS = {
     const settle = () => { nothing.hidden = todo.children.length > 0; };
     const newComputers = ((state.computerConfirm && state.computerConfirm.open) || []).length;
     if (newComputers) add('warn', say('homeComputers', newComputers), () => goTo('licences'));
+    const twoLicences = new Set(inUse.filter((l) => (l.confirmedFrom || []).length && otherLicencesHere(l).length).map((l) => l.machine)).size;
+    if (twoLicences) add('warn', say('homeTwoLicences', twoLicences), () => goTo('licences'));
     if (openRequests) add('warn', say('homeRequests', openRequests), () => goTo('licences'));
     if (state.pendingBugs) add('warn', say('homeBugs', state.pendingBugs), () => goTo('bugs'));
     if (problems.length) add('bad', say('homeProblems', problems.length), () => { const box = view.querySelector('#home-problems'); if (box) { box.open = true; box.scrollIntoView({ block:'start' }); } });
@@ -520,7 +524,7 @@ const VIEWS = {
           stat('version', r.version), r.licensee ? stat('licence', r.licensee) : null, stat('machine', r.machine)),
         r.message ? el('p', { text:r.message }) : null];
       if (r.status === 'open') parts.push(issueForm({ request:r.id, licensee:r.name, maxPlayers:r.players || 30, machine:r.machine }),
-        el('div', { class:'row' }, el('button', { type:'button', class:'danger', text:t('decline'), on:{ click:async () => { await api('decline', { request:r.id }); await load(); } } })));
+        el('div', { class:'row' }, el('button', { type:'button', class:'danger', text:t('decline'), on:{ click:async () => { if (!confirm(t('declineAsk').replace('{name}', () => r.name))) return; await api('decline', { request:r.id }); await load(); } } })));
       const card = fold('request-' + r.id, [el('strong', { class:'grp-title', text:r.name }), el('span', { class:'badge ' + status, text:t(r.status) }),
         el('span', { class:'muted facts', text:[r.players ? t('askedFor').replace('{n}', String(r.players)) : '', when(r.at)].filter(Boolean).join(' · ') })], { class:'item' }, ...parts);
       return swipeable(card, t('askRequest'), () => forget('request', r.id));
@@ -786,6 +790,7 @@ const VIEWS = {
       const limitsBox = el('div', { class:'card' }, el('h2', { text:t('limitsTitle') }), el('p', { class:'muted', text:t('limitsHint') }), el('p', { class:'muted', text:t('commerceUnavailable') }));
       const drawLimits = state => {
         const toggle = el('button', { type:'button', class:state.enforce ? '' : 'primary', text:state.enforce ? t('limitsTurnOff') : t('limitsTurnOn'), on:{ click:async () => {
+          if (!state.enforce && !confirm(t('limitsOnAsk'))) return;
           try { drawLimits(await api('limits-enforce', { enforce:!state.enforce }).then(() => api('limits'))); } catch { limitsBox.append(el('p', { class:'bad', text:t('invalidPackages') })); }
         } } });
         const flagText = flag => flag.kind === 'folders'
@@ -807,6 +812,7 @@ const VIEWS = {
         const catalogIds = new Set(catalog.map(c => c.id));
         const customKilled = (fp.globalDisable || []).filter(id => !catalogIds.has(id));
         const gateBtn = el('button', { type:'button', class:fp.enforceFeatureGates ? '' : 'primary', text:fp.enforceFeatureGates ? t('featuresTurnOff') : t('featuresTurnOn'), on:{ click:async () => {
+          if (!fp.enforceFeatureGates && !confirm(t('featuresOnAsk'))) return;
           try { drawFeatures(await api('features-policy', { enforceFeatureGates: !fp.enforceFeatureGates })); } catch {}
         } } });
         const killChecks = catalog.map(item => check((item.name[lang] || item.name.en) + ' (' + item.id + ')', (fp.globalDisable || []).includes(item.id)));
@@ -815,6 +821,8 @@ const VIEWS = {
         const killSaveBtn = el('button', { type:'button', class:'danger', text:t('killSave'), on:{ click:async () => {
           const picked = catalog.filter((_, idx) => killChecks[idx].i.checked).map(item => item.id);
           const extra = parseCsv(customKillInput.value);
+          const more = [...picked, ...extra].filter((id) => !(fp.globalDisable || []).includes(id));
+          if (more.length && !confirm(t('killAsk').replace('{names}', () => featureNames(more)))) return;
           try {
             drawFeatures(await api('features-policy', { globalDisable: [...picked, ...extra] }));
             killStatus.textContent = t('saved');
@@ -899,6 +907,7 @@ const VIEWS = {
         if (o.status === 'awaiting-transfer') {
           const act = (action, ask) => el('button', { type:'button', text:t(action === 'shop-order-paid' ? 'markPaid' : 'cancelOrder'), on:{ click:async () => {
             if (ask && !confirm(t('confirmPaid') + ' · ' + o.amount + ' · ' + o.transferCode)) return;
+            if (!ask && !confirm(t('cancelOrderAsk').replace('{order}', () => [name, o.amount, o.transferCode].filter(Boolean).join(' · ')))) return;
             await api(action, { order:o.id });
             render();
           } } });
@@ -954,17 +963,22 @@ const VIEWS = {
     const wrap = el('div', {}, newComputersBox(), el('h2', { text: t('requests') + ' (' + open + ')' }), VIEWS.requests(), newComputersSettings(),
       grantForm(), fold('grant-manual', [el('strong', { class:'grp-title', text: t('grantManual') })], { class:'item gap' }, issueForm({})), el('h2', { text: t('licences') }),
       fold('legacy-cutover', [el('strong', { class:'grp-title', text: t('legacyCutoverTitle') })], { class:'item gap' }, cutoverCard));
+    const auto = state.licences.filter(isAutoWithdrawn);
+    if (auto.length) wrap.append(fold('auto-withdrawn', [el('strong', { class:'grp-title', text: t('autoTitle') + ' (' + auto.length + ')' })], { class:'item gap' },
+      el('p', { class:'muted', text: t('autoHint') }), ...auto.map((l) => el('div', { class:'line-row' }, el('div', {}, el('strong', { text: l.licensee }), el('div', { class:'muted', text: [l.machine ? serverName(l.machine) : t('unbound'), planText(l), when(l.revoked)].join(' · ') })),
+        el('button', { type:'button', text: t('undo'), on:{ click: async () => { if (!confirm(t('undoAsk').replace('{host}', () => l.licensee).replace('{server}', () => l.machine ? serverName(l.machine) : t('unbound')))) return; await api('revoke', { licence:l.id, undo:true }); await load(); } } })))));
     wrap.append(grow('licences', state.licences, (l) => {
       const copy = el('button', { type:'button', text: t('copy'), on:{ click: async () => { await navigator.clipboard.writeText(l.file); copy.textContent = t('copied'); } } });
       const expired = l.expires && l.expires < state.today;
       const reasonText = String(l.revokedReason || '').toLowerCase();
-      const status = l.revoked ? (l.revokedScope === 'extras' ? 'withdrawnExtras' : reasonText.startsWith('moved to ') ? 'withdrawnMoved' : reasonText.includes('disput') ? 'withdrawnDisputed' : reasonText.includes('refund') ? 'withdrawnRefunded' : 'withdrawn') : expired ? 'expired' : 'active';
+      const status = l.revoked ? (l.revokedScope === 'extras' ? 'withdrawnExtras' : isAutoWithdrawn(l) ? 'withdrawnAuto' : reasonText.startsWith('moved to ') ? 'withdrawnMoved' : reasonText.includes('disput') ? 'withdrawnDisputed' : reasonText.includes('refund') ? 'withdrawnRefunded' : 'withdrawn') : expired ? 'expired' : 'active';
       const pinnedMachines = Array.isArray(l.pinnedKeyMachines) ? l.pinnedKeyMachines : [];
       const licFeatures = [...new Set([...(l.features || []), ...(l.bonusFeatures || [])])].sort();
       const boots = Array.isArray(l.boots) ? l.boots : [];
       const allowedBoots = typeof l.allowedConcurrentBoots === 'number' ? l.allowedConcurrentBoots : 1;
       const observedBoots = typeof l.observedConcurrentBoots === 'number' ? l.observedConcurrentBoots : boots.length;
       const hasConcurrent = Boolean(l.concurrentFlag) || observedBoots > allowedBoots;
+      const others = otherLicencesHere(l);
       const parent = l.parentLicenceId ? state.licences.find((x) => x.id === l.parentLicenceId) : null;
       return fold('licence-' + l.id, [el('strong', { class:'grp-title', text:l.licensee }),
         hasConcurrent ? el('span', { class:'badge warn', text:t('concurrentBootsFlag') }) : null,
@@ -978,6 +992,7 @@ const VIEWS = {
         licFeatures.length ? el('div', { class:'muted', text:t('hostLicensedFeatures') + ': ' + featureNames(licFeatures) }) : null,
         l.revoked ? el('div', { class:'muted', text:when(l.revoked) }) : null,
         l.revokedReason ? el('div', { class:'bad', text:l.revokedReason }) : null,
+        others.length ? el('div', { class:'warn', text:t('twoLicences').replace('{list}', () => licenceList(others)) }) : null,
         l.sharedFlaggedAt ? el('div', { class:'warn', text:t('sharedFlagged') + (l.sharedFlagReason ? ': ' + l.sharedFlagReason : '') }) : null,
         l.clone && l.clone.flagged ? el('div', { class:'warn', text:t('cloneFlagged') + (l.clone.reason ? ': ' + l.clone.reason : '') }) : null,
         boots.length ? el('div', { class:'muted', text:t('activeBoots') + ': ' + boots.map((b) => (b.bootIdShort || String(b.bootId || '').slice(0, 8)) + ' · ' + namedMachine(b.machine) + ' · ' + when(b.lastSeenUtc)).join(' | ') }) : null,
@@ -985,7 +1000,7 @@ const VIEWS = {
         l.computers.length ? el('div', { class:'muted', text:t('computers') + ': ' + l.computers.map((c) => namedMachine(c.machine) + (c.legacy ? ' (' + t('oldId') + ' ' + c.legacy + ')' : '') + ' ' + when(c.last)).join(' · ') }) : null,
         el('div', { class:'row' },
           copy,
-          el('button', { type:'button', class:l.revoked ? '' : 'danger', text:t(l.revoked ? 'undo' : 'revokeExtras'), on:{ click:async () => { await api('revoke', l.revoked ? { licence:l.id, undo:true } : { licence:l.id, scope:'extras' }); await load(); } } }),
+          el('button', { type:'button', class:l.revoked ? '' : 'danger', text:t(l.revoked ? 'undo' : 'revokeExtras'), on:{ click:async () => { if (!confirm((l.revoked ? t('undoAsk') : t('revokeExtrasAsk')).replace('{host}', () => l.licensee).replace('{server}', () => l.machine ? serverName(l.machine) : t('unbound')))) return; await api('revoke', l.revoked ? { licence:l.id, undo:true } : { licence:l.id, scope:'extras' }); await load(); } } }),
           ...pinnedMachines.map((pm) => el('button', { type:'button', text: pinnedMachines.length > 1 ? t('resetClientKey') + ' (' + serverName(pm) + ')' : t('resetClientKey'), on:{ click:async () => { if (!confirm(t('resetClientKeyAsk').replace('{machine}', namedMachine(pm)))) return; await api('reset-client-key', { licence:l.id, machine:pm }); await load(); } } })),
           el('button', { type:'button', class:'danger', text:t('deleteLicence'), on:{ click:async () => { if (!confirm(t('deleteLicenceAsk'))) return; await api('delete-licence', { licence:l.id }); await load(); } } })));
     }, (l) => JSON.stringify(l)));
@@ -1049,7 +1064,7 @@ const VIEWS = {
     devList.append(grow('devices', devs, (d) => el('div', { class:'row device' },
       el('details', { style:'flex:1;min-width:0' }, el('summary', { text: uaName(d.name) + ' · ' + t('lastSeenAt') + ' ' + shortAt(d.lastSeen) + (d.current ? ' (' + t('thisDevice') + ')' : '') }),
         el('div', { class:'muted', text: when(d.added) + ' → ' + when(d.lastSeen) }), el('div', { class:'muted', style:'word-break:break-word', text: d.name })),
-      el('button', { type:'button', class:'danger', text: t('forget'), on:{ click: async (e) => { await api('forget-device', { device: d.id }); state.devices = state.devices.filter((x) => x.id !== d.id); devs.splice(devs.indexOf(d), 1); e.target.closest('.device').remove(); devSum.textContent = t('devices') + ' (' + state.devices.length + ')'; } } })), (d) => d.name, 10));
+      el('button', { type:'button', class:'danger', text: t('forget'), on:{ click: async (e) => { if (!confirm(t('forgetDeviceAsk').replace('{name}', () => uaName(d.name)))) return; await api('forget-device', { device: d.id }); state.devices = state.devices.filter((x) => x.id !== d.id); devs.splice(devs.indexOf(d), 1); e.target.closest('.device').remove(); devSum.textContent = t('devices') + ' (' + state.devices.length + ')'; } } })), (d) => d.name, 10));
     const devices = fold('sec-devices', [devSum], { class:'item gap' }, devList);
     const latest = state.latest || {};
     const tagInput = el('input', { value: latest.tag || '' });
@@ -1097,7 +1112,7 @@ const VIEWS = {
         } } });
         const subList = el('div');
         if (!ps.subscriptions?.length) subList.append(el('p', { class:'muted', text: t('pushNone') }));
-        else subList.append(grow('push', ps.subscriptions, (s) => el('div', { class:'row' }, el('span', { text: s.label + ' · ' + when(s.addedAt) }), el('button', { type:'button', text: t('forget'), on:{ click: async () => { await api('push-unsubscribe', { id: s.id }); await loadPush(); } } })), (s) => s.label, 10));
+        else subList.append(grow('push', ps.subscriptions, (s) => el('div', { class:'row' }, el('span', { text: s.label + ' · ' + when(s.addedAt) }), el('button', { type:'button', text: t('forget'), on:{ click: async () => { if (!confirm(t('pushForgetAsk').replace('{name}', () => s.label))) return; await api('push-unsubscribe', { id: s.id }); await loadPush(); } } })), (s) => s.label, 10));
         pushBody.replaceChildren(
           el('p', { class: ps.configured ? 'ok' : 'warn', text: ps.configured ? t('pushReady') : t('pushOff') }),
           el('div', { class:'row', style:'margin-bottom:8px' }, enableBtn, testBtn, msg),
@@ -1118,8 +1133,8 @@ const VIEWS = {
           const row = el('div', { class:'row', style:'justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)' },
             el('span', { text: e.code + ' · ' + e.name + ' (' + e.region + ') · ' + e.connectUrl + (e.blocked ? ' [' + t('directoryBlocked') + ']' : '') }),
             el('div', { class:'row' },
-              el('button', { type:'button', text: t(e.blocked ? 'directoryUnblock' : 'directoryBlock'), on:{ click: async () => { await api('directory-manage', { code: e.code, blocked: !e.blocked }); await loadDir(); } } }),
-              el('button', { type:'button', class:'danger', text: t('directoryRemove'), on:{ click: async () => { await api('directory-manage', { code: e.code, remove: true }); await loadDir(); } } })
+              el('button', { type:'button', text: t(e.blocked ? 'directoryUnblock' : 'directoryBlock'), on:{ click: async () => { if (!e.blocked && !confirm(t('directoryBlockAsk').replace('{name}', () => e.name))) return; await api('directory-manage', { code: e.code, blocked: !e.blocked }); await loadDir(); } } }),
+              el('button', { type:'button', class:'danger', text: t('directoryRemove'), on:{ click: async () => { if (!confirm(t('directoryRemoveAsk').replace('{name}', () => e.name))) return; await api('directory-manage', { code: e.code, remove: true }); await loadDir(); } } })
             ));
           return row;
         }));
@@ -1270,6 +1285,7 @@ const VIEWS = {
           text: own ? t('downloadsTurnOff') : t('downloadsTurnOn'),
           on: {
             click: async () => {
+              if (own && !confirm(t('downloadsOffAsk').replace('{name}', () => t(titleKey)))) return;
               btn.disabled = true;
               statusMsg.textContent = '…';
               try {
@@ -2226,6 +2242,8 @@ function machineCard(m, enriched, onOwnerChanged) {
   const ovNoteInput = el('input', { value: curOv.note || '', maxlength: '160' });
   const ovStatus = el('span', { class:'muted', role:'status' });
   const saveOv = async (en, dis, note) => {
+    const less = [...new Set([...dis.filter((id) => !(curOv.disable || []).includes(id)), ...(curOv.enable || []).filter((id) => !en.includes(id))])];
+    if (less.length && !confirm(t('hostDisableAsk').replace('{name}', () => hostName(m)).replace('{names}', () => featureNames(less)))) return;
     try {
       const r = await api('host-features', { machine: m.machine, enable: en, disable: dis, note });
       state.featurePolicy = r.policy;
@@ -2445,6 +2463,11 @@ const serverNameId = (machine) => { const name = serverName(machine), end = '…
 const hostName = (m) => (m.host && m.host.latest && m.host.latest.game && m.host.latest.game.name) || (m.setup && m.setup.game && m.setup.game.name) || t('grantUnnamed') + ' …' + m.machine.slice(-4);
 /** The running licence of a computer: the newest one that is not withdrawn and not over. */
 const licenceOf = (machine) => (state.licences || []).find((l) => l.machine === machine && !l.revoked && (!l.expires || l.expires >= state.today)) || null;
+const isInForce = (l) => !l.revoked && (!l.expires || l.expires >= state.today);
+/** Withdrawn by an older version of the Hub, not by the owner or the shop. */
+const isAutoWithdrawn = (l) => Boolean(l.revoked) && String(l.revokedReason || '').toLowerCase().startsWith('seen on ');
+const otherLicencesHere = (l) => l.machine && isInForce(l) ? (state.licences || []).filter((x) => x.id !== l.id && x.machine === l.machine && isInForce(x)) : [];
+const licenceList = (list) => list.map((x) => x.licensee + ' (' + planText(x) + ')').join('; ');
 /** Hosts whose server runs on a new computer and who need the owner's yes (a second time in 90 days, or the switch is on). */
 function newComputersBox() {
   const open = (state.computerConfirm && state.computerConfirm.open) || [];
@@ -2460,8 +2483,10 @@ function newComputersBox() {
       catch (error) { for (const b of buttons) b.disabled = false; if (error.message === 'gone') { alert(t('pcGone')); await load(); } else status.textContent = t('pcFailed'); }
     };
     buttons.push(el('button', { type:'button', class:'primary', text:t('pcApprove'), on:{ click:answer('approve', 'pcApproveAsk') } }), el('button', { type:'button', class:'danger', text:t('pcRefuse'), on:{ click:answer('refuse', 'pcRefuseAsk') } }));
+    const there = (state.licences || []).filter((l) => l.machine === o.to && l.id !== o.licence && isInForce(l));
     return el('div', { class:'card' }, el('strong', { text:licence ? licence.licensee : t('licence') }),
-      el('div', { class:'stats' }, stat('pcOld', serverNameId(o.from)), stat('pcNew', o.from === o.to ? t('pcSame') : serverNameId(o.to)), stat('boxPlan', planText(licence)), stat('contact', o.accountEmail || '–'), stat('pcAsked', when(o.at)), stat('pcLast', o.lastSelfAt ? when(o.lastSelfAt) : t('pcNever'))),
+      el('div', { class:'stats' }, stat('pcOld', serverNameId(o.from)), stat('pcNew', o.from === o.to ? t('pcSame') : serverNameId(o.to) + (o.returning ? ' (' + t('pcBack') + ')' : '')), stat('boxPlan', planText(licence)), stat('contact', o.accountEmail || '–'), stat('pcAsked', when(o.at)), stat('pcLast', o.lastSelfAt ? when(o.lastSelfAt) : t('pcNever'))),
+      there.length ? el('div', { class:'warn', text:t('pcOther').replace('{list}', () => licenceList(there)) }) : null,
       el('div', { class:'row', style:'margin-top:8px' }, ...buttons, status));
   }));
 }

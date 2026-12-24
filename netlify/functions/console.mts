@@ -78,7 +78,7 @@ import { readReportSettings, saveReportSettings } from '../lib/report-settings.m
 import { readNotifySettings, saveNotifySettings } from '../lib/notify.mts';
 import { deletePushSubscription, listPushSubscriptions, savePushSubscription, resolveVapid, sendPushToAll } from '../lib/push.mts';
 import { computeHubStats } from '../lib/stats.mts';
-import { amountText, bankSettings, cancelTransfer, clearLedgerClientPubKey, grantLicences, listOrders, markTransferPaid, paymentStatus, providers, readCatalogue, readGrant, saveBankSettings, saveCatalogue, savePayos, ShopError, syncParentAllowedBoots } from '../lib/shop.mts';
+import { amountText, bankSettings, cancelTransfer, clearLedgerClientPubKey, grantLicences, listOrders, markTransferPaid, paymentStatus, providers, readCatalogue, readGrant, saveBankSettings, saveCatalogue, savePayos, setWithdrawal, ShopError } from '../lib/shop.mts';
 import { cancelDonationTransfer, donationAmountText, listDonations, markDonationPaid, readDonateSettings, removeDonationFromIndex, saveDonateSettings } from '../lib/donate.mts';
 import { mutate } from '../lib/ledger.mts';
 import {
@@ -892,37 +892,8 @@ self.addEventListener('notificationclick', (event) => {
 
   if (action === 'revoke') {
     const id = cleanText(body.licence, 60);
-    const undo = body.undo === true;
-    const extrasOnly = body.scope === 'extras';
-    const updated = await mutate<LicenceRecord, LicenceRecord | null>(store, `licences/${id}`, async (cur) => {
-      if (!cur) return { keep: null };
-      const next: LicenceRecord = undo
-        ? {
-            ...cur,
-            revoked: null,
-            revokedScope: null,
-            revokedReason: null,
-            manyComputers: cur.manyComputers === true || !!cur.revokedReason,
-          }
-        : extrasOnly
-          ? {
-              ...cur,
-              revoked: new Date().toISOString(),
-              revokedScope: 'extras',
-              revokedReason: 'concurrent-boot-ids',
-            }
-          : {
-              ...cur,
-              revoked: new Date().toISOString(),
-              revokedScope: 'full',
-              revokedReason: null,
-            };
-      return { next, result: next };
-    });
+    const updated = await setWithdrawal(store, id, body.undo === true ? 'back' : body.scope === 'extras' ? 'extras' : 'full');
     if (!updated) return json({ error: 'unknown licence' }, 404);
-    if (updated.parentLicenceId) {
-      await syncParentAllowedBoots(store, updated.parentLicenceId, sydneyDay());
-    }
     return json({ ok: true, revoked: updated.revoked, revokedScope: updated.revokedScope ?? null, revokedReason: updated.revokedReason ?? null });
   }
 
