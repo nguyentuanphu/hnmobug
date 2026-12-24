@@ -88,7 +88,8 @@ const T = {
     open:'waiting', issued:'issued', declined:'declined', withdrawn:'withdrawn', copy:'Copy file', copied:'Copied', pending:'reports wait for the daily filing as issues', openIssues:'Open the issues',
     searchList:'Search…', showMore:'Show more', noMatch:'Nothing matches.', showPublicKey:'Show public key', signsNewest:'newest', lastSeenAt:'last used', fullAgent:'Full browser details', thisDevice:'this browser',
     makeKey:'Make the licence key', keyMade:'Licence key made', keyHint:'Give this public key to Claude to put into HNMO (licence-pub.pem), once:', relKeyTitle:'Release signing key', relKeyHint:'Signs every HNMO release (the integrity list and the update manifest). It is made here and never leaves the hub: the package workflow asks the hub to sign. Give the public key and its id to Claude to put into HNMO, once:', makeRelKey:'Make the release key', relKeyMade:'Release key made', relKeyId:'Key id', replaceRelKey:'Replace the release key', replaceRelKeyAsk:'Replace the release key? HNMO builds that know only the old key will not trust releases signed with the new one.', relSigns:'Last signatures', noRelSigns:'Nothing signed yet.', devices:'Trusted browsers', forget:'Remove', thisOne:'this browser', saved:'Done.', grace:'over the limit since', uptime:'Up', os:'System', integrity:{ok:'unchanged', modified:'MODIFIED', unsigned:'unsigned build', unknown:'unknown'},
-    host:'Host', system:'System', game:'Game', place:'IP and country', autoWithdrawn:'withdrawn by itself', computers:'Computers seen', cloneFlagged:'clone flagged (passive)', manyOk:'more computers allowed', sentTimes:'times sent', oldId:'old id',
+    host:'Host', system:'System', game:'Game', place:'IP and country', withdrawnMoved:'moved', withdrawnRefunded:'refunded', withdrawnDisputed:'disputed', computers:'Computers seen', cloneFlagged:'clone flagged (passive)', manyOk:'more computers allowed', sentTimes:'times sent', oldId:'old id',
+    legacyCutoverTitle:'Legacy machine ID cutover (UTC)', legacyCutoverUnset:'Not set yet (recorded on first heartbeat or save below)', legacyCutoverHint:'Only licences issued before this UTC timestamp (and not yet retired) may migrate once from an old computer-name ID. All newly issued licences require an exact 16-hex machine ID.', legacyCutoverSave:'Save cutover', legacyCutoverBad:'Enter a valid ISO UTC timestamp, e.g. 2026-12-20T00:00:00Z.', concurrentBootsFlag:'concurrent boot IDs', activeBoots:'Active boots (2.5h)', allowedBoots:'Boots (active/allowed)', sharedFlagged:'shared-computer flag (review only)', legacyRetiredLabel:'legacy ID retired', parentLicence:'Parent licence', revokeExtras:'Withdraw paid extras (keep Free 10)', withdrawnExtras:'extras withdrawn (Free 10)', resetClientKey:'Reset beat key', resetClientKeyAsk:'Clear the pinned heartbeat key for machine {machine} on this licence? The next heartbeat from that machine will pin a new key.',
     noMuName:'(unnamed server)', noHost:'host not filled in', markTest:'It is a test machine', markReal:'It is a real host', allTest:'Mark every real host here as a test machine', allTestAsk:'Mark all these as your test machines?', details:'Details', firstSetup:'First setup', noReport:'no weekly report yet', latestTitle:'Newest HNMO release', latestHint:'The version HNMO servers are offered (their admin panel shows it with an Update button). Build it first: the package workflow uploads each version to the update storage. Empty version: none offered. The download link may stay empty (the version’s HNMO.zip on the update storage).', latestTag:'Version (1.0.0)', latestHeld:'Held by you: the package workflow cannot publish a release until you resume it. The highest version offered so far is ', latestResume:'Resume automatic publishing', latestResumed:'Resumed.', latestHeldSaved:'Saved. Automatic publishing is held until you resume it.', latestUrl:'Download link of the whole folder (optional)', latestNotes:'Notes', save:'Save', machineId:'Machine id', plugins:'plug-ins', reportsSent:'bug reports', none2:'No test machines.',
     stats:'Statistics', notifications:'Notifications', turnOnPush:'Turn on notifications', sendTestPush:'Send test notification', pushOff:'Push keys (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) are not set on the site.', pushReady:'Push notifications ready.', pushNeedHttps:'Push requires HTTPS and a supported browser.', pushIosHint:'iPhone / iPad: requires iOS 16.4+ and adding this console to your Home Screen from Safari.', pushDevices:'Notification devices', pushNone:'No notification devices yet.', crashThreshold:'Crash spike alert threshold (weekly crashes)', statsActive:'Active hosts', statsSilent:'Silent (14+ days)', statsPeak:'Highest player peak', statsUptime:'Total uptime (hours)', statsCountries:'By country', statsOs:'By OS', statsVersions:'By version', statsSources:'Host sources', statsNewWeek:'New hosts per week', statsDownloads:'Downloads by source', statsGatedDownloads:'Signed-in host downloads (per day)', statsGatedTotal:'Total signed-in downloads', statsHosts:'Host runtimes', statsRunDays:'days',
     downloads:'Downloads', downloadsTitle:'Public Downloads & Auto-Updates', downloadsHint:'Control what visitors and HNMO servers can download or update from hnmo.au.', downloadsCacheNote:'Links copied before turning a switch OFF may still work until cached/expired.', downloadsEdgeNote:'Every change purges Netlify CDN tags (latest, download-policy); public metadata caches expire within 60s. Client manifests and signatures stay enabled.', downloadsOn:'ON', downloadsOff:'OFF', downloadsMasterOff:'OFF (master OFF)', downloadsMacosComingSoon:'OFF · macOS version coming soon', downloadsMacosComingSoonHint:'macOS version coming soon — macOS assets are not yet published for this release; /download?os=macos returns 503 and macOS auto-updates stay on the previous macOS version until macOS files exist.', downloadsTurnOn:'Turn ON', downloadsTurnOff:'Turn OFF', downloadsUpdatedAt:'Last changed', downloadsAuditTitle:'Recent switch changes', downloadsAuditEmpty:'No switch changes recorded yet.', downloadsAuditDevice:'Device', downloadsAuditNoDiff:'No switch values changed', downloadsClientTitle:'Client download (HNMO-client.zip)', downloadsClientHint:'Controls /download?os=client and client_url in /api/latest. Never blocks client-manifest or client-signature.', downloadsServerTitle:'Server & portable packages (HNMO.zip / master)', downloadsServerHint:'Controls /download?os=all (HNMO.zip), html_url in /api/latest, and acts as master switch for all server OS packages below.', downloadsWindowsTitle:'Windows server package', downloadsWindowsHint:'Controls /download?os=windows and default /download.', downloadsMacosTitle:'macOS server package', downloadsMacosHint:'Controls /download?os=macos and /download?os=mac.', downloadsLinuxTitle:'Linux server packages', downloadsLinuxHint:'Controls /download?os=linux, deb, linux-tar, linux-arm64, and linux-arm64-tar.', downloadsAutoUpdatesTitle:'Auto-Updates (/api/update-check & /api/update-file)', downloadsAutoUpdatesHint:'When OFF, POST /api/update-check returns HTTP 200 { available: false, limits, featurePolicy } so servers cleanly clear offers instead of triggering 404 refused, and /api/update-file is blocked.', downloadsStatusUrl:'Public status endpoint', downloadsError:'Could not update download switch.',
@@ -135,7 +136,8 @@ const T = {
     open:'đang chờ', issued:'đã cấp', declined:'đã từ chối', withdrawn:'đã thu hồi', copy:'Copy file', copied:'Đã copy', pending:'báo lỗi chờ được chuyển thành issue mỗi ngày', openIssues:'Mở danh sách issue',
     searchList:'Tìm…', showMore:'Xem thêm', noMatch:'Không có kết quả.', showPublicKey:'Xem khóa công khai', signsNewest:'mới nhất', lastSeenAt:'dùng lần cuối', fullAgent:'Chi tiết trình duyệt', thisDevice:'trình duyệt này',
     makeKey:'Tạo khóa giấy phép', keyMade:'Đã có khóa giấy phép', keyHint:'Đưa public key này cho Claude để đặt vào HNMO (licence-pub.pem), một lần:', relKeyTitle:'Khóa ký bản phát hành', relKeyHint:'Ký mọi bản HNMO (danh sách toàn vẹn và manifest cập nhật). Khóa được tạo ở đây và không bao giờ rời hub: workflow đóng gói nhờ hub ký. Đưa public key và mã khóa này cho Claude để đặt vào HNMO, một lần:', makeRelKey:'Tạo khóa ký bản phát hành', relKeyMade:'Đã có khóa ký bản phát hành', relKeyId:'Mã khóa', replaceRelKey:'Thay khóa ký bản phát hành', replaceRelKeyAsk:'Thay khóa ký bản phát hành? Các bản HNMO chỉ biết khóa cũ sẽ không tin các bản được ký bằng khóa mới.', relSigns:'Các lần ký gần nhất', noRelSigns:'Chưa ký lần nào.', devices:'Trình duyệt tin cậy', forget:'Xóa', thisOne:'trình duyệt này', saved:'Xong.', grace:'vượt giới hạn từ', uptime:'Chạy', os:'Hệ điều hành', integrity:{ok:'nguyên vẹn', modified:'BỊ SỬA', unsigned:'bản chưa ký', unknown:'chưa rõ'},
-    host:'Chủ server', system:'Hệ thống', game:'Game', place:'IP và quốc gia', autoWithdrawn:'tự thu hồi', computers:'Các máy đã thấy', cloneFlagged:'nghi nhân bản (chỉ gắn cờ)', manyOk:'cho phép nhiều máy', sentTimes:'lần gửi', oldId:'mã cũ',
+    host:'Chủ server', system:'Hệ thống', game:'Game', place:'IP và quốc gia', withdrawnMoved:'đã chuyển máy', withdrawnRefunded:'đã hoàn tiền', withdrawnDisputed:'tranh chấp', computers:'Các máy đã thấy', cloneFlagged:'nghi nhân bản (chỉ gắn cờ)', manyOk:'cho phép nhiều máy', sentTimes:'lần gửi', oldId:'mã cũ',
+    legacyCutoverTitle:'Mốc ngừng dùng mã máy cũ (UTC)', legacyCutoverUnset:'Chưa đặt (tự ghi UTC ở heartbeat đầu tiên hoặc lưu bên dưới)', legacyCutoverHint:'Chỉ các giấy phép cấp trước mốc UTC này (và chưa thu hồi mã cũ) mới được chuyển một lần từ mã tên máy cũ. Mọi giấy phép cấp mới bắt buộc mã máy 16 ký tự hex.', legacyCutoverSave:'Lưu mốc', legacyCutoverBad:'Nhập thời gian ISO UTC hợp lệ, vd 2026-12-20T00:00:00Z.', concurrentBootsFlag:'trùng phiên chạy (boot ID)', activeBoots:'Phiên chạy đang hoạt động (2.5h)', allowedBoots:'Phiên chạy (đang chạy/cho phép)', sharedFlagged:'cảnh báo dùng nhiều máy (chỉ gắn cờ)', legacyRetiredLabel:'đã ngừng mã cũ', parentLicence:'Giấy phép gốc', revokeExtras:'Thu hồi gói trả phí (giữ Miễn phí 10)', withdrawnExtras:'đã thu hồi gói trả phí (Miễn phí 10)', resetClientKey:'Đặt lại khoá heartbeat', resetClientKeyAsk:'Xoá khoá heartbeat đã ghim của máy {machine} trên giấy phép này? Lần heartbeat tiếp theo từ máy đó sẽ ghim khoá mới.',
     noMuName:'(server chưa có tên)', noHost:'chưa điền chủ server', markTest:'Đây là máy test', markReal:'Đây là máy thật', allTest:'Đánh dấu tất cả máy ở đây là máy test', allTestAsk:'Đánh dấu tất cả những máy này là máy test của anh?', details:'Chi tiết', firstSetup:'Cài đặt lần đầu', noReport:'chưa có báo cáo tuần', latestTitle:'Bản HNMO mới nhất', latestHint:'Phiên bản được đưa cho các server HNMO (admin panel của họ hiện kèm nút Cập nhật). Build trước: workflow đóng gói tự đưa mỗi phiên bản lên kho cập nhật. Để trống phiên bản: không đưa bản nào. Link tải có thể để trống (dùng HNMO.zip của phiên bản đó trên kho cập nhật).', latestTag:'Phiên bản (1.0.0)', latestHeld:'Đang giữ theo ý anh: workflow đóng gói không thể đưa bản mới lên cho tới khi anh bật lại. Phiên bản cao nhất từng được đưa là ', latestResume:'Bật lại tự đăng bản mới', latestResumed:'Đã bật lại.', latestHeldSaved:'Đã lưu. Tự đăng bản mới đang bị giữ cho tới khi anh bật lại.', latestUrl:'Link tải trọn bộ (không bắt buộc)', latestNotes:'Ghi chú', save:'Lưu', machineId:'Mã máy', plugins:'plug-in', reportsSent:'báo lỗi', none2:'Không có máy test.',
     stats:'Thống kê', notifications:'Thông báo', turnOnPush:'Bật thông báo', sendTestPush:'Gửi thông báo thử', pushOff:'Chưa đặt khoá push (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) trên site.', pushReady:'Thông báo đẩy sẵn sàng.', pushNeedHttps:'Thông báo đẩy cần HTTPS và trình duyệt hỗ trợ.', pushIosHint:'iPhone / iPad: cần iOS 16.4+ và thêm trang quản lý này vào Màn hình chính từ Safari.', pushDevices:'Thiết bị nhận thông báo', pushNone:'Chưa có thiết bị nào.', crashThreshold:'Ngưỡng cảnh báo sập tuần (số lần sập)', statsActive:'Máy đang chạy', statsSilent:'Im lặng (14+ ngày)', statsPeak:'Người chơi cao nhất', statsUptime:'Tổng giờ chạy', statsCountries:'Theo quốc gia', statsOs:'Theo hệ điều hành', statsVersions:'Theo phiên bản', statsSources:'Nguồn biết đến', statsNewWeek:'Máy mới theo tuần', statsDownloads:'Lượt tải theo nguồn', statsGatedDownloads:'Lượt tải máy chủ (đã đăng nhập, theo ngày)', statsGatedTotal:'Tổng lượt tải đã đăng nhập', statsHosts:'Thời gian chạy từng máy', statsRunDays:'ngày',
     downloads:'Tải xuống', downloadsTitle:'Quản lý Tải xuống & Tự động cập nhật', downloadsHint:'Bật hoặc tắt các gói tải công khai và kiểm tra cập nhật tự động của server trên hnmo.au.', downloadsCacheNote:'Các đường dẫn đã sao chép trước khi tắt công tắc vẫn có thể hoạt động cho đến khi hết hạn cache.', downloadsEdgeNote:'Mỗi thay đổi sẽ xóa cache Netlify CDN ngay lập tức (latest, download-policy); dữ liệu công khai tự hết hạn trong tối đa 60 giây. Manifest và chữ ký client luôn được giữ mở.', downloadsOn:'Đang BẬT', downloadsOff:'Đang TẮT', downloadsMasterOff:'Đang TẮT (công tắc chính TẮT)', downloadsMacosComingSoon:'Đang TẮT · macOS version coming soon', downloadsMacosComingSoonHint:'macOS version coming soon — Phiên bản hiện tại chưa có gói macOS; /download?os=macos trả về 503 và cập nhật tự động macOS vẫn giữ ở bản có macOS trước đó cho đến khi có tệp macOS.', downloadsTurnOn:'Bật', downloadsTurnOff:'Tắt', downloadsUpdatedAt:'Thay đổi gần nhất', downloadsAuditTitle:'Lịch sử bật/tắt gần nhất', downloadsAuditEmpty:'Chưa có thay đổi công tắc nào được ghi nhận.', downloadsAuditDevice:'Thiết bị', downloadsAuditNoDiff:'Không có công tắc nào thay đổi giá trị', downloadsClientTitle:'Tải client game (HNMO-client.zip)', downloadsClientHint:'Điều khiển /download?os=client và client_url trong /api/latest. Không bao giờ chặn client-manifest hoặc client-signature.', downloadsServerTitle:'Gói server & bản đầy đủ (HNMO.zip / công tắc chính)', downloadsServerHint:'Điều khiển /download?os=all (HNMO.zip), html_url trong /api/latest và là công tắc chính cho toàn bộ gói server theo hệ điều hành bên dưới.', downloadsWindowsTitle:'Gói server Windows', downloadsWindowsHint:'Điều khiển /download?os=windows và /download mặc định.', downloadsMacosTitle:'Gói server macOS', downloadsMacosHint:'Điều khiển /download?os=macos và /download?os=mac.', downloadsLinuxTitle:'Các gói server Linux', downloadsLinuxHint:'Điều khiển /download?os=linux, deb, linux-tar, linux-arm64 và linux-arm64-tar.', downloadsAutoUpdatesTitle:'Tự động cập nhật (/api/update-check & /api/update-file)', downloadsAutoUpdatesHint:'Khi TẮT, POST /api/update-check trả HTTP 200 { available: false, limits, featurePolicy } để server tự xoá thông báo cập nhật sạch sẽ thay vì báo lỗi 404/refused, và /api/update-file bị chặn.', downloadsStatusUrl:'Endpoint trạng thái công khai', downloadsError:'Không lưu được công tắc tải xuống.',
@@ -164,6 +166,11 @@ const T = {
 Object.assign(T.en, { boxWho:'Who runs it', boxPlan:'Plan', boxServer:'Server', boxWeek:'This week', playersShort:'players', lastReportShort:'report', factCrashes:'{n} crashes', factModified:'files modified', factOver:'too many players', factAsked:'asks for a plan', factDisabled:'account disabled', countryIp:'Place', seasonsRun:'Seasons', giveHere:'Give this server a plan', featureBox:'Features: {n} of {t} on', featureFree:'The feature switch is off, so every server has every feature which you haven\u2019t blocked, with or without a licence.', featureOn:'on', featureOff:'off', featureBlocked:'blocked by you', featureLicensed:'in the licence', grantSummary:'Open to choose servers and a plan', grantSummaryN:'{n} servers chosen', grantSummaryOne:'chosen: {name}', grantButtonOne:'Give to this host', grantAskOne:'Give this licence to {name}?', factCrash:'1 crash', askedFor:'asks for {n} players', requestOf:'Server', licenceFor:'Server', otherId:'Computer id', licenceProblems:{ expired:'The licence is over', withdrawn:'The licence was withdrawn', broken:'The licence file is damaged', signature:'The licence is not genuine' }, sources:{ fb:'Facebook', yt:'YouTube', google:'Google', friend:'A friend', other:'Other', unknown:'Not known' }, statPeak:'most players', statSilent:'no news' });
 Object.assign(T.vi, { boxWho:'Ai quản lý', boxPlan:'Gói', boxServer:'Máy chủ', boxWeek:'Tuần này', playersShort:'người chơi', lastReportShort:'báo cáo', factCrashes:'sập {n} lần', factModified:'file bị sửa', factOver:'quá số người', factAsked:'đang xin gói', factDisabled:'tài khoản bị khoá', countryIp:'Nơi đặt máy', seasonsRun:'Season', giveHere:'Cấp gói cho máy này', featureBox:'Tính năng: đang bật {n} / {t}', featureFree:'Công tắc tính năng đang tắt, nên mọi máy chủ đều có mọi tính năng anh chưa chặn, có giấy phép hay không cũng vậy.', featureOn:'đang bật', featureOff:'đang tắt', featureBlocked:'anh đang chặn', featureLicensed:'có trong giấy phép', grantSummary:'Bấm để chọn máy chủ và gói', grantSummaryN:'đã chọn {n} máy chủ', grantSummaryOne:'đã chọn: {name}', grantButtonOne:'Cấp cho host này', grantAskOne:'Cấp gói này cho {name}?', factCrash:'sập 1 lần', askedFor:'xin {n} người', requestOf:'Máy chủ', licenceFor:'Máy chủ', otherId:'Mã máy', licenceProblems:{ expired:'Giấy phép đã hết hạn', withdrawn:'Giấy phép đã bị thu hồi', broken:'File giấy phép bị hỏng', signature:'Giấy phép không thật' }, sources:{ fb:'Facebook', yt:'YouTube', google:'Google', friend:'Bạn bè', other:'Khác', unknown:'Chưa rõ' }, statPeak:'đông nhất', statSilent:'im lặng' });
 let lang = (() => { try { return localStorage.getItem('hnmo-console-lang') === 'en' ? 'en' : 'vi'; } catch { return 'vi'; } })();
+// A host's new computer (/account?confirm=computer).
+Object.assign(T.en, { homeComputers:'New computers to approve: {n}', pcTitle:'New computers to approve', pcOld:'Computer until now', pcNew:'New computer', pcSame:'the same computer, installed again', pcAsked:'Asked', pcLast:'Last confirmed alone', pcNever:'never', pcApprove:'Approve', pcRefuse:'Refuse', pcApproveAsk:'Move this licence to {name}? The old computer then goes back to the free plan.', pcRefuseAsk:'Refuse {name}? The licence stays on the old computer.', pcGone:'This request no longer applies: the licence changed or it was answered already.', pcFailed:'That didn\u2019t work. Try again.', pcSettings:'When a host changes computers', pcSelf:'hosts confirm alone, once in 90 days', pcAlways:'you approve every one', pcHint:'After a new installation or a new part, the host confirms the new computer on hnmo.au. They can do it alone once in 90 days for each licence. Another time in that period, or going back to a computer the licence left in that period, needs your approval.', pcSwitch:'Every new computer needs my approval', pcHistory:'Lately', pcLog:{ confirmed:'host confirmed alone', asked:'host asked you', approved:'you approved', refused:'you refused' }, pcLogSwitchOn:'you approve every new computer from now on', pcLogSwitchOff:'hosts may confirm alone again' });
+Object.assign(T.vi, { homeComputers:'Máy mới chờ anh duyệt: {n}', pcTitle:'Máy mới chờ anh duyệt', pcOld:'Máy trước đây', pcNew:'Máy mới', pcSame:'vẫn máy cũ, vừa cài lại', pcAsked:'Gửi lúc', pcLast:'Lần cuối tự xác nhận', pcNever:'chưa lần nào', pcApprove:'Duyệt', pcRefuse:'Từ chối', pcApproveAsk:'Chuyển giấy phép này sang {name}? Máy cũ sẽ về gói miễn phí.', pcRefuseAsk:'Từ chối {name}? Giấy phép vẫn ở máy cũ.', pcGone:'Yêu cầu này không còn hiệu lực: giấy phép đã thay đổi hoặc đã được trả lời.', pcFailed:'Chưa làm được. Hãy thử lại.', pcSettings:'Khi host đổi máy', pcSelf:'host tự xác nhận, 90 ngày một lần', pcAlways:'anh duyệt mọi lần', pcHint:'Sau khi cài lại hoặc thay linh kiện, host xác nhận máy mới trên hnmo.au. Mỗi giấy phép, host tự làm được một lần trong 90 ngày. Thêm lần nữa, hoặc quay lại máy vừa rời đi, trong thời gian đó thì cần anh duyệt.', pcSwitch:'Mọi máy mới đều cần anh duyệt', pcHistory:'Gần đây', pcLog:{ confirmed:'host tự xác nhận', asked:'host gửi yêu cầu cho anh', approved:'anh đã duyệt', refused:'anh đã từ chối' }, pcLogSwitchOn:'từ giờ anh duyệt mọi máy mới', pcLogSwitchOff:'host lại được tự xác nhận' });
+Object.assign(T.en, { revokeExtrasAsk:'Withdraw the paid licence of {host} ({server})? At its next contact with the Hub, usually within an hour, the server goes back to the free plan: players who are in stay in, but nobody new gets in while 10 or more play. You can give it back at any time.', undoAsk:'Give the licence back to {host} ({server})? The server takes up the full plan at its next contact with the Hub, usually within an hour.', declineAsk:'Decline the request of {name}? They get no licence for it and see that it was declined.', forgetDeviceAsk:'Forget this device: {name}? It is no longer trusted and has to sign in to the console from the start.', pushForgetAsk:'Stop notifications on {name}? This device gets no more alerts.', directoryBlockAsk:'Block {name} in the server directory? Players no longer find it there or join with its code. The server itself keeps running.', directoryRemoveAsk:'Remove {name} from the server directory? Players no longer find it there until the server registers again.', limitsOnAsk:'Turn the limits on? From now on servers that are over them are refused.', featuresOnAsk:'Turn the feature rules on? Servers above the free plan then lose features their licence doesn\u2019t have.', killAsk:'Turn these off on every server: {names}? Hosts and players can\u2019t use them until you turn them on again.', downloadsOffAsk:'Turn off: {name}? Hosts and players can\u2019t get it until you turn it on again.', hostDisableAsk:'Change the features of {name}? This takes away: {names}.', withdrawnAuto:'withdrawn automatically', autoTitle:'Withdrawn automatically', autoHint:'The Hub withdrew these by itself in the past, because the licence was seen on several computers. It doesn\u2019t do that any more. Open one and press Give back if the host may go on using it.', twoLicences:'This server also has: {list}. Both licences count until you withdraw one; the bigger one is used for new purchases.', cancelOrderAsk:'Cancel this order: {order}? The host can\\u2019t pay for it any more.', seasonsOffAsk:'Turn off {name} for: {where}? Servers that run now go on until they stop or restart. After that nobody can play it there until you turn it on again.', homeTwoLicences:'Servers with two licences after a change of computer: {n}', pcBack:'used before', pcOther:'The new computer already has: {list}' });
+Object.assign(T.vi, { revokeExtrasAsk:'Thu hồi gói trả phí của {host} ({server})? Lần liên lạc Hub kế tiếp, thường trong vòng một giờ, máy chủ sẽ về gói miễn phí: ai đang chơi vẫn chơi tiếp, nhưng không ai vào thêm được khi đã có từ 10 người. Anh trả lại được bất cứ lúc nào.', undoAsk:'Trả lại giấy phép cho {host} ({server})? Máy chủ sẽ dùng lại đủ gói ở lần liên lạc Hub kế tiếp, thường trong vòng một giờ.', declineAsk:'Từ chối yêu cầu của {name}? Họ sẽ không được cấp giấy phép và thấy là đã bị từ chối.', forgetDeviceAsk:'Quên thiết bị này: {name}? Thiết bị sẽ không còn được tin cậy và phải đăng nhập bảng điều khiển lại từ đầu.', pushForgetAsk:'Ngừng gửi thông báo tới {name}? Thiết bị này sẽ không nhận cảnh báo nữa.', directoryBlockAsk:'Chặn {name} trong danh bạ máy chủ? Người chơi sẽ không tìm thấy hoặc vào bằng mã của máy chủ này nữa. Bản thân máy chủ vẫn chạy.', directoryRemoveAsk:'Gỡ {name} khỏi danh bạ máy chủ? Người chơi sẽ không tìm thấy cho đến khi máy chủ đăng ký lại.', limitsOnAsk:'Bật giới hạn? Từ giờ máy chủ nào vượt giới hạn sẽ bị từ chối.', featuresOnAsk:'Bật luật tính năng? Máy chủ trên gói miễn phí sẽ mất những tính năng không có trong giấy phép.', killAsk:'Tắt các mục này trên mọi máy chủ: {names}? Host và người chơi sẽ không dùng được cho đến khi anh bật lại.', downloadsOffAsk:'Tắt: {name}? Host và người chơi sẽ không tải được cho đến khi anh bật lại.', hostDisableAsk:'Đổi tính năng của {name}? Thao tác này lấy đi: {names}.', withdrawnAuto:'tự động thu hồi', autoTitle:'Đã tự động thu hồi', autoHint:'Trước đây Hub đã thu hồi các giấy phép này mà không hỏi anh, vì thấy chúng trên nhiều máy. Giờ Hub không làm vậy nữa. Mở từng giấy phép và bấm Trả lại nếu host được dùng tiếp.', twoLicences:'Máy chủ này còn có: {list}. Cả hai giấy phép đều có hiệu lực cho đến khi anh thu hồi một cái; cái lớn hơn được dùng khi mua thêm.', cancelOrderAsk:'Huỷ đơn này: {order}? Host sẽ không trả tiền cho đơn này được nữa.', seasonsOffAsk:'Tắt {name} cho: {where}? Máy chủ đang chạy vẫn chạy tiếp đến khi dừng hoặc khởi động lại. Sau đó không ai chơi được mùa này ở đó cho đến khi anh bật lại.', homeTwoLicences:'Máy chủ có hai giấy phép sau khi đổi máy: {n}', pcBack:'máy từng dùng', pcOther:'Máy mới đã có sẵn: {list}' });
 // Plain words for the tabs Overview, Owners, Seasons, Downloads, Security, Keys and HVR (owner, 24 Dec 2026).
 Object.assign(T.en, { home:'Overview', owners:'Owners', homeTodo:'What needs you today', homeNothing:'Nothing needs you right now.', homeRequests:'Licence requests to answer: {n}', homeBugs:'Bug reports to look at: {n}', homeProblems:'Servers with a problem: {n}', homeExpiring:'Licences which end within 14 days: {n}',
   homeSeasonOff:'{name} is switched off for everybody', homeSeasonOffSome:'{name} is switched off for chosen servers: {n}', homeDownloadsOff:'Switched off for download: {names}', homeNumbers:'In short', homeServers:'Real servers', homeActive:'Heard from this week', homePlayers:'Most players at once', homeLicences:'Licences in use', homeOwners:'Owners with an account', homeTests:'Test machines', homeProblemList:'Servers with a problem', open:'Open',
@@ -337,7 +344,7 @@ const queues = [['licences', 'pendingRequests'], ['bugs', 'pendingReports']].map
 function render() {
   clearActiveDialog(true);
   labels();
-  const openRequests = state.requests.filter((r) => r.status === 'open').length;
+  const openRequests = state.requests.filter((r) => r.status === 'open').length + ((state.computerConfirm && state.computerConfirm.open) || []).length;
   const counts = { hosts: allMachines().length, licences: openRequests, bugs: state.pendingBugs };
   menu.textContent = t('menu') + ' · ' + t(tab);
   tabs.setAttribute('aria-label', t('menu'));
@@ -446,6 +453,10 @@ const VIEWS = {
     const say = (key, n) => t(key).replace('{n}', String(n));
     const nothing = el('p', { class:'ok', text: t('homeNothing') });
     const settle = () => { nothing.hidden = todo.children.length > 0; };
+    const newComputers = ((state.computerConfirm && state.computerConfirm.open) || []).length;
+    if (newComputers) add('warn', say('homeComputers', newComputers), () => goTo('licences'));
+    const twoLicences = new Set(inUse.filter((l) => (l.confirmedFrom || []).length && otherLicencesHere(l).length).map((l) => l.machine)).size;
+    if (twoLicences) add('warn', say('homeTwoLicences', twoLicences), () => goTo('licences'));
     if (openRequests) add('warn', say('homeRequests', openRequests), () => goTo('licences'));
     if (state.pendingBugs) add('warn', say('homeBugs', state.pendingBugs), () => goTo('bugs'));
     if (problems.length) add('bad', say('homeProblems', problems.length), () => { const box = view.querySelector('#home-problems'); if (box) { box.open = true; box.scrollIntoView({ block:'start' }); } });
@@ -513,7 +524,7 @@ const VIEWS = {
           stat('version', r.version), r.licensee ? stat('licence', r.licensee) : null, stat('machine', r.machine)),
         r.message ? el('p', { text:r.message }) : null];
       if (r.status === 'open') parts.push(issueForm({ request:r.id, licensee:r.name, maxPlayers:r.players || 30, machine:r.machine }),
-        el('div', { class:'row' }, el('button', { type:'button', class:'danger', text:t('decline'), on:{ click:async () => { await api('decline', { request:r.id }); await load(); } } })));
+        el('div', { class:'row' }, el('button', { type:'button', class:'danger', text:t('decline'), on:{ click:async () => { if (!confirm(t('declineAsk').replace('{name}', () => r.name))) return; await api('decline', { request:r.id }); await load(); } } })));
       const card = fold('request-' + r.id, [el('strong', { class:'grp-title', text:r.name }), el('span', { class:'badge ' + status, text:t(r.status) }),
         el('span', { class:'muted facts', text:[r.players ? t('askedFor').replace('{n}', String(r.players)) : '', when(r.at)].filter(Boolean).join(' · ') })], { class:'item' }, ...parts);
       return swipeable(card, t('askRequest'), () => forget('request', r.id));
@@ -779,6 +790,7 @@ const VIEWS = {
       const limitsBox = el('div', { class:'card' }, el('h2', { text:t('limitsTitle') }), el('p', { class:'muted', text:t('limitsHint') }), el('p', { class:'muted', text:t('commerceUnavailable') }));
       const drawLimits = state => {
         const toggle = el('button', { type:'button', class:state.enforce ? '' : 'primary', text:state.enforce ? t('limitsTurnOff') : t('limitsTurnOn'), on:{ click:async () => {
+          if (!state.enforce && !confirm(t('limitsOnAsk'))) return;
           try { drawLimits(await api('limits-enforce', { enforce:!state.enforce }).then(() => api('limits'))); } catch { limitsBox.append(el('p', { class:'bad', text:t('invalidPackages') })); }
         } } });
         const flagText = flag => flag.kind === 'folders'
@@ -800,6 +812,7 @@ const VIEWS = {
         const catalogIds = new Set(catalog.map(c => c.id));
         const customKilled = (fp.globalDisable || []).filter(id => !catalogIds.has(id));
         const gateBtn = el('button', { type:'button', class:fp.enforceFeatureGates ? '' : 'primary', text:fp.enforceFeatureGates ? t('featuresTurnOff') : t('featuresTurnOn'), on:{ click:async () => {
+          if (!fp.enforceFeatureGates && !confirm(t('featuresOnAsk'))) return;
           try { drawFeatures(await api('features-policy', { enforceFeatureGates: !fp.enforceFeatureGates })); } catch {}
         } } });
         const killChecks = catalog.map(item => check((item.name[lang] || item.name.en) + ' (' + item.id + ')', (fp.globalDisable || []).includes(item.id)));
@@ -808,6 +821,8 @@ const VIEWS = {
         const killSaveBtn = el('button', { type:'button', class:'danger', text:t('killSave'), on:{ click:async () => {
           const picked = catalog.filter((_, idx) => killChecks[idx].i.checked).map(item => item.id);
           const extra = parseCsv(customKillInput.value);
+          const more = [...picked, ...extra].filter((id) => !(fp.globalDisable || []).includes(id));
+          if (more.length && !confirm(t('killAsk').replace('{names}', () => featureNames(more)))) return;
           try {
             drawFeatures(await api('features-policy', { globalDisable: [...picked, ...extra] }));
             killStatus.textContent = t('saved');
@@ -892,6 +907,7 @@ const VIEWS = {
         if (o.status === 'awaiting-transfer') {
           const act = (action, ask) => el('button', { type:'button', text:t(action === 'shop-order-paid' ? 'markPaid' : 'cancelOrder'), on:{ click:async () => {
             if (ask && !confirm(t('confirmPaid') + ' · ' + o.amount + ' · ' + o.transferCode)) return;
+            if (!ask && !confirm(t('cancelOrderAsk').replace('{order}', () => [name, o.amount, o.transferCode].filter(Boolean).join(' · ')))) return;
             await api(action, { order:o.id });
             render();
           } } });
@@ -929,30 +945,64 @@ const VIEWS = {
     return panel;
   },
   licences() {
-    // Requests and licences on one tab (owner, 14 Dec 2026): requests first, then the issue form and every licence.
+    // Requests and licences on one tab (owner, 14 Dec 2026): requests first, then legacy cutover config, the issue form, and every licence.
     const open = state.requests.filter((r) => r.status === 'open').length;
-    const wrap = el('div', {}, el('h2', { text: t('requests') + ' (' + open + ')' }), VIEWS.requests(),
-      grantForm(), fold('grant-manual', [el('strong', { class:'grp-title', text: t('grantManual') })], { class:'item gap' }, issueForm({})), el('h2', { text: t('licences') }));
+    const cutoverInput = el('input', { value: state.legacyCutoverUtc || '', placeholder:'2026-12-20T00:00:00Z', maxlength:'40' });
+    const cutoverStatus = el('span', { class:'muted', role:'status' });
+    const cutoverCard = el('form', {},
+      el('p', { class:'muted', text: (state.legacyCutoverUtc ? state.legacyCutoverUtc + (state.legacyCutoverSource ? ' (' + state.legacyCutoverSource + ')' : '') : t('legacyCutoverUnset')) + ' — ' + t('legacyCutoverHint') }),
+      el('div', { class:'row' }, cutoverInput, el('button', { type:'submit', text: t('legacyCutoverSave') }), cutoverStatus));
+    cutoverCard.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('legacy-cutover', { legacyCutoverUtc: cutoverInput.value.trim() });
+        cutoverStatus.textContent = t('saved');
+        await load();
+      } catch { cutoverStatus.textContent = t('legacyCutoverBad'); }
+    });
+    const wrap = el('div', {}, newComputersBox(), el('h2', { text: t('requests') + ' (' + open + ')' }), VIEWS.requests(), newComputersSettings(),
+      grantForm(), fold('grant-manual', [el('strong', { class:'grp-title', text: t('grantManual') })], { class:'item gap' }, issueForm({})), el('h2', { text: t('licences') }),
+      fold('legacy-cutover', [el('strong', { class:'grp-title', text: t('legacyCutoverTitle') })], { class:'item gap' }, cutoverCard));
+    const auto = state.licences.filter(isAutoWithdrawn);
+    if (auto.length) wrap.append(fold('auto-withdrawn', [el('strong', { class:'grp-title', text: t('autoTitle') + ' (' + auto.length + ')' })], { class:'item gap' },
+      el('p', { class:'muted', text: t('autoHint') }), ...auto.map((l) => el('div', { class:'line-row' }, el('div', {}, el('strong', { text: l.licensee }), el('div', { class:'muted', text: [l.machine ? serverName(l.machine) : t('unbound'), planText(l), when(l.revoked)].join(' · ') })),
+        el('button', { type:'button', text: t('undo'), on:{ click: async () => { if (!confirm(t('undoAsk').replace('{host}', () => l.licensee).replace('{server}', () => l.machine ? serverName(l.machine) : t('unbound')))) return; await api('revoke', { licence:l.id, undo:true }); await load(); } } })))));
     wrap.append(grow('licences', state.licences, (l) => {
       const copy = el('button', { type:'button', text: t('copy'), on:{ click: async () => { await navigator.clipboard.writeText(l.file); copy.textContent = t('copied'); } } });
       const expired = l.expires && l.expires < state.today;
-      const status = l.revoked ? (l.revokedReason ? 'autoWithdrawn' : 'withdrawn') : expired ? 'expired' : 'active';
+      const reasonText = String(l.revokedReason || '').toLowerCase();
+      const status = l.revoked ? (l.revokedScope === 'extras' ? 'withdrawnExtras' : isAutoWithdrawn(l) ? 'withdrawnAuto' : reasonText.startsWith('moved to ') ? 'withdrawnMoved' : reasonText.includes('disput') ? 'withdrawnDisputed' : reasonText.includes('refund') ? 'withdrawnRefunded' : 'withdrawn') : expired ? 'expired' : 'active';
+      const pinnedMachines = Array.isArray(l.pinnedKeyMachines) ? l.pinnedKeyMachines : [];
       const licFeatures = [...new Set([...(l.features || []), ...(l.bonusFeatures || [])])].sort();
-      const cloneIps = l.clone
-        ? [...new Set([l.clone.firstRun && l.clone.firstRun.ip, ...(l.clone.sightings || []).map((x) => x.ip)].filter(Boolean))]
-        : [];
+      const boots = Array.isArray(l.boots) ? l.boots : [];
+      const allowedBoots = typeof l.allowedConcurrentBoots === 'number' ? l.allowedConcurrentBoots : 1;
+      const observedBoots = typeof l.observedConcurrentBoots === 'number' ? l.observedConcurrentBoots : boots.length;
+      const hasConcurrent = Boolean(l.concurrentFlag) || observedBoots > allowedBoots;
+      const others = otherLicencesHere(l);
+      const parent = l.parentLicenceId ? state.licences.find((x) => x.id === l.parentLicenceId) : null;
       return fold('licence-' + l.id, [el('strong', { class:'grp-title', text:l.licensee }),
+        hasConcurrent ? el('span', { class:'badge warn', text:t('concurrentBootsFlag') }) : null,
         el('span', { class:'badge ' + (l.revoked ? 'bad' : expired ? 'warn' : 'ok'), text:t(status) }),
         el('span', { class:'muted facts', text:[planText(l), l.machine ? serverName(l.machine) : t('unbound')].join(' · ') })], { class:'item gap' },
         el('div', { class:'stats' }, stat('licenceFor', l.machine ? serverName(l.machine) : t('unbound')), stat('maxPlayers', l.maxPlayers),
-          stat('expires', l.expires || t('noExpiry')), stat('licence', l.id), l.machine ? stat('machine', l.machine) : null),
+          stat('expires', l.expires || t('noExpiry')), stat('licence', l.id), l.machine ? stat('machine', l.machine) : null,
+          stat('allowedBoots', observedBoots + '/' + allowedBoots, hasConcurrent ? 'warn' : '')),
+        l.parentLicenceId ? el('div', { class:'muted', text:t('parentLicence') + ': ' + (parent ? parent.licensee + ' (' + l.parentLicenceId + ')' : l.parentLicenceId) }) : null,
+        l.legacyRetired ? el('div', { class:'muted', text:t('legacyRetiredLabel') + (l.migratedFromLegacy ? ' (' + l.migratedFromLegacy + ' → ' + namedMachine(l.migratedToMachine || l.machine || '') + ')' : '') }) : null,
         licFeatures.length ? el('div', { class:'muted', text:t('hostLicensedFeatures') + ': ' + featureNames(licFeatures) }) : null,
         l.revoked ? el('div', { class:'muted', text:when(l.revoked) }) : null,
         l.revokedReason ? el('div', { class:'bad', text:l.revokedReason }) : null,
-        l.clone && l.clone.flagged ? el('div', { class:'warn', text:t('cloneFlagged') + (l.clone.reason ? ': ' + l.clone.reason : '') + (cloneIps.length ? ' · IP: ' + cloneIps.join(', ') : '') }) : null,
+        others.length ? el('div', { class:'warn', text:t('twoLicences').replace('{list}', () => licenceList(others)) }) : null,
+        l.sharedFlaggedAt ? el('div', { class:'warn', text:t('sharedFlagged') + (l.sharedFlagReason ? ': ' + l.sharedFlagReason : '') }) : null,
+        l.clone && l.clone.flagged ? el('div', { class:'warn', text:t('cloneFlagged') + (l.clone.reason ? ': ' + l.clone.reason : '') }) : null,
+        boots.length ? el('div', { class:'muted', text:t('activeBoots') + ': ' + boots.map((b) => (b.bootIdShort || String(b.bootId || '').slice(0, 8)) + ' · ' + namedMachine(b.machine) + ' · ' + when(b.lastSeenUtc)).join(' | ') }) : null,
         l.manyComputers ? el('div', { class:'muted', text:t('manyOk') }) : null,
-        l.computers.length ? el('div', { class:'muted', text:t('computers') + ': ' + l.computers.map((c) => serverName(c.machine) + ' (' + c.machine + ')' + (c.legacy ? ' (' + t('oldId') + ' ' + c.legacy + ')' : '') + ' ' + when(c.last)).join(' · ') }) : null,
-        el('div', { class:'row' }, copy, el('button', { type:'button', class:l.revoked ? '' : 'danger', text:t(l.revoked ? 'undo' : 'revoke'), on:{ click:async () => { await api('revoke', { licence:l.id, undo:!!l.revoked }); await load(); } } }), el('button', { type:'button', class:'danger', text:t('deleteLicence'), on:{ click:async () => { if (!confirm(t('deleteLicenceAsk'))) return; await api('delete-licence', { licence:l.id }); await load(); } } })));
+        l.computers.length ? el('div', { class:'muted', text:t('computers') + ': ' + l.computers.map((c) => namedMachine(c.machine) + (c.legacy ? ' (' + t('oldId') + ' ' + c.legacy + ')' : '') + ' ' + when(c.last)).join(' · ') }) : null,
+        el('div', { class:'row' },
+          copy,
+          el('button', { type:'button', class:l.revoked ? '' : 'danger', text:t(l.revoked ? 'undo' : 'revokeExtras'), on:{ click:async () => { if (!confirm((l.revoked ? t('undoAsk') : t('revokeExtrasAsk')).replace('{host}', () => l.licensee).replace('{server}', () => l.machine ? serverName(l.machine) : t('unbound')))) return; await api('revoke', l.revoked ? { licence:l.id, undo:true } : { licence:l.id, scope:'extras' }); await load(); } } }),
+          ...pinnedMachines.map((pm) => el('button', { type:'button', text: pinnedMachines.length > 1 ? t('resetClientKey') + ' (' + serverName(pm) + ')' : t('resetClientKey'), on:{ click:async () => { if (!confirm(t('resetClientKeyAsk').replace('{machine}', namedMachine(pm)))) return; await api('reset-client-key', { licence:l.id, machine:pm }); await load(); } } })),
+          el('button', { type:'button', class:'danger', text:t('deleteLicence'), on:{ click:async () => { if (!confirm(t('deleteLicenceAsk'))) return; await api('delete-licence', { licence:l.id }); await load(); } } })));
     }, (l) => JSON.stringify(l)));
     return wrap;
   },
@@ -1014,7 +1064,7 @@ const VIEWS = {
     devList.append(grow('devices', devs, (d) => el('div', { class:'row device' },
       el('details', { style:'flex:1;min-width:0' }, el('summary', { text: uaName(d.name) + ' · ' + t('lastSeenAt') + ' ' + shortAt(d.lastSeen) + (d.current ? ' (' + t('thisDevice') + ')' : '') }),
         el('div', { class:'muted', text: when(d.added) + ' → ' + when(d.lastSeen) }), el('div', { class:'muted', style:'word-break:break-word', text: d.name })),
-      el('button', { type:'button', class:'danger', text: t('forget'), on:{ click: async (e) => { await api('forget-device', { device: d.id }); state.devices = state.devices.filter((x) => x.id !== d.id); devs.splice(devs.indexOf(d), 1); e.target.closest('.device').remove(); devSum.textContent = t('devices') + ' (' + state.devices.length + ')'; } } })), (d) => d.name, 10));
+      el('button', { type:'button', class:'danger', text: t('forget'), on:{ click: async (e) => { if (!confirm(t('forgetDeviceAsk').replace('{name}', () => uaName(d.name)))) return; await api('forget-device', { device: d.id }); state.devices = state.devices.filter((x) => x.id !== d.id); devs.splice(devs.indexOf(d), 1); e.target.closest('.device').remove(); devSum.textContent = t('devices') + ' (' + state.devices.length + ')'; } } })), (d) => d.name, 10));
     const devices = fold('sec-devices', [devSum], { class:'item gap' }, devList);
     const latest = state.latest || {};
     const tagInput = el('input', { value: latest.tag || '' });
@@ -1062,7 +1112,7 @@ const VIEWS = {
         } } });
         const subList = el('div');
         if (!ps.subscriptions?.length) subList.append(el('p', { class:'muted', text: t('pushNone') }));
-        else subList.append(grow('push', ps.subscriptions, (s) => el('div', { class:'row' }, el('span', { text: s.label + ' · ' + when(s.addedAt) }), el('button', { type:'button', text: t('forget'), on:{ click: async () => { await api('push-unsubscribe', { id: s.id }); await loadPush(); } } })), (s) => s.label, 10));
+        else subList.append(grow('push', ps.subscriptions, (s) => el('div', { class:'row' }, el('span', { text: s.label + ' · ' + when(s.addedAt) }), el('button', { type:'button', text: t('forget'), on:{ click: async () => { if (!confirm(t('pushForgetAsk').replace('{name}', () => s.label))) return; await api('push-unsubscribe', { id: s.id }); await loadPush(); } } })), (s) => s.label, 10));
         pushBody.replaceChildren(
           el('p', { class: ps.configured ? 'ok' : 'warn', text: ps.configured ? t('pushReady') : t('pushOff') }),
           el('div', { class:'row', style:'margin-bottom:8px' }, enableBtn, testBtn, msg),
@@ -1083,8 +1133,8 @@ const VIEWS = {
           const row = el('div', { class:'row', style:'justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)' },
             el('span', { text: e.code + ' · ' + e.name + ' (' + e.region + ') · ' + e.connectUrl + (e.blocked ? ' [' + t('directoryBlocked') + ']' : '') }),
             el('div', { class:'row' },
-              el('button', { type:'button', text: t(e.blocked ? 'directoryUnblock' : 'directoryBlock'), on:{ click: async () => { await api('directory-manage', { code: e.code, blocked: !e.blocked }); await loadDir(); } } }),
-              el('button', { type:'button', class:'danger', text: t('directoryRemove'), on:{ click: async () => { await api('directory-manage', { code: e.code, remove: true }); await loadDir(); } } })
+              el('button', { type:'button', text: t(e.blocked ? 'directoryUnblock' : 'directoryBlock'), on:{ click: async () => { if (!e.blocked && !confirm(t('directoryBlockAsk').replace('{name}', () => e.name))) return; await api('directory-manage', { code: e.code, blocked: !e.blocked }); await loadDir(); } } }),
+              el('button', { type:'button', class:'danger', text: t('directoryRemove'), on:{ click: async () => { if (!confirm(t('directoryRemoveAsk').replace('{name}', () => e.name))) return; await api('directory-manage', { code: e.code, remove: true }); await loadDir(); } } })
             ));
           return row;
         }));
@@ -1235,6 +1285,7 @@ const VIEWS = {
           text: own ? t('downloadsTurnOff') : t('downloadsTurnOn'),
           on: {
             click: async () => {
+              if (own && !confirm(t('downloadsOffAsk').replace('{name}', () => t(titleKey)))) return;
               btn.disabled = true;
               statusMsg.textContent = '…';
               try {
@@ -1657,6 +1708,7 @@ const VIEWS = {
       const turnOffBtn = el('button', { type:'button', text: t('seasonsBtnTurnOff'), on:{ click: async () => {
         const payload = gatherPayload('turn-off');
         if (!payload) return;
+        if (!confirm(t('seasonsOffAsk').replace('{name}', () => seasonNames([seasonId])).replace('{where}', () => payload.scope === 'hosts' ? payload.machineIds.map(serverName).join(', ') : t('seasonsScopeGlobal')))) return;
         setCardSaving(true);
         try { await submitSeason(payload); } catch { setCardSaving(false); }
       } } });
@@ -2191,6 +2243,8 @@ function machineCard(m, enriched, onOwnerChanged) {
   const ovNoteInput = el('input', { value: curOv.note || '', maxlength: '160' });
   const ovStatus = el('span', { class:'muted', role:'status' });
   const saveOv = async (en, dis, note) => {
+    const less = [...new Set([...dis.filter((id) => !(curOv.disable || []).includes(id)), ...(curOv.enable || []).filter((id) => !en.includes(id))])];
+    if (less.length && !confirm(t('hostDisableAsk').replace('{name}', () => hostName(m)).replace('{names}', () => featureNames(less)))) return;
     try {
       const r = await api('host-features', { machine: m.machine, enable: en, disable: dis, note });
       state.featurePolicy = r.policy;
@@ -2403,12 +2457,60 @@ const planText = (l) => l ? t('grantPlayersN').replace('{n}', String(l.maxPlayer
 /** The machine with this id. Its own id counts first; an old id only when the Hub has proof of it, never when a server just claims it. */
 const machineOf = (id) => { const all = allMachines(); return all.find((x) => x.machine === id) || all.find((x) => provenOldId(x) === id) || null; };
 const provenOldId = (m) => (m.setup && m.setup.legacyMachine && m.setup.legacyMachineVerified === true ? m.setup.legacyMachine : null);
+const namedMachine = (machine) => { const name = serverName(machine); return name === machine ? machine : name + ' (' + machine + ')'; };
 const serverName = (machine) => { const m = machineOf(machine); return m ? hostName(m) : machine; };
 /** Name and the end of the id, where two servers with the same name must not be mixed up. */
 const serverNameId = (machine) => { const name = serverName(machine), end = '…' + machine.slice(-4); return name === machine || name.endsWith(end) ? name : name + ' · ' + end; };
 const hostName = (m) => (m.host && m.host.latest && m.host.latest.game && m.host.latest.game.name) || (m.setup && m.setup.game && m.setup.game.name) || t('grantUnnamed') + ' …' + m.machine.slice(-4);
 /** The running licence of a computer: the newest one that is not withdrawn and not over. */
 const licenceOf = (machine) => (state.licences || []).find((l) => l.machine === machine && !l.revoked && (!l.expires || l.expires >= state.today)) || null;
+const isInForce = (l) => !l.revoked && (!l.expires || l.expires >= state.today);
+/** Withdrawn by an older version of the Hub, not by the owner or the shop. */
+const isAutoWithdrawn = (l) => Boolean(l.revoked) && String(l.revokedReason || '').toLowerCase().startsWith('seen on ');
+const otherLicencesHere = (l) => l.machine && isInForce(l) ? (state.licences || []).filter((x) => x.id !== l.id && x.machine === l.machine && isInForce(x)) : [];
+const licenceList = (list) => list.map((x) => x.licensee + ' (' + planText(x) + ')').join('; ');
+/** Hosts whose server runs on a new computer and who need the owner's yes (a second time in 90 days, or the switch is on). */
+function newComputersBox() {
+  const open = (state.computerConfirm && state.computerConfirm.open) || [];
+  if (!open.length) return null;
+  return el('div', {}, el('h2', { text: t('pcTitle') + ' (' + open.length + ')' }), ...open.map((o) => {
+    const licence = (state.licences || []).find((l) => l.id === o.licence) || null;
+    const status = el('span', { class:'muted', role:'status' });
+    const buttons = [];
+    const answer = (decision, ask) => async () => {
+      if (!confirm(t(ask).replace('{name}', serverNameId(o.to)))) return;
+      for (const b of buttons) b.disabled = true;
+      try { await api('confirm-computer', { licence:o.licence, id:o.id, decision }); await load(); }
+      catch (error) { for (const b of buttons) b.disabled = false; if (error.message === 'gone') { alert(t('pcGone')); await load(); } else status.textContent = t('pcFailed'); }
+    };
+    buttons.push(el('button', { type:'button', class:'primary', text:t('pcApprove'), on:{ click:answer('approve', 'pcApproveAsk') } }), el('button', { type:'button', class:'danger', text:t('pcRefuse'), on:{ click:answer('refuse', 'pcRefuseAsk') } }));
+    const there = (state.licences || []).filter((l) => l.machine === o.to && l.id !== o.licence && isInForce(l));
+    return el('div', { class:'card' }, el('strong', { text:licence ? licence.licensee : t('licence') }),
+      el('div', { class:'stats' }, stat('pcOld', serverNameId(o.from)), stat('pcNew', o.from === o.to ? t('pcSame') : serverNameId(o.to) + (o.returning ? ' (' + t('pcBack') + ')' : '')), stat('boxPlan', planText(licence)), stat('contact', o.accountEmail || '–'), stat('pcAsked', when(o.at)), stat('pcLast', o.lastSelfAt ? when(o.lastSelfAt) : t('pcNever'))),
+      there.length ? el('div', { class:'warn', text:t('pcOther').replace('{list}', () => licenceList(there)) }) : null,
+      el('div', { class:'row', style:'margin-top:8px' }, ...buttons, status));
+  }));
+}
+/** The switch for new computers and what happened lately. */
+function newComputersSettings() {
+  const data = state.computerConfirm || { ownerOnly:false, audit:[] };
+  const box = el('input', { type:'checkbox' });
+  box.checked = data.ownerOnly;
+  const status = el('span', { class:'muted', role:'status' });
+  box.addEventListener('change', async () => {
+    box.disabled = true;
+    try { await api('confirm-computer-switch', { ownerOnly:box.checked }); await load(); }
+    catch { box.checked = !box.checked; box.disabled = false; status.textContent = t('pcFailed'); }
+  });
+  const line = (a) => {
+    const licence = (state.licences || []).find((l) => l.id === a.licenceId);
+    const what = a.action === 'switch' ? t(a.ownerOnly ? 'pcLogSwitchOn' : 'pcLogSwitchOff') : t('pcLog')[a.action];
+    return el('div', { class:'muted', text:[when(a.at), what, a.licenceId ? (licence ? licence.licensee : a.licenceId) : '', a.to ? (a.from === a.to ? t('pcSame') : serverNameId(a.from) + ' → ' + serverNameId(a.to)) : ''].filter(Boolean).join(' · ') });
+  };
+  return fold('new-computers', [el('strong', { class:'grp-title', text:t('pcSettings') }), el('span', { class:'muted facts', text:t(data.ownerOnly ? 'pcAlways' : 'pcSelf') })], { class:'item gap' },
+    el('p', { class:'muted', text:t('pcHint') }), el('label', { class:'check' }, box, el('span', { text:t('pcSwitch') })), status,
+    data.audit.length ? el('section', { class:'host-group' }, el('strong', { text:t('pcHistory') }), ...data.audit.map(line)) : null);
+}
 const grantMem = { picked: new Set(), hideTest: true, plan: null, values: null, results: null };
 /** One licence for one host or for many at once (owner, 24 Dec 2026). */
 function grantForm() {
@@ -2521,7 +2623,7 @@ function issueForm(start) {
   const players = el('input', { type:'number', min:'1', value: String(start.maxPlayers || 30) });
   const expires = el('input', { type:'date' });
   const listId = 'servers-' + (start.request || 'new');
-  const machine = el('input', { value: start.machine || '', placeholder: t('seasonsPickSearch'), list: listId });
+  const machine = el('input', { value: start.machine || '', placeholder: t('seasonsPickSearch'), list: listId, required:'', pattern:'[0-9a-fA-F]{16}', minlength:'16', maxlength:'16' });
   const servers = el('datalist', { id: listId }, ...allMachines().map((m) => el('option', { value: m.machine, label: hostName(m), text: hostName(m) })));
   const features = featurePicker(Array.isArray(start.features) ? start.features : []);
   const result = el('span', { class:'muted', role:'status' });
@@ -2535,7 +2637,7 @@ function issueForm(start) {
         licensee: licensee.value,
         maxPlayers: Number(players.value),
         expires: expires.value || null,
-        machine: machine.value || null,
+        machine: machine.value.trim().toLowerCase() || null,
         ...(feats.length ? { features: feats } : {}),
       });
       result.textContent = t('saved');

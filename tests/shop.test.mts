@@ -12,6 +12,7 @@ import { issueAccountClaimToken, upsertVerifiedAccount } from '../netlify/lib/ac
 import {
   DEFAULT_CATALOGUE, authenticPayos, forSale, listOrders, markTransferPaid, parseCatalogue, payosSignature, readCatalogue,
   payosFor, paymentStatus, providers, savePayos, saveCatalogue, TRANSFER_DAYS, type Package, type ShopOrder,
+  licenceForLinkedHost,
 } from '../netlify/lib/shop.mts';
 import { memoryStore } from './memory-store.mts';
 import shopFn from '../netlify/functions/licence-packages.mts';
@@ -210,6 +211,38 @@ test('checkout is only for the server that made the request; a paid Stripe check
   const record = await store.get(`licences/${renewed.valid ? renewed.id : ''}`, { type: 'json' }) as { revoked: string | null };
   assert.ok(record.revoked);
   assert.equal((await onlyOrder(store)).status, 'refunded');
+});
+
+test('a linked server gets its paid licence and each renewal by itself; one sold before gets its account at the next renewal', async t => {
+  const { store } = setup(t);
+  await saveCatalogue(store, priced());
+  const auth = await ask();
+  await store.setJSON(`requests/${auth.request}`, { ...await store.get(`requests/${auth.request}`, { type: 'json' }) as object, accountId: 'acc-buyer' });
+  const { order } = await (await shopFn(post('/api/licence-checkout', { machine: MACHINE, ...auth, packageId: 'standard-year', currency: 'aud', provider: 'stripe' }))).json() as { order: string };
+  const session = { id: 'cs_test_' + order.replaceAll('-', ''), object: 'checkout.session', metadata: { hnmo_order: order }, currency: 'aud', amount_total: 3000, payment_status: 'paid', payment_intent: null, subscription: 'sub_fixture' };
+  await stripeHook({ id: 'evt_paid', type: 'checkout.session.completed', livemode: false, data: { object: session } });
+  const renew = (id: string) => stripeHook({ id, type: 'invoice.paid', livemode: false, data: { object: { id: 'in_' + id, object: 'invoice', subscription: 'sub_fixture', billing_reason: 'subscription_cycle', payment_intent: 'pi_' + id, currency: 'aud', amount_paid: 3000 } } });
+  const fetchFor = (accountId: string, have: { id: string; revision: number } | null) => licenceForLinkedHost(store, { machine: MACHINE, accountId }, have);
+
+  const first = await fetchFor('acc-buyer', null);
+  assert.ok(first.state === 'new');
+  assert.equal((await fetchFor('acc-other', null)).state, 'other-account');
+  await renew('evt_one');
+  const second = await fetchFor('acc-buyer', first);
+  assert.ok(second.state === 'new' && second.id === first.id && second.revision === first.revision + 1);
+
+  // As it was sold before: no account in the licence, neither in its record nor in the shop's own one.
+  const strip = async (key: string, change: (value: Record<string, unknown>) => void) => {
+    const value = await store.get(key, { type: 'json' }) as Record<string, unknown>;
+    change(value);
+    await store.setJSON(key, value);
+  };
+  await strip(`licences/${first.id}`, value => { delete value.accountId; });
+  for (const { key } of (await store.list({ prefix: '' })).blobs.filter(b => b.key.endsWith(first.id) && !b.key.startsWith('licences/')))
+    await strip(key, value => { if (value.entitlement) delete (value.entitlement as Record<string, unknown>).accountId; }).catch(() => {});
+  assert.equal((await fetchFor('acc-buyer', second)).state, 'other-account');
+  await renew('evt_two');
+  assert.equal((await fetchFor('acc-buyer', second)).state, 'new');
 });
 
 test('PayOS: the payment link for a VND order; only a webhook with the right signature and amount issues', async t => {
@@ -422,7 +455,7 @@ test('i086 policy: trial once per hub account, renewal near expiry stacks, PayOS
   assert.equal((await shopFn(post('/api/licence-trial', { machine: OTHER, ...secondReq, folder: '2222222222222222', accountClaim: claimSecond }))).status, 409, 'same hub account cannot take a second trial');
 
   // 2. Renewal near expiry stacks onto current end date.
-  const thirdMachine = 'c'.repeat(64);
+  const thirdMachine = 'c'.repeat(16);
   const thirdReq = await ask(thirdMachine, 'c'.repeat(32));
   const buyBank = async (packageId: string) => {
     const res = await shopFn(post('/api/licence-checkout', { machine: thirdMachine, ...thirdReq, packageId, currency: 'vnd', provider: 'bank' }));

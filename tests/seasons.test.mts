@@ -731,6 +731,8 @@ test('console Seasons UI renders EN/VI, searches host picker, confirms emergency
     },
   }];
 
+  const asked: string[] = [];
+  let answer = false;
   const ctx: Record<string, unknown> = {
     document: {
       documentElement: { lang: 'en' },
@@ -792,7 +794,7 @@ test('console Seasons UI renders EN/VI, searches host picker, confirms emergency
       }
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     },
-    Intl, URLSearchParams, confirm: () => false, setTimeout: () => 0, CSS: { escape: (x: string) => x }, Date, console,
+    Intl, URLSearchParams, confirm: (text: string) => { asked.push(text); return answer; }, setTimeout: () => 0, CSS: { escape: (x: string) => x }, Date, console,
   };
   vm.createContext(ctx);
   vm.runInContext(scripts[0], ctx);
@@ -829,10 +831,16 @@ test('console Seasons UI renders EN/VI, searches host picker, confirms emergency
   assert.equal(apiCalls.filter((c) => c.action === 'seasons' && c.body).length, 0);
   assert.match(s9Card.textTree(), /Enter a non-empty English reason/);
 
-  // Turn off submits directly without confirmation dialog
+  // Turn off asks first and names the season and the servers; a no sends nothing
   const s9Inputs = s9Card.findAll((n) => n.tagName === 'INPUT' && !n.attrs.type);
   s9Inputs[0].value = 'S9 maintenance';
   s9Inputs[1].value = 'Bảo trì S9';
+  assert.equal(asked.length, 0, 'nothing to ask while the form is not complete');
+  await (s9TurnOff.listeners.click ?? [])[0]?.({});
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /Season 9.*All servers/);
+  assert.equal(apiCalls.filter((c) => c.action === 'seasons' && c.body).length, 0);
+  answer = true;
   await (s9TurnOff.listeners.click ?? [])[0]?.({});
   const turnOffPost = apiCalls.find((c) => c.action === 'seasons' && (c.body as { action?: string } | undefined)?.action === 'turn-off');
   assert.ok(turnOffPost);
@@ -854,6 +862,7 @@ test('console Seasons UI renders EN/VI, searches host picker, confirms emergency
   const turnOnPost = apiCalls.find((c) => c.action === 'seasons' && (c.body as { action?: string } | undefined)?.action === 'turn-on');
   assert.ok(turnOnPost);
   assert.deepEqual(turnOnPost.body, { season: 's9', action: 'turn-on' });
+  assert.equal(asked.length, 2, 'turning on does not ask');
 
   // Scope switch to selected hosts + search host picker
   const s6Card = seasonsView.findAll((n) => n.attrs['data-season'] === 's6')[0];
@@ -1082,7 +1091,7 @@ test('console Seasons UI handles rollover until, Escape/Tab dialog trap, backgro
       }
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     },
-    Intl, URLSearchParams, confirm: () => false, setTimeout: () => 0, CSS: { escape: (x: string) => x }, Date, console,
+    Intl, URLSearchParams, confirm: () => true, setTimeout: () => 0, CSS: { escape: (x: string) => x }, Date, console,
   };
   vm.createContext(ctx);
   vm.runInContext(script, ctx);
@@ -1483,7 +1492,7 @@ test('console Seasons UI handles pending-audit warning, stale initial GET race, 
       }
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     },
-    Intl, URLSearchParams, confirm: () => false, setTimeout: () => 0, CSS: { escape: (x: string) => x }, Date, console,
+    Intl, URLSearchParams, confirm: () => true, setTimeout: () => 0, CSS: { escape: (x: string) => x }, Date, console,
   };
   vm.createContext(ctx);
   vm.runInContext(script, ctx);
