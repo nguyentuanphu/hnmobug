@@ -1,6 +1,6 @@
 // Netlify Function: Hub Host Account Portal & Claim Linking (tracker i122).
 // Serves: GET /account, GET /account/claim, GET /api/account/me, POST /api/account/link-server,
-// POST /api/account/trial-claim, GET /api/account/licence/:id, DELETE /api/account/me.
+// GET /account?confirm=computer with GET/POST /api/account/confirm-computer, POST /api/account/trial-claim, GET /api/account/licence/:id, DELETE /api/account/me.
 import {
   RECENT_AUTH_WINDOW_MS,
   accountCookie,
@@ -15,7 +15,10 @@ import {
   type AccountRecord,
   type AccountSession,
 } from '../lib/accounts.mts';
-import { accountPortalPage, claimServerPage } from '../lib/account-pages.mts';
+import { accountPortalPage, claimServerPage, confirmComputerPage } from '../lib/account-pages.mts';
+import { confirmComputer, confirmViews } from '../lib/computer-confirm.mts';
+import { consumeRateLimit } from '../lib/rate-limit.mts';
+import { TransientError } from '../lib/ledger.mts';
 import { deleteAccountDownloads } from '../lib/gated-downloads.mts';
 import { clientIp, hub, json, type LicenceRecord, type RequestRecord } from '../lib/hub.mts';
 import {
@@ -41,6 +44,8 @@ const html = (body: string, status = 200) =>
     },
   });
 
+const CONFIRM_COMPUTER_PATH = '/account?confirm=computer';
+
 /** Owner, 20 Dec 2026: self-service Hub account deletion is off (Support handles requests). Tests turn it on with HNMO_ACCOUNT_SELF_DELETE=1. */
 const selfDeleteEnabled = (): boolean => process.env.HNMO_ACCOUNT_SELF_DELETE === '1';
 
@@ -55,6 +60,13 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   const googleEnabled = Boolean((process.env.GOOGLE_CLIENT_ID || '').trim() && (process.env.GOOGLE_CLIENT_SECRET || '').trim());
 
   if (path === '/account' && req.method === 'GET') {
+    // The admin panel sends a host here when the server's computer changed (a new installation, a new part).
+    if (url.searchParams.get('confirm') === 'computer') {
+      const auth = await readAuthenticatedAccount(req, store, now);
+      if (!auth) return html(accountPortalPage({ turnstileSiteKey: turnstileSiteKey(), googleEnabled, nextPath: CONFIRM_COMPUTER_PATH }));
+      const email = auth.account.emailSealed ? openAccountText(auth.account.emailSealed) : '';
+      return html(confirmComputerPage({ maskedEmail: email ? maskEmail(email) : '' }));
+    }
     const nextPath = sanitizeNextPath(url.searchParams.get('next')) ?? undefined;
     return html(accountPortalPage({ turnstileSiteKey: turnstileSiteKey(), googleEnabled, nextPath }));
   }
@@ -108,6 +120,34 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       },
       licences,
     });
+  }
+
+  if (path === '/api/account/confirm-computer' && (req.method === 'GET' || req.method === 'POST')) {
+    if (req.method === 'POST' && !passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
+    const auth = await readAuthenticatedAccount(req, store, now);
+    if (!auth) return json({ error: 'sign-in-required' }, 401);
+    try {
+      let result: string | undefined;
+      if (req.method === 'POST') {
+        const raw = await req.text();
+        if (raw.length > 8192) return json({ error: 'too-big' }, 413);
+        let body: Record<string, unknown> | null;
+        try {
+          body = JSON.parse(raw) as Record<string, unknown> | null;
+        } catch {
+          return json({ error: 'invalid-json' }, 400);
+        }
+        const ref = typeof body?.ref === 'string' ? body.ref : '';
+        if (!/^[0-9a-f]{32}$/.test(ref)) return json({ error: 'ref-required' }, 400);
+        const limit = await consumeRateLimit(store, `confirm-computer/${auth.account.id}`, 20, 3600_000, now);
+        if (!limit.allowed) return json({ error: 'rate-limited', retryAfterSeconds: limit.retryAfterSeconds }, 429);
+        result = await confirmComputer(store, auth.account.id, ref, now);
+      }
+      return json({ ok: true, ...(result ? { result } : {}), licences: await confirmViews(store, auth.account.id, now) });
+    } catch (err) {
+      if (err instanceof TransientError) return json({ error: 'busy', retryAfterSeconds: 5 }, 503);
+      throw err;
+    }
   }
 
   if (path === '/api/account/host-link' && req.method === 'GET') {

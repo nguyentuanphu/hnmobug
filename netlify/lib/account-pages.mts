@@ -274,6 +274,8 @@ export function accountPortalPage(opts: { turnstileSiteKey: string; googleEnable
   const nextBanner = opts.nextPath
     ? (opts.nextPath.startsWith('/download')
       ? `<p class="player-note" id="auth-next-banner" data-vi="Đăng nhập bằng Google hoặc mã email 6 chữ số để tiếp tục tải HNMO.">Sign in with Google or a 6-digit email code to continue to your HNMO download.</p>`
+      : opts.nextPath.startsWith('/account?confirm=')
+      ? `<p class="player-note" id="auth-next-banner" data-vi="Hãy đăng nhập bằng tài khoản đã liên kết với giấy phép để xác nhận máy của bạn.">Sign in with the account linked to your licence to confirm your computer.</p>`
       : `<p class="player-note" id="auth-next-banner" data-vi="Đăng nhập để tiếp tục.">Sign in to continue.</p>`)
     : '';
   return `<!doctype html>
@@ -316,6 +318,171 @@ ${headerHtml(true)}
   </main>
 ${footerHtml()}
 ${authClientScript({ mode: 'portal', nextPath: opts.nextPath })}
+</body>
+</html>`;
+}
+
+/**
+ * /account?confirm=computer, signed in: the host says that the server's new computer is theirs. The page shows names and
+ * times only. All texts come from the script, in both languages.
+ */
+export function confirmComputerPage(opts: { maskedEmail: string }): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Confirm your server's computer after a new installation or a new part." data-vi-content="Xác nhận máy của máy chủ sau khi cài lại hoặc thay linh kiện.">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#111411">
+  <title data-vi="Xác nhận máy — HNMO">Confirm your computer — HNMO</title>
+  <link rel="stylesheet" href="/showcase.css">
+  <style>
+    #confirm-list { display: grid; gap: 1rem; max-width: 44rem; }
+    .confirm-card { min-width: 0; padding: 1.25rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--panel); overflow-wrap: anywhere; }
+    .confirm-card h2 { font: inherit; font-size: 1.3rem; font-weight: 700; letter-spacing: 0; margin-bottom: .35rem; }
+    .confirm-card dl { display: grid; gap: .75rem; margin: 1rem 0; }
+    .confirm-card dl > div { padding: .8rem 1rem; border: 1px solid var(--line); border-radius: .45rem; }
+    .confirm-card dt { color: var(--muted); font-size: .9rem; }
+    .confirm-card dd { margin: .15rem 0 0; }
+    .confirm-card .button { width: 100%; cursor: pointer; font-size: 1rem; }
+    .confirm-card .button[disabled] { opacity: .6; cursor: default; }
+    .confirm-note { color: var(--muted); }
+    .confirm-card .button + .confirm-note { margin: .75rem 0 0; }
+    .confirm-result { margin: 0 0 .5rem; padding: .85rem 1rem; border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: .4rem; }
+    .confirm-result.bad { border-left-color: var(--bad); }
+  </style>
+  <script src="/showcase.js" defer></script>
+</head>
+<body>
+${headerHtml(true)}
+  <main id="main" class="shell section">
+    <p class="eyebrow" data-vi="Tài khoản chủ server">Host account</p>
+    <h1 style="font-size:clamp(2.2rem,6vw,4rem);max-width:18ch" data-vi="Xác nhận máy của bạn.">Confirm your computer.</h1>
+    <p class="section-lead" data-vi="Bạn vừa cài lại Windows hoặc thay linh kiện? Hãy cho HNMO biết máy mới là của bạn để giấy phép dùng tiếp trên máy đó.">Did you reinstall Windows or replace a part? Tell HNMO that the new computer is yours, and your licence goes on there.</p>
+    ${opts.maskedEmail ? `<p class="confirm-note"><span data-vi="Đang đăng nhập: ">Signed in as: </span><strong>${escapeHtml(opts.maskedEmail)}</strong></p>` : ''}
+    <p id="confirm-message" class="confirm-result" role="status" hidden></p>
+    <div id="confirm-list"></div>
+  </main>
+${footerHtml()}
+<script>
+(() => {
+  const S = {
+    en: {
+      loading: 'Loading…', failed: 'That didn\\'t work. Check your connection and try again.', busy: 'Too many tries. Please wait a while and try again.', retry: 'Try again',
+      licence: 'Licence: ', until: 'Valid until ', forever: 'No end date', before: 'Computer until now', after: 'New computer', now: 'Computer in use',
+      again: 'Same computer, installed again', noName: 'Server without a name', seen: 'Last seen: ', never: 'not known',
+      button: 'This is my computer now', sending: 'One moment…',
+      alone: 'After that, the licence works only on the new computer. You can do this yourself once in 90 days.',
+      asks: 'After that, the HNMO team checks your request first. The licence stays as it is until then.',
+      done: 'Done. This is your computer now. Your server takes it up by itself, usually within an hour. You don\\'t have to do anything else.',
+      owner: 'Your request was sent. The HNMO team will answer it, and your server takes the answer up by itself.',
+      refused: 'The HNMO team did not accept this computer. If you think that is a mistake, write to us:',
+      changed: 'Something changed in the meantime. This is how things stand now.',
+      nothing: 'No new computer is waiting. Start your server and keep it connected to the internet. A new computer shows up here within about an hour.',
+      none: 'This account has no licence for a server. Sign in with the account that is linked to your licence. Need help?', support: 'Support',
+    },
+    vi: {
+      loading: 'Đang tải…', failed: 'Chưa làm được. Hãy kiểm tra kết nối mạng rồi thử lại.', busy: 'Bạn đã thử quá nhiều lần. Hãy đợi một lúc rồi thử lại.', retry: 'Thử lại',
+      licence: 'Giấy phép: ', until: 'Dùng đến ', forever: 'Không có ngày hết hạn', before: 'Máy trước đây', after: 'Máy mới', now: 'Máy đang dùng',
+      again: 'Vẫn máy cũ, vừa cài lại', noName: 'Máy chủ chưa đặt tên', seen: 'Thấy lần cuối: ', never: 'chưa rõ',
+      button: 'Đây là máy của tôi', sending: 'Đợi một chút…',
+      alone: 'Sau đó giấy phép chỉ dùng được trên máy mới. Bạn tự làm được một lần trong 90 ngày.',
+      asks: 'Sau đó đội ngũ HNMO sẽ xem yêu cầu của bạn trước. Trong lúc chờ, giấy phép vẫn giữ nguyên.',
+      done: 'Xong. Đây là máy của bạn. Máy chủ sẽ tự nhận, thường trong vòng một giờ. Bạn không cần làm gì thêm.',
+      owner: 'Đã gửi yêu cầu. Đội ngũ HNMO sẽ trả lời và máy chủ của bạn sẽ tự nhận kết quả.',
+      refused: 'Đội ngũ HNMO không chấp nhận máy này. Nếu bạn thấy có nhầm lẫn, hãy nhắn cho chúng tôi:',
+      changed: 'Vừa có thay đổi. Đây là tình trạng hiện tại.',
+      nothing: 'Không có máy mới nào đang chờ. Hãy bật máy chủ và giữ kết nối mạng. Máy mới sẽ hiện ở đây trong khoảng một giờ.',
+      none: 'Tài khoản này không có giấy phép cho máy chủ nào. Hãy đăng nhập bằng tài khoản đã liên kết với giấy phép. Cần giúp?', support: 'Hỗ trợ',
+    },
+  };
+  const list = document.getElementById('confirm-list');
+  const message = document.getElementById('confirm-message');
+  let licences = null, note = '', failed = '', sending = '';
+  const t = (key) => S[document.documentElement.lang === 'vi' ? 'vi' : 'en'][key];
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
+  const when = (at) => at ? new Date(at).toLocaleString(document.documentElement.lang === 'vi' ? 'vi-VN' : 'en-AU', { dateStyle: 'medium', timeStyle: 'short' }) : t('never');
+  const day = (d) => new Date(d + 'T12:00:00').toLocaleDateString(document.documentElement.lang === 'vi' ? 'vi-VN' : 'en-AU', { dateStyle: 'medium' });
+  const computer = (label, c) => {
+    const box = el('div'), dd = el('dd');
+    dd.append(el('strong', '', c.name || t('noName')), el('div', 'confirm-note', t('seen') + when(c.lastSeen)));
+    box.append(el('dt', '', label), dd);
+    return box;
+  };
+  const supportLink = () => { const a = el('a', '', t('support')); a.href = '/support/'; return a; };
+  const card = (l) => {
+    const box = el('article', 'confirm-card');
+    box.append(el('h2', '', t('licence') + l.licensee), el('p', 'confirm-note', l.expires ? t('until') + day(l.expires) : t('forever')));
+    if (l.done) box.append(el('p', 'confirm-result', t('done')));
+    const dl = el('dl');
+    dl.append(computer(t(l.waiting.length ? 'before' : 'now'), l.current));
+    box.append(dl);
+    for (const w of l.waiting) {
+      const next = el('dl');
+      next.append(computer(t(w.same ? 'again' : 'after'), w));
+      box.append(next);
+      if (w.state === 'ready') {
+        const button = el('button', 'button primary', t(sending === w.ref ? 'sending' : 'button'));
+        button.type = 'button';
+        button.disabled = !!sending;
+        button.addEventListener('click', () => send(w.ref));
+        box.append(button, el('p', 'confirm-note', t(l.asksOwner ? 'asks' : 'alone')));
+      } else {
+        const result = el('p', 'confirm-result' + (w.state === 'refused' ? ' bad' : ''), t(w.state));
+        if (w.state === 'refused') result.append(' ', supportLink());
+        box.append(result);
+      }
+    }
+    if (!l.waiting.length && !l.done) box.append(el('p', 'confirm-note', t('nothing')));
+    return box;
+  };
+  const render = () => {
+    const text = failed || note;
+    message.hidden = !text;
+    message.className = 'confirm-result' + (failed ? ' bad' : '');
+    message.textContent = text ? t(text) : '';
+    if (failed && !licences) {
+      const again = el('button', 'button secondary', t('retry'));
+      again.type = 'button';
+      again.addEventListener('click', load);
+      list.replaceChildren(again);
+      return;
+    }
+    if (!licences) { list.replaceChildren(el('p', 'confirm-note', t('loading'))); return; }
+    if (!licences.length) {
+      const none = el('p', 'confirm-note', t('none'));
+      none.append(' ', supportLink());
+      list.replaceChildren(none);
+      return;
+    }
+    list.replaceChildren(...[...licences].sort((a, b) => b.waiting.length - a.waiting.length).map(card));
+  };
+  const ask = async (options) => {
+    try {
+      const res = await fetch('/api/account/confirm-computer', options);
+      if (res.status === 401) { location.reload(); return; }
+      if (!res.ok) { failed = res.status === 429 ? 'busy' : 'failed'; return; }
+      const data = await res.json();
+      licences = data.licences;
+      failed = '';
+      note = data.result === 'changed' ? 'changed' : '';
+    } catch { failed = 'failed'; }
+  };
+  const load = async () => { failed = ''; render(); await ask(); render(); };
+  const send = async (ref) => {
+    if (sending) return;
+    sending = ref;
+    render();
+    await ask({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ref }) });
+    sending = '';
+    render();
+  };
+  // The language button changes the page's lang: the texts follow it.
+  new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+  load();
+})();
+</script>
 </body>
 </html>`;
 }

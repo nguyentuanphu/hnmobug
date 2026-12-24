@@ -1040,6 +1040,48 @@ export async function migrateLicenceWithLedger(
   return outcome;
 }
 
+/**
+ * Writes a licence for another computer of the same host, or for the same one with a new key: same licence, next revision,
+ * and only the new computer's key counts. Once per decision. Null when the licence isn't in force any more, or is for
+ * another computer than the one the decision was made for.
+ */
+export async function rebindLicence(
+  store: Store,
+  input: { licenceId: string; decision: string; from: string; machine: string; pubKey: string },
+  now = new Date(),
+): Promise<ShopLicenceRecord | null> {
+  const { licenceId, decision, from, machine, pubKey } = input;
+  const pem = await signingKey(store);
+  const applied = await commitEffect(store, licenceId, `confirm:${decision}`, now, async (base, _ledger, rev) => {
+    if (!base || base.revoked || (base.expires && base.expires < sydneyDay(now)) || cleanMachine(base.machine) !== from) return { noop: true };
+    const features = mergeFeatureIds(base.features, base.bonusFeatures);
+    const body: LicenceBody = {
+      licensee: base.licensee,
+      maxPlayers: base.maxPlayers,
+      expires: base.expires,
+      machine,
+      issued: now.toISOString(),
+      id: base.id,
+      revision: rev,
+      legacyAllowed: false,
+      ...(base.folders !== undefined ? { folders: clampFolders(base.folders) } : {}),
+      ...(features.length > 0 ? { features } : {}),
+      ...(base.seasons ? { seasons: base.seasons } : {}),
+    };
+    const record: ShopLicenceRecord = {
+      ...base,
+      machine,
+      issued: body.issued,
+      revision: rev,
+      legacyAllowed: false,
+      file: signLicence(body, pem),
+      clientPubKeySpki: { [machine]: pubKey },
+    };
+    return { record, ...(from !== machine ? { dropMachine: from } : {}) };
+  });
+  return applied.state === 'applied' || applied.state === 'already' ? applied.record : null;
+}
+
 /** Clears a machine's pinned heartbeat Ed25519 public key from `shop-ledger/<id>` if present so future renewals never restore it. */
 export async function clearLedgerClientPubKey(store: Store, licenceId: string, machine: string): Promise<void> {
   await mutate<Ledger, void>(store, ledgerKey(licenceId), async (cur) => {

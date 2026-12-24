@@ -11,6 +11,7 @@ import { type Season } from '../lib/keys.mts';
 import { mutate, TransientError } from '../lib/ledger.mts';
 import { ensureLicenceKey, hub, json, licenceKeys, listJson, type LicenceRecord, type Store } from '../lib/hub.mts';
 import { migrateLicenceWithLedger, reconcileMigratedMachinePointers } from '../lib/shop.mts';
+import { isRetiredComputer, noteWaitingComputer, readComputerConfirm } from '../lib/computer-confirm.mts';
 import {
   buildHeartbeatProofMessage,
   claimHeartbeatReplay,
@@ -36,6 +37,8 @@ const MAX_BODY_BYTES = 32_768;
 const LICENCE_ID_RE = /^[A-Za-z0-9_-]{3,80}$/;
 const BOOT_LIMIT_PER_HOUR = 12;
 const MACHINE_LIMIT_PER_HOUR = 60;
+/** Reports with another key than the known one count on their own, so they never use up the computer's own reports. */
+const NEW_KEY_LIMIT_PER_HOUR = 12;
 
 async function countHeartbeatLimit(store: Store, key: string, limit: number): Promise<boolean> {
   return mutate<number, boolean>(store, key, async (cur) => {
@@ -130,6 +133,11 @@ export default async (req: Request) => {
     // Check pinned per-(licenceId, machine) Ed25519 key BEFORE rate limiting / replay table so spoofed keys cannot exhaust quota.
     const existingPin = issued.clientPubKeySpki?.[machine];
     if (existingPin && !pubKeysEqual(existingPin, proofCheck.canonicalPubKeyB64)) {
+      // Perhaps the same computer after a new installation: its host can confirm it (/account?confirm=computer).
+      if (hasRealMachineId && !issued.revoked && cleanMachine(issued.machine) === machine
+        && await countHeartbeatLimit(store, `limits/${today}/hb/k-${licenceId}-${machine}-${hourBucket}`, NEW_KEY_LIMIT_PER_HOUR)) {
+        await noteWaitingComputer(store, licenceId, { machine, pubKey: proofCheck.canonicalPubKeyB64 }, now);
+      }
       return json({ error: 'proof-key-mismatch' }, 403);
     }
 
@@ -188,9 +196,53 @@ export default async (req: Request) => {
 
     let outcome: PinOrMoveResult | null = null;
 
+    // The licence and its file are both for this computer: nothing about an old id is left to decide.
+    const isCurrentComputer = boundMachine === machine && parsedBound === machine;
+
+    // Computers confirmed by the host (/account?confirm=computer).
+    if (boundMachine && parsedBound && !isCurrentComputer) {
+      const confirmed = await readComputerConfirm(store, licenceId);
+      if (boundMachine === machine) {
+        // The confirmed computer still has the file of the old one: it gets the new file.
+        if (existingPin && isRetiredComputer(confirmed, parsedBound)) {
+          outcome = {
+            kind: 'ok',
+            record: issued,
+            legacyMoved: false,
+            ...(issued.revoked ? {} : { migratedLicence: issued.file }),
+          };
+        }
+      } else if (isRetiredComputer(confirmed, machine)) {
+        // The old computer. Its revision stays below the new file's, so a server folder copied to the new one isn't held back.
+        return json(signHeartbeatLease({
+          version: 1,
+          licenceId,
+          machine,
+          bootId,
+          hubUtc: nowIso,
+          graceExpiresUtc,
+          status: 'withdrawn-extras',
+          withdrawnExtras: true,
+          allowedConcurrentBoots,
+          observedConcurrentBoots: 0,
+          concurrentFlag: false,
+          legacyMoved: false,
+          legacyRetired: Boolean(issued.legacyRetired),
+          noticeEn: HEARTBEAT_NOTICES.otherComputer.en,
+          noticeVi: HEARTBEAT_NOTICES.otherComputer.vi,
+          revision: Math.max(1, (issued.revision ?? 1) - 1),
+        }, signingKey), 200);
+      } else if (hasRealMachineId && !issued.revoked && parsedBound !== machine && parsedBound !== legacyMachine && boundMachine !== legacyMachine
+        && (parsedBound === boundMachine || isRetiredComputer(confirmed, parsedBound))) {
+        // Another real computer id with the licence's own file: its host can confirm it.
+        await noteWaitingComputer(store, licenceId, { machine, pubKey: proofCheck.canonicalPubKeyB64 }, now);
+        return json({ error: 'machine-mismatch' }, 403);
+      }
+    }
+
     // Retired legacy binding: idempotently re-deliver `migratedLicence` to the verified winning machine retrying
     // with its pre-migration licence; reject all other machines/keys/replays.
-    if (issued.legacyRetired === true) {
+    if (outcome === null && !isCurrentComputer && issued.legacyRetired === true) {
       const retiredFrom = cleanMachine(issued.migratedFromLegacy);
       const migratedTo = cleanMachine(issued.migratedToMachine);
       const isRetryOfCompletedMove =

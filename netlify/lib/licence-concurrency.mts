@@ -327,6 +327,10 @@ export const HEARTBEAT_NOTICES = {
     en: 'Paid extras on this licence have been withdrawn. Your server continues running with the Free 10-player limit and all features.',
     vi: 'Các quyền lợi trả phí của giấy phép này đã bị thu hồi. Máy chủ vẫn chạy bình thường ở gói Miễn phí 10 người chơi với đầy đủ tính năng.',
   },
+  otherComputer: {
+    en: 'This licence was confirmed for another computer by its owner, so it no longer applies here. Your server continues running with the Free 10-player limit and all features.',
+    vi: 'Chủ giấy phép đã xác nhận dùng giấy phép này trên máy khác nên máy này không còn dùng được nữa. Máy chủ vẫn chạy bình thường ở gói Miễn phí 10 người chơi với đầy đủ tính năng.',
+  },
   legacyRejected: {
     en: 'This licence can no longer be used with the old computer name ID. Switch to your current machine ID or contact support to move it.',
     vi: 'Giấy phép này không còn dùng được với mã tên máy cũ. Hãy chuyển sang mã máy thực tế hoặc liên hệ hỗ trợ để di chuyển.',

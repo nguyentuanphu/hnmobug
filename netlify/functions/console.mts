@@ -72,6 +72,7 @@ import {
   saveSeasonSwitchWithAudit,
   validateSeasonSwitchInput,
 } from '../lib/features.mts';
+import { consoleConfirmView, decideComputer, saveOwnerOnly } from '../lib/computer-confirm.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { readReportSettings, saveReportSettings } from '../lib/report-settings.mts';
 import { readNotifySettings, saveNotifySettings } from '../lib/notify.mts';
@@ -468,7 +469,8 @@ self.addEventListener('notificationclick', (event) => {
         sightings: (c.sightings ?? []).map(cleanSighting),
       };
     };
-    const askers = new Map(await Promise.all([...new Set(requests.flatMap((r) => r.accountId ?? []))].map(async (id) =>
+    const computerConfirm = await consoleConfirmView(store);
+    const askers = new Map(await Promise.all([...new Set([...requests.flatMap((r) => r.accountId ?? []), ...computerConfirm.open.map((o) => o.accountId)])].map(async (id) =>
       [id, accountEmail((await store.get(`accounts/${id}`, { type: 'json' })) as AccountRecord | null) || id] as const)));
     const markOf = (machine: string) => marks.find((m) => m.machine === machine);
     const { blobs } = await store.list({ prefix: 'pending/' });
@@ -548,6 +550,7 @@ self.addEventListener('notificationclick', (event) => {
           pinnedKeyMachines: Object.keys(clientPubKeySpki ?? {}),
         };
       }),
+      computerConfirm: { ...computerConfirm, open: computerConfirm.open.map((o) => ({ ...o, accountEmail: askers.get(o.accountId) })) },
       clones: clones.filter((c) => c.flagged).map((c) => stripCloneIps(c)!),
       setups: setups.sort((a, b) => b.at.localeCompare(a.at)).map((s) => ({
         ...s,
@@ -953,6 +956,25 @@ self.addEventListener('notificationclick', (event) => {
       removed: result.removed,
     });
     return json({ ok: true, licence: id, machine, removed: result.removed });
+  }
+
+  // A host's new computer (/account?confirm=computer): the owner's answer, and the switch that every one needs it.
+  if (action === 'confirm-computer') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const licenceId = cleanText(body.licence, 80);
+    const id = cleanText(body.id, 60);
+    if (!/^[A-Za-z0-9_-]{3,80}$/.test(licenceId) || !id || (body.decision !== 'approve' && body.decision !== 'refuse')) return json({ error: 'confirm-computer' }, 400);
+    const result = await decideComputer(store, { licenceId, id, approve: body.decision === 'approve', deviceId: trusted });
+    return result === 'gone' ? json({ error: 'gone' }, 409) : json({ ok: true, result });
+  }
+
+  if (action === 'confirm-computer-switch') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    if (typeof body.ownerOnly !== 'boolean') return json({ error: 'ownerOnly' }, 400);
+    await saveOwnerOnly(store, body.ownerOnly, trusted);
+    return json({ ok: true, ownerOnly: body.ownerOnly });
   }
 
   // The developer marks computers as test machines or real hosts (one, or several at once).

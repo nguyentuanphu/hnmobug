@@ -166,6 +166,9 @@ const T = {
 Object.assign(T.en, { boxWho:'Who runs it', boxPlan:'Plan', boxServer:'Server', boxWeek:'This week', playersShort:'players', lastReportShort:'report', factCrashes:'{n} crashes', factModified:'files modified', factOver:'too many players', factAsked:'asks for a plan', factDisabled:'account disabled', countryIp:'Place', seasonsRun:'Seasons', giveHere:'Give this server a plan', featureBox:'Features: {n} of {t} on', featureFree:'The feature switch is off, so every server has every feature which you haven\u2019t blocked, with or without a licence.', featureOn:'on', featureOff:'off', featureBlocked:'blocked by you', featureLicensed:'in the licence', grantSummary:'Open to choose servers and a plan', grantSummaryN:'{n} servers chosen', grantSummaryOne:'chosen: {name}', grantButtonOne:'Give to this host', grantAskOne:'Give this licence to {name}?', factCrash:'1 crash', askedFor:'asks for {n} players', requestOf:'Server', licenceFor:'Server', otherId:'Computer id', licenceProblems:{ expired:'The licence is over', withdrawn:'The licence was withdrawn', broken:'The licence file is damaged', signature:'The licence is not genuine' }, sources:{ fb:'Facebook', yt:'YouTube', google:'Google', friend:'A friend', other:'Other', unknown:'Not known' }, statPeak:'most players', statSilent:'no news' });
 Object.assign(T.vi, { boxWho:'Ai quản lý', boxPlan:'Gói', boxServer:'Máy chủ', boxWeek:'Tuần này', playersShort:'người chơi', lastReportShort:'báo cáo', factCrashes:'sập {n} lần', factModified:'file bị sửa', factOver:'quá số người', factAsked:'đang xin gói', factDisabled:'tài khoản bị khoá', countryIp:'Nơi đặt máy', seasonsRun:'Season', giveHere:'Cấp gói cho máy này', featureBox:'Tính năng: đang bật {n} / {t}', featureFree:'Công tắc tính năng đang tắt, nên mọi máy chủ đều có mọi tính năng anh chưa chặn, có giấy phép hay không cũng vậy.', featureOn:'đang bật', featureOff:'đang tắt', featureBlocked:'anh đang chặn', featureLicensed:'có trong giấy phép', grantSummary:'Bấm để chọn máy chủ và gói', grantSummaryN:'đã chọn {n} máy chủ', grantSummaryOne:'đã chọn: {name}', grantButtonOne:'Cấp cho host này', grantAskOne:'Cấp gói này cho {name}?', factCrash:'sập 1 lần', askedFor:'xin {n} người', requestOf:'Máy chủ', licenceFor:'Máy chủ', otherId:'Mã máy', licenceProblems:{ expired:'Giấy phép đã hết hạn', withdrawn:'Giấy phép đã bị thu hồi', broken:'File giấy phép bị hỏng', signature:'Giấy phép không thật' }, sources:{ fb:'Facebook', yt:'YouTube', google:'Google', friend:'Bạn bè', other:'Khác', unknown:'Chưa rõ' }, statPeak:'đông nhất', statSilent:'im lặng' });
 let lang = (() => { try { return localStorage.getItem('hnmo-console-lang') === 'en' ? 'en' : 'vi'; } catch { return 'vi'; } })();
+// A host's new computer (/account?confirm=computer).
+Object.assign(T.en, { homeComputers:'New computers to approve: {n}', pcTitle:'New computers to approve', pcOld:'Computer until now', pcNew:'New computer', pcSame:'the same computer, installed again', pcAsked:'Asked', pcLast:'Last confirmed alone', pcNever:'never', pcApprove:'Approve', pcRefuse:'Refuse', pcApproveAsk:'Move this licence to {name}? The old computer then goes back to the free plan.', pcRefuseAsk:'Refuse {name}? The licence stays on the old computer.', pcGone:'This request no longer applies: the licence changed or it was answered already.', pcFailed:'That didn\u2019t work. Try again.', pcSettings:'When a host changes computers', pcSelf:'hosts confirm alone, once in 90 days', pcAlways:'you approve every one', pcHint:'After a new installation or a new part, the host confirms the new computer on hnmo.au. They can do it alone once in 90 days for each licence. Another time in that period needs your approval.', pcSwitch:'Every new computer needs my approval', pcHistory:'Lately', pcLog:{ confirmed:'host confirmed alone', asked:'host asked you', approved:'you approved', refused:'you refused' }, pcLogSwitchOn:'you approve every new computer from now on', pcLogSwitchOff:'hosts may confirm alone again' });
+Object.assign(T.vi, { homeComputers:'Máy mới chờ anh duyệt: {n}', pcTitle:'Máy mới chờ anh duyệt', pcOld:'Máy trước đây', pcNew:'Máy mới', pcSame:'vẫn máy cũ, vừa cài lại', pcAsked:'Gửi lúc', pcLast:'Lần cuối tự xác nhận', pcNever:'chưa lần nào', pcApprove:'Duyệt', pcRefuse:'Từ chối', pcApproveAsk:'Chuyển giấy phép này sang {name}? Máy cũ sẽ về gói miễn phí.', pcRefuseAsk:'Từ chối {name}? Giấy phép vẫn ở máy cũ.', pcGone:'Yêu cầu này không còn hiệu lực: giấy phép đã thay đổi hoặc đã được trả lời.', pcFailed:'Chưa làm được. Hãy thử lại.', pcSettings:'Khi host đổi máy', pcSelf:'host tự xác nhận, 90 ngày một lần', pcAlways:'anh duyệt mọi lần', pcHint:'Sau khi cài lại hoặc thay linh kiện, host xác nhận máy mới trên hnmo.au. Mỗi giấy phép, host tự làm được một lần trong 90 ngày. Thêm lần nữa trong thời gian đó thì cần anh duyệt.', pcSwitch:'Mọi máy mới đều cần anh duyệt', pcHistory:'Gần đây', pcLog:{ confirmed:'host tự xác nhận', asked:'host gửi yêu cầu cho anh', approved:'anh đã duyệt', refused:'anh đã từ chối' }, pcLogSwitchOn:'từ giờ anh duyệt mọi máy mới', pcLogSwitchOff:'host lại được tự xác nhận' });
 // Plain words for the tabs Overview, Owners, Seasons, Downloads, Security, Keys and HVR (owner, 24 Dec 2026).
 Object.assign(T.en, { home:'Overview', owners:'Owners', homeTodo:'What needs you today', homeNothing:'Nothing needs you right now.', homeRequests:'Licence requests to answer: {n}', homeBugs:'Bug reports to look at: {n}', homeProblems:'Servers with a problem: {n}', homeExpiring:'Licences which end within 14 days: {n}',
   homeSeasonOff:'{name} is switched off for everybody', homeSeasonOffSome:'{name} is switched off for chosen servers: {n}', homeDownloadsOff:'Switched off for download: {names}', homeNumbers:'In short', homeServers:'Real servers', homeActive:'Heard from this week', homePlayers:'Most players at once', homeLicences:'Licences in use', homeOwners:'Owners with an account', homeTests:'Test machines', homeProblemList:'Servers with a problem', open:'Open',
@@ -339,7 +342,7 @@ const queues = [['licences', 'pendingRequests'], ['bugs', 'pendingReports']].map
 function render() {
   clearActiveDialog(true);
   labels();
-  const openRequests = state.requests.filter((r) => r.status === 'open').length;
+  const openRequests = state.requests.filter((r) => r.status === 'open').length + ((state.computerConfirm && state.computerConfirm.open) || []).length;
   const counts = { hosts: allMachines().length, licences: openRequests, bugs: state.pendingBugs };
   menu.textContent = t('menu') + ' · ' + t(tab);
   tabs.setAttribute('aria-label', t('menu'));
@@ -448,6 +451,8 @@ const VIEWS = {
     const say = (key, n) => t(key).replace('{n}', String(n));
     const nothing = el('p', { class:'ok', text: t('homeNothing') });
     const settle = () => { nothing.hidden = todo.children.length > 0; };
+    const newComputers = ((state.computerConfirm && state.computerConfirm.open) || []).length;
+    if (newComputers) add('warn', say('homeComputers', newComputers), () => goTo('licences'));
     if (openRequests) add('warn', say('homeRequests', openRequests), () => goTo('licences'));
     if (state.pendingBugs) add('warn', say('homeBugs', state.pendingBugs), () => goTo('bugs'));
     if (problems.length) add('bad', say('homeProblems', problems.length), () => { const box = view.querySelector('#home-problems'); if (box) { box.open = true; box.scrollIntoView({ block:'start' }); } });
@@ -946,7 +951,7 @@ const VIEWS = {
         await load();
       } catch { cutoverStatus.textContent = t('legacyCutoverBad'); }
     });
-    const wrap = el('div', {}, el('h2', { text: t('requests') + ' (' + open + ')' }), VIEWS.requests(),
+    const wrap = el('div', {}, newComputersBox(), el('h2', { text: t('requests') + ' (' + open + ')' }), VIEWS.requests(), newComputersSettings(),
       grantForm(), fold('grant-manual', [el('strong', { class:'grp-title', text: t('grantManual') })], { class:'item gap' }, issueForm({})), el('h2', { text: t('licences') }),
       fold('legacy-cutover', [el('strong', { class:'grp-title', text: t('legacyCutoverTitle') })], { class:'item gap' }, cutoverCard));
     wrap.append(grow('licences', state.licences, (l) => {
@@ -2440,6 +2445,46 @@ const serverNameId = (machine) => { const name = serverName(machine), end = '…
 const hostName = (m) => (m.host && m.host.latest && m.host.latest.game && m.host.latest.game.name) || (m.setup && m.setup.game && m.setup.game.name) || t('grantUnnamed') + ' …' + m.machine.slice(-4);
 /** The running licence of a computer: the newest one that is not withdrawn and not over. */
 const licenceOf = (machine) => (state.licences || []).find((l) => l.machine === machine && !l.revoked && (!l.expires || l.expires >= state.today)) || null;
+/** Hosts whose server runs on a new computer and who need the owner's yes (a second time in 90 days, or the switch is on). */
+function newComputersBox() {
+  const open = (state.computerConfirm && state.computerConfirm.open) || [];
+  if (!open.length) return null;
+  return el('div', {}, el('h2', { text: t('pcTitle') + ' (' + open.length + ')' }), ...open.map((o) => {
+    const licence = (state.licences || []).find((l) => l.id === o.licence) || null;
+    const status = el('span', { class:'muted', role:'status' });
+    const buttons = [];
+    const answer = (decision, ask) => async () => {
+      if (!confirm(t(ask).replace('{name}', serverNameId(o.to)))) return;
+      for (const b of buttons) b.disabled = true;
+      try { await api('confirm-computer', { licence:o.licence, id:o.id, decision }); await load(); }
+      catch (error) { for (const b of buttons) b.disabled = false; if (error.message === 'gone') { alert(t('pcGone')); await load(); } else status.textContent = t('pcFailed'); }
+    };
+    buttons.push(el('button', { type:'button', class:'primary', text:t('pcApprove'), on:{ click:answer('approve', 'pcApproveAsk') } }), el('button', { type:'button', class:'danger', text:t('pcRefuse'), on:{ click:answer('refuse', 'pcRefuseAsk') } }));
+    return el('div', { class:'card' }, el('strong', { text:licence ? licence.licensee : t('licence') }),
+      el('div', { class:'stats' }, stat('pcOld', serverNameId(o.from)), stat('pcNew', o.from === o.to ? t('pcSame') : serverNameId(o.to)), stat('boxPlan', planText(licence)), stat('contact', o.accountEmail || '–'), stat('pcAsked', when(o.at)), stat('pcLast', o.lastSelfAt ? when(o.lastSelfAt) : t('pcNever'))),
+      el('div', { class:'row', style:'margin-top:8px' }, ...buttons, status));
+  }));
+}
+/** The switch for new computers and what happened lately. */
+function newComputersSettings() {
+  const data = state.computerConfirm || { ownerOnly:false, audit:[] };
+  const box = el('input', { type:'checkbox' });
+  box.checked = data.ownerOnly;
+  const status = el('span', { class:'muted', role:'status' });
+  box.addEventListener('change', async () => {
+    box.disabled = true;
+    try { await api('confirm-computer-switch', { ownerOnly:box.checked }); await load(); }
+    catch { box.checked = !box.checked; box.disabled = false; status.textContent = t('pcFailed'); }
+  });
+  const line = (a) => {
+    const licence = (state.licences || []).find((l) => l.id === a.licenceId);
+    const what = a.action === 'switch' ? t(a.ownerOnly ? 'pcLogSwitchOn' : 'pcLogSwitchOff') : t('pcLog')[a.action];
+    return el('div', { class:'muted', text:[when(a.at), what, a.licenceId ? (licence ? licence.licensee : a.licenceId) : '', a.to ? (a.from === a.to ? t('pcSame') : serverNameId(a.from) + ' → ' + serverNameId(a.to)) : ''].filter(Boolean).join(' · ') });
+  };
+  return fold('new-computers', [el('strong', { class:'grp-title', text:t('pcSettings') }), el('span', { class:'muted facts', text:t(data.ownerOnly ? 'pcAlways' : 'pcSelf') })], { class:'item gap' },
+    el('p', { class:'muted', text:t('pcHint') }), el('label', { class:'check' }, box, el('span', { text:t('pcSwitch') })), status,
+    data.audit.length ? el('section', { class:'host-group' }, el('strong', { text:t('pcHistory') }), ...data.audit.map(line)) : null);
+}
 const grantMem = { picked: new Set(), hideTest: true, plan: null, values: null, results: null };
 /** One licence for one host or for many at once (owner, 24 Dec 2026). */
 function grantForm() {
