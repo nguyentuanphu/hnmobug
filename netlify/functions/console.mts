@@ -9,6 +9,7 @@ import { base32Encode, checkPassword, checkTotp, cookie, cookies, hashPassword, 
 import { makeLicenceKey, mergeFeatureIds, normalizeFeatureIds, privatePem, signLicence, VALID_SEASONS, type LicenceBody } from '../lib/keys.mts';
 import { sydneyDay } from '../lib/day.mts';
 import {
+  appendClientKeyResetAudit,
   appendIpViewAudit,
   clientIp,
   consoleCredentials,
@@ -72,13 +73,23 @@ import {
   saveSeasonSwitchWithAudit,
   validateSeasonSwitchInput,
 } from '../lib/features.mts';
+import { consoleConfirmView, decideComputer, saveOwnerOnly } from '../lib/computer-confirm.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { readReportSettings, saveReportSettings } from '../lib/report-settings.mts';
 import { readNotifySettings, saveNotifySettings } from '../lib/notify.mts';
 import { deletePushSubscription, listPushSubscriptions, savePushSubscription, resolveVapid, sendPushToAll } from '../lib/push.mts';
 import { computeHubStats } from '../lib/stats.mts';
-import { amountText, bankSettings, cancelTransfer, grantLicences, listOrders, markTransferPaid, paymentStatus, providers, readCatalogue, readGrant, saveBankSettings, saveCatalogue, savePayos, ShopError } from '../lib/shop.mts';
+import { amountText, bankSettings, cancelTransfer, clearLedgerClientPubKey, grantLicences, listOrders, markTransferPaid, paymentStatus, providers, readCatalogue, readGrant, saveBankSettings, saveCatalogue, savePayos, setWithdrawal, ShopError } from '../lib/shop.mts';
 import { cancelDonationTransfer, donationAmountText, listDonations, markDonationPaid, readDonateSettings, removeDonationFromIndex, saveDonateSettings } from '../lib/donate.mts';
+import { mutate } from '../lib/ledger.mts';
+import {
+  countAllowedConcurrentBootsFromList,
+  EXACT_MACHINE_RE,
+  readLegacyCutoverUtc,
+  saveLegacyCutoverUtc,
+  toPublicBoots,
+  type LicenceBootsRecord,
+} from '../lib/licence-concurrency.mts';
 import { licenceOrdersCsv, listLicenceOrders, parseLicenceOrderFilters } from '../lib/licence-orders.mts';
 
 interface Session { exp: number; d: string }
@@ -449,7 +460,7 @@ self.addEventListener('notificationclick', (event) => {
       listManagedKeysStatus(store),
       listManagedKeyAuditSafe(store, 20),
     ]);
-    const [hosts, requests, licences, devices, setups, seen, marks, clones, featurePolicy, downloadPolicyRes] = await Promise.all([
+    const [hosts, requests, licences, devices, setups, seen, marks, clones, bootsRecords, legacyCutover, featurePolicy, downloadPolicyRes] = await Promise.all([
       listJson<HostRecord>(store, 'hosts/'),
       listJson<RequestRecord>(store, 'requests/'),
       listJson<LicenceRecord>(store, 'licences/'),
@@ -458,11 +469,25 @@ self.addEventListener('notificationclick', (event) => {
       listJson<SeenRecord>(store, 'seen/'),
       listJson<MachineMark>(store, 'marks/'),
       listJson<CloneRecord>(store, 'clones/'),
+      listJson<LicenceBootsRecord>(store, 'licence-boots/'),
+      readLegacyCutoverUtc(store),
       readFeaturePolicy(store),
       readDownloadPolicySafe(store),
     ]);
-    const today = sydneyDay();
-    const askers = new Map(await Promise.all([...new Set(requests.flatMap((r) => r.accountId ?? []))].map(async (id) =>
+    const now = new Date();
+    const today = sydneyDay(now);
+    const bootsByLicence = new Map(bootsRecords.map((b) => [b.licenceId, b]));
+    const stripCloneIps = (c: CloneRecord | undefined): CloneRecord | null => {
+      if (!c) return null;
+      const cleanSighting = ({ ip: _ip, ipHash: _ih, netHash: _nh, ...rest }: CloneRecord['firstRun']) => rest;
+      return {
+        ...c,
+        firstRun: cleanSighting(c.firstRun),
+        sightings: (c.sightings ?? []).map(cleanSighting),
+      };
+    };
+    const computerConfirm = await consoleConfirmView(store);
+    const askers = new Map(await Promise.all([...new Set([...requests.flatMap((r) => r.accountId ?? []), ...computerConfirm.open.map((o) => o.accountId)])].map(async (id) =>
       [id, accountEmail((await store.get(`accounts/${id}`, { type: 'json' })) as AccountRecord | null) || id] as const)));
     const markOf = (machine: string) => marks.find((m) => m.machine === machine);
     const { blobs } = await store.list({ prefix: 'pending/' });
@@ -520,13 +545,30 @@ self.addEventListener('notificationclick', (event) => {
 
     return json({
       today,
+      legacyCutoverUtc: legacyCutover.legacyCutoverUtc,
+      legacyCutoverSource: legacyCutover.source,
       licenceKey: key ? { publicPem: key.publicPem, made: key.made } : null,
       releaseKey: relKey ? publicReleaseKey(relKey) : null,
       releaseSigns,
       hosts: hosts.sort((a, b) => b.lastSeen.localeCompare(a.lastSeen)).map((h) => ({ ...h, test: isTestMachine(h.latest.test, markOf(h.machine)), marked: !!markOf(h.machine) })),
       requests: requests.map(({ tokenHash: _hidden, ...r }) => ({ ...r, ...(r.accountId ? { accountEmail: askers.get(r.accountId) } : {}) })).sort((a, b) => b.at.localeCompare(a.at)),
-      licences: licences.sort((a, b) => b.issued.localeCompare(a.issued)).map(({ file, ...l }) => ({ ...l, file, computers: seen.find((s) => s.licenceId === l.id)?.computers ?? [], clone: clones.find((c) => c.licenceId === l.id) ?? null })),
-      clones: clones.filter((c) => c.flagged),
+      licences: licences.sort((a, b) => b.issued.localeCompare(a.issued)).map(({ file, clientPubKeySpki, ...l }) => {
+        const allowedConcurrentBoots = countAllowedConcurrentBootsFromList(l.id, licences, today);
+        const boots = toPublicBoots(bootsByLicence.get(l.id)?.boots ?? [], now);
+        return {
+          ...l,
+          file,
+          computers: seen.find((s) => s.licenceId === l.id)?.computers ?? [],
+          clone: stripCloneIps(clones.find((c) => c.licenceId === l.id)),
+          allowedConcurrentBoots,
+          observedConcurrentBoots: boots.length,
+          concurrentFlag: boots.length > allowedConcurrentBoots,
+          boots,
+          pinnedKeyMachines: Object.keys(clientPubKeySpki ?? {}),
+        };
+      }),
+      computerConfirm: { ...computerConfirm, open: computerConfirm.open.map((o) => ({ ...o, accountEmail: askers.get(o.accountId) })) },
+      clones: clones.filter((c) => c.flagged).map((c) => stripCloneIps(c)!),
       setups: setups.sort((a, b) => b.at.localeCompare(a.at)).map((s) => ({
         ...s,
         test: isTestMachine(s.test, markOf(s.machine)),
@@ -786,6 +828,13 @@ self.addEventListener('notificationclick', (event) => {
     return json({ ok: true, action: acctAction, accountId, ...rest });
   }
 
+  if (action === 'legacy-cutover') {
+    const rawIso = typeof body.legacyCutoverUtc === 'string' ? body.legacyCutoverUtc : '';
+    const saved = await saveLegacyCutoverUtc(store, rawIso);
+    if (!saved) return json({ error: 'Enter a valid ISO UTC timestamp (e.g. 2026-12-20T00:00:00Z).' }, 400);
+    return json({ ok: true, legacyCutoverUtc: saved.legacyCutoverUtc, legacyCutoverSource: saved.source });
+  }
+
   if (action === 'issue') {
     const key = await licenceKey(store);
     if (!key) return json({ error: 'Make the licence key first (Security).' }, 400);
@@ -794,16 +843,25 @@ self.addEventListener('notificationclick', (event) => {
     const licensee = cleanText(body.licensee, 100);
     const maxPlayers = typeof body.maxPlayers === 'number' ? Math.round(body.maxPlayers) : 0;
     const expires = cleanText(body.expires, 10) || null;
-    const machine = cleanText(body.machine, 32).toLowerCase() || null;
+    const machine = cleanText(body.machine, 32);
     if (!licensee || maxPlayers < 1 || maxPlayers > 100000) return json({ error: 'A name and 1 or more players are needed.' }, 400);
     if (expires && !/^\d{4}-\d{2}-\d{2}$/.test(expires)) return json({ error: 'The end date is YYYY-MM-DD.' }, 400);
-    if (machine && !/^[0-9a-f]{8,32}$/.test(machine)) return json({ error: 'The computer id is 16 letters and digits.' }, 400);
+    if (!EXACT_MACHINE_RE.test(machine)) return json({ error: 'The computer id must be exactly 16 lowercase hex characters.' }, 400);
     const id = `L-${sydneyDay()}-${randomUUID().slice(0, 6)}`;
     const features = normalizeFeatureIds(body.features);
-    const licence: LicenceBody = { licensee, maxPlayers, expires, machine, issued: new Date().toISOString(), id, ...(features.length ? { features } : {}) };
+    const licence: LicenceBody = {
+      licensee,
+      maxPlayers,
+      expires,
+      machine,
+      issued: new Date().toISOString(),
+      id,
+      legacyAllowed: false,
+      ...(features.length ? { features } : {}),
+    };
     const file = signLicence(licence, privatePem(key));
     const accountId = request?.accountId && request.machine === machine ? request.accountId : null;
-    const record: LicenceRecord = { ...licence, requestId, revoked: null, file, ...(accountId ? { accountId } : {}) };
+    const record: LicenceRecord = { ...licence, requestId, revoked: null, allowedConcurrentBoots: 1, file, ...(accountId ? { accountId } : {}) };
     await store.setJSON(`licences/${id}`, record);
     if (accountId) await linkLicenceToAccount(store, accountId, id);
     if (request) await store.setJSON(`requests/${request.id}`, { ...request, status: 'issued', licenceId: id, licence: file, decidedAt: new Date().toISOString() });
@@ -851,14 +909,60 @@ self.addEventListener('notificationclick', (event) => {
 
   if (action === 'revoke') {
     const id = cleanText(body.licence, 60);
-    const record = (await store.get(`licences/${id}`, { type: 'json' })) as LicenceRecord | null;
-    if (!record) return json({ error: 'unknown licence' }, 404);
-    // Giving back a licence withdrawn by itself (seen on 2 or more computers) lets it be used on more computers.
-    const undo = body.undo === true;
-    await store.setJSON(`licences/${id}`, undo
-      ? { ...record, revoked: null, revokedReason: null, manyComputers: record.manyComputers === true || !!record.revokedReason }
-      : { ...record, revoked: new Date().toISOString(), revokedReason: null });
-    return json({ ok: true });
+    const updated = await setWithdrawal(store, id, body.undo === true ? 'back' : body.scope === 'extras' ? 'extras' : 'full');
+    if (!updated) return json({ error: 'unknown licence' }, 404);
+    return json({ ok: true, revoked: updated.revoked, revokedScope: updated.revokedScope ?? null, revokedReason: updated.revokedReason ?? null });
+  }
+
+  // Owner-only: clears the TOFU-pinned heartbeat Ed25519 key for a machine when a legitimate host loses its beat key file.
+  if (action === 'reset-client-key') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const id = cleanText(body.licence, 80);
+    if (!/^[A-Za-z0-9_-]{3,80}$/.test(id)) return json({ error: 'licence' }, 400);
+    const machine = cleanMachine(body.machine);
+    if (!machine) return json({ error: 'machine' }, 400);
+    const result = await mutate<LicenceRecord, { found: boolean; removed: boolean }>(store, `licences/${id}`, async (cur) => {
+      if (!cur) return { keep: { found: false, removed: false } };
+      if (!cur.clientPubKeySpki || !(machine in cur.clientPubKeySpki)) {
+        return { keep: { found: true, removed: false } };
+      }
+      const { [machine]: _gone, ...rest } = cur.clientPubKeySpki;
+      const { clientPubKeySpki: _drop, ...withoutPins } = cur;
+      const next: LicenceRecord = Object.keys(rest).length > 0
+        ? { ...withoutPins, clientPubKeySpki: rest }
+        : withoutPins;
+      return { next, result: { found: true, removed: true } };
+    });
+    if (!result.found) return json({ error: 'unknown licence' }, 404);
+    await clearLedgerClientPubKey(store, id, machine);
+    await appendClientKeyResetAudit(store, {
+      timestamp: new Date().toISOString(),
+      deviceId: trusted,
+      licenceId: id,
+      machine,
+      removed: result.removed,
+    });
+    return json({ ok: true, licence: id, machine, removed: result.removed });
+  }
+
+  // A host's new computer (/account?confirm=computer): the owner's answer, and the switch that every one needs it.
+  if (action === 'confirm-computer') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const licenceId = cleanText(body.licence, 80);
+    const id = cleanText(body.id, 60);
+    if (!/^[A-Za-z0-9_-]{3,80}$/.test(licenceId) || !id || (body.decision !== 'approve' && body.decision !== 'refuse')) return json({ error: 'confirm-computer' }, 400);
+    const result = await decideComputer(store, { licenceId, id, approve: body.decision === 'approve', deviceId: trusted });
+    return result === 'gone' ? json({ error: 'gone' }, 409) : json({ ok: true, result });
+  }
+
+  if (action === 'confirm-computer-switch') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    if (typeof body.ownerOnly !== 'boolean') return json({ error: 'ownerOnly' }, 400);
+    await saveOwnerOnly(store, body.ownerOnly, trusted);
+    return json({ ok: true, ownerOnly: body.ownerOnly });
   }
 
   // The developer marks computers as test machines or real hosts (one, or several at once).

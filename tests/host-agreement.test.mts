@@ -109,7 +109,9 @@ test('an id of somebody else is refused without a word about it, and stays their
   assert.equal((await records()).find((r) => r.id === a.id)?.accountId, one.id);
   // Another computer of the same account is not the one that sent it either.
   await link(one.id, 'c3c3c3c3c3c3c3c3');
-  assert.deepEqual((await send(one.bearer, { machine: 'c3c3c3c3c3c3c3c3', acceptances: [a] })).body.stored, []);
+  assert.deepEqual(await send(one.bearer, { machine: 'c3c3c3c3c3c3c3c3', acceptances: [a] }), { status: 403, body: { error: 'other-machine' } });
+  const third = await host('one@example.com', 'c3c3c3c3c3c3c3c3');
+  assert.deepEqual((await send(third.bearer, { machine: 'c3c3c3c3c3c3c3c3', acceptances: [a] })).body.stored, []);
 });
 
 test('only a signed-in account with this computer linked to it can store', async (t) => {

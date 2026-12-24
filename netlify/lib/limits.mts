@@ -415,7 +415,7 @@ export async function deleteMachine(store: Store, machineId: string): Promise<bo
   if (host?.lastIp) erasedIps.add(host.lastIp);
   if (setup?.ip) erasedIps.add(setup.ip);
 
-  for (const key of [`hosts/${machine}`, `setups/${machine}`, `marks/${machine}`, `limit-folders/${machine}`]) {
+  for (const key of [`hosts/${machine}`, `setups/${machine}`, `marks/${machine}`, `limit-folders/${machine}`, `withdrawals/${machine}`]) {
     await store.delete(key);
   }
 

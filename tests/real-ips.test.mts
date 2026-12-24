@@ -8,7 +8,6 @@ import { consolePage } from '../netlify/lib/console-page.mts';
 import {
   clientIp,
   ipHash,
-  ipPrefix,
   normalizeIp,
   noteCloneSighting,
   noteLicenceUse,
@@ -76,7 +75,7 @@ async function signInOwner(store: ReturnType<typeof memoryStore>): Promise<strin
   return res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
 }
 
-test('normalizeIp and ipPrefix canonicalize IPv6, unwrap IPv4-mapped IPv6, and reject invalid input', () => {
+test('normalizeIp canonicalizes IPv6, unwraps IPv4-mapped IPv6, and rejects invalid input', () => {
   assert.equal(normalizeIp('192.0.2.5'), '192.0.2.5');
   assert.equal(normalizeIp(' 2001:0db8:0000:0000::1 '), '2001:db8::1');
   assert.equal(normalizeIp('[2001:0db8:0:0:0:0:0:1%eth0]'), '2001:db8::1');
@@ -85,11 +84,6 @@ test('normalizeIp and ipPrefix canonicalize IPv6, unwrap IPv4-mapped IPv6, and r
   assert.equal(normalizeIp('../etc/passwd'), '');
   assert.equal(normalizeIp('192.0.2.5/../../x'), '');
   assert.equal(normalizeIp('not-an-ip'), '');
-
-  assert.equal(ipPrefix('::ffff:192.0.2.99'), '192.0.2');
-  assert.equal(ipPrefix('192.0.2.10'), '192.0.2');
-  assert.equal(ipPrefix('2001:db8:0:1::42'), '2001:db8:0:1');
-  assert.equal(ipPrefix('2001:0db8:0000:0001:abcd::99'), '2001:db8:0:1');
 
   const req = new Request('https://hnmo.au/api/setup', {
     headers: { 'x-nf-client-connection-ip': '[2001:0db8:0:0::9%en0]' },
@@ -137,8 +131,8 @@ test('clones migration: legacy ipHash/netHash records produce zero false flags o
       { machine: 'aaaa1111bbbb2222', ip: '::ffff:198.51.100.88', os: 'win32', arch: 'x64', cpu: 'Ryzen', cores: 8 },
       t1,
     );
-    assert.equal(okRes.flagged, false, 'legacy IPv4 /24 should match mapped new IP cleanly');
-    assert.equal(okRes.sightings.at(-1)!.ip, '198.51.100.88');
+    assert.equal(okRes.flagged, false, 'same machine must not flag');
+    assert.equal(okRes.sightings.at(-1)!.ip, undefined, 'no IP stored on new clone sightings');
 
     // Legacy IPv6 /64 clone record (old Hub hashed zero-padded 4 hextets, new host arrives compressed)
     const licV6 = 'LIC-LEGACY-V6';
@@ -170,8 +164,8 @@ test('clones migration: legacy ipHash/netHash records produce zero false flags o
       { machine: '1111aaaa2222bbbb', ip: '2001:db8:0:1::99', os: 'linux', arch: 'x64', cpu: 'EPYC', cores: 16 },
       t1,
     );
-    assert.equal(v6Ok.flagged, false, 'legacy IPv6 /64 should match un-hashed compressed/expanded IPv6');
-    assert.equal(v6Ok.sightings.at(-1)!.ip, '2001:db8:0:1::99');
+    assert.equal(v6Ok.flagged, false, 'same machine must not flag');
+    assert.equal(v6Ok.sightings.at(-1)!.ip, undefined, 'no IP stored on new clone sightings');
 
     // IP change alone & A -> B -> A over days MUST NOT flag
     const ipMoveOnly = await noteCloneSighting(
@@ -207,17 +201,15 @@ test('clones migration: legacy ipHash/netHash records produce zero false flags o
     );
     assert.equal(dualStackFlipAgain.flagged, false, 'repeated dual-stack IPv4/IPv6 switches on one network pair must not false-flag');
 
-    // Genuine clone #1a: two distinct IPv4 prefixes pinging within minutes (same family real concurrency) DOES flag
+    // Zero IP licence decisions: distinct IPv4 prefixes or distinct IPv6 /64 prefixes on the same machine MUST NOT flag
     const twoPlacesV4 = await noteCloneSighting(
       store,
       licV6,
       { machine: '1111aaaa2222bbbb', ip: '198.51.100.77', os: 'linux', arch: 'x64', cpu: 'EPYC', cores: 16 },
       new Date('2026-12-06T00:15:00Z'),
     );
-    assert.equal(twoPlacesV4.flagged, true, 'two distinct IPv4 prefixes within 15 minutes must flag');
-    assert.match(twoPlacesV4.reason ?? '', /two places at once/);
+    assert.equal(twoPlacesV4.flagged, false, 'IPv4 prefix changes on same machine must never flag');
 
-    // Genuine clone #1b: two distinct IPv6 /64 prefixes pinging within minutes DOES flag
     const licTwoV6 = 'LIC-TWO-V6';
     await noteCloneSighting(
       store,
@@ -231,10 +223,9 @@ test('clones migration: legacy ipHash/netHash records produce zero false flags o
       { machine: '1111aaaa2222bbbb', ip: '2001:db8:0:2::10', os: 'linux', arch: 'x64', cpu: 'EPYC', cores: 16 },
       new Date(t0.getTime() + 4 * 60_000),
     );
-    assert.equal(twoPlacesV6.flagged, true, 'two distinct IPv6 /64 prefixes within 15 minutes must flag');
-    assert.match(twoPlacesV6.reason ?? '', /two places at once/);
+    assert.equal(twoPlacesV6.flagged, false, 'IPv6 prefix changes on same machine must never flag');
 
-    // Genuine clone #2: different machine / unrelated fingerprint on another licence DOES flag and records real IP
+    // Genuine clone: different machine / unrelated fingerprint on another licence DOES flag without storing IP
     const licDiff = 'LIC-DIFF-MACHINE';
     await noteCloneSighting(
       store,
@@ -250,7 +241,7 @@ test('clones migration: legacy ipHash/netHash records produce zero false flags o
     );
     assert.equal(flagged.flagged, true);
     assert.match(flagged.reason ?? '', /unrelated host fingerprint/);
-    assert.equal(flagged.sightings.at(-1)!.ip, '203.0.113.55');
+    assert.equal(flagged.sightings.at(-1)!.ip, undefined);
   } finally {
     useStoreForTests(null);
   }
@@ -380,7 +371,7 @@ test('signInHistory, seen/ computers, and clone sightings keep > 20 entries inde
   const seen = (await store.get('seen/LIC-UNBOUNDED', { type: 'json' })) as { computers: unknown[] };
   assert.equal(seen.computers.length, 25);
   const clone = (await store.get('clones/LIC-UNBOUNDED', { type: 'json' })) as CloneRecord;
-  assert.equal(clone.sightings.length, 25);
+  assert.equal(clone.sightings.length, 1, 'same machine/fingerprint is never split into multiple clone sightings by IP');
 });
 
 test('delete-licence, delete-machine, and DELETE /api/account/me erase all IP stores incl. sign-ins; Console IP replies enforce header + trusted device + audit', async () => {

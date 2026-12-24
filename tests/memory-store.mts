@@ -12,14 +12,18 @@ export function memoryStore(): Store & { data: Map<string, string> } {
       if (value === undefined) return null;
       return options?.type === 'json' ? JSON.parse(value) : value;
     },
-    async getWithMetadata(key: string) {
+    async getWithMetadata(key: string, options?: { type?: string }) {
       const value = data.get(key);
       if (value === undefined) return null;
-      return { data: JSON.parse(value), etag: versions.get(key) ?? '"seeded"', metadata: {} };
+      return { data: options?.type === 'text' ? value : JSON.parse(value), etag: versions.get(key) ?? '"seeded"', metadata: {} };
     },
-    async set(key: string, value: string) {
+    async set(key: string, value: string, options?: { onlyIfNew?: boolean; onlyIfMatch?: string }) {
+      if (options?.onlyIfNew && data.has(key)) return { modified: false };
+      const etag = data.has(key) ? versions.get(key) ?? '"seeded"' : undefined;
+      if (options?.onlyIfMatch && options.onlyIfMatch !== etag) return { modified: false };
       data.set(key, value);
       versions.set(key, `"${++version}"`);
+      return { modified: true, etag: versions.get(key) };
     },
     async setJSON(key: string, value: unknown, options?: { onlyIfNew?: boolean; onlyIfMatch?: string }) {
       if (options?.onlyIfNew && data.has(key)) return { modified: false };

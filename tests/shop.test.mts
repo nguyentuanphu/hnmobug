@@ -422,7 +422,7 @@ test('i086 policy: trial once per hub account, renewal near expiry stacks, PayOS
   assert.equal((await shopFn(post('/api/licence-trial', { machine: OTHER, ...secondReq, folder: '2222222222222222', accountClaim: claimSecond }))).status, 409, 'same hub account cannot take a second trial');
 
   // 2. Renewal near expiry stacks onto current end date.
-  const thirdMachine = 'c'.repeat(64);
+  const thirdMachine = 'c'.repeat(16);
   const thirdReq = await ask(thirdMachine, 'c'.repeat(32));
   const buyBank = async (packageId: string) => {
     const res = await shopFn(post('/api/licence-checkout', { machine: thirdMachine, ...thirdReq, packageId, currency: 'vnd', provider: 'bank' }));

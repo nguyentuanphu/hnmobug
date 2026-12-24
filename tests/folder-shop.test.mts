@@ -103,11 +103,11 @@ const stripeCalls = (c: Ctx) => c.calls.filter(x => x.url.includes('api.stripe.c
 
 /** Makes the next `n` reads of the licence ledger wait for each other, so that the workers all read the same state. */
 function barrier(c: Ctx, n: number) {
-  const original = c.store.getWithMetadata.bind(c.store) as (key: string) => Promise<unknown>;
+  const original = c.store.getWithMetadata.bind(c.store) as (key: string, options?: unknown) => Promise<unknown>;
   const waiting: (() => void)[] = [];
   let armed = true;
-  (c.store as unknown as { getWithMetadata: (key: string) => Promise<unknown> }).getWithMetadata = async key => {
-    const result = await original(key);
+  (c.store as unknown as { getWithMetadata: (key: string, options?: unknown) => Promise<unknown> }).getWithMetadata = async (key, options) => {
+    const result = await original(key, options);
     if (armed && key.startsWith('shop-ledger/')) {
       await new Promise<void>(resolve => {
         waiting.push(resolve);

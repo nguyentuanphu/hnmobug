@@ -117,7 +117,7 @@ export async function notifySharedLicence(
     `notify-sent/shared-licence/${machine}`,
     {
       title: `Licence shared on ${computerCount} machines`,
-      body: `${game} · licence withdrawn automatically`,
+      body: `${game} · flagged for owner review`,
       url: hostUrl(machine, env),
       tag: `shared-licence-${machine}`,
     },
