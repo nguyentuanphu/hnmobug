@@ -43,8 +43,6 @@ export interface HostLinkRecord {
   purpose: 'admin' | 'account';
   keyId: string;
   createdAt: string;
-  /** Since when this account has the computer (createdAt stays from the first account; missing on older records). */
-  accountSince?: string;
   updatedAt: string;
   unlinkedAt?: string | null;
   revokedAt?: string;
@@ -247,7 +245,6 @@ export async function recordMachineAccountLink(
         purpose: input.purpose,
         keyId: input.keyId ?? current?.keyId ?? '',
         createdAt: !current?.deleted && current?.createdAt ? current.createdAt : at,
-        accountSince: current?.active && !current.deleted && current.accountId === input.accountId ? current.accountSince ?? current.createdAt : at,
         updatedAt: at,
       };
       return { next, result: { allowed: true, record: next } };

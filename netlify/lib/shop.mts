@@ -21,6 +21,7 @@ import { sydneyDay } from './day.mts';
 import { hostDisabledFeatures, isFeatureDisabledInSet, readFeaturePolicy, type FeaturePolicyConfig } from './features.mts';
 import { cleanFolder } from './limits.mts';
 import { ensureLicenceKey, listJson, type LicenceRecord, type RequestRecord, type Store } from './hub.mts';
+import { readHostLink } from './host-links.mts';
 import { applyDonationPayosWebhook, applyDonationStripeEvent, rememberDonationEarlyRefund } from './donate.mts';
 import { mutate, readVersioned } from './ledger.mts';
 import { clampFolders, mergeFeatureIds, normalizeFeatureIds, normalizeSeasons, openText, privatePem, sealText, signLicence, VALID_SEASONS, type LicenceBody, type SealedText, type Season } from './keys.mts';
@@ -1506,6 +1507,8 @@ export interface GrantResult {
   machine: string;
   /** The licence the computer has now, or null. */
   now: GrantView | null;
+  /** The account the licence belongs to once given: its server fetches it by itself. Null: it needs a request. */
+  account: { id: string; email: string } | null;
   /** The computer would lose something it has now (players, days, a Season, a folder or a feature). */
   less: boolean;
   /** given: written; waiting: it comes with the computer's next request; error: nothing changed. */
@@ -1565,20 +1568,26 @@ async function runningLicences(store: Store, machines: string[], today: string):
  * revision), so a computer never has two. An open request gets it at once; otherwise it waits for the next request.
  * `batch` names one press of the button: the same batch again changes nothing twice. `seen` is what the owner was shown
  * ("licence:revision", or "" for none): when a computer has something else by now, for example because it bought more, it
- * stays as it is and the answer says licence-changed.
+ * stays as it is and the answer says licence-changed. `account` is the account the owner was shown, checked the same way.
+ * A licence that already belongs to an account keeps it; otherwise it goes to the account the computer is linked to now.
  */
-export async function grantLicences(store: Store, hosts: { machine: string; name: string; seen?: string }[], grant: Grant, options: { batch: string; preview?: boolean }, now = new Date()): Promise<GrantResult[]> {
+export async function grantLicences(store: Store, hosts: { machine: string; name: string; seen?: string; account?: string }[], grant: Grant, options: { batch: string; preview?: boolean }, now = new Date()): Promise<GrantResult[]> {
   const today = sydneyDay(now);
   const { found: running, last } = await runningLicences(store, hosts.map(h => h.machine), today);
   const results: GrantResult[] = [];
   const key = options.preview ? '' : await signingKey(store);
   const requests = options.preview ? [] : await listJson<RequestRecord>(store, 'requests/');
-  for (const { machine, name, seen } of hosts) {
+  for (const { machine, name, seen, account: seenAccount } of hosts) {
     const current = running.get(machine) ?? null;
     const view = current ? grantView(current) : null;
     const less = grantsLess(view, grant);
+    const link = await readHostLink(store, machine);
+    const linked = link?.active && !link.disabled && !link.deleted ? link.accountId : null;
+    const accountId = current?.accountId ?? linked;
+    const email = accountId ? ((await store.get(`accounts/${accountId}`, { type: 'json' })) as { email?: string } | null)?.email ?? '' : '';
+    const account = accountId && accountId === linked ? { id: accountId, email } : null;
     if (options.preview) {
-      results.push({ machine, now: view, less, state: 'preview' });
+      results.push({ machine, now: view, account, less, state: 'preview' });
       continue;
     }
     try {
@@ -1591,6 +1600,7 @@ export async function grantLicences(store: Store, hosts: { machine: string; name
         if (base && base.machine !== machine) error = 'machine-moved';
         else if (base?.revoked) error = 'licence-revoked';
         else if ((base ? `${base.id}:${base.revision ?? 0}` : '') !== (seen ?? (current ? `${current.id}:${current.revision ?? 0}` : ''))) error = 'licence-changed';
+        else if (seenAccount !== undefined && seenAccount !== (account?.id ?? '')) error = 'licence-changed';
         else if (grant.folders + heldBy(aliveHolds(ledger.holds, now)) > MAX_FOLDERS) error = 'no-capacity';
         if (error) return { noop: true };
         const bonus = base?.bonusPlayers ?? 0;
@@ -1605,12 +1615,12 @@ export async function grantLicences(store: Store, hosts: { machine: string; name
           lifetimePlan: grant.expires === null,
           featureAddonOnly: false,
         }, null, base, now, rev, key);
-        return { deliver, record: { ...record, requestId: deliver?.request ?? null, ...(base?.accountId ? { accountId: base.accountId } : {}) } };
+        return { deliver, record: { ...record, requestId: deliver?.request ?? null, ...((base?.accountId ?? linked) ? { accountId: base?.accountId ?? linked! } : {}) } };
       });
-      if (done.state === 'noop' || done.state === 'review') results.push({ machine, now: view, less, state: 'error', error: error || 'licence-changed' });
-      else results.push({ machine, now: view, less, state: 'given', licence: id, waiting: !done.ledger.deliver?.request });
+      if (done.state === 'noop' || done.state === 'review') results.push({ machine, now: view, account, less, state: 'error', error: error || 'licence-changed' });
+      else results.push({ machine, now: view, account, less, state: 'given', licence: id, waiting: !done.ledger.deliver?.request });
     } catch {
-      results.push({ machine, now: view, less, state: 'error', error: 'storage' });
+      results.push({ machine, now: view, account, less, state: 'error', error: 'storage' });
     }
   }
   return results;
@@ -1622,13 +1632,13 @@ export type HostLicenceAnswer =
 
 /**
  * The licence a linked server may fetch without a request (owner, 24 Dec 2026: what the owner gives arrives by itself).
- * The caller has checked the account's session and its active link to the computer. A licence goes only to the account it
- * belongs to; one without an account only when the link is older than the licence, so nobody gets it by linking later.
+ * The caller has checked the account's session and its active link to the computer. A licence goes only to the account that
+ * is written in it; one without an account comes with the server's own request, so nobody gets it by linking the computer.
  */
-export async function licenceForLinkedHost(store: Store, link: { machine: string; accountId: string; since: string }, have: { id: string; revision: number } | null, now = new Date()): Promise<HostLicenceAnswer> {
+export async function licenceForLinkedHost(store: Store, link: { machine: string; accountId: string }, have: { id: string; revision: number } | null, now = new Date()): Promise<HostLicenceAnswer> {
   const record = await activeLicence(store, link.machine, sydneyDay(now));
   if (!record || record.machine !== link.machine) return { state: 'none' };
-  if (record.accountId ? record.accountId !== link.accountId : !(Date.parse(link.since) <= Date.parse(record.issued))) return { state: 'other-account' };
+  if (record.accountId !== link.accountId) return { state: 'other-account' };
   const revision = record.revision ?? 0;
   if (have && have.id === record.id && have.revision >= revision) return { state: 'current' };
   return { state: 'new', id: record.id, revision, licence: record.file };

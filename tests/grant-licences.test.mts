@@ -192,13 +192,20 @@ test('a linked server fetches what it was given without a request; nobody else g
   };
   const link = (accountId: string, at: number) => recordMachineAccountLink(store, { machine: A, accountId, method: 'google', purpose: 'account' }, new Date(at));
 
-  await call('grant-licences', { machines: [A], grant: GRANT, batch: 'batch-0001' });
   assert.equal((await fetchIt(null)).status, 403, 'neither signed in nor from the site');
   assert.equal((await fetchIt(owner)).status, 409, 'not linked');
   assert.equal((await fetchIt(owner, null)).status, 400);
   await link('acc-owner', Date.now() - day);
   assert.equal((await fetchIt(other)).status, 409, 'linked to somebody else');
+  assert.equal((await fetchIt(owner)).body.state, 'none');
 
+  // The owner sees which account gets it; when that changes before the press, nothing is given.
+  const look = (await call('grant-licences', { machines: [A, B], grant: GRANT, preview: true })).body.results as unknown as { account: { id: string } | null }[];
+  assert.deepEqual(look.map((r) => r.account?.id ?? null), ['acc-owner', null]);
+  assert.equal((await call('grant-licences', { machines: [A], grant: GRANT, batch: 'batch-0000', accounts: { [A]: 'acc-other' } })).body.results[0].state, 'error');
+  assert.equal((await fetchIt(owner)).body.state, 'none');
+
+  await call('grant-licences', { machines: [A], grant: GRANT, batch: 'batch-0001', accounts: { [A]: 'acc-owner' } });
   const first = (await fetchIt(owner)).body;
   assert.equal(first.state, 'new');
   assert.equal((await signed(first.licence!) as unknown as { maxPlayers: number }).maxPlayers, 200);
@@ -210,10 +217,25 @@ test('a linked server fetches what it was given without a request; nobody else g
   const next = (await fetchIt(owner, have)).body;
   assert.deepEqual([next.state, next.id, next.revision], ['new', first.id, 2]);
 
-  // Unlinked, then taken by another account: the licence is older than that link, so it isn't handed over.
+  // Another account takes the computer: it never gets the first one's licence, not even after a later change.
   await unlinkHostLink(store, 'acc-owner', A, new Date());
   assert.equal((await fetchIt(owner)).status, 409);
-  await link('acc-other', Date.now() + 1000);
+  await link('acc-other', Date.now() - day);
+  assert.equal((await fetchIt(other)).body.state, 'other-account');
+  await call('grant-licences', { machines: [A], grant: { ...GRANT, maxPlayers: 600 }, batch: 'batch-0003' });
   const taken = (await fetchIt(other)).body;
   assert.deepEqual([taken.state, taken.licence], ['other-account', undefined]);
+});
+
+test('a licence without an account is not handed to whoever links the computer', async (t) => {
+  const { store, call } = await setup(t);
+  const { licenceForLinkedHost } = await import('../netlify/lib/shop.mts');
+  const { recordMachineAccountLink } = await import('../netlify/lib/host-links.mts');
+  await call('grant-licences', { machines: [B], grant: GRANT, batch: 'batch-0001' });
+  await recordMachineAccountLink(store, { machine: B, accountId: 'acc-late', method: 'google', purpose: 'account' }, new Date(0));
+  assert.deepEqual(await licenceForLinkedHost(store, { machine: B, accountId: 'acc-late' }, null), { state: 'other-account' });
+
+  // Given again after the link: now it is meant for that account.
+  await call('grant-licences', { machines: [B], grant: { ...GRANT, maxPlayers: 300 }, batch: 'batch-0002' });
+  assert.equal((await licenceForLinkedHost(store, { machine: B, accountId: 'acc-late' }, null)).state, 'new');
 });

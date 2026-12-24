@@ -173,7 +173,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     if (!link || !link.active || link.disabled || link.deleted || link.accountId !== auth.account.id) return json({ error: 'not-linked' }, 409);
     const have = typeof body.haveId === 'string' && Number.isSafeInteger(body.haveRevision)
       ? { id: body.haveId, revision: body.haveRevision as number } : null;
-    const answer = await licenceForLinkedHost(store, { machine, accountId: auth.account.id, since: link.accountSince ?? link.createdAt }, have, now);
+    const answer = await licenceForLinkedHost(store, { machine, accountId: auth.account.id }, have, now);
     return json({ ok: true, ...answer, retryAfterSeconds: 3300 });
   }
 

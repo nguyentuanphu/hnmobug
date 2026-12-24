@@ -804,7 +804,8 @@ self.addEventListener('notificationclick', (event) => {
         store.get(`setups/${machine}`, { type: 'json' }) as Promise<SetupRecord | null>,
       ]);
       const was = (body.seen as Record<string, unknown> | undefined)?.[machine];
-      return { machine, name: cleanText(host?.latest?.game?.name ?? setup?.game?.name, 100), ...(typeof was === 'string' ? { seen: was.slice(0, 80) } : {}) };
+      const account = (body.accounts as Record<string, unknown> | undefined)?.[machine];
+      return { machine, name: cleanText(host?.latest?.game?.name ?? setup?.game?.name, 100), ...(typeof was === 'string' ? { seen: was.slice(0, 80) } : {}), ...(typeof account === 'string' ? { account: account.slice(0, 80) } : {}) };
     }));
     // The audit entry is there before the first change, so a press that stops half-way still shows; the results follow.
     const at = new Date().toISOString();
