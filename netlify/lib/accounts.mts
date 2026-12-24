@@ -54,11 +54,28 @@ export interface AccountRecord {
 export interface AccountSession {
   id: string;
   accountId: string;
-  clientType: 'web' | 'desktop' | 'mobile';
+  clientType: 'web' | 'desktop' | 'mobile' | 'server';
+  /** The computer of a server's session: it serves only this one (lib/server-sessions.mts). */
+  machine?: string;
+  /** The HNMO folder on that computer, once it is known. */
+  folder?: string;
+  /** When a server first used it; only then do the older ones of its folder end. */
+  usedAt?: string;
+  /** Ended by a newer sign-in of the same folder or by unlinking the computer. */
+  endedAt?: string;
   createdAt: string;
   expiresAt: string;
   lastSeenAt: string;
   ip: string;
+}
+
+export interface AuthenticatedAccount {
+  account: AccountRecord;
+  session: AccountSession;
+  /** When the token that came with the request ends (ms); the session itself may go on longer. */
+  tokenExp: number;
+  /** Whether it came as a bearer token, not as the browser's cookie. */
+  bearer: boolean;
 }
 
 export interface EmailChallengeRecord {
@@ -301,6 +318,7 @@ export async function createSession(
   ip: string,
   now = new Date(),
   env: NodeJS.ProcessEnv = process.env,
+  server?: { machine: string; folder?: string },
 ): Promise<{ session: AccountSession; cookieValue: string; bearerToken: string }> {
   const id = randomUUID();
   const createdAt = now.toISOString();
@@ -309,37 +327,27 @@ export async function createSession(
     id,
     accountId,
     clientType,
+    ...(server ? { machine: server.machine, ...(server.folder ? { folder: server.folder } : {}) } : {}),
     createdAt,
     expiresAt,
     lastSeenAt: createdAt,
     ip: normalizeIp(ip) || 'unknown',
   };
+  const signed = signAccountValue({ sid: id, aid: accountId, exp: Date.parse(expiresAt) }, env);
   await store.setJSON(`account-sessions/${id}`, session);
-  const expMs = Date.parse(expiresAt);
-  const signed = signAccountValue({ sid: id, aid: accountId, exp: expMs }, env);
   return { session, cookieValue: signed, bearerToken: signed };
 }
 
-/**
- * A new token for a session in the second half of its time (it goes on for another ACCOUNT_SESSION_DAYS); null while the first
- * half runs, and when the session was ended or changed meanwhile. For linked servers, which ask every hour on their own.
- */
-export async function renewSession(
-  store: Store,
-  session: AccountSession,
+/** The signed content of the request's account token (bearer first, else the cookie), while it holds; the session isn't looked at. */
+export function readAccountToken(
+  req: Request,
   now = new Date(),
   env: NodeJS.ProcessEnv = process.env,
-): Promise<string | null> {
-  const full = ACCOUNT_SESSION_DAYS * 86_400_000;
-  if (Date.parse(session.expiresAt) - now.getTime() >= full / 2) return null;
-  const key = `account-sessions/${session.id}`;
-  const read = await store.getWithMetadata(key, { type: 'json' });
-  const current = read?.data as AccountSession | undefined;
-  if (!read?.etag || !current || current.accountId !== session.accountId || Date.parse(current.expiresAt) <= now.getTime()) return null;
-  const exp = now.getTime() + full;
-  // Conditional: a session deleted meanwhile (signed out, account disabled) must not come back.
-  const written = await store.setJSON(key, { ...current, expiresAt: new Date(exp).toISOString(), lastSeenAt: now.toISOString() }, { onlyIfMatch: read.etag });
-  return written.modified ? signAccountValue({ sid: session.id, aid: session.accountId, exp }, env) : null;
+): { sid: string; aid: string; exp: number; bearer: boolean } | null {
+  const { present, token } = parseBearerHeader(req);
+  const parsed = unsignAccountValue<{ sid?: string; aid?: string; exp?: number }>(present ? token : cookies(req)[ACCOUNT_COOKIE], env);
+  if (!parsed?.sid || !parsed.aid || typeof parsed.exp !== 'number' || parsed.exp <= now.getTime()) return null;
+  return { sid: parsed.sid, aid: parsed.aid, exp: parsed.exp, bearer: present };
 }
 
 export async function readAuthenticatedAccount(
@@ -347,18 +355,16 @@ export async function readAuthenticatedAccount(
   store: Store = hub(),
   now = new Date(),
   env: NodeJS.ProcessEnv = process.env,
-): Promise<{ account: AccountRecord; session: AccountSession } | null> {
-  const { present, token } = parseBearerHeader(req);
-  const rawToken = present ? token : cookies(req)[ACCOUNT_COOKIE];
-  const parsed = unsignAccountValue<{ sid?: string; aid?: string; exp?: number }>(rawToken, env);
-  if (!parsed?.sid || !parsed.aid || typeof parsed.exp !== 'number' || parsed.exp <= now.getTime()) return null;
+): Promise<AuthenticatedAccount | null> {
+  const parsed = readAccountToken(req, now, env);
+  if (!parsed) return null;
 
   const session = (await store.get(`account-sessions/${parsed.sid}`, { type: 'json' })) as AccountSession | null;
-  if (!session || session.accountId !== parsed.aid || Date.parse(session.expiresAt) <= now.getTime()) return null;
+  if (!session || session.endedAt || session.accountId !== parsed.aid || Date.parse(session.expiresAt) <= now.getTime()) return null;
 
   const account = (await store.get(`accounts/${session.accountId}`, { type: 'json' })) as AccountRecord | null;
   if (!account || account.deletedAt || account.disabledAt) return null;
-  return { account, session };
+  return { account, session, tokenExp: parsed.exp, bearer: parsed.bearer };
 }
 
 export async function upsertVerifiedAccount(

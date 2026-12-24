@@ -12,6 +12,7 @@ import { cleanFolder } from '../lib/limits.mts';
 import { EXACT_MACHINE_RE } from '../lib/licence-concurrency.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { cleanMachine } from '../lib/report.mts';
+import { isForOtherServer } from '../lib/server-sessions.mts';
 import { CHECKOUTS_PER_DAY, forSale, providers, readCatalogue, ShopError, startCheckout, startTrial } from '../lib/shop.mts';
 import { DONATE_IP_CHECKOUTS_PER_DAY, publicDonateSettings, readDonateSettings, startDonationCheckout } from '../lib/donate.mts';
 
@@ -91,6 +92,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         };
       } else {
         const auth = await readAuthenticatedAccount(req, store);
+        if (auth && isForOtherServer(auth.session, machine, folder)) return json({ error: auth.session.machine === machine ? 'other-folder' : 'other-machine' }, 403);
         if (auth) {
           claimCtx = {
             accountId: auth.account.id,

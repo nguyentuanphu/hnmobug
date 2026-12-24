@@ -10,18 +10,19 @@ import {
   openAccountText,
   passesAccountCsrf,
   readAuthenticatedAccount,
-  renewSession,
   sanitizeNextPath,
   type AccountRecord,
   type AccountSession,
+  type AuthenticatedAccount,
 } from '../lib/accounts.mts';
 import { accountPortalPage, claimServerPage, confirmComputerPage } from '../lib/account-pages.mts';
 import { confirmComputer, confirmViews } from '../lib/computer-confirm.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { TransientError } from '../lib/ledger.mts';
 import { deleteAccountDownloads } from '../lib/gated-downloads.mts';
-import { clientIp, hub, json, type LicenceRecord, type RequestRecord } from '../lib/hub.mts';
+import { clientIp, hub, json, type LicenceRecord, type RequestRecord, type Store } from '../lib/hub.mts';
 import {
+  isLinkedTo,
   issueAccountHostLinkReceipt,
   readHostLink,
   refreshHostLinkReceipt,
@@ -30,6 +31,7 @@ import {
 } from '../lib/host-links.mts';
 import { cleanFolder, wipeAccountHostIps } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
+import { claimMachine, endedSessionAccount, isForOtherServer, renewSession } from '../lib/server-sessions.mts';
 import { licenceForLinkedHost } from '../lib/shop.mts';
 import { turnstileSiteKey, verifyTurnstile } from '../lib/turnstile.mts';
 
@@ -48,6 +50,36 @@ const CONFIRM_COMPUTER_PATH = '/account?confirm=computer';
 
 /** Owner, 20 Dec 2026: self-service Hub account deletion is off (Support handles requests). Tests turn it on with HNMO_ACCOUNT_SELF_DELETE=1. */
 const selfDeleteEnabled = (): boolean => process.env.HNMO_ACCOUNT_SELF_DELETE === '1';
+
+/** Refuses a session which belongs to another computer or folder or was ended; null: it may speak for this one. */
+async function refusedFor(store: Store, auth: AuthenticatedAccount, machine: string, folder: unknown, now: Date): Promise<Response | null> {
+  const claim = await claimMachine(store, auth, machine, cleanFolder(folder), isLinkedTo(await readHostLink(store, machine), auth.account.id), now);
+  if (claim === 'other-machine' || claim === 'other-folder') return json({ error: claim }, 403);
+  return claim === 'ended' ? json({ error: 'sign-in-required' }, 401) : null;
+}
+
+/**
+ * The answer to a request without a sign-in: 401, but a server whose session ended because its computer was unlinked is told
+ * exactly that (the link's revision), since it drops its local link only then.
+ */
+async function signInRequired(req: Request, store: Store, machineRaw: unknown, now: Date, status: 200 | 409): Promise<Response> {
+  const machine = cleanMachine(machineRaw);
+  const accountId = machine ? await endedSessionAccount(req, store, machine, now) : null;
+  const link = machine && accountId ? await readHostLink(store, machine) : null;
+  if (!machine || !accountId || isLinkedTo(link, accountId)) return json({ error: 'sign-in-required' }, 401);
+  const rev = link?.rev ?? 0;
+  return status === 200 ? json({ linked: false, machine, rev }) : json({ error: 'not-linked', linked: false, rev }, 409);
+}
+
+async function machineInBody(req: Request): Promise<unknown> {
+  const raw = await req.text();
+  if (raw.length > 20_000) return null;
+  try {
+    return (JSON.parse(raw) as { machine?: unknown } | null)?.machine;
+  } catch {
+    return null;
+  }
+}
 
 export default async (req: Request, context: { ip?: string } = {}) => {
   const url = new URL(req.url);
@@ -152,11 +184,13 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
   if (path === '/api/account/host-link' && req.method === 'GET') {
     const auth = await readAuthenticatedAccount(req, store, now);
-    if (!auth) return json({ error: 'sign-in-required' }, 401);
+    if (!auth) return signInRequired(req, store, url.searchParams.get('machine'), now, 200);
     const machine = cleanMachine(url.searchParams.get('machine'));
     if (!machine) return json({ error: 'machine-required' }, 400);
+    const refused = await refusedFor(store, auth, machine, url.searchParams.get('folder'), now);
+    if (refused) return refused;
     const rec = await readHostLink(store, machine);
-    const linked = Boolean(rec && rec.active && !rec.disabled && !rec.deleted && rec.accountId === auth.account.id);
+    const linked = isLinkedTo(rec, auth.account.id);
     return json({
       linked,
       machine,
@@ -168,7 +202,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   if (path === '/api/account/host-link/refresh' && req.method === 'POST') {
     if (!passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
     const auth = await readAuthenticatedAccount(req, store, now);
-    if (!auth) return json({ error: 'sign-in-required' }, 401);
+    if (!auth) return signInRequired(req, store, await machineInBody(req), now, 409);
     const raw = await req.text();
     if (raw.length > 8192) return json({ error: 'too-big' }, 413);
     let body: Record<string, unknown>;
@@ -179,6 +213,8 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     }
     const machine = cleanMachine(body.machine);
     if (!machine) return json({ error: 'machine-required' }, 400);
+    const refused = await refusedFor(store, auth, machine, body.folder, now);
+    if (refused) return refused;
     const legacyMachine = body.legacyMachine !== undefined ? cleanMachine(body.legacyMachine) : undefined;
     const folder = body.folder !== undefined ? (cleanFolder(body.folder) || null) : undefined;
     const nonce = typeof body.nonce === 'string' && /^[A-Za-z0-9._~-]{8,128}$/.test(body.nonce) ? body.nonce : undefined;
@@ -199,7 +235,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   if (path === '/api/account/host-licence' && req.method === 'POST') {
     if (!passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
     const auth = await readAuthenticatedAccount(req, store, now);
-    if (!auth) return json({ error: 'sign-in-required' }, 401);
+    if (!auth) return signInRequired(req, store, await machineInBody(req), now, 409);
     const raw = await req.text();
     if (raw.length > 20_000) return json({ error: 'too-big' }, 413);
     let body: Record<string, unknown>;
@@ -210,13 +246,14 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     }
     const machine = cleanMachine(body?.machine);
     if (!machine) return json({ error: 'machine-required' }, 400);
-    const link = await readHostLink(store, machine);
-    if (!link || !link.active || link.disabled || link.deleted || link.accountId !== auth.account.id) return json({ error: 'not-linked' }, 409);
+    const refused = await refusedFor(store, auth, machine, body.folder, now);
+    if (refused) return refused;
+    if (!isLinkedTo(await readHostLink(store, machine), auth.account.id)) return json({ error: 'not-linked' }, 409);
     const have = typeof body.haveId === 'string' && Number.isSafeInteger(body.haveRevision)
       ? { id: body.haveId, revision: body.haveRevision as number } : null;
     const answer = await licenceForLinkedHost(store, { machine, accountId: auth.account.id }, have, now);
     // The server keeps the new token, so its sign-in never ends while it asks at least every second week.
-    const accountToken = await renewSession(store, auth.session, now);
+    const accountToken = await renewSession(store, auth, machine, now);
     return json({ ok: true, ...answer, ...(accountToken ? { accountToken } : {}), retryAfterSeconds: 3300 });
   }
 
@@ -234,6 +271,8 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     }
     const machine = cleanMachine(body.machine);
     if (!machine) return json({ error: 'machine-required' }, 400);
+    const refused = await refusedFor(store, auth, machine, body.folder, now);
+    if (refused) return refused;
     const outcome = await unlinkHostLink(store, auth.account.id, machine, now);
     if (outcome.forbidden) return json({ error: 'forbidden' }, 403);
     if (outcome.disabled) return json({ error: 'account-disabled' }, 403);
@@ -264,6 +303,8 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const requestId = typeof body.request === 'string' && /^[A-Za-z0-9_-]{4,60}$/.test(body.request.trim())
       ? body.request.trim() : null;
     if (!machine || !folder) return json({ error: 'machine-and-folder-required' }, 400);
+    const refused = await refusedFor(store, auth, machine, body.folder, now);
+    if (refused) return refused;
 
     if (requestId) {
       const reqRec = (await store.get(`requests/${requestId}`, { type: 'json' })) as RequestRecord | null;
@@ -299,6 +340,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     if (!linked?.licenceIds?.includes(id)) return json({ error: 'not-found' }, 404);
     const rec = (await store.get(`licences/${id}`, { type: 'json' })) as LicenceRecord | null;
     if (!rec) return json({ error: 'not-found' }, 404);
+    if (rec.machine && isForOtherServer(auth.session, rec.machine)) return json({ error: 'other-machine' }, 403);
     return new Response(rec.file, {
       status: 200,
       headers: {

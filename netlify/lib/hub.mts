@@ -11,6 +11,7 @@
 //   shop-*, machine-licences/, pending-licences/, trials/, autoerror-keys/   the licence shop (lib/shop.mts)
 //   pending/<…>         bug reports waiting for the daily GitHub Action; done/<…> once filed
 //   devices/<id>        trusted browsers of the console
+//   account-sessions/<id>, server-sessions/<machine>   sign-ins of accounts, and which of them a linked server has
 //   limits/<day>/…      counters for the limits
 import { getStore } from '@netlify/blobs';
 import { createHash, createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';

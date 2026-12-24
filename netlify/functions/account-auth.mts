@@ -43,6 +43,7 @@ import { mutate } from '../lib/ledger.mts';
 import { cleanFolder } from '../lib/limits.mts';
 import { checkPollCadence, consumeRateLimit } from '../lib/rate-limit.mts';
 import { cleanMachine } from '../lib/report.mts';
+import { createServerSession } from '../lib/server-sessions.mts';
 import { turnstileSiteKey, verifyTurnstile } from '../lib/turnstile.mts';
 import { sydneyDay } from '../lib/day.mts';
 
@@ -633,7 +634,9 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       hostLink = issued.hostLink;
     }
 
-    const { bearerToken } = await createSession(store, account.id, exchangedRecord.clientType, ip, now);
+    const { bearerToken } = machine
+      ? await createServerSession(store, { accountId: account.id, machine, folder, clientType: exchangedRecord.clientType, ip }, now)
+      : await createSession(store, account.id, exchangedRecord.clientType, ip, now);
     const trialUsed = Boolean(await store.get(`trials-accounts/${account.id}`));
     const emailText = account.emailSealed ? openAccountText(account.emailSealed) : '';
     return json({
