@@ -10,6 +10,7 @@ import {
   openAccountText,
   passesAccountCsrf,
   readAuthenticatedAccount,
+  renewSession,
   sanitizeNextPath,
   type AccountRecord,
   type AccountSession,
@@ -174,7 +175,9 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const have = typeof body.haveId === 'string' && Number.isSafeInteger(body.haveRevision)
       ? { id: body.haveId, revision: body.haveRevision as number } : null;
     const answer = await licenceForLinkedHost(store, { machine, accountId: auth.account.id }, have, now);
-    return json({ ok: true, ...answer, retryAfterSeconds: 3300 });
+    // The server keeps the new token, so its sign-in never ends while it asks at least every second week.
+    const accountToken = await renewSession(store, auth.session, now);
+    return json({ ok: true, ...answer, ...(accountToken ? { accountToken } : {}), retryAfterSeconds: 3300 });
   }
 
   if (path === '/api/account/unlink-server' && req.method === 'POST') {

@@ -320,6 +320,28 @@ export async function createSession(
   return { session, cookieValue: signed, bearerToken: signed };
 }
 
+/**
+ * A new token for a session in the second half of its time (it goes on for another ACCOUNT_SESSION_DAYS); null while the first
+ * half runs, and when the session was ended or changed meanwhile. For linked servers, which ask every hour on their own.
+ */
+export async function renewSession(
+  store: Store,
+  session: AccountSession,
+  now = new Date(),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<string | null> {
+  const full = ACCOUNT_SESSION_DAYS * 86_400_000;
+  if (Date.parse(session.expiresAt) - now.getTime() >= full / 2) return null;
+  const key = `account-sessions/${session.id}`;
+  const read = await store.getWithMetadata(key, { type: 'json' });
+  const current = read?.data as AccountSession | undefined;
+  if (!read?.etag || !current || current.accountId !== session.accountId || Date.parse(current.expiresAt) <= now.getTime()) return null;
+  const exp = now.getTime() + full;
+  // Conditional: a session deleted meanwhile (signed out, account disabled) must not come back.
+  const written = await store.setJSON(key, { ...current, expiresAt: new Date(exp).toISOString(), lastSeenAt: now.toISOString() }, { onlyIfMatch: read.etag });
+  return written.modified ? signAccountValue({ sid: session.id, aid: session.accountId, exp }, env) : null;
+}
+
 export async function readAuthenticatedAccount(
   req: Request,
   store: Store = hub(),

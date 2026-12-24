@@ -229,6 +229,36 @@ test('a linked server fetches what it was given without a request; nobody else g
   assert.deepEqual([seen[0].account, seen[0].otherAccount], [null, true]);
 });
 
+test('a linked server keeps its sign-in as long as it asks; an ended one never comes back', async (t) => {
+  const { store } = await setup(t);
+  const { ACCOUNT_SESSION_DAYS, createSession, readAuthenticatedAccount, renewSession } = await import('../netlify/lib/accounts.mts');
+  const { recordMachineAccountLink } = await import('../netlify/lib/host-links.mts');
+  const portalFn = (await import('../netlify/functions/account-portal.mts')).default;
+  const day = 86_400_000;
+  await store.setJSON('accounts/acc-1', { id: 'acc-1' });
+  await recordMachineAccountLink(store, { machine: A, accountId: 'acc-1', method: 'google', purpose: 'account' }, new Date(Date.now() - 40 * day));
+  const bearer = (token: string) => new Request('https://hnmo.au/api/account/host-licence', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-HNMO-Account': '1', Authorization: `Bearer ${token}` }, body: JSON.stringify({ machine: A }) });
+  const ask = async (token: string) => (await (await portalFn(bearer(token), CTX)).json()) as { ok?: boolean; accountToken?: string };
+
+  const fresh = await createSession(store, 'acc-1', 'desktop', '198.51.100.7');
+  assert.equal((await ask(fresh.bearerToken)).accountToken, undefined, 'the first half: nothing to renew');
+
+  const old = await createSession(store, 'acc-1', 'desktop', '198.51.100.7', new Date(Date.now() - 20 * day));
+  const { accountToken } = await ask(old.bearerToken);
+  assert.ok(accountToken && accountToken !== old.bearerToken);
+  const later = new Date(Date.now() + 29 * day);
+  assert.equal((await readAuthenticatedAccount(bearer(accountToken), store, later))?.account.id, 'acc-1');
+  assert.equal(await readAuthenticatedAccount(bearer(old.bearerToken), store, later), null, 'the old token keeps its own end');
+  assert.equal(await readAuthenticatedAccount(bearer(accountToken), store, new Date(Date.now() + (ACCOUNT_SESSION_DAYS + 1) * day)), null);
+
+  // Signed out between the reading and the renewal.
+  const auth = await readAuthenticatedAccount(bearer(accountToken), store, later);
+  await store.delete(`account-sessions/${old.session.id}`);
+  assert.equal(await renewSession(store, auth!.session, later), null);
+  assert.equal(await store.get(`account-sessions/${old.session.id}`, { type: 'json' }), null);
+});
+
 test('a licence without an account is not handed to whoever links the computer', async (t) => {
   const { store, call } = await setup(t);
   const { licenceForLinkedHost } = await import('../netlify/lib/shop.mts');
