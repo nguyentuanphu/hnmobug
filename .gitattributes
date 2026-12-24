@@ -1,0 +1,2 @@
+# The approved wordings of the host agreement are evidence: their bytes (and SHA-256) must never change.
+docs/host-agreement/*.txt -text

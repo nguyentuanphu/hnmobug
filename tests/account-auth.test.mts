@@ -22,6 +22,7 @@ import consoleFn from '../netlify/functions/console.mts';
 import shopFn from '../netlify/functions/licence-packages.mts';
 import latestFn from '../netlify/functions/latest.mts';
 import requestFn from '../netlify/functions/report.mts';
+import { assertGuardStillBites, outsideAgreement } from './host-agreement-text.mts';
 import { memoryStore } from './memory-store.mts';
 // Owner, 20 Dec 2026: self-delete is off in production; these tests exercise the wipe path behind the switch.
 process.env.HNMO_ACCOUNT_SELF_DELETE = '1';
@@ -446,7 +447,7 @@ test('7. Ephemeral cleanup & NC-7 privacy/wording integrity checks across accoun
   const termsHtml = readFileSync(join(root, 'terms', 'index.html'), 'utf8');
 
   for (const [label, html] of [['account', portalHtml], ['client', clientHtml], ['claim', claimHtml], ['mobile', mobileHtml], ['privacy', privacyHtml], ['terms', termsHtml]]) {
-    const visibleCheck = html
+    const visibleCheck = outsideAgreement(label, html)
       .replaceAll('license.hnmo', '')
       .replaceAll('/api/account/licence/', '/api/account/plan/')
       .replaceAll('data.licences', 'data.plans');
@@ -455,6 +456,8 @@ test('7. Ephemeral cleanup & NC-7 privacy/wording integrity checks across accoun
     assert.doesNotMatch(visibleCheck, /\b(Licences?|Giấy phép)\b/i, `${label} must use Server plan / Gói máy chủ instead of Licence/Giấy phép`);
     assert.doesNotMatch(visibleCheck, /\bLicense\b/i, `${label} must use Server plan instead of License`);
   }
+  assertGuardStillBites(termsHtml, ['licence', 'licences', 'License', 'Giấy phép'], (page, html) =>
+    /\b(Licences?|Giấy phép)\b/i.test(outsideAgreement(page, html)) || /\bLicense\b/i.test(outsideAgreement(page, html)));
   // Ensure nested privacy/terms links are outside any data-vi parent attribute so VI switch preserves clickable links.
   assert.doesNotMatch(portalHtml, /<p[^>]*data-vi="[^"]*">[^<]*<a href="\/privacy\/"/);
   assert.ok(existsSync(join(root, 'privacy', 'index.html')));

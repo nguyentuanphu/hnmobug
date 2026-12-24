@@ -80,12 +80,12 @@ const exportTime = new Intl.DateTimeFormat('en-GB', {
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZoneName: 'longOffset',
 });
 
-function sydneyTimestamp(iso: string): string {
+export function sydneyTimestamp(iso: string): string {
   const fields = Object.fromEntries(exportTime.formatToParts(new Date(iso)).map(part => [part.type, part.value]));
   return `${fields.year}-${fields.month}-${fields.day} ${fields.hour}:${fields.minute}:${fields.second} ${fields.timeZoneName}`;
 }
 
-function csvCell(value: string | number): string {
+export function csvCell(value: string | number): string {
   const original = String(value);
   const safe = typeof value === 'string' && (/^\s*[=+@-]/u.test(original) || /^[\t\r\n]/u.test(original))
     ? "'" + original : original;

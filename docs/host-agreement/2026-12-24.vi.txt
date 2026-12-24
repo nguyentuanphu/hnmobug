@@ -1,0 +1,12 @@
+Đọc trước khi tạo máy chủ
+1. HNMO chỉ là phần mềm. HNMO Developments chia sẻ phần mềm để bạn tự chạy trên máy của mình, dùng ngoại tuyến (offline). HNMO Developments không vận hành máy chủ này.
+2. Mở máy chủ cho người khác vào là quyết định của riêng bạn. Khi đó bạn là chủ máy chủ và tự chịu toàn bộ trách nhiệm, nghĩa vụ và chi phí phát sinh.
+3. Bạn tự tìm hiểu và tuân thủ pháp luật nơi bạn ở, nơi đặt máy chủ và nơi có người chơi: bản quyền, giấy phép trò chơi, kinh doanh, thuế, thanh toán, độ tuổi người chơi và dữ liệu cá nhân.
+4. Bạn tự hỏi luật sư và tự xin giấy phép. Nếu pháp luật yêu cầu giấy phép hoặc sự cho phép của cơ quan nhà nước hay của chủ sở hữu quyền, bạn phải có đủ trước khi mở máy chủ. HNMO Developments không tư vấn pháp lý. Gói máy chủ HNMO không thay cho các giấy phép đó.
+5. Người chơi liên hệ với bạn, không phải HNMO Developments, về tài khoản, nhân vật, vật phẩm, tiền nạp, hoàn tiền, sự kiện, khoá tài khoản và khiếu nại.
+6. Bạn giữ và bảo vệ dữ liệu người chơi, tự sao lưu và cập nhật bản vá bảo mật.
+7. Phần mềm được cung cấp nguyên trạng, không bảo hành. Trong phạm vi pháp luật cho phép, HNMO Developments không chịu trách nhiệm về bất kỳ thiệt hại, mất dữ liệu, mất doanh thu, tranh chấp, khiếu kiện hay tiền phạt nào từ việc dùng phần mềm hoặc vận hành máy chủ.
+8. Nếu có khiếu nại từ bên thứ ba vì máy chủ của bạn, bạn là người giải quyết và chi trả, trong phạm vi pháp luật cho phép.
+9. Bạn không tự nhận là HNMO Developments và không nói HNMO Developments bảo trợ máy chủ của bạn.
+10. Việc bạn đồng ý được lưu lại làm bằng chứng: tài khoản, ngày giờ, ngôn ngữ và phiên bản nội dung này. Bản ghi nằm trên máy chủ của bạn và trên HNMO Hub khi máy chủ được liên kết.
+Tôi đủ tuổi theo pháp luật để chấp nhận nội dung này. Tôi đã đọc, hiểu và đồng ý. Tôi tự chịu trách nhiệm về máy chủ của mình.

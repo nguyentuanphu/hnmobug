@@ -396,6 +396,7 @@ export async function wipeMachineIps(store: Store, machine: string): Promise<str
  * Deletes a machine and erases all IP data associated with it across `hosts/`, `setups/`,
  * `clones/`, `limit-addresses/`, `update-checks/`, and matching machine-tied `signInHistory` IPs.
  * Preserves licence records, revocations, `seen/`, `machine-licences/`, `account-licences/`, and linked account sessions.
+ * Preserves `host-agreements/` on purpose too: the evidence that the host accepted the agreement (it holds no IP).
  */
 export async function deleteMachine(store: Store, machineId: string): Promise<boolean> {
   const machine = typeof machineId === 'string' ? machineId.trim().toLowerCase() : '';

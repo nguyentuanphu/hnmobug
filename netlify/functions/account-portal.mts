@@ -15,12 +15,13 @@ import {
   type AccountSession,
   type AuthenticatedAccount,
 } from '../lib/accounts.mts';
+import { sydneyDay } from '../lib/day.mts';
 import { accountPortalPage, claimServerPage, confirmComputerPage } from '../lib/account-pages.mts';
 import { confirmComputer, confirmViews } from '../lib/computer-confirm.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { mutate, TransientError } from '../lib/ledger.mts';
 import { deleteAccountDownloads } from '../lib/gated-downloads.mts';
-import { clientIp, hub, json, type LicenceRecord, type RequestRecord, type Store } from '../lib/hub.mts';
+import { clientIp, countOnce, hub, json, type LicenceRecord, type RequestRecord, type Store } from '../lib/hub.mts';
 import {
   isLinkedTo,
   issueAccountHostLinkReceipt,
@@ -29,6 +30,7 @@ import {
   revokeLinksForAccount,
   unlinkHostLink,
 } from '../lib/host-links.mts';
+import { readAcceptances, storeAcceptances } from '../lib/host-agreement.mts';
 import { cleanFolder, wipeAccountHostIps } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { claimMachine, endedSessionAccount, isForOtherServer, renewSession } from '../lib/server-sessions.mts';
@@ -51,6 +53,8 @@ const CONFIRM_COMPUTER_PATH = '/account?confirm=computer';
 /** Owner, 20 Dec 2026: self-service Hub account deletion is off (Support handles requests). Tests turn it on with HNMO_ACCOUNT_SELF_DELETE=1. */
 const selfDeleteEnabled = (): boolean => process.env.HNMO_ACCOUNT_SELF_DELETE === '1';
 
+/** Enough for a server that asks again every hour; records are never deleted, so a broken one must not fill the store. */
+const AGREEMENT_SENDS_PER_DAY = 48;
 /** Refuses a session which belongs to another computer or folder or was ended; null: it may speak for this one. */
 async function refusedFor(store: Store, auth: AuthenticatedAccount, machine: string, folder: unknown, now: Date): Promise<Response | null> {
   const claim = await claimMachine(store, auth, machine, cleanFolder(folder), isLinkedTo(await readHostLink(store, machine), auth.account.id), now);
@@ -257,6 +261,34 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     return json({ ok: true, ...answer, ...(accountToken ? { accountToken } : {}), retryAfterSeconds: 3300 });
   }
 
+  // A linked server hands in the evidence that its host accepted the host agreement (1.0.9).
+  if (path === '/api/account/host-agreement' && req.method === 'POST') {
+    if (!passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
+    const auth = await readAuthenticatedAccount(req, store, now);
+    if (!auth) return json({ error: 'sign-in-required' }, 401);
+    const raw = await req.text();
+    if (raw.length > 20_000) return json({ error: 'too-big' }, 413);
+    let body: Record<string, unknown>;
+    try {
+      body = (raw ? JSON.parse(raw) : {}) as Record<string, unknown>;
+    } catch {
+      return json({ error: 'invalid-json' }, 400);
+    }
+    const machine = cleanMachine(body?.machine);
+    if (!machine) return json({ error: 'machine-required' }, 400);
+    const wrongServer = await refusedFor(store, auth, machine, body.folder, now);
+    if (wrongServer) return wrongServer;
+    const read = readAcceptances(body.acceptances);
+    if (!read) return json({ error: 'invalid-acceptances' }, 400);
+    const link = await readHostLink(store, machine);
+    if (!link || !link.active || link.disabled || link.deleted || link.accountId !== auth.account.id) return json({ error: 'not-linked' }, 409);
+    if (!(await countOnce(store, `limits/${sydneyDay()}/host-agreement/m-${machine}`, AGREEMENT_SENDS_PER_DAY))) return json({ error: 'limit' }, 429);
+    const stored = await storeAcceptances(store, { accountId: auth.account.id, machine }, read.good, now);
+    // An id in use elsewhere gets the neutral reason: nothing is said about whose it is.
+    const refused = [...read.refused, ...new Set(read.good.map((a) => a.id))].map((r) => typeof r === 'string' ? { id: r, reason: 'not-accepted' } : r);
+    return json({ ok: true, stored, refused: refused.filter((r) => !stored.includes(r.id?.toLowerCase() ?? '')) });
+  }
+
   if (path === '/api/account/unlink-server' && req.method === 'POST') {
     if (!passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
     const auth = await readAuthenticatedAccount(req, store, now);
@@ -391,6 +423,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       deletedAt,
     };
     await store.setJSON(`accounts/${account.id}`, deleted);
+    // host-agreements/ stays on purpose: evidence, with only the account's number (see deleteHostAccount).
 
     const { blobs } = await store.list({ prefix: 'account-sessions/' });
     for (const blob of blobs) {
