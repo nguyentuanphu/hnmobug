@@ -225,6 +225,8 @@ test('a linked server fetches what it was given without a request; nobody else g
   await call('grant-licences', { machines: [A], grant: { ...GRANT, maxPlayers: 600 }, batch: 'batch-0003' });
   const taken = (await fetchIt(other)).body;
   assert.deepEqual([taken.state, taken.licence], ['other-account', undefined]);
+  const seen = (await call('grant-licences', { machines: [A], grant: GRANT, preview: true })).body.results as unknown as { account: unknown; otherAccount: boolean }[];
+  assert.deepEqual([seen[0].account, seen[0].otherAccount], [null, true]);
 });
 
 test('a licence without an account is not handed to whoever links the computer', async (t) => {
@@ -238,4 +240,39 @@ test('a licence without an account is not handed to whoever links the computer',
   // Given again after the link: now it is meant for that account.
   await call('grant-licences', { machines: [B], grant: { ...GRANT, maxPlayers: 300 }, batch: 'batch-0002' });
   assert.equal((await licenceForLinkedHost(store, { machine: B, accountId: 'acc-late' }, null)).state, 'new');
+});
+
+test('a server asks for a licence with its account only; the owner reads the address, and the licence belongs to the account', async (t) => {
+  const { store, call } = await setup(t);
+  const { createSession, upsertVerifiedAccount } = await import('../netlify/lib/accounts.mts');
+  const { recordMachineAccountLink } = await import('../netlify/lib/host-links.mts');
+  const day = 86_400_000;
+  const account = await upsertVerifiedAccount(store as never, { email: 'host.one@example.com', method: 'google', googleSub: 'g-1' });
+  const bearer = (await createSession(store as never, account.id, 'server' as never, '198.51.100.7')).bearerToken;
+  const askWith = async (machine: string, authorization: string) => {
+    const res = await requestFn(new Request('https://hnmo.au/api/request', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-HNMO-Account': '1', Authorization: authorization },
+      body: JSON.stringify({ machine, version: '1.0.9', name: 'HNMO host', contact: '', players: 0, message: '', token: 't'.repeat(32) }) }), CTX);
+    return { status: res.status, body: await res.json() as { request?: string } };
+  };
+  assert.equal((await askWith(A, 'Bearer wrong')).status, 401);
+  assert.equal((await askWith(A, `Bearer ${bearer}`)).status, 409, 'this computer is not linked to the account');
+  const link = (machine: string, accountId: string, at: number) => recordMachineAccountLink(store, { machine, accountId, method: 'google', purpose: 'account' }, new Date(at));
+  await link(A, account.id, Date.now() - day);
+  const asked = await askWith(A, `Bearer ${bearer}`);
+  assert.equal(asked.status, 200);
+
+  const session = signSession({ d: 'dev1', exp: Date.now() + 3600_000 });
+  const listed = await consoleFn(new Request(`https://hnmo.au/c/${process.env.CONSOLE_SLUG}/api/state`, { headers: { 'X-Console': '1', Cookie: `hnmo_session=${session}; hnmo_device=${session}` } }), CTX);
+  const state = await listed.json() as { requests: { id: string; accountId?: string; accountEmail?: string; tokenHash?: string }[] };
+  assert.deepEqual(state.requests.map((r) => [r.id, r.accountId, r.accountEmail, r.tokenHash]), [[asked.body.request, account.id, 'host.one@example.com', undefined]]);
+
+  // The question before a grant names the address, not a code; a licence of another account is told apart from "not linked".
+  type Look = { account: { email: string } | null; otherAccount: boolean }[];
+  const look = async () => (await call('grant-licences', { machines: [A], grant: GRANT, preview: true })).body.results as unknown as Look;
+  assert.equal((await look())[0].account?.email, 'host.one@example.com');
+  const issued = await call('issue', { request: asked.body.request, licensee: 'Host One', maxPlayers: 50, machine: A });
+  assert.equal((issued.body as unknown as { licence: { accountId?: string } }).licence.accountId, account.id);
+  await call('grant-licences', { machines: [B], grant: GRANT, batch: 'batch-0001' });
+  assert.deepEqual((await call('grant-licences', { machines: [B], grant: GRANT, preview: true })).body.results.map((r) => (r as unknown as Look[0]).otherAccount), [false]);
 });

@@ -180,6 +180,15 @@ export function accountIpHash(ip: string, env: NodeJS.ProcessEnv = process.env):
   return createHash('sha256').update(`${hashSalt(env)}|ip|${ip.trim()}`, 'utf8').digest('hex').slice(0, 24);
 }
 
+/** The address of an account as the owner of the Hub reads it; empty when it has none or it can't be opened. */
+export function accountEmail(account: Pick<AccountRecord, 'emailSealed'> | null | undefined, env: NodeJS.ProcessEnv = process.env): string {
+  try {
+    return account?.emailSealed ? openAccountText(account.emailSealed, env) : '';
+  } catch {
+    return '';
+  }
+}
+
 export function maskEmail(email: string): string {
   const [local, domain] = email.split('@');
   if (!local || !domain) return '***';

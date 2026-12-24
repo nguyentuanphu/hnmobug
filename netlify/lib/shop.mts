@@ -16,7 +16,7 @@
 //   autoerror-keys/<machine>  the sha256 of a computer's automatic error key
 //   config/bank               the owner's bank account for VietQR transfers (not a secret; set in the console)
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { linkLicenceToAccount } from './accounts.mts';
+import { accountEmail, linkLicenceToAccount, type AccountRecord } from './accounts.mts';
 import { sydneyDay } from './day.mts';
 import { hostDisabledFeatures, isFeatureDisabledInSet, readFeaturePolicy, type FeaturePolicyConfig } from './features.mts';
 import { cleanFolder } from './limits.mts';
@@ -1509,6 +1509,8 @@ export interface GrantResult {
   now: GrantView | null;
   /** The account the licence belongs to once given: its server fetches it by itself. Null: it needs a request. */
   account: { id: string; email: string } | null;
+  /** The licence belongs to another account than the one the computer is linked to, so it doesn't arrive by itself. */
+  otherAccount: boolean;
   /** The computer would lose something it has now (players, days, a Season, a folder or a feature). */
   less: boolean;
   /** given: written; waiting: it comes with the computer's next request; error: nothing changed. */
@@ -1584,10 +1586,11 @@ export async function grantLicences(store: Store, hosts: { machine: string; name
     const link = await readHostLink(store, machine);
     const linked = link?.active && !link.disabled && !link.deleted ? link.accountId : null;
     const accountId = current?.accountId ?? linked;
-    const email = accountId ? ((await store.get(`accounts/${accountId}`, { type: 'json' })) as { email?: string } | null)?.email ?? '' : '';
-    const account = accountId && accountId === linked ? { id: accountId, email } : null;
+    const account = accountId && accountId === linked
+      ? { id: accountId, email: accountEmail((await store.get(`accounts/${accountId}`, { type: 'json' })) as AccountRecord | null) } : null;
+    const otherAccount = Boolean(linked && accountId !== linked);
     if (options.preview) {
-      results.push({ machine, now: view, account, less, state: 'preview' });
+      results.push({ machine, now: view, account, otherAccount, less, state: 'preview' });
       continue;
     }
     try {
@@ -1617,10 +1620,10 @@ export async function grantLicences(store: Store, hosts: { machine: string; name
         }, null, base, now, rev, key);
         return { deliver, record: { ...record, requestId: deliver?.request ?? null, ...((base?.accountId ?? linked) ? { accountId: base?.accountId ?? linked! } : {}) } };
       });
-      if (done.state === 'noop' || done.state === 'review') results.push({ machine, now: view, account, less, state: 'error', error: error || 'licence-changed' });
-      else results.push({ machine, now: view, account, less, state: 'given', licence: id, waiting: !done.ledger.deliver?.request });
+      if (done.state === 'noop' || done.state === 'review') results.push({ machine, now: view, account, otherAccount, less, state: 'error', error: error || 'licence-changed' });
+      else results.push({ machine, now: view, account, otherAccount, less, state: 'given', licence: id, waiting: !done.ledger.deliver?.request });
     } catch {
-      results.push({ machine, now: view, account, less, state: 'error', error: 'storage' });
+      results.push({ machine, now: view, account, otherAccount, less, state: 'error', error: 'storage' });
     }
   }
   return results;

@@ -1,14 +1,18 @@
 // POST /api/request: an HNMO server asks for a licence (Host settings, "Ask the HNMO developer for a licence"). It sends
 // a one-time secret only it knows; the licence the developer issues in the console comes back to it through
 // /api/licence with that secret. A computer may ask 3 times a Sydney day.
+// From 1.0.9 it asks with the account it is linked to (Authorization: Bearer): the request then belongs to that account
+// and nobody types a name or an address.
 // POST /api/licence {machine, request, token, needAutoErrorKey?}: the answer to a request: waiting, issued (with the licence
 // file) or declined, and a new automatic error key when the server asks for one.
 import { randomUUID } from 'node:crypto';
+import { passesAccountCsrf, readAuthenticatedAccount } from '../lib/accounts.mts';
 import { activeMachineLicenceFeatures, buildSignedFeaturePolicy, verifiedLegacyMachine } from '../lib/features.mts';
 import { checkLicence } from '../lib/license.mts';
 import { cleanMachine, cleanRequest, REQUESTS_PER_DAY } from '../lib/report.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { authenticRequest, clientIp, countOnce, hub, ipHash, json, licenceKeys, tokenHash, type LicenceRecord, type RequestRecord } from '../lib/hub.mts';
+import { readHostLink } from '../lib/host-links.mts';
 import { deliverPending, newAutoErrorKey, pollInfo } from '../lib/shop.mts';
 
 export default async (req: Request, context: { ip?: string }) => {
@@ -57,6 +61,15 @@ export default async (req: Request, context: { ip?: string }) => {
 
   const request = cleanRequest(body);
   if (!request) return json({ error: 'not a request' }, 400);
+  // Asked with an account: it must be signed in and be the one this computer is linked to.
+  let accountId: string | null = null;
+  if (req.headers.has('authorization')) {
+    const auth = passesAccountCsrf(req) ? await readAuthenticatedAccount(req, store) : null;
+    if (!auth) return json({ error: 'sign-in-required' }, 401);
+    const link = await readHostLink(store, machine);
+    if (!link || !link.active || link.disabled || link.deleted || link.accountId !== auth.account.id) return json({ error: 'not-linked' }, 409);
+    accountId = auth.account.id;
+  }
   const today = sydneyDay();
   for (const who of [`m-${machine}`, `ip-${ipHash(clientIp(req, context) || 'unknown')}`]) {
     if (!(await countOnce(store, `limits/${today}/request/${who}`, REQUESTS_PER_DAY))) {
@@ -76,6 +89,7 @@ export default async (req: Request, context: { ip?: string }) => {
     message: request.message,
     tokenHash: tokenHash(request.token),
     status: 'open',
+    ...(accountId ? { accountId } : {}),
   };
   await store.setJSON(`requests/${record.id}`, record);
   // A licence bought for this computer from another one (a move or a second machine) comes with this request.
