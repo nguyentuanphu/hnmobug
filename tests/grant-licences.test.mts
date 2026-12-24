@@ -231,7 +231,8 @@ test('a linked server fetches what it was given without a request; nobody else g
 
 test('a linked server keeps its sign-in as long as it asks; an ended one never comes back', async (t) => {
   const { store } = await setup(t);
-  const { ACCOUNT_SESSION_DAYS, createSession, readAuthenticatedAccount, renewSession } = await import('../netlify/lib/accounts.mts');
+  const { ACCOUNT_SESSION_DAYS, createSession, readAuthenticatedAccount } = await import('../netlify/lib/accounts.mts');
+  const { renewSession } = await import('../netlify/lib/server-sessions.mts');
   const { recordMachineAccountLink } = await import('../netlify/lib/host-links.mts');
   const portalFn = (await import('../netlify/functions/account-portal.mts')).default;
   const day = 86_400_000;
@@ -255,7 +256,7 @@ test('a linked server keeps its sign-in as long as it asks; an ended one never c
   // Signed out between the reading and the renewal.
   const auth = await readAuthenticatedAccount(bearer(accountToken), store, later);
   await store.delete(`account-sessions/${old.session.id}`);
-  assert.equal(await renewSession(store, auth!.session, later), null);
+  assert.equal(await renewSession(store, auth!, A, later), null);
   assert.equal(await store.get(`account-sessions/${old.session.id}`, { type: 'json' }), null);
 });
 

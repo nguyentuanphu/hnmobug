@@ -12,7 +12,8 @@ import { checkLicence } from '../lib/license.mts';
 import { cleanMachine, cleanRequest, REQUESTS_PER_DAY } from '../lib/report.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { authenticRequest, clientIp, countOnce, hub, ipHash, json, licenceKeys, tokenHash, type LicenceRecord, type RequestRecord } from '../lib/hub.mts';
-import { readHostLink } from '../lib/host-links.mts';
+import { isLinkedTo, readHostLink } from '../lib/host-links.mts';
+import { claimMachine } from '../lib/server-sessions.mts';
 import { deliverPending, newAutoErrorKey, pollInfo } from '../lib/shop.mts';
 
 export default async (req: Request, context: { ip?: string }) => {
@@ -67,7 +68,11 @@ export default async (req: Request, context: { ip?: string }) => {
     const auth = passesAccountCsrf(req) ? await readAuthenticatedAccount(req, store) : null;
     if (!auth) return json({ error: 'sign-in-required' }, 401);
     const link = await readHostLink(store, machine);
-    if (!link || !link.active || link.disabled || link.deleted || link.accountId !== auth.account.id) return json({ error: 'not-linked' }, 409);
+    const linked = isLinkedTo(link, auth.account.id);
+    const claim = await claimMachine(store, auth, machine, linked);
+    if (claim === 'other-machine') return json({ error: claim }, 403);
+    if (claim === 'ended') return json({ error: 'sign-in-required' }, 401);
+    if (!linked) return json({ error: 'not-linked' }, 409);
     accountId = auth.account.id;
   }
   const today = sydneyDay();

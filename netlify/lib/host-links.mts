@@ -18,6 +18,7 @@ import { signPayload, type Ed25519SigningKey } from './keys.mts';
 import { mutate, readVersioned } from './ledger.mts';
 import { deleteAccountDownloads } from './gated-downloads.mts';
 import { wipeAccountHostIps } from './limits.mts';
+import { endServerSessions } from './server-sessions.mts';
 
 export const HOST_LINK_DOMAIN = 'HNMO-HOST-LINK-V1\n';
 export const HOST_LINK_SIGN_DOMAIN = HOST_LINK_DOMAIN;
@@ -373,6 +374,10 @@ export async function readHostLink(store: Store, machine: string): Promise<HostL
   return (await store.get(`${HOST_LINK_PREFIX}${machine}`, { type: 'json' })) as HostLinkRecord | null;
 }
 
+/** Whether the computer is linked to this account now. */
+export const isLinkedTo = (link: HostLinkRecord | null, accountId: string): boolean =>
+  Boolean(link && link.active && !link.disabled && !link.deleted && link.accountId === accountId);
+
 export type IssueAccountHostLinkResult =
   | { ok: true; hostLink: HostLinkReceiptEnvelope; record: HostLinkRecord }
   | { ok: false; reason: 'key-unavailable' | 'account-disabled' | 'machine-owned' };
@@ -595,6 +600,8 @@ export async function unlinkHostLink(
       });
     }
   }
+  // Also when it was unlinked before: an earlier try may have stopped before this.
+  if (!outcome.forbidden && !outcome.disabled) await endServerSessions(store, machine, accountId, outcome.unlinked, now);
   return outcome;
 }
 
