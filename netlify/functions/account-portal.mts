@@ -16,8 +16,9 @@ import {
   type AccountSession,
 } from '../lib/accounts.mts';
 import { accountPortalPage, claimServerPage } from '../lib/account-pages.mts';
+import { sydneyDay } from '../lib/day.mts';
 import { deleteAccountDownloads } from '../lib/gated-downloads.mts';
-import { clientIp, hub, json, type LicenceRecord, type RequestRecord } from '../lib/hub.mts';
+import { clientIp, countOnce, hub, json, type LicenceRecord, type RequestRecord } from '../lib/hub.mts';
 import {
   issueAccountHostLinkReceipt,
   readHostLink,
@@ -25,6 +26,7 @@ import {
   revokeLinksForAccount,
   unlinkHostLink,
 } from '../lib/host-links.mts';
+import { readAcceptances, storeAcceptances } from '../lib/host-agreement.mts';
 import { cleanFolder, wipeAccountHostIps } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { licenceForLinkedHost } from '../lib/shop.mts';
@@ -43,6 +45,9 @@ const html = (body: string, status = 200) =>
 
 /** Owner, 20 Dec 2026: self-service Hub account deletion is off (Support handles requests). Tests turn it on with HNMO_ACCOUNT_SELF_DELETE=1. */
 const selfDeleteEnabled = (): boolean => process.env.HNMO_ACCOUNT_SELF_DELETE === '1';
+
+/** Enough for a server that asks again every hour; records are never deleted, so a broken one must not fill the store. */
+const AGREEMENT_SENDS_PER_DAY = 48;
 
 export default async (req: Request, context: { ip?: string } = {}) => {
   const url = new URL(req.url);
@@ -180,6 +185,29 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     return json({ ok: true, ...answer, ...(accountToken ? { accountToken } : {}), retryAfterSeconds: 3300 });
   }
 
+  // A linked server hands in the evidence that its host accepted the host agreement (1.0.9).
+  if (path === '/api/account/host-agreement' && req.method === 'POST') {
+    if (!passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
+    const auth = await readAuthenticatedAccount(req, store, now);
+    if (!auth) return json({ error: 'sign-in-required' }, 401);
+    const raw = await req.text();
+    if (raw.length > 8192) return json({ error: 'too-big' }, 413);
+    let body: Record<string, unknown>;
+    try {
+      body = (raw ? JSON.parse(raw) : {}) as Record<string, unknown>;
+    } catch {
+      return json({ error: 'invalid-json' }, 400);
+    }
+    const machine = cleanMachine(body?.machine);
+    if (!machine) return json({ error: 'machine-required' }, 400);
+    const acceptances = readAcceptances(body.acceptances);
+    if (!acceptances) return json({ error: 'invalid-acceptances' }, 400);
+    const link = await readHostLink(store, machine);
+    if (!link || !link.active || link.disabled || link.deleted || link.accountId !== auth.account.id) return json({ error: 'not-linked' }, 409);
+    if (!(await countOnce(store, `limits/${sydneyDay()}/host-agreement/m-${machine}`, AGREEMENT_SENDS_PER_DAY))) return json({ error: 'limit' }, 429);
+    return json({ ok: true, stored: await storeAcceptances(store, { accountId: auth.account.id, machine }, acceptances, now) });
+  }
+
   if (path === '/api/account/unlink-server' && req.method === 'POST') {
     if (!passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
     const auth = await readAuthenticatedAccount(req, store, now);
@@ -305,6 +333,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       deletedAt,
     };
     await store.setJSON(`accounts/${account.id}`, deleted);
+    // host-agreements/ stays on purpose: evidence, with only the account's number (see deleteHostAccount).
 
     const { blobs } = await store.list({ prefix: 'account-sessions/' });
     for (const blob of blobs) {

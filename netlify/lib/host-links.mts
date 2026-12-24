@@ -18,6 +18,7 @@ import { signPayload, type Ed25519SigningKey } from './keys.mts';
 import { mutate, readVersioned } from './ledger.mts';
 import { deleteAccountDownloads } from './gated-downloads.mts';
 import { wipeAccountHostIps } from './limits.mts';
+import type { AgreementSummary } from './host-agreement.mts';
 
 export const HOST_LINK_DOMAIN = 'HNMO-HOST-LINK-V1\n';
 export const HOST_LINK_SIGN_DOMAIN = HOST_LINK_DOMAIN;
@@ -46,6 +47,8 @@ export interface HostLinkRecord {
   updatedAt: string;
   unlinkedAt?: string | null;
   revokedAt?: string;
+  /** The newest host agreement this account accepted on this computer (the evidence itself is in host-agreements/). */
+  agreement?: AgreementSummary;
 }
 
 export interface HostLinkClaims {
@@ -120,6 +123,8 @@ export interface ConsoleHostEnrichedItem {
   machine: string;
   owner: ConsoleHostOwnerDetail;
   plan: ConsoleHostPlanInfo;
+  /** The host agreement its present owner accepted; null when none was received. */
+  agreement: Omit<AgreementSummary, 'accountId'> | null;
 }
 
 export interface ConsoleHostsSummary {
@@ -246,6 +251,7 @@ export async function recordMachineAccountLink(
         keyId: input.keyId ?? current?.keyId ?? '',
         createdAt: !current?.deleted && current?.createdAt ? current.createdAt : at,
         updatedAt: at,
+        ...(current?.agreement?.accountId === input.accountId ? { agreement: current.agreement } : {}),
       };
       return { next, result: { allowed: true, record: next } };
     },
@@ -865,6 +871,7 @@ export async function buildConsoleHostsEnrichment(
     else summary.offline++;
     if (entry.test) summary.test++;
 
+    const { accountId: agreedBy, ...agreed } = link?.agreement ?? { accountId: null };
     byMachine[m] = {
       machine: m,
       owner: {
@@ -884,6 +891,7 @@ export async function buildConsoleHostsEnrichment(
         trialClaimedAt,
       },
       plan,
+      agreement: acc && agreedBy === acc.id ? agreed as ConsoleHostEnrichedItem['agreement'] : null,
     };
   }
 
@@ -1027,7 +1035,11 @@ export async function enableHostAccount(
   return { ok: true, enabledAt: at, linksUpdated, audit };
 }
 
-/** Permanently clears PII and links for a host account (same cleanup as `/api/account/me` DELETE) and logs audit. */
+/**
+ * Permanently clears PII and links for a host account (same cleanup as `/api/account/me` DELETE) and logs audit.
+ * `host-agreements/` stays on purpose: it is the evidence that the host accepted the agreement and holds only the
+ * account's number, never the address or name erased here.
+ */
 export async function deleteHostAccount(
   store: Store,
   accountId: string,

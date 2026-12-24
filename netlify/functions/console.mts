@@ -58,6 +58,7 @@ import {
   enableHostAccount,
   listHostAccountAuditSafe,
 } from '../lib/host-links.mts';
+import { hostAgreementsCsv } from '../lib/host-agreement.mts';
 import { hvrStorage, releaseStorage, type LatestRelease } from '../lib/updates.mts';
 import { deleteLicence, deleteMachine, listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
 import { cleanShortCode, type DirectoryEntry } from '../lib/directory.mts';
@@ -358,6 +359,22 @@ self.addEventListener('notificationclick', (event) => {
       summary: enriched.summary,
       byMachine: enriched.byMachine,
       audit: audit.slice(0, 30),
+    });
+  }
+  // A plain link downloads it, so there is no X-Console header; it holds addresses, so it needs the trusted device.
+  if (req.method === 'GET' && action === 'host-agreements.csv') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const { csv, count } = await hostAgreementsCsv(store);
+    await appendHostAccountAudit(store, { timestamp: new Date().toISOString(), deviceId: trusted, action: 'view', serversViewed: count });
+    return new Response(csv, {
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="hnmo-host-agreements-${sydneyDay()}.csv"`,
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer',
+      },
     });
   }
   if (req.method === 'GET' && action === 'host-accounts-audit') {
