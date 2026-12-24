@@ -1442,24 +1442,36 @@ async function signingKey(store: Store) {
 
 const newLicenceId = (now: Date, order?: string) => `L-${sydneyDay(now)}-${(order ?? randomUUID()).replaceAll('-', '').slice(0, 6)}`;
 
-interface EffectContext { store: Store; order: ShopOrder; request: RequestRecord | null; now: Date; pem: string; renewal: boolean }
+interface EffectContext { store: Store; order: ShopOrder; request: RequestRecord | null; payer: Payer; now: Date; pem: string; renewal: boolean }
+
+/** The account an order was made with, if any, and whether the licence is in that account's own list. */
+interface Payer { account: string | null; hasLicence: boolean }
+
+async function payerOf(store: Store, request: RequestRecord | null, licenceId: string): Promise<Payer> {
+  const account = request?.accountId ?? null;
+  const list = account ? (await store.get(`account-licences/${account}`, { type: 'json', consistency: 'strong' })) as { licenceIds?: string[] } | null : null;
+  return { account, hasLicence: !!list?.licenceIds?.includes(licenceId) };
+}
 
 /**
  * The computer a paid change counts for: the order's own, or the licence's computer of now when the licence was moved there
- * by a confirmation. The order names the licence, so only its own payments follow; one of another account never does.
+ * by a confirmation or from the computer's old name id. The order names the licence, so only its own payments follow; one of another account never does.
  */
-function computerOf(base: ShopLicenceRecord | null, order: ShopOrder, account: string | null | undefined): string {
-  const from = base?.confirmedFrom?.find(c => c.machine === order.machine);
+function computerOf(base: ShopLicenceRecord | null, order: ShopOrder, payer: Payer): string {
+  const isFromOldId = base?.legacyRetired === true && !!base.migratedFromLegacy && cleanMachine(base.migratedFromLegacy) === order.machine;
+  const from = base?.confirmedFrom?.find(c => c.machine === order.machine) ?? (isFromOldId ? { accountId: null } : undefined);
   if (!base?.machine || base.machine === order.machine || !from) return order.machine;
-  return account && account !== (base.accountId ?? from.accountId) ? order.machine : base.machine;
+  const owner = base.accountId ?? from.accountId;
+  const isSameAccount = !payer.account || (owner ? payer.account === owner : payer.hasLicence);
+  return isSameAccount ? base.machine : order.machine;
 }
 
 /** Why an existing licence can no longer take a paid change, or null when it can. */
-function unfit(base: ShopLicenceRecord | null, order: ShopOrder, today: string, account: string | null | undefined): ReviewReason | null {
+function unfit(base: ShopLicenceRecord | null, order: ShopOrder, today: string, payer: Payer): ReviewReason | null {
   if (!base) return 'licence-missing';
   if (base.revoked) return 'licence-revoked';
   if (base.expires && base.expires < today) return 'licence-expired';
-  if (base.machine !== computerOf(base, order, account)) return 'machine-moved';
+  if (base.machine !== computerOf(base, order, payer)) return 'machine-moved';
   return null;
 }
 
@@ -1475,7 +1487,7 @@ async function orderOutcome(ctx: EffectContext, base: ShopLicenceRecord | null, 
   const item = order.package;
   const today = sydneyDay(now);
   const fresh = !renewal && order.newLicence === order.targetLicence && (item.kind === 'plan' || item.addon === 'feature');
-  const machine = computerOf(base, order, ctx.request?.accountId);
+  const machine = computerOf(base, order, ctx.payer);
   const hasMoved = machine !== order.machine;
   // The order's request belongs to the computer it was bought on: after a move the new computer gets the licence.
   const deliver = hasMoved
@@ -1497,7 +1509,7 @@ async function orderOutcome(ctx: EffectContext, base: ShopLicenceRecord | null, 
       ...(bonusFeatures?.length ? { bonusFeatures } : {}),
     }, order.request, null, now, rev, pem) };
   }
-  const why = unfit(base, order, today, ctx.request?.accountId);
+  const why = unfit(base, order, today, ctx.payer);
   if (why || !base) return { review: why ?? 'licence-missing' };
 
   const bonus = base.bonusPlayers ?? 0;
@@ -1568,16 +1580,16 @@ async function orderOutcome(ctx: EffectContext, base: ShopLicenceRecord | null, 
 /** Applies one paid change (key = the order, or the invoice of a renewal) to its licence; moves and second computers touch two. */
 async function runEffect(store: Store, order: ShopOrder, key: string, renewal: boolean, now: Date): Promise<{ record: ShopLicenceRecord | null } | { review: ReviewReason }> {
   const request = await readRequest(store, order.request);
-  const ctx: EffectContext = { store, order, request, now, pem: await signingKey(store), renewal };
-  const item = order.package;
   const target = (renewal ? order.licenceId : undefined) ?? order.targetLicence;
+  const ctx: EffectContext = { store, order, request, payer: await payerOf(store, request, target), now, pem: await signingKey(store), renewal };
+  const item = order.package;
   // The computer must still use the licence the order was made for (a move or a new licence since then changes the id). Two
   // licences that met on one computer by a confirmation both go on, whichever of them the computer uses.
   const usesAnother = async (): Promise<boolean> => {
     const pointer = await store.get(`machine-licences/${order.machine}`, { type: 'text' });
     if (typeof pointer !== 'string' || pointer === target) return false;
     const base = await currentBase(store, target);
-    return computerOf(base, order, request?.accountId) === order.machine && !base?.confirmedFrom?.length && !(await currentBase(store, pointer))?.confirmedFrom?.length;
+    return computerOf(base, order, ctx.payer) === order.machine && !base?.confirmedFrom?.length && !(await currentBase(store, pointer))?.confirmedFrom?.length;
   };
 
   if ((item.addon === 'move' || item.addon === 'second-machine') && order.toMachine && order.newLicence) {
@@ -1608,7 +1620,7 @@ async function runEffect(store: Store, order: ShopOrder, key: string, renewal: b
     if (item.addon === 'move') {
       // The old licence is withdrawn first, in the same write that keeps what the new one is made of.
       const left = await commitEffect(store, target, `${key}:source`, now, async base => {
-        const why = unfit(base, order, sydneyDay(now), request?.accountId);
+        const why = unfit(base, order, sydneyDay(now), ctx.payer);
         if (why || !base) return { review: why ?? 'licence-missing' };
         const movedFeatures = mergeFeatureIds(base.bonusFeatures, base.features);
         const hadLifetimePlan = base.lifetimePlan === true || (base.lifetimePlan === undefined && base.expires === null);
@@ -1634,7 +1646,7 @@ async function runEffect(store: Store, order: ShopOrder, key: string, renewal: b
       snapshot = left.effect.snapshot;
     } else {
       const base = await currentBase(store, target);
-      const why = unfit(base, order, sydneyDay(now), request?.accountId);
+      const why = unfit(base, order, sydneyDay(now), ctx.payer);
       if (why || !base) return { review: why ?? 'licence-missing' };
       if (base.featureAddonOnly === true) return { review: 'licence-changed' };
       const hadLifetimePlan = base.lifetimePlan === true || (base.lifetimePlan === undefined && base.expires === null);

@@ -469,6 +469,40 @@ test('a paid move bought before the confirmation starts from the new computer', 
   assert.deepEqual([await store.get(`machine-licences/${NEW}`), await store.get(`machine-licences/${THIRD}`)], [null, 'L-moved-1']);
 });
 
+test('payments made under an old computer-name id follow the licence after its automatic move, and after a confirmation too', async (t) => {
+  const { store, key, refTo, licenceNow } = await world(t);
+  const body = { licensee: 'Rong Lua', maxPlayers: 40, expires: inDays(5), machine: NAMED, issued: '2026-12-01T00:00:00.000Z', id: ID, revision: 3, seasons: ['s6' as const] };
+  const file = signLicence(body, privatePem(key));
+  await store.setJSON(`licences/${ID}`, { ...body, requestId: REQUEST, accountId: 'acc-owner-1', revoked: null, file });
+  await store.set(`machine-licences/${NAMED}`, ID);
+  await store.setJSON(`requests/${REQUEST}`, requestOf({ machine: NAMED }));
+  assert.equal((await beat(OLD, file, clientKey(), NAMED)).body.legacyMoved, true);
+
+  assert.ok(await issueOrder(store, orderOf({ machine: NAMED }), new Date(), true), 'the renewal is not held for review');
+  assert.deepEqual([(await licenceNow()).machine, (await licenceNow()).expires], [OLD, new Date(Date.parse(inDays(5)) + 30 * DAY).toISOString().slice(0, 10)]);
+  const more = (id: string) => orderOf({ id, machine: NAMED, status: 'paid', package: addonOf({ addon: 'players', addPlayers: 10 }) });
+  assert.ok(await issueOrder(store, more('order-7')));
+  assert.deepEqual([(await licenceNow()).machine, (await licenceNow()).maxPlayers], [OLD, 50]);
+
+  await beat(NEW, (await licenceNow()).file, clientKey());
+  assert.equal(await confirmComputer(store, 'acc-owner-1', await refTo()), 'done');
+  assert.ok(await issueOrder(store, more('order-8')));
+  assert.deepEqual([(await licenceNow()).machine, (await licenceNow()).maxPlayers], [NEW, 60]);
+
+  await store.setJSON(`requests/${REQUEST}`, requestOf({ machine: NAMED, accountId: 'acc-other-1' }));
+  const other = more('order-9');
+  assert.equal(await issueOrder(store, other), null);
+  assert.equal(other.reviews?.[0].reason, 'machine-moved');
+
+  // An older licence that names no account: the account's own list of licences decides.
+  const { accountId: _none, confirmedFrom: _from, ...nameless } = (await licenceNow()) as LicenceRecord & { confirmedFrom?: unknown };
+  await store.setJSON(`licences/${ID}`, nameless);
+  await store.setJSON('account-licences/acc-other-1', { accountId: 'acc-other-1', licenceIds: [] });
+  assert.equal(await issueOrder(store, more('order-10')), null);
+  await store.setJSON(`requests/${REQUEST}`, requestOf({ machine: NAMED }));
+  assert.ok(await issueOrder(store, more('order-11')));
+});
+
 // ---------- interrupted, repeated, cheap ----------
 
 const interrupted = async (w: Awaited<ReturnType<typeof world>>, over: Record<string, unknown> = {}) => {
