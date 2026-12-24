@@ -15,6 +15,7 @@ import { useStoreForTests } from '../netlify/lib/hub.mts';
 import authFn from '../netlify/functions/account-auth.mts';
 import directoryFn from '../netlify/functions/directory.mts';
 import requestFn from '../netlify/functions/report.mts';
+import { assertGuardStillBites, outsideAgreement } from './host-agreement-text.mts';
 import { memoryStore } from './memory-store.mts';
 
 const PUBLIC_ROOT = join(import.meta.dirname, '..', 'public');
@@ -654,11 +655,16 @@ test('AL-18b: every HTML file under public/ (including public/demo/**) and claim
   walk(PUBLIC_ROOT);
   assert.ok(htmlFiles.length >= 60, `expected all public and demo HTML files, saw ${htmlFiles.length}`);
 
+  const termsFile = join(PUBLIC_ROOT, 'terms', 'index.html');
+  assert.ok(htmlFiles.includes(termsFile));
   const forbiddenPublic = /packages\.html|href="\/packages|licence-packages\.js|server-plan|Server plan|Gói máy chủ|14-day|14 days|14 ngày|10 players|10 người chơi|10 concurrent|host-licence|free trial|trải nghiệm miễn phí|paid plan|gói trả phí|Free host tier|See plans|Xem các gói/i;
   for (const file of htmlFiles) {
-    const html = readFileSync(file, 'utf8');
+    const html = outsideAgreement(file === termsFile ? 'terms' : file, readFileSync(file, 'utf8'));
     assert.doesNotMatch(html, forbiddenPublic, `${file} must not expose plan, trial, 10-player, or hidden packages/server-plan links`);
   }
+
+  assertGuardStillBites(readFileSync(termsFile, 'utf8'), ['server plan', 'Gói máy chủ', '10 players', 'free trial'], (page, html) =>
+    forbiddenPublic.test(outsideAgreement(page, html)));
 
   const demoOverlayJs = readFileSync(join(PUBLIC_ROOT, 'demo', 'demo-overlay.js'), 'utf8');
   assert.doesNotMatch(demoOverlayJs, /server-plan/i, 'demo-overlay.js must omit server-plan');

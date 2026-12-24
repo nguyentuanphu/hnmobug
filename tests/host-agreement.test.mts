@@ -254,7 +254,7 @@ test('the console page has the line for each host and one download, in both lang
     `const W = ${words(lang)}; const t = (k) => { if (W[k] === undefined) throw new Error(k); return W[k]; }; const when = (x) => x;
      const el = (tag, attrs, ...kids) => [attrs.text, ...kids].filter(Boolean).join('|'); ${box}; agreementBox(${JSON.stringify(a)})`);
   const a = { acceptedAt: 'T1', receivedAt: 'T2', version: VERSION, language: 'vi', via: 'command-line', known: true };
-  assert.equal(show('en', a), 'Host agreement: accepted T1|Version 2026-12-24, Vietnamese, on the command line|received by the Hub T2');
+  assert.equal(show('en', a), 'Host agreement: accepted T1|Version 2026-12-24, Vietnamese, on the command line|Received by the Hub T2');
   assert.equal(show('vi', a), 'Cam kết của chủ máy chủ: đã đồng ý T1|Phiên bản 2026-12-24, tiếng Việt, bằng dòng lệnh|Hub nhận lúc T2');
   assert.match(show('en', { ...a, known: false }), /not one the Hub knows/);
   assert.match(show('en', null), /^Host agreement: not received yet/);

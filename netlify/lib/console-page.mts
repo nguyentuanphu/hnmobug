@@ -106,7 +106,7 @@ const T = {
     hostsOwnerGoogle:'Google', hostsOwnerEmail:'Email code', hostsOwnerOffline:'Offline', hostsOwnerOfflineNote:'no Hub account', hostsOwnerDisabled:'Disabled',
     hostsPlanFree1:'Free, 1 season', hostsPlanFreeAll:'Free, all seasons (linked)', hostsPlanTrial:'Trial ({days} days left)', hostsPlanPaid:'Paid',
     hostsDrawerTitle:'Owner & sign-in details', hostsOwnerAccount:'Owner account', hostsOwnerName:'Display name', hostsOwnerMethods:'Sign-in methods', hostsOwnerCreated:'Created', hostsOwnerLastSignIn:'Last sign-in', hostsOwnerOtherServers:'Other servers of this owner', hostsOwnerNoOtherServers:'None', hostsOwnerHistory:'Sign-in history (times, method & IP)', hostsOwnerNoHistory:'No sign-in events recorded yet.', hostsOwnerIpHash:'IP', hostsMethodGoogle:'Google', hostsMethodEmail:'Email code',
-    agreement:'Host agreement', agreementAccepted:'accepted {date}', agreementNone:'not received yet', agreementNoneHint:'It arrives once the server is linked to a Hub account and its host has accepted it.', agreementVersion:'Version', agreementReceived:'received by the Hub', agreementUnknown:'This wording is not one the Hub knows', agreementLangs:{ en:'English', vi:'Vietnamese' }, agreementVias:{ google:'with Google sign-in', offline:'offline', 'command-line':'on the command line', update:'after an update' }, agreementsTitle:'Host agreements', agreementsHint:'Every acceptance the Hub received, also from deleted accounts. The records are never deleted.', agreementsCsv:'Download all (CSV)',
+    agreement:'Host agreement', agreementAccepted:'accepted {date}', agreementNone:'not received yet', agreementNoneHint:'It arrives once the server is linked to a Hub account and its host has accepted it.', agreementVersion:'Version', agreementReceived:'Received by the Hub', agreementUnknown:'This wording is not one the Hub knows', agreementLangs:{ en:'English', vi:'Vietnamese' }, agreementVias:{ google:'with Google sign-in', offline:'offline', 'command-line':'on the command line', update:'after an update' }, agreementsTitle:'Host agreements', agreementsHint:'Every acceptance the Hub received, also from deleted accounts. The records are never deleted.', agreementsCsv:'Download all (CSV)',
     hostsDisableAccount:'Disable account', hostsDisableAsk:'Disable this host account? Its link receipts and host links will be revoked so servers fall back to 1 season on next check (running games stay running).',
     hostsEnableAccount:'Re-enable account', hostsEnableAsk:'Re-enable this host account so its owner can link servers again on next sign-in?',
     hostsDeleteAccount:'Delete account', hostsDeleteAsk:'Permanently delete this host account? Encrypted email, display name, Google index, and links will be erased immediately so machines become unowned. The host agreement records stay as evidence.',
@@ -2380,7 +2380,7 @@ function unifiedHostsView() {
     ),
     listWrap,
     part('host-agreements', t('agreementsTitle'), null, el('p', { class:'muted', text: t('agreementsHint') }),
-      el('a', { href: BASE + '/api/host-agreements.csv', download:'', style:'display:inline-block;padding:.65rem .8rem;border:1px solid var(--line);border-radius:.4rem', text: t('agreementsCsv') })),
+      el('a', { href: BASE + '/api/host-agreements.csv', download:'', style:'justify-self:start;padding:.65rem .8rem;border:1px solid var(--line);border-radius:.4rem;background:var(--surface);color:inherit;text-decoration:none', text: t('agreementsCsv') })),
     auditBox
   );
   draw();
