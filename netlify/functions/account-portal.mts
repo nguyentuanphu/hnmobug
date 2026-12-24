@@ -19,7 +19,7 @@ import { sydneyDay } from '../lib/day.mts';
 import { accountPortalPage, claimServerPage, confirmComputerPage } from '../lib/account-pages.mts';
 import { confirmComputer, confirmViews } from '../lib/computer-confirm.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
-import { TransientError } from '../lib/ledger.mts';
+import { mutate, TransientError } from '../lib/ledger.mts';
 import { deleteAccountDownloads } from '../lib/gated-downloads.mts';
 import { clientIp, countOnce, hub, json, type LicenceRecord, type RequestRecord, type Store } from '../lib/hub.mts';
 import {
@@ -339,9 +339,13 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     if (refused) return refused;
 
     if (requestId) {
-      const reqRec = (await store.get(`requests/${requestId}`, { type: 'json' })) as RequestRecord | null;
-      if (reqRec && reqRec.machine === machine && reqRec.status === 'open') {
-        await store.setJSON(`requests/${requestId}`, { ...reqRec, accountId: auth.account.id, folder });
+      // What is paid with this request goes to its account: the first account stays, and a computer linked to another one is left alone.
+      const link = await readHostLink(store, machine);
+      const isOthers = !!link && link.active && !link.disabled && !link.deleted && link.accountId !== auth.account.id;
+      if (!isOthers) {
+        await mutate<RequestRecord, void>(store, `requests/${requestId}`, async cur =>
+          cur && cur.machine === machine && cur.status === 'open' && (!cur.accountId || cur.accountId === auth.account.id)
+            ? { next: { ...cur, accountId: auth.account.id, folder }, result: undefined } : { keep: undefined });
       }
     }
 

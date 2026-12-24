@@ -257,3 +257,21 @@ test('the owner switching an account off or erasing it ends the sessions of its 
   assert.equal((await ask(two.bearerToken, B)).status, 401);
   assert.equal(await session(two.session.id), null);
 });
+
+test('an open request keeps its first account, and one of a computer linked to somebody else gets none', async (t) => {
+  const { store, link, post } = await setup(t);
+  const [one, two] = [await createSession(store, 'acc-one-1', 'web', '198.51.100.7'), await createSession(store, 'acc-two-2', 'web', '198.51.100.7')];
+  const open = (id: string, more: object = {}) => store.setJSON(`requests/${id}`, { id, machine: A, status: 'open', at: new Date().toISOString(), ...more });
+  const accountOf = async (id: string) => ((await store.get(`requests/${id}`, { type: 'json' })) as { accountId?: string }).accountId;
+  const linkServer = (token: string, request: string, machine = A) => post('/api/account/link-server', token, { machine, folder: F, request });
+
+  await open('req-first', { machine: B, accountId: 'acc-one-1' });
+  await linkServer(two.bearerToken, 'req-first', B);
+  assert.equal(await accountOf('req-first'), 'acc-one-1');
+  await link(A);
+  await open('req-second');
+  await linkServer(two.bearerToken, 'req-second');
+  assert.equal(await accountOf('req-second'), undefined);
+  await linkServer(one.bearerToken, 'req-second');
+  assert.equal(await accountOf('req-second'), 'acc-one-1');
+});
