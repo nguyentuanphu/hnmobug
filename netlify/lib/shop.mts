@@ -23,8 +23,10 @@ import { cleanFolder } from './limits.mts';
 import { ensureLicenceKey, listJson, type LicenceRecord, type RequestRecord, type Store } from './hub.mts';
 import { readHostLink } from './host-links.mts';
 import { applyDonationPayosWebhook, applyDonationStripeEvent, rememberDonationEarlyRefund } from './donate.mts';
-import { mutate, readVersioned } from './ledger.mts';
-import { clampFolders, mergeFeatureIds, normalizeFeatureIds, normalizeSeasons, openText, privatePem, sealText, signLicence, VALID_SEASONS, type LicenceBody, type SealedText, type Season } from './keys.mts';
+import { countAllowedConcurrentBootsFromList, EXACT_MACHINE_RE, isLegacyEligible, pubKeysEqual } from './licence-concurrency.mts';
+import { cleanMachine } from './report.mts';
+import { mutate, mutateText, readVersioned } from './ledger.mts';
+import { clampFolders, mergeFeatureIds, normalizeFeatureIds, normalizeSeasons, openText, privatePem, sealText, signLicence, VALID_SEASONS, type LicenceBody, type SealedText, type Season, type StoredKey } from './keys.mts';
 
 export type { Season };
 export type Currency = 'vnd' | 'aud' | 'usd';
@@ -535,6 +537,8 @@ async function orderByRef(store: Store, kind: RefKind, id: string | number): Pro
 
 export interface CheckoutInput {
   machine: string;
+  /** False when the raw HTTP machine value failed strict lowercase 16-hex validation (checked for new-licence checkouts). */
+  strictMachine?: boolean;
   legacyMachine: string | null;
   request: RequestRecord;
   packageId: unknown;
@@ -649,7 +653,7 @@ async function releaseHold(store: Store, licenceId: string | undefined, orderId:
   });
 }
 
-type Fields = Omit<LicenceBody, 'issued' | 'folders' | 'revision' | 'features'> & {
+type Fields = Omit<LicenceBody, 'issued' | 'folders' | 'revision' | 'features' | 'legacyAllowed'> & {
   seasons: Season[];
   package: string;
   bonusPlayers?: number;
@@ -657,21 +661,27 @@ type Fields = Omit<LicenceBody, 'issued' | 'folders' | 'revision' | 'features'> 
   bonusFeatures?: string[];
   lifetimePlan?: boolean;
   featureAddonOnly?: boolean;
+  parentLicenceId?: string | null;
 };
 
 function buildRecord(fields: Fields, requestId: string | null, previous: ShopLicenceRecord | null, now: Date, rev: number, pem: string): ShopLicenceRecord {
-  const { seasons, package: packageId, bonusPlayers, bonusFolders, bonusFeatures, lifetimePlan, featureAddonOnly, ...body } = fields;
+  const { seasons, package: packageId, bonusPlayers, bonusFolders, bonusFeatures, lifetimePlan, featureAddonOnly, parentLicenceId, ...body } = fields;
   const folders = bonusFolders ? clampFolders(1 + bonusFolders) : undefined;
   const features = mergeFeatureIds(bonusFeatures);
+  // Newly issued licences always sign `legacyAllowed: false`; renewals/upgrades preserve pre-cutover `previous?.legacyAllowed`.
+  const legacyAllowed = previous === null ? false : previous.legacyAllowed;
   const licence: LicenceBody & { seasons: Season[] } = {
     ...body,
     issued: now.toISOString(),
     revision: rev,
     seasons,
+    ...(legacyAllowed !== undefined ? { legacyAllowed } : {}),
     ...(folders ? { folders } : {}),
     ...(features.length > 0 ? { features } : {}),
   };
   const file = signLicence(licence as LicenceBody, pem);
+  const linkedParent = parentLicenceId !== undefined ? parentLicenceId : previous?.parentLicenceId;
+  const allowedConcurrentBoots = previous === null ? 1 : previous.allowedConcurrentBoots;
   return {
     ...licence,
     requestId: requestId ?? previous?.requestId ?? null,
@@ -684,6 +694,15 @@ function buildRecord(fields: Fields, requestId: string | null, previous: ShopLic
     ...(features.length > 0 ? { bonusFeatures: features } : {}),
     ...(lifetimePlan !== undefined ? { lifetimePlan } : {}),
     ...(featureAddonOnly !== undefined ? { featureAddonOnly } : {}),
+    ...(linkedParent ? { parentLicenceId: linkedParent } : {}),
+    ...(allowedConcurrentBoots !== undefined ? { allowedConcurrentBoots } : {}),
+    ...(previous?.legacyRetired !== undefined ? { legacyRetired: previous.legacyRetired } : {}),
+    ...(previous?.migratedToMachine !== undefined ? { migratedToMachine: previous.migratedToMachine } : {}),
+    ...(previous?.migratedFromLegacy !== undefined ? { migratedFromLegacy: previous.migratedFromLegacy } : {}),
+    ...(previous?.migratedAt !== undefined ? { migratedAt: previous.migratedAt } : {}),
+    ...(previous?.clientPubKeySpki ? { clientPubKeySpki: previous.clientPubKeySpki } : {}),
+    ...(previous?.sharedFlaggedAt !== undefined ? { sharedFlaggedAt: previous.sharedFlaggedAt } : {}),
+    ...(previous?.sharedFlagReason !== undefined ? { sharedFlagReason: previous.sharedFlagReason } : {}),
     ...(previous?.manyComputers ? { manyComputers: true } : {}),
   };
 }
@@ -708,7 +727,7 @@ async function commitEffect(store: Store, licenceId: string, effectKey: string, 
     const base = baseOf(ledger, await readLicence(store, licenceId));
     const done = ledger.effects[effectKey];
     if (done) return { keep: { state: 'already', record: base, effect: done, ledger } };
-    const rev = ledger.rev + 1;
+    const rev = Math.max(ledger.rev, base?.revision ?? 0, base?.shopRev ?? 0) + 1;
     const outcome = await compute(base, ledger, rev);
     if ('review' in outcome) return { keep: { state: 'review', reason: outcome.review } };
     if ('noop' in outcome) return { keep: { state: 'noop' } };
@@ -751,11 +770,298 @@ async function readRequest(store: Store, id: string): Promise<RequestRecord | nu
   return (await store.get(`requests/${id}`, { type: 'json' })) as RequestRecord | null;
 }
 
+/** Recomputes and stores `allowedConcurrentBoots` (`1 + active linked second-machine add-ons`) on a parent licence. */
+export async function syncParentAllowedBoots(store: Store, parentLicenceId: string, today = sydneyDay()): Promise<number> {
+  const allLicences = await listJson<LicenceRecord>(store, 'licences/');
+  const allowed = countAllowedConcurrentBootsFromList(parentLicenceId, allLicences, today);
+  await mutate<ShopLicenceRecord, void>(store, `licences/${parentLicenceId}`, async (cur) => {
+    if (!cur || cur.allowedConcurrentBoots === allowed) return { keep: undefined };
+    return { next: { ...cur, allowedConcurrentBoots: allowed }, result: undefined };
+  });
+  await mutate<Ledger, void>(store, ledgerKey(parentLicenceId), async (cur) => {
+    if (!cur?.entitlement || cur.entitlement.allowedConcurrentBoots === allowed) return { keep: undefined };
+    return { next: { ...cur, entitlement: { ...cur.entitlement, allowedConcurrentBoots: allowed } }, result: undefined };
+  });
+  return allowed;
+}
+
+/**
+ * Atomically updates `machine-licences/<machine>` (preserving any different active licence and flagging for owner review)
+ * and conditionally clears `machine-licences/<legacyMachine>` only when it still points to `licenceId`.
+ */
+export async function reconcileMigratedMachinePointers(
+  store: Store,
+  input: { licenceId: string; machine: string; legacyMachine: string | null; today: string; nowIso: string },
+): Promise<{ conflictWith: string | null }> {
+  const { licenceId, machine, legacyMachine, today, nowIso } = input;
+  const pointerResult = await mutateText<{ conflictWith: string | null }>(store, `machine-licences/${machine}`, async (cur) => {
+    if (!cur || cur === licenceId) {
+      return cur === licenceId
+        ? { keep: { conflictWith: null } }
+        : { next: licenceId, result: { conflictWith: null } };
+    }
+    const existing = await readLicence(store, cur);
+    const otherActive = Boolean(existing && !existing.revoked && (!existing.expires || existing.expires >= today));
+    if (otherActive) {
+      return { keep: { conflictWith: cur } };
+    }
+    return { next: licenceId, result: { conflictWith: null } };
+  });
+
+  if (pointerResult.conflictWith) {
+    const reason = `machine-pointer-conflict: active licence ${pointerResult.conflictWith} already bound to ${machine}`;
+    await mutate<ShopLicenceRecord, void>(store, `licences/${licenceId}`, async (cur) => {
+      if (!cur) return { keep: undefined };
+      if (cur.sharedFlagReason === reason) return { keep: undefined };
+      return {
+        next: { ...cur, sharedFlaggedAt: cur.sharedFlaggedAt ?? nowIso, sharedFlagReason: reason },
+        result: undefined,
+      };
+    });
+    await mutate<Ledger, void>(store, ledgerKey(licenceId), async (cur) => {
+      if (!cur?.entitlement) return { keep: undefined };
+      if (cur.entitlement.sharedFlagReason === reason) return { keep: undefined };
+      return {
+        next: {
+          ...cur,
+          entitlement: { ...cur.entitlement, sharedFlaggedAt: cur.entitlement.sharedFlaggedAt ?? nowIso, sharedFlagReason: reason },
+        },
+        result: undefined,
+      };
+    });
+  }
+
+  if (legacyMachine && legacyMachine !== machine) {
+    const oldKey = `machine-licences/${legacyMachine}`;
+    const found = await store.getWithMetadata(oldKey, { type: 'text', consistency: 'strong' }) as { data: string; etag?: string } | null;
+    if (found && found.data === licenceId) {
+      if (found.etag) {
+        const cleared = await store.set(oldKey, '', { onlyIfMatch: found.etag });
+        if (cleared.modified !== false) {
+          await store.delete(oldKey);
+        }
+      } else {
+        await store.delete(oldKey);
+      }
+    }
+  }
+
+  return pointerResult;
+}
+
+export type MigrateLicenceResult =
+  | { kind: 'ok'; record: ShopLicenceRecord; legacyMoved: true; migratedLicence: string; prunedMachine: string }
+  | { kind: 'key-mismatch' }
+  | { kind: 'legacy-rejected'; record: ShopLicenceRecord };
+
+/**
+ * Executes the L4 one-time atomic legacy-to-real machine migration, keeping `shop-ledger/<id>` in sync
+ * whenever a ledger exists so subsequent shop renewals/add-ons strictly increment `rev` and preserve L4 fields.
+ */
+export async function migrateLicenceWithLedger(
+  store: Store,
+  input: {
+    licenceId: string;
+    machine: string;
+    legacyMachine: string;
+    pubKeyB64: string;
+    parsedIssued: string | null | undefined;
+    parsedRevision: number;
+    parsedFeatures: readonly string[] | undefined;
+    cutoverUtc: string;
+    signingKey: StoredKey;
+    fallbackIssued: ShopLicenceRecord;
+    today: string;
+    nowIso: string;
+  },
+): Promise<MigrateLicenceResult> {
+  const { licenceId, machine, legacyMachine, pubKeyB64, parsedIssued, parsedRevision, parsedFeatures, cutoverUtc, signingKey, fallbackIssued, today, nowIso } = input;
+  const makeMigrated = (base: ShopLicenceRecord, nextRev: number, includeShopRev: boolean): { nextRec: ShopLicenceRecord; migratedLicence: string } => {
+    const mergedFeatures = mergeFeatureIds(base.features, base.bonusFeatures, parsedFeatures);
+    const nextBody: LicenceBody = {
+      licensee: base.licensee,
+      maxPlayers: base.maxPlayers,
+      expires: base.expires,
+      machine,
+      issued: nowIso,
+      id: base.id,
+      revision: nextRev,
+      legacyAllowed: false,
+      ...(base.folders !== undefined ? { folders: clampFolders(base.folders) } : {}),
+      ...(mergedFeatures.length > 0 ? { features: mergedFeatures } : {}),
+      ...(base.seasons ? { seasons: base.seasons } : {}),
+    };
+    const migratedLicence = signLicence(nextBody, privatePem(signingKey));
+    const nextRec: ShopLicenceRecord = {
+      ...base,
+      machine,
+      issued: nowIso,
+      revision: nextRev,
+      ...(includeShopRev ? { shopRev: nextRev } : {}),
+      file: migratedLicence,
+      legacyRetired: true,
+      legacyAllowed: false,
+      migratedToMachine: machine,
+      migratedFromLegacy: legacyMachine,
+      migratedAt: nowIso,
+      clientPubKeySpki: { ...(base.clientPubKeySpki ?? {}), [machine]: pubKeyB64 },
+    };
+    return { nextRec, migratedLicence };
+  };
+
+  const hasLedger = (await readVersioned<Ledger>(store, ledgerKey(licenceId))).value !== null;
+  if (hasLedger) {
+    const outcome = await mutate<Ledger, MigrateLicenceResult>(store, ledgerKey(licenceId), async (stored) => {
+      const ledger = stored ?? emptyLedger(licenceId);
+      const storedLic = await readLicence(store, licenceId);
+      const base = ledger.rev > ledger.projected && ledger.entitlement ? ledger.entitlement : storedLic;
+      if (!base) return { keep: { kind: 'legacy-rejected', record: fallbackIssued } };
+      const effectivePin = base.clientPubKeySpki?.[machine] ?? storedLic?.clientPubKeySpki?.[machine];
+      if (effectivePin && !pubKeysEqual(effectivePin, pubKeyB64)) {
+        return { keep: { kind: 'key-mismatch' } };
+      }
+      if (base.legacyRetired === true || storedLic?.legacyRetired === true) {
+        return { keep: { kind: 'legacy-rejected', record: storedLic?.legacyRetired ? storedLic : base } };
+      }
+      if (base.revoked || storedLic?.revoked) {
+        return { keep: { kind: 'legacy-rejected', record: storedLic?.revoked ? storedLic : base } };
+      }
+      if (!isLegacyEligible(base, parsedIssued, cutoverUtc) || cleanMachine(base.machine) !== legacyMachine) {
+        return { keep: { kind: 'legacy-rejected', record: base } };
+      }
+      const nextRev = Math.max(
+        ledger.rev,
+        ledger.projected,
+        base.revision ?? 0,
+        base.shopRev ?? 0,
+        storedLic?.revision ?? 0,
+        storedLic?.shopRev ?? 0,
+        parsedRevision,
+      ) + 1;
+      const { nextRec, migratedLicence } = makeMigrated(base, nextRev, true);
+      const nextLedger: Ledger = {
+        ...ledger,
+        rev: nextRev,
+        entitlement: nextRec,
+        effects: { ...ledger.effects, [`l4-migrate:${machine}`]: { rev: nextRev, at: nowIso } },
+        dropMachine: legacyMachine,
+      };
+      return {
+        next: nextLedger,
+        result: { kind: 'ok', record: nextRec, legacyMoved: true, migratedLicence, prunedMachine: legacyMachine },
+      };
+    });
+
+    if (outcome.kind === 'ok') {
+      const nextRev = outcome.record.revision!;
+      const syncedLic = await mutate<ShopLicenceRecord, ShopLicenceRecord>(store, `licences/${licenceId}`, async (cur) => {
+        if (cur && (cur.shopRev ?? 0) >= nextRev) return { keep: cur };
+        const merged: ShopLicenceRecord = cur?.revoked
+          ? {
+              ...outcome.record,
+              revoked: cur.revoked,
+              ...(cur.revokedScope !== undefined ? { revokedScope: cur.revokedScope } : {}),
+              ...(cur.revokedReason !== undefined ? { revokedReason: cur.revokedReason } : {}),
+            }
+          : outcome.record;
+        return { next: merged, result: merged };
+      });
+      await reconcileMigratedMachinePointers(store, { licenceId, machine, legacyMachine, today, nowIso });
+      await mutate<Ledger, void>(store, ledgerKey(licenceId), async (cur) => {
+        if (!cur) return { keep: undefined };
+        const nextProjected = Math.max(cur.projected, nextRev);
+        const nextEnt = cur.entitlement && syncedLic.revoked && !cur.entitlement.revoked
+          ? {
+              ...cur.entitlement,
+              revoked: syncedLic.revoked,
+              ...(syncedLic.revokedScope !== undefined ? { revokedScope: syncedLic.revokedScope } : {}),
+              ...(syncedLic.revokedReason !== undefined ? { revokedReason: syncedLic.revokedReason } : {}),
+            }
+          : cur.entitlement;
+        if (cur.projected === nextProjected && nextEnt === cur.entitlement) return { keep: undefined };
+        return { next: { ...cur, projected: nextProjected, entitlement: nextEnt }, result: undefined };
+      });
+      return { ...outcome, record: syncedLic };
+    }
+    return outcome;
+  }
+
+  const outcome = await mutate<ShopLicenceRecord, MigrateLicenceResult>(store, `licences/${licenceId}`, async (cur) => {
+    if (!cur) return { keep: { kind: 'legacy-rejected', record: fallbackIssued } };
+    const curPin = cur.clientPubKeySpki?.[machine];
+    if (curPin && !pubKeysEqual(curPin, pubKeyB64)) {
+      return { keep: { kind: 'key-mismatch' } };
+    }
+    if (cur.legacyRetired === true) return { keep: { kind: 'legacy-rejected', record: cur } };
+    if (cur.revoked) return { keep: { kind: 'legacy-rejected', record: cur } };
+    if (!isLegacyEligible(cur, parsedIssued, cutoverUtc) || cleanMachine(cur.machine) !== legacyMachine) {
+      return { keep: { kind: 'legacy-rejected', record: cur } };
+    }
+    const nextRev = Math.max(cur.revision ?? 0, cur.shopRev ?? 0, parsedRevision) + 1;
+    const { nextRec, migratedLicence } = makeMigrated(cur, nextRev, false);
+    return {
+      next: nextRec,
+      result: { kind: 'ok', record: nextRec, legacyMoved: true, migratedLicence, prunedMachine: legacyMachine },
+    };
+  });
+
+  if (outcome.kind === 'ok') {
+    await reconcileMigratedMachinePointers(store, { licenceId, machine, legacyMachine, today, nowIso });
+    // If a shop ledger was created concurrently during the migration, bring it up to date conditionally.
+    const lateLedger = await readVersioned<Ledger>(store, ledgerKey(licenceId));
+    if (lateLedger.value) {
+      const nextRev = outcome.record.revision!;
+      await mutate<Ledger, void>(store, ledgerKey(licenceId), async (cur) => {
+        if (!cur) return { keep: undefined };
+        const syncedRev = Math.max(cur.rev, nextRev);
+        const syncedProjected = Math.max(cur.projected, nextRev);
+        const baseEnt = cur.entitlement ?? outcome.record;
+        const nextEnt: ShopLicenceRecord = {
+          ...baseEnt,
+          machine: outcome.record.machine,
+          issued: outcome.record.issued,
+          revision: syncedRev,
+          shopRev: syncedRev,
+          file: outcome.record.file,
+          legacyRetired: true,
+          legacyAllowed: false,
+          migratedToMachine: outcome.record.migratedToMachine,
+          migratedFromLegacy: outcome.record.migratedFromLegacy,
+          migratedAt: outcome.record.migratedAt,
+          clientPubKeySpki: { ...(baseEnt.clientPubKeySpki ?? {}), ...(outcome.record.clientPubKeySpki ?? {}) },
+        };
+        return {
+          next: { ...cur, rev: syncedRev, projected: syncedProjected, entitlement: nextEnt, dropMachine: legacyMachine },
+          result: undefined,
+        };
+      });
+    }
+  }
+  return outcome;
+}
+
+/** Clears a machine's pinned heartbeat Ed25519 public key from `shop-ledger/<id>` if present so future renewals never restore it. */
+export async function clearLedgerClientPubKey(store: Store, licenceId: string, machine: string): Promise<void> {
+  await mutate<Ledger, void>(store, ledgerKey(licenceId), async (cur) => {
+    const pins = cur?.entitlement?.clientPubKeySpki;
+    if (!cur?.entitlement || !pins || !(machine in pins)) return { keep: undefined };
+    const { [machine]: _removed, ...rest } = pins;
+    const { clientPubKeySpki: _drop, ...entWithoutPins } = cur.entitlement;
+    const nextEnt: ShopLicenceRecord = Object.keys(rest).length > 0
+      ? { ...entWithoutPins, clientPubKeySpki: rest }
+      : entWithoutPins;
+    return { next: { ...cur, entitlement: nextEnt }, result: undefined };
+  });
+}
+
 /** Withdraws a licence (a refund, a dispute): once per key; nothing to do when it is gone or already withdrawn. */
 async function revokeLicence(store: Store, id: string | undefined, reason: string, key: string, now: Date): Promise<void> {
   if (!id) return;
-  await commitEffect(store, id, key, now, async base => base && !base.revoked
+  const applied = await commitEffect(store, id, key, now, async base => base && !base.revoked
     ? { record: { ...base, revoked: now.toISOString(), revokedReason: reason } } : { noop: true });
+  if ((applied.state === 'applied' || applied.state === 'already') && applied.record?.parentLicenceId) {
+    await syncParentAllowedBoots(store, applied.record.parentLicenceId, sydneyDay(now));
+  }
 }
 
 // ---------- checkout ----------
@@ -809,8 +1115,9 @@ export async function startCheckout(store: Store, input: CheckoutInput, send: ty
 
   const current = await activeLicence(store, input.machine);
   const hasPlayerPlan = Boolean(current && current.featureAddonOnly !== true);
+  if (!current && (input.strictMachine === false || !EXACT_MACHINE_RE.test(input.machine))) throw new ShopError('machine', 400);
   if (item.kind === 'addon' && item.addon !== 'feature' && (!current || (item.addon !== 'move' && !hasPlayerPlan))) throw new ShopError('no licence', 409);
-  if ((item.addon === 'move' || item.addon === 'second-machine') && (!input.toMachine || input.toMachine === input.machine)) throw new ShopError('to machine', 400);
+  if ((item.addon === 'move' || item.addon === 'second-machine') && (!input.toMachine || !EXACT_MACHINE_RE.test(input.toMachine) || input.toMachine === input.machine)) throw new ShopError('to machine', 400);
   // The folder limit is checked before anything exists: no order, no reference, no provider call, no QR code.
   let folders = 0;
   if (item.addon === 'folders') {
@@ -1171,7 +1478,7 @@ async function runEffect(store: Store, order: ShopOrder, key: string, renewal: b
             ...(snapshot.featureAddonOnly !== undefined ? { featureAddonOnly: snapshot.featureAddonOnly } : {}),
             ...(snapshot.bonusFeatures?.length ? { bonusFeatures: snapshot.bonusFeatures } : {}),
           }
-        : { licensee: snapshot.licensee, id: order.newLicence!, machine: toMachine, maxPlayers: item.maxPlayers ?? 20, expires: snapshot.expires, seasons: snapshot.seasons, package: item.id, lifetimePlan: snapshot.lifetimePlan, featureAddonOnly: false };
+        : { licensee: snapshot.licensee, id: order.newLicence!, machine: toMachine, maxPlayers: item.maxPlayers ?? 20, expires: snapshot.expires, seasons: snapshot.seasons, package: item.id, lifetimePlan: snapshot.lifetimePlan, featureAddonOnly: false, parentLicenceId: target };
       const deliver = await deliveryFor(ctx, toMachine);
       return { deliver, record: buildRecord(fields, deliver?.request ?? null, null, now, rev, pem(ctx)) };
     });
@@ -1213,6 +1520,9 @@ async function runEffect(store: Store, order: ShopOrder, key: string, renewal: b
     }
     if (!snapshot) return { review: 'licence-missing' };
     const done = await fromOld(snapshot);
+    if (item.addon === 'second-machine' && (done.state === 'applied' || done.state === 'already')) {
+      await syncParentAllowedBoots(store, target, sydneyDay(now));
+    }
     return done.state === 'review' ? { review: done.reason } : { record: done.state === 'noop' ? null : done.record };
   }
 

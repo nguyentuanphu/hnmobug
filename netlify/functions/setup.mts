@@ -83,7 +83,6 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
       cpu: setup.system.cpu,
       cores: setup.system.cores,
       ramGb: setup.system.ramGb,
-      ip,
     }, new Date());
   }
   const entitlement = folderEntitlement(licence, issued, machine, legacy, today, keys);
