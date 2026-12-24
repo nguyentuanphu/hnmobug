@@ -590,7 +590,7 @@ export interface Hold {
 interface Effect {
   rev: number; at: string;
   /** What a move needs of the licence it withdrew. */
-  snapshot?: { licensee: string; maxPlayers: number; seasons: Season[]; expires: string | null; package: string; bonusPlayers: number; bonusFolders: number; bonusFeatures?: string[]; lifetimePlan?: boolean; featureAddonOnly?: boolean };
+  snapshot?: { licensee: string; maxPlayers: number; seasons: Season[]; expires: string | null; package: string; bonusPlayers: number; bonusFolders: number; bonusFeatures?: string[]; lifetimePlan?: boolean; featureAddonOnly?: boolean; accountId?: string };
 }
 /**
  * The one authoritative record of a licence's shop changes: its entitlement (until it is copied to licences/<id>), the
@@ -1466,6 +1466,16 @@ function computerOf(base: ShopLicenceRecord | null, order: ShopOrder, payer: Pay
   return isSameAccount ? base.machine : order.machine;
 }
 
+/**
+ * A paid licence belongs to the account it was paid with, so a linked server fetches a renewal by itself. One that has an
+ * account keeps it; one without gets the payer's only when this payer's own request or list already has the licence.
+ */
+function withPayer(outcome: Outcome, base: ShopLicenceRecord | null, order: ShopOrder, payer: Payer): Outcome {
+  if (!('record' in outcome) || outcome.record.accountId || !payer.account) return outcome;
+  if (base && !payer.hasLicence && base.requestId !== order.request) return outcome;
+  return { ...outcome, record: { ...outcome.record, accountId: payer.account } };
+}
+
 /** Why an existing licence can no longer take a paid change, or null when it can. */
 function unfit(base: ShopLicenceRecord | null, order: ShopOrder, today: string, payer: Payer): ReviewReason | null {
   if (!base) return 'licence-missing';
@@ -1614,7 +1624,8 @@ async function runEffect(store: Store, order: ShopOrder, key: string, renewal: b
           }
         : { licensee: snapshot.licensee, id: order.newLicence!, machine: toMachine, maxPlayers: item.maxPlayers ?? 20, expires: snapshot.expires, seasons: snapshot.seasons, package: item.id, lifetimePlan: snapshot.lifetimePlan, featureAddonOnly: false, parentLicenceId: target };
       const deliver = await deliveryFor(ctx, toMachine);
-      return { deliver, record: buildRecord(fields, deliver?.request ?? null, null, now, rev, pem(ctx)) };
+      const record = buildRecord(fields, deliver?.request ?? null, null, now, rev, pem(ctx));
+      return { deliver, record: { ...record, ...(snapshot.accountId ? { accountId: snapshot.accountId } : {}) } };
     });
     let snapshot: Effect['snapshot'];
     if (item.addon === 'move') {
@@ -1637,6 +1648,7 @@ async function runEffect(store: Store, order: ShopOrder, key: string, renewal: b
             lifetimePlan: hadLifetimePlan,
             featureAddonOnly: base.featureAddonOnly === true,
             ...(movedFeatures.length ? { bonusFeatures: movedFeatures } : {}),
+            ...(base.accountId ? { accountId: base.accountId } : {}),
           },
           record: { ...base, revoked: now.toISOString(), revokedReason: `moved to ${toMachine}` },
         };
@@ -1650,7 +1662,7 @@ async function runEffect(store: Store, order: ShopOrder, key: string, renewal: b
       if (why || !base) return { review: why ?? 'licence-missing' };
       if (base.featureAddonOnly === true) return { review: 'licence-changed' };
       const hadLifetimePlan = base.lifetimePlan === true || (base.lifetimePlan === undefined && base.expires === null);
-      snapshot = { licensee: base.licensee, maxPlayers: base.maxPlayers, seasons: base.seasons ?? ['s6'], expires: base.expires, package: base.package ?? item.id, bonusPlayers: 0, bonusFolders: 0, lifetimePlan: hadLifetimePlan, featureAddonOnly: false };
+      snapshot = { licensee: base.licensee, maxPlayers: base.maxPlayers, seasons: base.seasons ?? ['s6'], expires: base.expires, package: base.package ?? item.id, bonusPlayers: 0, bonusFolders: 0, lifetimePlan: hadLifetimePlan, featureAddonOnly: false, ...(base.accountId ? { accountId: base.accountId } : {}) };
     }
     if (!snapshot) return { review: 'licence-missing' };
     const done = await fromOld(snapshot);
@@ -1666,7 +1678,7 @@ async function runEffect(store: Store, order: ShopOrder, key: string, renewal: b
     if (now2 && now2.id !== target) return { review: 'licence-changed' };
   }
   if (!(!renewal && order.newLicence === order.targetLicence) && await usesAnother()) return { review: 'licence-changed' };
-  const done = await commitEffect(store, target, key, now, (base, ledger, rev) => orderOutcome(ctx, base, ledger, rev));
+  const done = await commitEffect(store, target, key, now, async (base, ledger, rev) => withPayer(await orderOutcome(ctx, base, ledger, rev), base, order, ctx.payer));
   if (done.state === 'review') return { review: done.reason };
   return { record: done.state === 'noop' ? null : done.record };
 }
