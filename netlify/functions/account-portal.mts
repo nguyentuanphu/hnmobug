@@ -191,7 +191,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const auth = await readAuthenticatedAccount(req, store, now);
     if (!auth) return json({ error: 'sign-in-required' }, 401);
     const raw = await req.text();
-    if (raw.length > 8192) return json({ error: 'too-big' }, 413);
+    if (raw.length > 20_000) return json({ error: 'too-big' }, 413);
     let body: Record<string, unknown>;
     try {
       body = (raw ? JSON.parse(raw) : {}) as Record<string, unknown>;
@@ -200,12 +200,15 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     }
     const machine = cleanMachine(body?.machine);
     if (!machine) return json({ error: 'machine-required' }, 400);
-    const acceptances = readAcceptances(body.acceptances);
-    if (!acceptances) return json({ error: 'invalid-acceptances' }, 400);
+    const read = readAcceptances(body.acceptances);
+    if (!read) return json({ error: 'invalid-acceptances' }, 400);
     const link = await readHostLink(store, machine);
     if (!link || !link.active || link.disabled || link.deleted || link.accountId !== auth.account.id) return json({ error: 'not-linked' }, 409);
     if (!(await countOnce(store, `limits/${sydneyDay()}/host-agreement/m-${machine}`, AGREEMENT_SENDS_PER_DAY))) return json({ error: 'limit' }, 429);
-    return json({ ok: true, stored: await storeAcceptances(store, { accountId: auth.account.id, machine }, acceptances, now) });
+    const stored = await storeAcceptances(store, { accountId: auth.account.id, machine }, read.good, now);
+    // An id in use elsewhere gets the neutral reason: nothing is said about whose it is.
+    const refused = [...read.refused, ...new Set(read.good.map((a) => a.id))].map((r) => typeof r === 'string' ? { id: r, reason: 'not-accepted' } : r);
+    return json({ ok: true, stored, refused: refused.filter((r) => !stored.includes(r.id?.toLowerCase() ?? '')) });
   }
 
   if (path === '/api/account/unlink-server' && req.method === 'POST') {

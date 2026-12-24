@@ -18,7 +18,7 @@ import { signPayload, type Ed25519SigningKey } from './keys.mts';
 import { mutate, readVersioned } from './ledger.mts';
 import { deleteAccountDownloads } from './gated-downloads.mts';
 import { wipeAccountHostIps } from './limits.mts';
-import type { AgreementSummary } from './host-agreement.mts';
+import { accountsThatAccepted, AGREEMENT_LATEST_PREFIX, type AgreementSummary } from './host-agreement.mts';
 
 export const HOST_LINK_DOMAIN = 'HNMO-HOST-LINK-V1\n';
 export const HOST_LINK_SIGN_DOMAIN = HOST_LINK_DOMAIN;
@@ -125,6 +125,8 @@ export interface ConsoleHostEnrichedItem {
   plan: ConsoleHostPlanInfo;
   /** The host agreement its present owner accepted; null when none was received. */
   agreement: Omit<AgreementSummary, 'accountId'> | null;
+  /** Another account accepted it on this computer before; that evidence is in the CSV. */
+  agreementOfFormer: boolean;
 }
 
 export interface ConsoleHostsSummary {
@@ -729,7 +731,8 @@ export async function buildConsoleHostsEnrichment(
   byMachine: Record<string, ConsoleHostEnrichedItem>;
   decryptedEmailsViewed: number;
 }> {
-  const [hosts, setups, marks, accounts, hostLinks, licences] = await Promise.all([
+  const [accepted, hosts, setups, marks, accounts, hostLinks, licences] = await Promise.all([
+    accountsThatAccepted(store),
     listJson<HostRecord>(store, 'hosts/'),
     listJson<SetupRecord>(store, 'setups/'),
     listJson<{ machine: string }>(store, 'marks/'),
@@ -871,7 +874,13 @@ export async function buildConsoleHostsEnrichment(
     else summary.offline++;
     if (entry.test) summary.test++;
 
-    const { accountId: agreedBy, ...agreed } = link?.agreement ?? { accountId: null };
+    const acceptedBy = accepted.get(m) ?? new Set<string>();
+    let summaryOfOwner = acc && link?.agreement?.accountId === acc.id ? link.agreement : null;
+    // Only when a computer came back to an earlier account is the summary not on the link.
+    if (acc && !summaryOfOwner && acceptedBy.has(acc.id)) {
+      summaryOfOwner = (await store.get(`${AGREEMENT_LATEST_PREFIX}${m}/${acc.id}`, { type: 'json' })) as AgreementSummary | null;
+    }
+    const { accountId: _agreedBy, ...agreed } = summaryOfOwner ?? { accountId: null };
     byMachine[m] = {
       machine: m,
       owner: {
@@ -891,7 +900,8 @@ export async function buildConsoleHostsEnrichment(
         trialClaimedAt,
       },
       plan,
-      agreement: acc && agreedBy === acc.id ? agreed as ConsoleHostEnrichedItem['agreement'] : null,
+      agreement: summaryOfOwner ? agreed as ConsoleHostEnrichedItem['agreement'] : null,
+      agreementOfFormer: [...acceptedBy].some((id) => id !== acc?.id),
     };
   }
 
