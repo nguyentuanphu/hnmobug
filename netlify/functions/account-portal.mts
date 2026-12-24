@@ -28,7 +28,7 @@ import {
 } from '../lib/host-links.mts';
 import { cleanFolder, wipeAccountHostIps } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
-import { claimMachine, endedSessionAccount, isForOtherMachine, renewSession } from '../lib/server-sessions.mts';
+import { claimMachine, endedSessionAccount, isForOtherServer, renewSession } from '../lib/server-sessions.mts';
 import { licenceForLinkedHost } from '../lib/shop.mts';
 import { turnstileSiteKey, verifyTurnstile } from '../lib/turnstile.mts';
 
@@ -46,10 +46,10 @@ const html = (body: string, status = 200) =>
 /** Owner, 20 Dec 2026: self-service Hub account deletion is off (Support handles requests). Tests turn it on with HNMO_ACCOUNT_SELF_DELETE=1. */
 const selfDeleteEnabled = (): boolean => process.env.HNMO_ACCOUNT_SELF_DELETE === '1';
 
-/** Refuses a session which belongs to another computer or was ended; null: it may speak for this one. */
-async function refusedFor(store: Store, auth: AuthenticatedAccount, machine: string, now: Date): Promise<Response | null> {
-  const claim = await claimMachine(store, auth, machine, isLinkedTo(await readHostLink(store, machine), auth.account.id), now);
-  if (claim === 'other-machine') return json({ error: claim }, 403);
+/** Refuses a session which belongs to another computer or folder or was ended; null: it may speak for this one. */
+async function refusedFor(store: Store, auth: AuthenticatedAccount, machine: string, folder: unknown, now: Date): Promise<Response | null> {
+  const claim = await claimMachine(store, auth, machine, cleanFolder(folder), isLinkedTo(await readHostLink(store, machine), auth.account.id), now);
+  if (claim === 'other-machine' || claim === 'other-folder') return json({ error: claim }, 403);
   return claim === 'ended' ? json({ error: 'sign-in-required' }, 401) : null;
 }
 
@@ -147,7 +147,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     if (!auth) return signInRequired(req, store, url.searchParams.get('machine'), now, 200);
     const machine = cleanMachine(url.searchParams.get('machine'));
     if (!machine) return json({ error: 'machine-required' }, 400);
-    const refused = await refusedFor(store, auth, machine, now);
+    const refused = await refusedFor(store, auth, machine, url.searchParams.get('folder'), now);
     if (refused) return refused;
     const rec = await readHostLink(store, machine);
     const linked = isLinkedTo(rec, auth.account.id);
@@ -173,7 +173,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     }
     const machine = cleanMachine(body.machine);
     if (!machine) return json({ error: 'machine-required' }, 400);
-    const refused = await refusedFor(store, auth, machine, now);
+    const refused = await refusedFor(store, auth, machine, body.folder, now);
     if (refused) return refused;
     const legacyMachine = body.legacyMachine !== undefined ? cleanMachine(body.legacyMachine) : undefined;
     const folder = body.folder !== undefined ? (cleanFolder(body.folder) || null) : undefined;
@@ -206,7 +206,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     }
     const machine = cleanMachine(body?.machine);
     if (!machine) return json({ error: 'machine-required' }, 400);
-    const refused = await refusedFor(store, auth, machine, now);
+    const refused = await refusedFor(store, auth, machine, body.folder, now);
     if (refused) return refused;
     if (!isLinkedTo(await readHostLink(store, machine), auth.account.id)) return json({ error: 'not-linked' }, 409);
     const have = typeof body.haveId === 'string' && Number.isSafeInteger(body.haveRevision)
@@ -231,7 +231,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     }
     const machine = cleanMachine(body.machine);
     if (!machine) return json({ error: 'machine-required' }, 400);
-    const refused = await refusedFor(store, auth, machine, now);
+    const refused = await refusedFor(store, auth, machine, body.folder, now);
     if (refused) return refused;
     const outcome = await unlinkHostLink(store, auth.account.id, machine, now);
     if (outcome.forbidden) return json({ error: 'forbidden' }, 403);
@@ -263,7 +263,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const requestId = typeof body.request === 'string' && /^[A-Za-z0-9_-]{4,60}$/.test(body.request.trim())
       ? body.request.trim() : null;
     if (!machine || !folder) return json({ error: 'machine-and-folder-required' }, 400);
-    const refused = await refusedFor(store, auth, machine, now);
+    const refused = await refusedFor(store, auth, machine, body.folder, now);
     if (refused) return refused;
 
     if (requestId) {
@@ -300,7 +300,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     if (!linked?.licenceIds?.includes(id)) return json({ error: 'not-found' }, 404);
     const rec = (await store.get(`licences/${id}`, { type: 'json' })) as LicenceRecord | null;
     if (!rec) return json({ error: 'not-found' }, 404);
-    if (rec.machine && isForOtherMachine(auth.session, rec.machine)) return json({ error: 'other-machine' }, 403);
+    if (rec.machine && isForOtherServer(auth.session, rec.machine)) return json({ error: 'other-machine' }, 403);
     return new Response(rec.file, {
       status: 200,
       headers: {

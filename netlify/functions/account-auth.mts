@@ -635,7 +635,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     }
 
     const { bearerToken } = machine
-      ? await createServerSession(store, { accountId: account.id, machine, clientType: exchangedRecord.clientType, ip }, now)
+      ? await createServerSession(store, { accountId: account.id, machine, folder, clientType: exchangedRecord.clientType, ip }, now)
       : await createSession(store, account.id, exchangedRecord.clientType, ip, now);
     const trialUsed = Boolean(await store.get(`trials-accounts/${account.id}`));
     const emailText = account.emailSealed ? openAccountText(account.emailSealed) : '';

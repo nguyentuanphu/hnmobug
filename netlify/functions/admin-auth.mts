@@ -483,7 +483,7 @@ export async function handleAdminAuth(
     // the admin panel doesn't depend on it.
     let accountToken: string | undefined;
     try {
-      accountToken = (await createServerSession(store, { accountId: linkOutcome.accountId, machine: rec.machine, clientType: 'server', ip }, now)).bearerToken;
+      accountToken = (await createServerSession(store, { accountId: linkOutcome.accountId, machine: rec.machine, folder: rec.folder, clientType: 'server', ip }, now)).bearerToken;
     } catch (error) {
       console.warn(`[admin-auth] no server session: ${error instanceof Error ? error.name : 'error'}`);
     }

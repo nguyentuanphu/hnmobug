@@ -57,7 +57,11 @@ export interface AccountSession {
   clientType: 'web' | 'desktop' | 'mobile' | 'server';
   /** The computer of a server's session: it serves only this one (lib/server-sessions.mts). */
   machine?: string;
-  /** Ended by a newer sign-in of the same computer or by unlinking it. */
+  /** The HNMO folder on that computer, once it is known. */
+  folder?: string;
+  /** When a server first used it; only then do the older ones of its folder end. */
+  usedAt?: string;
+  /** Ended by a newer sign-in of the same folder or by unlinking the computer. */
   endedAt?: string;
   createdAt: string;
   expiresAt: string;
@@ -314,7 +318,7 @@ export async function createSession(
   ip: string,
   now = new Date(),
   env: NodeJS.ProcessEnv = process.env,
-  machine?: string,
+  server?: { machine: string; folder?: string },
 ): Promise<{ session: AccountSession; cookieValue: string; bearerToken: string }> {
   const id = randomUUID();
   const createdAt = now.toISOString();
@@ -323,7 +327,7 @@ export async function createSession(
     id,
     accountId,
     clientType,
-    ...(machine ? { machine } : {}),
+    ...(server ? { machine: server.machine, ...(server.folder ? { folder: server.folder } : {}) } : {}),
     createdAt,
     expiresAt,
     lastSeenAt: createdAt,

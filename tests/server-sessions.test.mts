@@ -1,10 +1,10 @@
-// The sign-in of a linked server: one computer each, renewed while it is used, ended by a new sign-in or by unlinking.
+// The sign-in of a linked server: one folder of one computer each, renewed while it is used, ended by a new sign-in or by unlinking.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ACCOUNT_COOKIE, createSession, readAuthenticatedAccount, type AccountSession } from '../netlify/lib/accounts.mts';
 import { deleteHostAccount, disableHostAccount, recordMachineAccountLink, unlinkHostLink } from '../netlify/lib/host-links.mts';
 import { useStoreForTests } from '../netlify/lib/hub.mts';
-import { createServerSession } from '../netlify/lib/server-sessions.mts';
+import { createServerSession, SERVER_SESSIONS_PER_MACHINE } from '../netlify/lib/server-sessions.mts';
 import portalFn from '../netlify/functions/account-portal.mts';
 import requestFn from '../netlify/functions/report.mts';
 import { memoryStore } from './memory-store.mts';
@@ -12,6 +12,7 @@ import { memoryStore } from './memory-store.mts';
 process.env.LICENCE_KEY_SECRET ??= 'server-sessions-test-secret-0123456789abcdef';
 const CTX = { ip: '198.51.100.7' } as never;
 const A = 'a1a1a1a1a1a1a1a1', B = 'b2b2b2b2b2b2b2b2';
+const F = 'f1f1f1f1f1f1f1f1', G = 'f2f2f2f2f2f2f2f2';
 const DAY = 86_400_000;
 
 async function setup(t: { after(fn: () => void): void }) {
@@ -21,14 +22,14 @@ async function setup(t: { after(fn: () => void): void }) {
   for (const id of ['acc-one-1', 'acc-two-2']) await store.setJSON(`accounts/${id}`, { id, emailHash: id, verifiedMethods: ['google'] });
   const link = (machine: string, accountId = 'acc-one-1') =>
     recordMachineAccountLink(store, { machine, accountId, method: 'google', purpose: 'account' }, new Date(Date.now() - 60 * DAY));
-  const signIn = async (machine: string, daysAgo = 0, accountId = 'acc-one-1') =>
-    createServerSession(store, { accountId, machine, clientType: 'server', ip: '198.51.100.7' }, new Date(Date.now() - daysAgo * DAY));
+  const signIn = async (machine: string, daysAgo = 0, accountId = 'acc-one-1', folder: string | null = F) =>
+    createServerSession(store, { accountId, machine, folder, clientType: 'server', ip: '198.51.100.7' }, new Date(Date.now() - daysAgo * DAY));
   const post = async (path: string, token: string, body: unknown, fn: typeof requestFn = portalFn) => {
     const res = await fn(new Request(`https://hnmo.au${path}`, { method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-HNMO-Account': '1', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) }), CTX);
     return { status: res.status, body: await res.json() as { accountToken?: string; error?: string; rev?: number; linked?: boolean } };
   };
-  const ask = (token: string, machine = A) => post('/api/account/host-licence', token, { machine });
+  const ask = (token: string, machine = A, folder: string | undefined = F) => post('/api/account/host-licence', token, { machine, folder });
   const session = async (id: string) => (await store.get(`account-sessions/${id}`, { type: 'json' })) as AccountSession | null;
   return { store, link, signIn, post, ask, session };
 }
@@ -92,7 +93,7 @@ test('a server session serves its own computer only, also when another one is li
   await link(B);
   const { bearerToken } = await signIn(A);
   assert.equal((await ask(bearerToken, A)).status, 200);
-  const folder = 'fedcba0987654321';
+  const folder = F;
   for (const path of ['/api/account/host-licence', '/api/account/host-link/refresh', '/api/account/unlink-server', '/api/account/link-server']) {
     const refused = await post(path, bearerToken, { machine: B, folder });
     assert.deepEqual([refused.status, refused.body.error], [403, 'other-machine'], path);
@@ -122,7 +123,7 @@ test('a session from before gets its computer at the first use, once, and only a
   assert.equal((await ask(old.bearerToken, 'c3c3c3c3c3c3c3c3')).status, 403);
 });
 
-test('a new sign-in of a computer ends its older sessions and no others', async (t) => {
+test('the first use of a new sign-in ends the older sessions of its folder and no others', async (t) => {
   const { store, link, signIn, ask, session } = await setup(t);
   await link(A);
   await link(B);
@@ -131,18 +132,71 @@ test('a new sign-in of a computer ends its older sessions and no others', async 
   const web = await createSession(store, 'acc-one-1', 'web', '198.51.100.7');
   assert.equal((await ask(used.bearerToken)).status, 200);
   const [first, other] = [await signIn(A, 1), await signIn(B, 1)];
+  assert.equal((await ask(used.bearerToken)).status, 200, 'the new one has not arrived yet');
+  assert.equal((await ask(first.bearerToken)).status, 200);
   assert.equal((await ask(used.bearerToken)).status, 401);
   const second = await signIn(A);
-  assert.equal((await ask(first.bearerToken)).status, 401);
   assert.equal((await ask(second.bearerToken)).status, 200);
+  assert.equal((await ask(first.bearerToken)).status, 401);
   assert.equal((await ask(other.bearerToken, B)).status, 200);
   assert.equal((await ask(web.bearerToken)).status, 200);
   assert.equal((await ask(unused.bearerToken)).status, 401, 'one from before the sign-in cannot take the computer any more');
   assert.ok((await session(unused.session.id))?.endedAt);
 
-  // Two at once never end each other: exactly one stays.
+  // Two at once never end each other: the later one stays, whichever is used first.
   const [x, y] = await Promise.all([signIn(A), signIn(A)]);
+  await Promise.all([ask(x.bearerToken), ask(y.bearerToken)]);
   assert.deepEqual([(await ask(x.bearerToken)).status, (await ask(y.bearerToken)).status].sort(), [200, 401]);
+});
+
+test('two folders of one computer keep their sign-ins side by side; unlinking the computer ends both', async (t) => {
+  const { store, link, signIn, post, ask, session } = await setup(t);
+  await link(A);
+  const [f, g] = [await signIn(A), await signIn(A, 0, 'acc-one-1', G)];
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await ask(f.bearerToken, A, F)).status, 200);
+    assert.equal((await ask(g.bearerToken, A, G)).status, 200);
+  }
+  const again = await signIn(A);
+  assert.equal((await ask(again.bearerToken, A, F)).status, 200);
+  assert.equal((await ask(f.bearerToken, A, F)).status, 401);
+  assert.equal((await ask(g.bearerToken, A, G)).status, 200, 'the other folder goes on');
+
+  const wrong = await ask(g.bearerToken, A, F);
+  assert.deepEqual([wrong.status, wrong.body.error], [403, 'other-folder']);
+  const request = await post('/api/request', g.bearerToken, { machine: A, folder: F, name: 'Host', token: 't'.repeat(32) }, requestFn);
+  assert.deepEqual([request.status, request.body.error], [403, 'other-folder']);
+
+  // Without a folder: it gets the first one it names, and then keeps it.
+  const old = await createSession(store, 'acc-one-1', 'desktop', '198.51.100.7');
+  const H = 'f3f3f3f3f3f3f3f3';
+  assert.equal((await post('/api/account/host-licence', old.bearerToken, { machine: A })).status, 200);
+  assert.equal((await session(old.session.id))?.folder, undefined);
+  assert.equal((await ask(old.bearerToken, A, H)).status, 200);
+  assert.equal((await session(old.session.id))?.folder, H);
+  assert.equal((await ask(old.bearerToken, A, G)).status, 403);
+
+  assert.equal((await post('/api/account/unlink-server', again.bearerToken, { machine: A, folder: F })).status, 200);
+  for (const [token, folder] of [[again.bearerToken, F], [g.bearerToken, G], [old.bearerToken, H]]) {
+    assert.equal((await ask(token, A, folder)).body.error, 'not-linked');
+  }
+});
+
+test('the list of a computer has a limit: never used sign-ins end first, then the one used longest ago', async (t) => {
+  const { store, link, signIn, ask, session } = await setup(t);
+  await link(A);
+  const folderOf = (i: number): string => i.toString(16).padStart(16, '0');
+  const all = [];
+  for (let i = 0; i < SERVER_SESSIONS_PER_MACHINE; i++) all.push(await signIn(A, 1, 'acc-one-1', folderOf(i)));
+  for (let i = 0; i < all.length; i++) if (i !== 5) assert.equal((await ask(all[i].bearerToken, A, folderOf(i))).status, 200);
+  await store.setJSON(`account-sessions/${all[9].session.id}`, { ...(await session(all[9].session.id)), lastSeenAt: new Date(Date.now() - DAY).toISOString() });
+  for (const ends of [5, 9]) {
+    const more = await signIn(A, 0, 'acc-one-1', folderOf(1000 + ends));
+    assert.equal((await ask(more.bearerToken, A, folderOf(1000 + ends))).status, 200);
+    assert.ok((await session(all[ends].session.id))?.endedAt);
+  }
+  assert.equal((await store.list({ prefix: 'account-sessions/' })).blobs.length, SERVER_SESSIONS_PER_MACHINE + 2);
+  assert.equal(((await store.get(`server-sessions/${A}`, { type: 'json' })) as { entries: unknown[] }).entries.length, SERVER_SESSIONS_PER_MACHINE);
 });
 
 test('an ended session is not renewed, not even when it ends during the question', async (t) => {
@@ -155,7 +209,7 @@ test('an ended session is not renewed, not even when it ends during the question
     const found = await read(key, options);
     if (!ended && key === `account-sessions/${session.id}`) {
       ended = true;
-      await signIn(A);
+      await ask((await signIn(A)).bearerToken);
     }
     return found;
   }) as never;
@@ -172,7 +226,7 @@ test('unlinking ends the sessions of that computer; its server is told that the 
   assert.equal((await post('/api/account/unlink-server', a.bearerToken, { machine: A })).status, 200);
   const refresh = await post('/api/account/host-link/refresh', a.bearerToken, { machine: A });
   assert.deepEqual([refresh.status, refresh.body.error, refresh.body.linked, refresh.body.rev], [409, 'not-linked', false, 2]);
-  assert.equal((await post('/api/account/link-server', a.bearerToken, { machine: A, folder: 'fedcba0987654321' })).status, 401, 'it can do nothing else');
+  assert.equal((await post('/api/account/link-server', a.bearerToken, { machine: A, folder: F })).status, 401, 'it can do nothing else');
   assert.equal((await ask(b.bearerToken, B)).status, 200);
 
   // Linked again with a new sign-in: the ended one stays ended.
