@@ -33,27 +33,50 @@
       <h1 data-vi="Hướng dẫn mở server HNMO">Host your HNMO server</h1>
       <p class="section-lead" data-vi="Chạy thử trên máy của bạn trước. Sau đó chọn cách mời người chơi phù hợp với nhóm bạn, tiệm net hoặc cộng đồng của bạn.">Start by getting the game running on your own machine. Then choose how to bring in friends, café guests, or a public community.</p>
       <nav class="page-nav" aria-label="Hosting options" data-vi-label="Các cách mở server">
+        <a href="#choose" data-vi="Chọn cách mở">Choose a way</a>
         <a href="#local" data-vi="Cài và chơi nội bộ">Local setup</a>
         <a href="#tailscale" data-vi="Mời qua Tailscale">Tailscale</a>
+        <a href="#tunnel">Cloudflare Tunnel</a>
         <a href="#home" data-vi="Mở online tại nhà">Public from home</a>
         <a href="#vps" data-vi="Chạy trên VPS">VPS</a>
+        <a href="#care" data-vi="Quản lý hằng ngày">Daily care</a>
+        <a href="#fix" data-vi="Sửa lỗi kết nối">Fix problems</a>
       </nav>
     </header>
 
+    <section id="choose" class="guide-section" aria-labelledby="choose-title">
+      <h2 id="choose-title" data-vi="Chọn cách mở server">Choose how to host</h2>
+      <p data-vi="Cài và chạy thử trên máy của bạn trước. Sau đó chọn một cách trong bảng để người khác vào được.">Install HNMO and try it on your own computer first. Then pick one row to let other people in.</p>
+      <div class="guide-table"><table>
+        <thead><tr><th scope="col" data-vi="Cách">Way</th><th scope="col" data-vi="Phù hợp cho">Good for</th><th scope="col" data-vi="Bạn cần">You need</th><th scope="col" data-vi="Người chơi dùng">Players use</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><a href="#lan" data-vi="Cùng mạng">Same network</a></th><td data-vi="Gia đình, tiệm net">Home, gaming café</td><td data-vi="Không cần gì thêm">Nothing extra</td><td data-vi="Trình duyệt">Browser</td></tr>
+          <tr><th scope="row"><a href="#tailscale" data-vi="Tailscale">Tailscale</a></th><td data-vi="Vài người bạn được mời">A few invited friends</td><td data-vi="Tailscale trên máy chủ và máy của từng người bạn">Tailscale on the host and on each friend’s device</td><td data-vi="Trình duyệt">Browser</td></tr>
+          <tr><th scope="row"><a href="#tunnel" data-vi="Cloudflare Tunnel">Cloudflare Tunnel</a></th><td data-vi="Người chơi ở bất kỳ đâu, khi bạn không mở được cổng router">Players anywhere, when you cannot open router ports</td><td data-vi="Chương trình cloudflared miễn phí. Muốn địa chỉ cố định thì cần tên miền">The free cloudflared program. A fixed address also needs a domain</td><td data-vi="Trình duyệt">Browser</td></tr>
+          <tr><th scope="row"><a href="#home" data-vi="Mở online tại nhà">Public from home</a></th><td data-vi="Server công khai chạy trên máy ở nhà">A public server on your home computer</td><td data-vi="IP công khai, quyền chỉnh router và tên miền">A public IP, access to your router and a domain</td><td data-vi="Trình duyệt và bản game cho máy tính">Browser and desktop game</td></tr>
+          <tr><th scope="row"><a href="#vps" data-vi="VPS">VPS</a></th><td data-vi="Server công khai chạy 24/7">A public server that runs 24/7</td><td data-vi="Một VPS Ubuntu và tên miền">An Ubuntu VPS and a domain</td><td data-vi="Trình duyệt và bản game cho máy tính">Browser and desktop game</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
     <section id="local" class="guide-section" aria-labelledby="local-title">
       <h2 id="local-title" data-vi="Cài trên máy của bạn">Set up on your own computer</h2>
-      <p data-vi="Tải gói cho hệ điều hành của bạn rồi làm theo hướng dẫn bên dưới.">Download the package for your operating system, then follow the steps below.</p>
+      <p data-vi="Bạn cần một máy tính 64-bit chạy Windows, macOS hoặc Linux. HNMO chiếm khoảng 1,5 GB sau khi giải nén, chưa tính dữ liệu lưu và các bản sao lưu. Cơ sở dữ liệu có sẵn nên không phải cài thêm gì. Đăng nhập hnmo.au, tải gói cho hệ điều hành của bạn rồi làm theo các bước bên dưới.">You need a 64-bit computer with Windows, macOS or Linux. HNMO takes about 1.5 GB after you extract it, plus your saves and backups. The database is included, so there is nothing else to install. Sign in to hnmo.au, download the package for your system and follow the steps below.</p>
       <a class="button primary" href="/downloads/" data-vi="Tải HNMO miễn phí">Download HNMO free</a>
       <div class="platform-guides guide-platforms">
         <details open>
           <summary>Windows <span>x86-64</span></summary>
-          <p data-vi="PostgreSQL có sẵn trong gói. Nhấp đúp Start HNMO.bat và tìm biểu tượng HNMO cạnh đồng hồ. Nếu cần xem lỗi khởi động trong cửa sổ, chạy Start HNMO (window).bat.">PostgreSQL comes in the package. Double-click Start HNMO.bat and look for the HNMO tray icon. To see startup output in a window, use Start HNMO (window).bat.</p>
+          <p data-vi="Giải nén HNMO-windows-x64.zip rồi bấm đúp Start HNMO.bat. Cửa sổ chủ máy của HNMO hiện ra và cho biết tiến độ. Khi bạn đóng cửa sổ, HNMO vẫn chạy. Bấm biểu tượng HNMO cạnh đồng hồ để mở lại.">Extract HNMO-windows-x64.zip, then double-click Start HNMO.bat. The HNMO host window opens and shows the progress. If you close the window, HNMO keeps running. Click the HNMO icon next to the clock to open it again.</p>
+          <p data-vi="Cơ sở dữ liệu có sẵn trong gói. Dữ liệu lưu nằm trong thư mục save của thư mục HNMO. Nếu Windows báo &quot;Windows protected your PC&quot;, bấm More info rồi Run anyway.">The database is included. Your save is in the save folder inside the HNMO folder. If Windows shows "Windows protected your PC", select More info, then Run anyway.</p>
         </details>
         <details open>
           <summary>macOS <span>Apple Silicon · Intel</span></summary>
           <p><a href="/download?os=macos" data-vi="Tải bản macOS (Start HNMO.app)">Download for macOS (Start HNMO.app)</a></p>
           <p class="tour-note download-status-note" data-download-notice="macos" hidden></p>
-          <p data-vi="Giải nén HNMO-macos.zip rồi mở Start HNMO.app. Lần đầu nếu macOS báo nhà phát triển chưa xác minh: giữ Control rồi bấm vào ứng dụng -> Mở, hoặc vào Cài đặt hệ thống -> Quyền riêng tư &amp; Bảo mật -> Vẫn mở. PostgreSQL có sẵn trong gói. Dữ liệu lưu nằm ở Library/Application Support/HNMO trong thư mục người dùng. Để dừng, chọn Stop HNMO trong trang Điều khiển máy chủ của bảng quản trị (http://localhost:8095/server-control).">Extract HNMO-macos.zip and open Start HNMO.app. On first open if macOS warns about an unverified developer: Control-click the app -> Open, or allow it in System Settings -> Privacy &amp; Security -> Open Anyway. PostgreSQL is bundled. Your save is under Library/Application Support/HNMO in your home folder. To stop, choose Stop HNMO on the admin panel’s Server control page (http://localhost:8095/server-control).</p>
+          <p data-vi="Giải nén HNMO-macos.zip rồi mở Start HNMO.app. Nếu lần đầu macOS chặn, mở Cài đặt hệ thống, chọn Quyền riêng tư &amp; Bảo mật rồi bấm Vẫn mở.">Extract HNMO-macos.zip and open Start HNMO.app. If macOS blocks it the first time, open System Settings, choose Privacy &amp; Security, then select Open Anyway.</p>
+          <p data-vi="HNMO chạy nền, không tự mở cửa sổ hay trình duyệt. Để lấy liên kết đăng ký, mở Terminal rồi chạy lệnh này:">HNMO runs in the background. No window or browser opens. To get your sign-up link, open Terminal and run this command:</p>
+          <pre><code>"$HOME/Library/Application Support/HNMO/start-hnmo.sh"</code></pre>
+          <p data-vi="Cơ sở dữ liệu có sẵn trong gói. Dữ liệu lưu nằm ở Library/Application Support/HNMO/save trong thư mục người dùng.">The database is included. Your save is in Library/Application Support/HNMO/save in your home folder.</p>
         </details>
         <details open>
           <summary>Linux <span>Ubuntu · Debian · x64 · ARM64</span></summary>
@@ -64,27 +87,31 @@
             <a href="/download?os=linux-arm64-tar" data-vi="ARM64 (.tar.gz)">ARM64 (.tar.gz)</a>
           </p>
           <p class="tour-note download-status-note" data-download-notice="linux" hidden></p>
-          <p data-vi="Mở gói .deb bằng trình cài ứng dụng, chọn Cài đặt, rồi mở HNMO từ danh sách ứng dụng. PostgreSQL có sẵn trong gói. Trên các bản Linux khác, giải nén bản .tar.gz rồi chạy trình khởi động trong thư mục HNMO bằng tài khoản thường.">Open the .deb package in the software installer, choose Install, then open HNMO from the applications menu. PostgreSQL is bundled. On other Linux distributions, extract the .tar.gz archive and run the launcher from the HNMO folder as a regular user.</p>
+          <p data-vi="Ubuntu và Debian: mở gói .deb bằng trình cài ứng dụng rồi chọn Cài đặt. Sau đó mở terminal và chạy lệnh hnmo. Lệnh này bật HNMO chạy nền và hiện liên kết đăng ký. Những lần sau, bạn có thể mở HNMO từ danh sách ứng dụng. Dữ liệu lưu nằm ở .local/share/HNMO/save trong thư mục người dùng.">Ubuntu and Debian: open the .deb package in the software installer and choose Install. Then open a terminal and run hnmo. It starts HNMO in the background and shows your sign-up link. Later, you can start HNMO from the applications menu. Your save is in .local/share/HNMO/save in your home folder.</p>
+          <pre><code>hnmo</code></pre>
+          <p data-vi="Các bản Linux khác: cài gói libicu rồi giải nén tệp .tar.gz trong thư mục người dùng. Chạy lệnh bên dưới trong thư mục HNMO bằng tài khoản thường. Cơ sở dữ liệu có sẵn trong gói.">Other Linux systems: install the libicu package and extract the .tar.gz file in your home folder. Run the command below in the HNMO folder with your normal user account. The database is included.</p>
           <pre><code>./start-hnmo.sh</code></pre>
         </details>
       </div>
       <h3 id="desktop-client" data-vi="Bản game cho máy tính (người chơi, Windows)">Desktop game for players (Windows)</h3>
-      <p data-vi="Người chơi vào game ngay trên trình duyệt, không cần cài gì. Ai muốn chơi bản cài trên máy tính Windows thì tải HNMO-client.zip, giải nén vào một thư mục như Documents rồi mở HNMO.exe. Trang web của mỗi server có nút tải bản này với địa chỉ server đã điền sẵn.">Players can play in the browser with nothing to install. For the installed game on a Windows PC, download HNMO-client.zip, extract it to a folder such as Documents, and open HNMO.exe. Each server's website offers the same download with its address already set.</p>
+      <p data-vi="Người chơi vào game ngay trên trình duyệt, không cần cài gì. Ai muốn chơi bản cài trên máy tính Windows 64-bit thì tải HNMO-client.zip, giải nén vào một thư mục như Documents rồi mở HNMO.exe. Bấm Thêm máy chủ, nhập địa chỉ trang web mà chủ server gửi cho bạn, rồi bấm Vào game. Đăng nhập bằng tài khoản bạn đã tạo trên trang web đó.">Players can play in the browser with nothing to install. For the installed game on a 64-bit Windows PC, download HNMO-client.zip, extract it to a folder such as Documents, and open HNMO.exe. Select Add server, enter the website address your host gave you, then select Play. Log in with the account you made on that website.</p>
+      <p data-vi="Bản game cho máy tính cần server có địa chỉ HTTPS. Nếu chủ server gửi địa chỉ mạng gia đình hoặc Tailscale, hãy chơi trên trình duyệt.">The desktop game needs a server with an HTTPS address. If your host gave you a home network or Tailscale address, play in the browser.</p>
       <p><a href="/download?os=client" data-vi="Tải bản game cho máy tính (HNMO-client.zip)">Download the desktop game (HNMO-client.zip)</a></p>
       <p class="tour-note download-status-note" data-download-notice="client" hidden></p>
       <h3 data-vi="Thiết lập lần đầu">First launch</h3>
       <ol class="guide-steps">
-        <li data-vi="Chờ HNMO tạo dữ liệu lần đầu, có thể mất vài phút. Trên máy chủ, mở http://localhost:8080/control. Nếu hiện First-start setup wizard, đặt tên game, chọn ngôn ngữ, giữ cổng mặc định rồi bấm Save and start HNMO.">Allow a few minutes for initial database setup. On the host, open http://localhost:8080/control. If you see the first-start setup wizard, enter your game name, pick a language, keep the default ports, then select Save and start HNMO.</li>
-        <li data-vi="Ở lần đầu, trang /control hỏi tài khoản chủ server: tên, e-mail riêng tư (không gửi đi đâu) và mật khẩu ít nhất 12 ký tự. Tạo xong, HNMO chuyển thẳng bạn vào trang Điều khiển máy chủ của bảng quản trị (http://localhost:8095/server-control).">The first time, /control asks for the host account: a name, a private e-mail (it is never sent anywhere) and a password of at least 12 characters. Once created, it sends you straight to the admin panel’s Server control page (http://localhost:8095/server-control).</li>
-        <li data-vi="Để người chơi tự tạo tài khoản trên web, tạo API key vai trò Administrator tại localhost:8095/api-keys rồi nhập khóa vào ô thiết lập tại localhost:8080/account.html trên máy chủ. Giữ khóa riêng.">To enable web registration, create an Administrator API key at localhost:8095/api-keys and enter it in the setup box at localhost:8080/account.html on the host. Keep the key private.</li>
-        <li data-vi="Mở http://localhost:8080, tạo một tài khoản người chơi rồi vào game thử. Dùng trang Điều khiển máy chủ (http://localhost:8095/server-control) để kiểm tra trạng thái, bật/tắt/khởi động lại từng cụm máy chủ, đọc nhật ký hoặc sao lưu (/control sẽ tự chuyển hướng sang đây, hoặc mở trang cứu hộ nếu bảng quản trị không khởi động được).">Open http://localhost:8080, create a player account, and enter the game to check that it works. Use the admin panel’s Server control page (http://localhost:8095/server-control) to check status, start/stop/restart each realm, view logs, or take a backup (/control redirects here automatically, or opens a rescue page if the admin panel cannot start).</li>
+        <li data-vi="Chờ HNMO tạo dữ liệu lưu. Lần đầu mất khoảng 5 phút. Các lần sau mất khoảng 1 phút.">Wait while HNMO creates your save data. The first start takes about 5 minutes. Later starts take about a minute.</li>
+        <li data-vi="Tạo tài khoản chủ server. Trên Windows, bấm Đăng ký trong cửa sổ chủ máy. Trên macOS hoặc Linux, mở liên kết đăng ký hiện trong terminal bằng trình duyệt trên chính máy đó. Nếu liên kết chưa có, chạy lại lệnh sau vài giây. Đừng gửi liên kết này cho ai. Sau đó bấm Tiếp tục với Google. Nếu muốn dùng tên và mật khẩu, bấm &quot;Không có mạng? Đăng ký tại đây&quot; rồi đặt mật khẩu ít nhất 12 ký tự.">Create the host account. On Windows, select Sign up in the host window. On macOS or Linux, open the sign-up link from the terminal in a browser on the same computer. If there is no link yet, run the command again after a few seconds. Do not share this link. Then select Continue with Google. If you prefer a name and password, select "No internet? Sign up here" and choose a password of at least 12 characters.</li>
+        <li data-vi="Trình thiết lập ngắn mở ra trong bảng quản trị. Chọn season, tên server, địa chỉ và các mục an toàn. Bạn có thể bấm Bỏ qua lúc này và làm tiếp sau.">A short setup wizard opens in the admin panel. Choose your seasons, server name, address and safety options. You can select Skip for now and finish it later.</li>
+        <li data-vi="Vào game thử. Trên Windows, bấm Mở game web trong cửa sổ chủ máy. Trên macOS hoặc Linux, mở http://localhost:8080 trên máy chủ. Tạo một tài khoản người chơi rồi vào game. Người chơi đăng ký được ngay, bạn không cần tạo API key.">Try the game. On Windows, select Web game in the host window. On macOS or Linux, open http://localhost:8080 on the host computer. Create a player account and enter the game. Player registration works right away. You do not need to make an API key.</li>
       </ol>
-      <figure class="feature-shot guide-shot">
-        <img src="/images/first-launch.webp" width="948" height="375" loading="lazy" alt="HNMO setup wizard with fields for the game name, address, language, and ports" data-vi-alt="Màn hình thiết lập HNMO có ô nhập tên game, địa chỉ, ngôn ngữ và các cổng">
-        <figcaption data-vi="Màn hình thiết lập lần đầu trên máy chủ HNMO">The first-start wizard on the HNMO host</figcaption>
-      </figure>
-      <h3 data-vi="Chơi trong nhà hoặc tiệm net">Play on the same network</h3>
-      <p data-vi="Trên máy chủ Windows, chạy ipconfig để tìm địa chỉ IPv4 của Wi-Fi hoặc Ethernet. Trên macOS hay Linux, xem địa chỉ IP trong cài đặt mạng. Nếu máy chủ là 192.168.1.20, người chơi cùng mạng mở http://192.168.1.20:8080 trong trình duyệt. Cho phép cổng web 8080 qua tường lửa trên mạng riêng.">On the Windows host, run ipconfig and look for the Wi-Fi or Ethernet IPv4 address. On macOS or Linux, check Network Settings. If the host is 192.168.1.20, players on the same network open http://192.168.1.20:8080 in their browsers. Allow web port 8080 through the host firewall on the private network.</p>
+      <h3 id="daily" data-vi="Điều khiển, sao lưu và tắt HNMO">Control, back up and stop HNMO</h3>
+      <p data-vi="Trên Windows, dùng cửa sổ chủ máy. Cửa sổ cho biết HNMO có đang chạy không và ai đang online. Bấm Trang quản trị để chỉnh server, Sao lưu ngay để lưu một bản sao, Lịch sử sao lưu &amp; khôi phục để quay lại bản cũ, Xem nhật ký để xem lỗi và Tắt HNMO để lưu rồi tắt.">On Windows, use the host window. It shows whether HNMO is running and who is online. Select Admin panel to change your server, Back up now to save a copy, Backup history &amp; restore to go back to a copy, View logs to see errors, and Stop HNMO to save and shut down.</p>
+      <p data-vi="Trên macOS hoặc Linux, mở http://localhost:8095 trên máy chủ rồi chọn Điều khiển máy chủ. Trang này có các nút bật, khởi động lại, Sao lưu ngay, khôi phục, nhật ký và Tắt HNMO.">On macOS or Linux, open http://localhost:8095 on the host computer and choose Server control. The same page has Start, Restart, Back up now, Restore, Logs and Stop HNMO.</p>
+      <p data-vi="Các bản sao lưu nằm trong save/backups. Thỉnh thoảng hãy chép chúng sang ổ đĩa khác.">Backups are kept in save/backups. Copy them to another drive from time to time.</p>
+      <h3 id="lan" data-vi="Chơi trong nhà hoặc tiệm net">Play on the same network</h3>
+      <p data-vi="Trên Windows, mở mục Kết nối trong cửa sổ chủ máy. Ở phần Địa chỉ cho người chơi, sao chép địa chỉ Mạng gia đình rồi gửi cho người chơi. Trên macOS hoặc Linux, xem địa chỉ IP của máy trong cài đặt mạng. Nếu địa chỉ là 192.168.1.20, người chơi cùng mạng mở http://192.168.1.20:8080 trong trình duyệt.">On Windows, open Connection in the host window. Copy the Home network address under Addresses for players and send it to your players. On macOS or Linux, find the computer's IP address in the network settings. If it is 192.168.1.20, players on the same network open http://192.168.1.20:8080 in their browsers.</p>
+      <p data-vi="Nếu Windows hỏi về tường lửa, hãy cho phép HNMO trên mạng riêng (Private networks). Nếu bạn dùng tường lửa khác, cho phép cổng TCP 8080 trong mạng riêng.">If Windows asks about the firewall, allow HNMO on Private networks. If you use another firewall, allow TCP port 8080 on your private network.</p>
       <p data-vi="Nếu thử trên máy khác không vào được, kiểm tra hai máy có cùng mạng và mạng khách có cô lập thiết bị hay không.">If a second device cannot connect, check that both devices are on the same network and that guest Wi-Fi is not isolating them.</p>
     </section>
 
@@ -94,18 +121,48 @@
       <ol class="guide-steps">
         <li><a href="https://tailscale.com/download" data-vi="Tải Tailscale">Download Tailscale</a>. <span data-vi="Cài và đăng nhập trên máy chủ HNMO cũng như thiết bị của từng người bạn.">Install it and sign in on the HNMO host and on each friend’s device.</span></li>
         <li data-vi="Trong trang quản trị Tailscale, vào Machines, chọn máy chủ HNMO rồi dùng Share để gửi lời mời cho bạn bè. Họ mở lời mời bằng tài khoản Tailscale của mình và bấm chấp nhận.">In the Tailscale admin console, open Machines, select the HNMO host, and use Share to invite friends. They open and accept the invitation with their own Tailscale accounts.</li>
-        <li data-vi="Sao chép địa chỉ IPv4 Tailscale của máy chủ từ ứng dụng hoặc lệnh tailscale ip -4. Ví dụ máy chủ có IP 100.101.102.103 thì bạn gửi http://100.101.102.103:8080.">Copy the host’s Tailscale IPv4 address from its app or run tailscale ip -4. For example, if the host is 100.101.102.103, share http://100.101.102.103:8080.</li>
+        <li data-vi="Trên Windows, mở mục Kết nối trong cửa sổ chủ máy rồi sao chép địa chỉ Tailscale. Trên macOS hoặc Linux, sao chép địa chỉ IPv4 của máy chủ trong ứng dụng Tailscale rồi thêm cổng 8080. Ví dụ địa chỉ là 100.101.102.103 thì bạn gửi http://100.101.102.103:8080.">On Windows, open Connection in the host window and copy the Tailscale address. On macOS or Linux, copy the host's IPv4 address from the Tailscale app and add port 8080. For example, if it is 100.101.102.103, share http://100.101.102.103:8080.</li>
         <li data-vi="Nhờ một người bạn thử mở liên kết trong trình duyệt khi Tailscale đang kết nối. Nếu không vào được, kiểm tra lời mời đã được chấp nhận, HNMO còn chạy và tường lửa máy chủ cho phép cổng 8080 từ mạng Tailscale.">Have a friend open the link in a browser while Tailscale is connected. If it fails, confirm they accepted the invitation, HNMO is running, and the host firewall allows port 8080 from the Tailscale network.</li>
       </ol>
+    </section>
+
+    <section id="tunnel" class="guide-section" aria-labelledby="tunnel-title">
+      <h2 id="tunnel-title" data-vi="Mời người chơi qua Cloudflare Tunnel">Invite players with Cloudflare Tunnel</h2>
+      <p data-vi="Cloudflare Tunnel cho server của bạn một địa chỉ HTTPS mà không cần IP công khai hay mở cổng router. Người chơi mở địa chỉ đó trong trình duyệt trên máy tính hoặc điện thoại. Bản game cho máy tính không chạy qua tunnel vì cần các cổng game riêng.">Cloudflare Tunnel gives your server an HTTPS address. You do not need a public IP or open router ports. Players open the address in a browser on a computer or phone. The desktop game does not work through the tunnel, because it needs its own game ports.</p>
+      <h3 data-vi="Bước 1: cài cloudflared">Step 1: install cloudflared</h3>
+      <ol class="guide-steps">
+        <li><a href="https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/" data-vi="Tải cloudflared từ trang của Cloudflare">Download cloudflared from Cloudflare</a>. <span data-vi="Chọn bản cho hệ điều hành của máy chạy HNMO.">Choose the version for the computer that runs HNMO.</span></li>
+        <li data-vi="Trên Windows, đổi tên tệp thành cloudflared.exe rồi đặt vào thư mục HNMO, cạnh Start HNMO.bat. Trên macOS hoặc Linux, đặt tệp cloudflared vào thư mục HNMO và cho phép chạy bằng lệnh chmod +x cloudflared.">On Windows, rename the file to cloudflared.exe and put it in the HNMO folder, next to Start HNMO.bat. On macOS or Linux, put the cloudflared file in the HNMO folder and allow it to run with chmod +x cloudflared.</li>
+        <li data-vi="Trên máy chủ, mở bảng quản trị rồi vào Hồ sơ máy chủ. Ở mục Liên kết Web Công khai (Cloudflare Tunnel), bấm Làm mới trạng thái. Dòng Đã cài đặt phải hiện Có.">On the host computer, open the admin panel and go to Host profile. Under Public Web Link (Cloudflare Tunnel), select Refresh status. Installed must show Yes.</li>
+      </ol>
+      <h3 data-vi="Cách nhanh: địa chỉ tạm thời">Quick way: a temporary address</h3>
+      <p data-vi="Dùng để chơi thử với bạn bè. Không cần tài khoản Cloudflare hay tên miền.">Use this to try the game with friends. You do not need a Cloudflare account or a domain.</p>
+      <ol class="guide-steps">
+        <li data-vi="Chọn Quick Tunnel rồi bấm Bật tunnel.">Choose Quick Tunnel and select Start tunnel.</li>
+        <li data-vi="Chờ vài giây rồi sao chép địa chỉ ở dòng URL công khai. Địa chỉ kết thúc bằng trycloudflare.com.">Wait a few seconds, then copy the address next to Public URL. It ends in trycloudflare.com.</li>
+        <li data-vi="Tắt Wi-Fi trên điện thoại rồi mở địa chỉ đó. Tạo tài khoản và vào game thử trước khi gửi cho người chơi.">Turn off Wi-Fi on your phone and open the address. Create an account and enter the game before you share it.</li>
+      </ol>
+      <p data-vi="Mỗi lần bật lại tunnel, địa chỉ sẽ đổi. Bạn cần gửi địa chỉ mới cho người chơi.">The address changes each time you start the tunnel. Send your players the new one.</p>
+      <h3 data-vi="Địa chỉ cố định: dùng tên miền của bạn">Fixed address: use your own domain</h3>
+      <p data-vi="Cần một tài khoản Cloudflare miễn phí và một tên miền đã thêm vào Cloudflare.">You need a free Cloudflare account and a domain that you added to Cloudflare.</p>
+      <ol class="guide-steps">
+        <li data-vi="Trong trang quản lý của Cloudflare, mở Zero Trust, vào Networks rồi tạo một tunnel loại Cloudflared. Đặt tên, ví dụ hnmo.">In the Cloudflare dashboard, open Zero Trust, go to Networks and create a tunnel of the type Cloudflared. Give it a name, for example hnmo.</li>
+        <li data-vi="Cloudflare hiện một lệnh cài đặt. Chỉ sao chép phần token, là chuỗi dài ở cuối lệnh. Không gửi token cho ai và không cần chạy lệnh đó.">Cloudflare shows an install command. Copy only the token, which is the long text at the end. Do not share the token. You do not need to run the command.</li>
+        <li data-vi="Thêm một public hostname cho tunnel, ví dụ play.example.com. Chọn loại HTTP và nhập localhost:8080.">Add a public hostname to the tunnel, for example play.example.com. Choose the type HTTP and enter localhost:8080.</li>
+        <li data-vi="Trong Hồ sơ máy chủ, chọn Named Tunnel, dán token, nhập https://play.example.com vào ô Tên miền HTTPS công khai rồi bấm Bật tunnel.">In Host profile, choose Named Tunnel, paste the token, enter https://play.example.com in Public HTTPS domain, then select Start tunnel.</li>
+        <li data-vi="Mở tên miền trên điện thoại đã tắt Wi-Fi và vào game thử.">Open the domain on a phone with Wi-Fi off and enter the game.</li>
+      </ol>
+      <p data-vi="HNMO không lưu token. Sau khi khởi động lại HNMO, hãy vào Hồ sơ máy chủ và bật lại tunnel. Đừng thêm cổng 8095 hoặc cổng cơ sở dữ liệu vào tunnel.">HNMO does not save the token. After you restart HNMO, go to Host profile and start the tunnel again. Never add port 8095 or the database port to the tunnel.</p>
     </section>
 
     <section id="home" class="guide-section" aria-labelledby="home-title">
       <h2 id="home-title" data-vi="Mở server công khai tại nhà">Go public from home</h2>
       <p data-vi="Cần một máy chạy HNMO, quyền cấu hình router, tên miền và địa chỉ IP công khai có thể nhận kết nối từ ngoài.">You’ll need a host computer running HNMO, access to configure your router, a domain, and a public IP that can accept incoming connections.</p>
       <ol class="guide-steps">
-        <li data-vi="Kiểm tra địa chỉ WAN trên router. Nếu nhà mạng dùng CGNAT hoặc chặn kết nối vào, hỏi nhà mạng về IP công khai hoặc chọn VPS. Với nhóm bạn đã có lời mời, bạn có thể dùng Tailscale.">Check the router’s WAN address. If your connection is behind carrier-grade NAT or inbound access is blocked, ask your provider about a public IP or use a VPS. Tailscale works for an invite-only group.</li>
+        <li data-vi="Kiểm tra địa chỉ WAN trên router. Nếu nhà mạng dùng CGNAT hoặc chặn kết nối vào, hỏi họ về IP công khai hoặc chọn VPS. Bạn cũng có thể dùng Cloudflare Tunnel ở mục trên, không cần mở cổng router. Với nhóm bạn được mời, dùng Tailscale.">Check the router’s WAN address. If your provider uses carrier-grade NAT or blocks incoming connections, ask them about a public IP or use a VPS. You can also use Cloudflare Tunnel in the section above, which needs no open router ports. For an invite-only group, use Tailscale.</li>
         <li data-vi="Đặt DHCP reservation cho máy chủ, ví dụ 192.168.1.20. Trỏ bản ghi A của play.example.com sang IPv4 công khai của router. Nếu IP thay đổi, cập nhật bản ghi DNS khi địa chỉ đổi.">Reserve a LAN address for the host in your router, for example 192.168.1.20. Point the play.example.com A record to your router’s public IPv4. If the public address changes, update DNS.</li>
-        <li data-vi="Trên router, chuyển tiếp TCP 80 và 443 tới máy chạy reverse proxy. Cho phép hai cổng này trong tường lửa máy chủ. Giữ cổng web 8080, quản trị 8095 và cơ sở dữ liệu ở mạng riêng.">On the router, forward TCP ports 80 and 443 to the machine running the reverse proxy. Allow these ports in the host firewall. Keep the web port 8080, admin port 8095, and database ports private.</li>
+        <li data-vi="Trên router, chuyển tiếp cổng TCP 80 và 443 tới máy chạy HNMO và cho phép hai cổng này trong tường lửa của máy. Như vậy là đủ cho người chơi trên trình duyệt. Giữ cổng web 8080, cổng quản trị 8095 và cổng cơ sở dữ liệu ở mạng riêng.">On the router, forward TCP ports 80 and 443 to the HNMO computer and allow them in its firewall. This is enough for browser players. Keep web port 8080, admin port 8095 and the database port private.</li>
+        <li><span data-vi="Nếu có người dùng bản game cho máy tính, mở thêm">If some players use the desktop game, also open</span> <a href="#ports" data-vi="các cổng cho bản game máy tính">the desktop game ports</a>.</li>
         <li><a href="#https" data-vi="Cấu hình HTTPS theo ví dụ bên dưới">Set up HTTPS using the example below</a>. <span data-vi="Dùng điện thoại tắt Wi-Fi để mở tên miền, tạo tài khoản và vào game thử trước khi gửi link cho người chơi.">Use a phone on mobile data to open your domain, create a player account, and enter the game before sharing the link.</span></li>
       </ol>
     </section>
@@ -114,42 +171,83 @@
       <h2 id="vps-title" data-vi="Chạy HNMO trên VPS">Run HNMO on a VPS</h2>
       <p data-vi="Ví dụ dùng VPS Ubuntu 24.04 x86-64 có địa chỉ IPv4 công khai và tài khoản SSH thường có quyền sudo.">This example uses an Ubuntu 24.04 x86-64 VPS with a public IPv4 address and a regular SSH user with sudo access.</p>
       <ol class="guide-steps">
-        <li data-vi="Đăng nhập SSH. Cài PostgreSQL 16 và giải nén HNMO vào thư mục của tài khoản đó. Dùng sudo để cài gói hệ thống và chạy HNMO bằng tài khoản thường.">Sign in over SSH. Install PostgreSQL 16 and extract HNMO under that user’s home folder. Use sudo for system packages and run HNMO as the regular user.</li>
+        <li data-vi="Tải HNMO cho Linux x64 (.tar.gz) từ trang Tải về trong trình duyệt. Bạn cần đăng nhập trước. Sau đó chép tệp sang VPS bằng lệnh đầu tiên bên dưới. Thay user và vps.example.com bằng thông tin của bạn.">Download HNMO for Linux x64 (.tar.gz) from the Download page in your browser. You need to sign in first. Then copy the file to the VPS with the first command below. Replace user and vps.example.com with your own.</li>
       </ol>
-      <p class="tour-note" data-vi="Lưu ý: các gói cài đặt máy chủ trên /downloads/ yêu cầu đăng nhập tài khoản chủ server trước khi tải. Hãy đăng nhập trên trình duyệt để tải rồi chép tệp sang VPS (tải trực tiếp bằng curl khi chưa đăng nhập sẽ chuyển hướng sang /account).">Note: host packages on /downloads/ require a signed-in hub account. Download via your browser after signing in and copy the archive to your VPS (an unauthenticated curl redirects to /account).</p>
-      <pre><code>sudo apt update
-sudo apt install postgresql-16 unzip curl
-mkdir -p ~/games
-cd ~/games
-curl -fL https://hnmo.au/download -o HNMO.zip
-unzip HNMO.zip
-cd HNMO
-./start-hnmo.sh</code></pre>
+      <pre><code>scp HNMO-linux-x64.tar.gz user@vps.example.com:~/</code></pre>
       <ol class="guide-steps" start="2">
+        <li data-vi="Đăng nhập VPS qua SSH bằng tài khoản thường rồi chạy các lệnh sau. Cơ sở dữ liệu có sẵn trong gói. HNMO chạy nền và hiện một liên kết đăng ký. Nếu liên kết chưa có, chạy lại ./start-hnmo.sh sau vài giây.">Sign in to the VPS over SSH with your regular user and run these commands. The database is included. HNMO starts in the background and shows a sign-up link. If the link is not ready, run ./start-hnmo.sh again after a few seconds.</li>
+      </ol>
+      <pre><code>sudo apt update
+sudo apt install libicu74
+mkdir -p ~/games
+tar -xzf ~/HNMO-linux-x64.tar.gz -C ~/games
+cd ~/games/HNMO
+./start-hnmo.sh</code></pre>
+      <ol class="guide-steps" start="3">
         <li data-vi="Từ máy cá nhân, mở SSH tunnel bằng lệnh dưới đây. Thay user và vps.example.com bằng tài khoản và địa chỉ VPS. Giữ cửa sổ SSH mở trong lúc cấu hình game.">From your own computer, open an SSH tunnel using the command below. Replace user and vps.example.com with your account and VPS hostname. Keep this SSH terminal open while you set up HNMO.</li>
       </ol>
       <pre><code>ssh -N -L 8080:127.0.0.1:8080 -L 8095:127.0.0.1:8095 user@vps.example.com</code></pre>
-      <ol class="guide-steps" start="3">
-        <li data-vi="Trên máy cá nhân, mở localhost:8080/control và localhost:8095 qua tunnel. Tạo quản trị viên, bật đăng ký web và thử vào game theo phần thiết lập lần đầu.">On your own computer, open localhost:8080/control and localhost:8095 through the tunnel. Create your admin, configure web registration, and enter the game using the first-launch steps.</li>
-        <li data-vi="Trỏ bản ghi A của tên miền về IP VPS. Cho phép TCP 80 và 443 trên cả firewall của nhà cung cấp lẫn VPS. Giữ SSH cho quản trị và cho người chơi kết nối qua HTTPS.">Point your domain’s A record at the VPS IPv4. Allow TCP 80 and 443 in both the provider firewall and the VPS firewall. Keep SSH for administration and send player traffic through HTTPS.</li>
-        <li><a href="#https" data-vi="Thêm cấu hình HTTPS">Add the HTTPS configuration</a>. <span data-vi="Khi chạy ổn, bật Chạy như dịch vụ hệ thống trong trang Điều khiển máy chủ (http://localhost:8095/server-control) nếu VPS hỗ trợ và thử khởi động lại VPS để xác nhận HNMO tự chạy.">Once it is running, enable Run as a system service in the admin panel’s Server control page (http://localhost:8095/server-control) if the VPS supports it, then test a VPS restart to verify HNMO starts again.</span></li>
+      <ol class="guide-steps" start="4">
+        <li data-vi="Trên máy cá nhân, mở liên kết đăng ký ở bước 2. Liên kết bắt đầu bằng http://127.0.0.1:8095 và dùng được khi tunnel đang mở. Tạo tài khoản chủ server rồi làm theo trình thiết lập. Để vào game thử, mở http://localhost:8080.">On your own computer, open the sign-up link from step 2. It starts with http://127.0.0.1:8095 and works while the tunnel is open. Create the host account, then follow the setup wizard. To try the game, open http://localhost:8080.</li>
+        <li data-vi="Trỏ bản ghi A của tên miền về địa chỉ IPv4 của VPS. Cho phép cổng TCP 80 và 443 trên cả tường lửa của nhà cung cấp lẫn VPS, và giữ cổng SSH cho riêng bạn. Không bao giờ mở cổng 8095 hoặc cổng cơ sở dữ liệu.">Point your domain’s A record at the VPS IPv4 address. Allow TCP ports 80 and 443 in both the provider firewall and the VPS firewall, and keep your SSH port open for yourself. Never open port 8095 or the database port.</li>
+        <li><span data-vi="Nếu có người dùng bản game cho máy tính, mở thêm">If some players use the desktop game, also open</span> <a href="#ports" data-vi="các cổng cho bản game máy tính">the desktop game ports</a>.</li>
+        <li><a href="#https" data-vi="Thêm cấu hình HTTPS">Add the HTTPS configuration</a>. <span data-vi="Khi mọi thứ đã ổn, mở Điều khiển máy chủ trong bảng quản trị và bật Chạy như dịch vụ hệ thống. Sau đó chạy lệnh dưới đây một lần để HNMO tự chạy cả khi chưa ai đăng nhập. Khởi động lại VPS để kiểm tra.">When everything works, open Server control in the admin panel and turn on Run as a system service. Then run the command below once, so HNMO starts even when nobody is signed in. Restart the VPS to check.</span></li>
       </ol>
+      <pre><code>sudo loginctl enable-linger "$USER"</code></pre>
+    </section>
+
+    <section id="ports" class="guide-section" aria-labelledby="ports-title">
+      <h2 id="ports-title" data-vi="Cổng cho bản game máy tính">Ports for the desktop game</h2>
+      <p data-vi="Người chơi trên trình duyệt không cần các cổng này. Với bản game cho máy tính, mở hoặc chuyển tiếp các cổng TCP của từng season bạn chạy, cùng với cổng 80 và 443.">Browser players do not need these ports. For the desktop game, open or forward the TCP ports of each season you run, as well as 80 and 443.</p>
+      <pre><code>Season 6.3      44406, 45901-45906, 45980
+Season 9        44506, 46001-46006, 46080
+Arena           44606, 46101-46106, 46180
+Classic 0.97d   44706, 46201-46206, 46280</code></pre>
+      <p data-vi="Nếu HNMO nằm sau router hoặc NAT của nhà cung cấp cloud, mở Cài đặt Host &amp; Máy chủ trong bảng quản trị và nhập tên miền vào ô Địa chỉ game. Khởi động lại HNMO để áp dụng.">If HNMO is behind a router or cloud NAT, open Host &amp; Server Settings in the admin panel and enter your domain in Game address. Restart HNMO to apply it.</p>
     </section>
 
     <section id="https" class="guide-section" aria-labelledby="https-title">
       <h2 id="https-title" data-vi="Ví dụ HTTPS cho server công khai">HTTPS example for a public server</h2>
-      <p data-vi="Trong Host settings của HNMO, điền tên miền thật vào Public address. Trong Plugins, để trống đường dẫn quản trị qua web để quản trị từ máy chủ hoặc SSH tunnel.">In HNMO’s Host settings, enter your domain in Public address. In Plugins, clear the website admin path to keep admin access on the host or through the SSH tunnel.</p>
+      <p data-vi="Trong bảng quản trị, mở Cài đặt Host &amp; Máy chủ và nhập tên miền vào ô Địa chỉ công khai. Nếu chỉ muốn mở bảng quản trị trên máy chủ hoặc qua SSH tunnel, vào Quản lý Plug-in, chọn Website (địa chỉ quản trị, đăng nhập Google) và để trống ô Địa chỉ trang quản trị.">In the admin panel, open Host &amp; Server Settings and enter your domain in Public address. To allow the admin panel only on the host computer or through the SSH tunnel, open Plug-ins, choose Website (admin address, Google sign-in) and clear Admin panel address.</p>
       <p><a href="https://caddyserver.com/download" data-vi="Tải Caddy">Download Caddy</a>. <span data-vi="Trên Ubuntu, có thể cài bằng sudo apt install caddy. Dùng Caddy trên máy chạy HNMO và thay play.example.com bằng tên miền của bạn.">On Ubuntu, you can install it with sudo apt install caddy. Run Caddy on the HNMO host and replace play.example.com with your domain.</span></p>
       <pre><code>play.example.com {
-    @hostOnly path /control /control.html /control/* /api/control /api/control/*
-    respond @hostOnly 404
     reverse_proxy 127.0.0.1:8080
 }</code></pre>
       <p data-vi="Caddy chuyển tiếp WebSocket cho game và cấp chứng chỉ khi DNS và các cổng công khai đã sẵn sàng. Nếu dùng Caddy như dịch vụ trên Ubuntu, thêm khối trên vào /etc/caddy/Caddyfile, kiểm tra rồi nạp lại cấu hình.">Caddy forwards the game’s WebSocket connection and obtains a certificate when DNS and public ports are ready. If Caddy runs as a service on Ubuntu, add the block to /etc/caddy/Caddyfile, validate it, then reload the service.</p>
       <pre><code>sudo caddy validate --config /etc/caddy/Caddyfile
 sudo systemctl reload caddy</code></pre>
-      <p data-vi="Nếu chạy Caddy trực tiếp trên máy nhà, lưu cấu hình vào Caddyfile rồi dùng caddy run --config Caddyfile. Kiểm tra từ mạng khác rằng game chạy qua HTTPS và /control công khai trả 404.">If running Caddy directly at home, save the example into Caddyfile and run caddy run --config Caddyfile. From a separate network, verify that the game plays over HTTPS and the public /control path returns 404.</p>
+      <p data-vi="Nếu chạy Caddy trực tiếp trên máy nhà, lưu cấu hình vào Caddyfile rồi dùng caddy run --config Caddyfile. Từ một mạng khác, mở tên miền của bạn và kiểm tra game chạy qua HTTPS.">If running Caddy directly at home, save the example into Caddyfile and run caddy run --config Caddyfile. From another network, open your domain and check that the game plays over HTTPS.</p>
     </section>
+    <section id="care" class="guide-section" aria-labelledby="care-title">
+      <h2 id="care-title" data-vi="Quản lý server hằng ngày">Look after your server</h2>
+      <h3 data-vi="Dùng bảng quản trị">Use the admin panel</h3>
+      <p data-vi="Hướng dẫn chi tiết nằm ngay trong bảng quản trị. Mở Cẩm nang quản trị ở đầu trang, hoặc nhấn Ctrl+K rồi gõ việc bạn cần làm. Cẩm nang có từng bước cho sự kiện, quà đền bù, vật phẩm, cửa hàng, reset và sao lưu.">The detailed guide is inside the admin panel. Open Admin guide at the top of the page, or press Ctrl+K and type what you want to do. It has steps for events, compensation, items, shops, resets and backups.</p>
+      <h3 data-vi="Cập nhật HNMO">Update HNMO</h3>
+      <ol class="guide-steps">
+        <li data-vi="Mở trang Cập nhật trong bảng quản trị. Trang này cho biết phiên bản đang chạy và phiên bản mới nhất.">Open Updates in the admin panel. It shows the version you run and the newest one.</li>
+        <li data-vi="Báo trước cho người chơi, rồi bấm Cập nhật. HNMO sao lưu dữ liệu, tắt, thay các tệp mới và tự chạy lại. Người chơi bị ngắt khoảng một đến hai phút.">Tell your players first, then select Update. HNMO backs up your save, stops, replaces the files and starts again. Players are disconnected for a minute or two.</li>
+        <li data-vi="Nếu bản mới không chạy được, HNMO tự quay về bản cũ và dữ liệu trước đó.">If the new version does not start, HNMO goes back to the old version and your earlier save by itself.</li>
+      </ol>
+      <h3 data-vi="Khôi phục một bản sao lưu">Restore a backup</h3>
+      <ol class="guide-steps">
+        <li data-vi="Trên Windows, bấm Lịch sử sao lưu &amp; khôi phục trong cửa sổ chủ máy. Trên macOS hoặc Linux, mở Điều khiển máy chủ trong bảng quản trị.">On Windows, select Backup history &amp; restore in the host window. On macOS or Linux, open Server control in the admin panel.</li>
+        <li data-vi="Chọn bản sao theo ngày giờ và đọc kỹ những season sẽ bị thay.">Choose a copy by its date and time, and check which seasons it will replace.</li>
+        <li data-vi="Xác nhận khôi phục. Mọi thay đổi sau thời điểm của bản sao sẽ mất, nên hãy bấm Sao lưu ngay trước nếu bạn chưa chắc.">Confirm the restore. Everything that changed after that copy is lost, so select Back up now first if you are not sure.</li>
+      </ol>
+    </section>
+
+    <section id="fix" class="guide-section" aria-labelledby="fix-title">
+      <h2 id="fix-title" data-vi="Khi người chơi không vào được">When players cannot connect</h2>
+      <p data-vi="Kiểm tra lần lượt từ trên xuống và dừng ở bước đầu tiên bị lỗi.">Check these in order and stop at the first one that fails.</p>
+      <ol class="guide-steps">
+        <li data-vi="Trên máy chủ, mở http://localhost:8080. Nếu trang này không mở, HNMO chưa chạy xong. Xem tiến độ và lỗi trong cửa sổ chủ máy, hoặc trong thư mục save/logs.">On the host computer, open http://localhost:8080. If it does not open, HNMO is not ready. Check the progress and errors in the host window or in the save/logs folder.</li>
+        <li data-vi="Từ một máy khác cùng mạng, mở địa chỉ Mạng gia đình. Nếu không vào được, cho phép HNMO qua tường lửa trên mạng riêng.">From another device on the same network, open the Home network address. If it fails, allow HNMO through the firewall on private networks.</li>
+        <li data-vi="Từ điện thoại đã tắt Wi-Fi, mở địa chỉ công khai. Nếu không vào được: với Tailscale, kiểm tra lời mời đã được chấp nhận. Với tunnel, kiểm tra trạng thái là Đang chạy và địa chỉ còn đúng. Với server tại nhà hoặc VPS, kiểm tra tên miền, cổng 80 và 443.">From a phone with Wi-Fi off, open the public address. If it fails: with Tailscale, check that the invitation was accepted. With the tunnel, check that it shows Running and that the address is still the same. At home or on a VPS, check the domain and ports 80 and 443.</li>
+        <li data-vi="Trang web mở được nhưng bản game cho máy tính không vào được: kiểm tra địa chỉ có HTTPS và các cổng của bản game máy tính đã mở.">The website opens but the desktop game does not connect: check that the address uses HTTPS and that the desktop game ports are open.</li>
+      </ol>
+      <p><a href="/support/" data-vi="Vẫn chưa được? Xem trang Hỗ trợ">Still not working? See Support</a></p>
+    </section>
+
     <div class="actions guide-end">
       <a class="button primary" href="/downloads/" data-vi="Tải HNMO miễn phí">Download HNMO free</a>
       <a class="button secondary" href="/panel/" data-vi="Xem bảng quản trị">Explore the admin panel</a>

@@ -44,15 +44,15 @@
       <div class="faq">
         <details>
           <summary data-vi="Game chưa mở thì kiểm tra ở đâu?">Where do I check a startup problem?</summary>
-          <p data-vi="Chờ vài phút trong lần đầu. Mở localhost:8080/control trên máy chủ hoặc xem thư mục save/logs. Nếu máy chủ vào được game mà máy khác không vào được, kiểm tra địa chỉ đã chia sẻ và kết nối mạng của máy đó.">Allow a few minutes for first launch. On the host, check localhost:8080/control or the save/logs folder. If the host can play and another computer cannot, verify the shared address and that computer’s network connection.</p>
+          <p data-vi="Lần khởi động đầu mất khoảng 5 phút. Trên Windows, cửa sổ chủ máy của HNMO cho biết tiến độ và lỗi nếu có. Bấm Xem nhật ký để xem chi tiết. Trên macOS hoặc Linux, xem thư mục save/logs. Nếu máy chủ vào được game mà máy khác không vào được, kiểm tra địa chỉ đã gửi và kết nối mạng của máy đó.">The first start takes about 5 minutes. On Windows, the HNMO host window shows the progress and any error. Select View logs for details. On macOS or Linux, look in the save/logs folder. If the host can play but another computer cannot, check the address you shared and that computer’s network connection.</p>
         </details>
         <details>
           <summary data-vi="Windows báo &quot;Windows protected your PC&quot;?">Windows says "Windows protected your PC"?</summary>
-          <p data-vi="Các file HNMO chưa được ký số nên Windows có thể cảnh báo. Trước khi giải nén, bấm chuột phải HNMO.zip, chọn Properties, đánh dấu Unblock rồi bấm OK.">HNMO's files are not code-signed, so Windows may warn you. Before extracting, right-click HNMO.zip, choose Properties, tick Unblock and select OK.</p>
+          <p data-vi="Các tệp HNMO chưa có chứng chỉ ký số của Windows nên Windows có thể cảnh báo. Chỉ tiếp tục nếu bạn tải HNMO từ hnmo.au. Bấm More info rồi Run anyway. Nếu tệp vẫn bị chặn, bấm chuột phải vào tệp zip đã tải trước khi giải nén, chọn Properties, đánh dấu Unblock rồi bấm OK. Sau đó giải nén lại.">HNMO's files do not have a Windows code-signing certificate, so Windows may warn you. Only continue if you downloaded HNMO from hnmo.au. Select More info, then Run anyway. If files are still blocked, right-click the downloaded zip before extracting it, choose Properties, tick Unblock and select OK. Then extract it again.</p>
         </details>
         <details>
           <summary data-vi="Người chơi ở máy khác không vào được?">Players on another device cannot connect?</summary>
-          <p data-vi="Trong cùng mạng: dùng địa chỉ IPv4 của máy chủ với cổng 8080 và cho phép cổng này qua tường lửa. Bạn bè ở xa: dùng Tailscale. Người chơi công khai: dùng tên miền HTTPS. Xem phần Hướng dẫn.">On the same network, use the host's IPv4 address with port 8080 and allow that port through the firewall. Friends far away: use Tailscale. Public players: use an HTTPS domain. See the Guides.</p>
+          <p data-vi="Cùng mạng: mở mục Kết nối trong cửa sổ chủ máy và gửi địa chỉ Mạng gia đình. Cho phép HNMO qua tường lửa trên mạng riêng. Bạn bè ở xa: dùng Tailscale hoặc Cloudflare Tunnel. Người chơi công khai: dùng tên miền HTTPS. Bản game cho máy tính còn cần mở cổng riêng. Xem phần Hướng dẫn.">Same network: open Connection in the host window and share the Home network address. Allow HNMO through the firewall on private networks. Friends far away: use Tailscale or Cloudflare Tunnel. Public players: use an HTTPS domain. The desktop game also needs its own ports. See the Guides.</p>
         </details>
         <details>
           <summary data-vi="Người chơi tìm server trên hnmo.au được không?">Can players find servers on hnmo.au?</summary>
@@ -69,8 +69,8 @@
       <div class="shell section">
         <h2 id="bugs-title" data-vi="Báo lỗi">Report a bug</h2>
         <ol class="guide-steps">
-          <li data-vi="Người chơi bấm nút Report a bug trong game để gửi lỗi cho chủ server.">Players use the Report a bug button in the game to send a report to their host.</li>
-          <li data-vi="Trên máy chủ, mở mục Bug reports trong bảng quản trị để xem các lỗi người chơi đã gửi.">On the host, open Bug reports in the admin panel to review player submissions.</li>
+          <li data-vi="Người chơi bấm nút Báo lỗi trong game để gửi lỗi cho chủ server.">Players use the Report a bug button in the game to send a report to their host.</li>
+          <li data-vi="Trên máy chủ, mở mục Báo lỗi trong bảng quản trị để xem các lỗi người chơi đã gửi.">On the host, open Bug reports in the admin panel to review player submissions.</li>
           <li data-vi="Khi chuyển tiếp một lỗi cho HNMO, ghi rõ phiên bản, lỗi xảy ra ở đâu và các bước để gặp lại lỗi.">When forwarding a report to HNMO, include the version, where the issue happened, and the steps that reproduce it.</li>
         </ol>
       </div>

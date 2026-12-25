@@ -276,7 +276,9 @@ export function accountPortalPage(opts: { turnstileSiteKey: string; googleEnable
       ? `<p class="player-note" id="auth-next-banner" data-vi="Đăng nhập bằng Google hoặc mã email 6 chữ số để tiếp tục tải HNMO.">Sign in with Google or a 6-digit email code to continue to your HNMO download.</p>`
       : opts.nextPath.startsWith('/account?confirm=')
       ? `<p class="player-note" id="auth-next-banner" data-vi="Hãy đăng nhập bằng tài khoản đã liên kết với giấy phép để xác nhận máy của bạn.">Sign in with the account linked to your licence to confirm your computer.</p>`
-      : `<p class="player-note" id="auth-next-banner" data-vi="Đăng nhập để tiếp tục.">Sign in to continue.</p>`)
+      : opts.nextPath.startsWith('/demo')
+        ? `<p class="player-note" id="auth-next-banner" data-vi="Đăng nhập bằng Google hoặc mã email 6 chữ số để xem bản demo bảng quản trị.">Sign in with Google or a 6-digit email code to see the admin panel demo.</p>`
+        : `<p class="player-note" id="auth-next-banner" data-vi="Đăng nhập để tiếp tục.">Sign in to continue.</p>`)
     : '';
   return `<!doctype html>
 <html lang="en">

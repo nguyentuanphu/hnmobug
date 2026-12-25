@@ -31,7 +31,7 @@
     <header class="shell page-head">
       <p class="eyebrow" data-vi="Tải về">Download</p>
       <h1 data-vi="Tải HNMO và mở server đầu tiên.">Download HNMO and start your server.</h1>
-      <p class="section-lead" data-vi="Một gói tải có game chạy trên trình duyệt, server và bảng quản trị — đăng nhập bằng Google hoặc mã email để tải gói cài đặt máy chủ.">One download includes the browser game, the server and the admin panel — sign in with Google or an email code to download the host package.</p>
+      <p class="section-lead" data-vi="Một gói tải có game chạy trên trình duyệt, server và bảng quản trị. Đăng nhập bằng Google hoặc mã email để tải gói cài đặt máy chủ.">One download includes the browser game, the server and the admin panel. Sign in with Google or an email code to download the host package.</p>
       <p class="tour-note" data-latest-release hidden></p>
       <nav class="page-nav" aria-label="On this page" data-vi-label="Trong trang này">
         <a href="#get" data-vi="Cho chủ server">For hosts</a>
@@ -52,27 +52,30 @@
       </div>
       <div class="download-grid">
         <article>
-          <h3>Windows <span class="sample-label">64-bit · .zip</span></h3>
-          <p data-vi="Giải nén HNMO-windows-x64.zip. PostgreSQL có sẵn trong gói. Bấm đúp Start HNMO.bat; bấm chuột phải vào biểu tượng HNMO cạnh đồng hồ để mở game, bảng quản trị, nhật ký hoặc dừng HNMO.">Extract HNMO-windows-x64.zip. PostgreSQL is bundled. Double-click Start HNMO.bat, then right-click the HNMO icon next to the clock to open the game, the admin panel, the log, or stop HNMO.</p>
-          <a class="button primary" href="/download?os=windows" data-vi="Tải cho Windows">Download for Windows</a>
+          <h3>Windows</h3>
+          <p class="download-spec">64-bit · .zip</p>
+          <p data-vi="Giải nén HNMO-windows-x64.zip rồi bấm đúp Start HNMO.bat. Cửa sổ chủ máy của HNMO hiện ra. Từ đây bạn có thể đăng ký, mở game và bảng quản trị, sao lưu và tắt HNMO. Cơ sở dữ liệu có sẵn trong gói.">Extract HNMO-windows-x64.zip and double-click Start HNMO.bat. The HNMO host window opens. From there you can sign up, open the game and the admin panel, make backups, and stop HNMO. The database is included.</p>
           <p class="tour-note download-status-note" data-download-notice="windows" hidden></p>
+          <a class="button primary" href="/download?os=windows" data-vi="Tải cho Windows">Download for Windows</a>
         </article>
         <article>
-          <h3>macOS <span class="sample-label">Apple Silicon · Intel · .zip</span></h3>
-          <p data-vi="Giải nén HNMO-macos.zip rồi mở Start HNMO.app (lần đầu nếu macOS chặn: giữ Control rồi bấm vào ứng dụng -> Mở, hoặc vào Cài đặt hệ thống -> Quyền riêng tư &amp; Bảo mật -> Vẫn mở). PostgreSQL có sẵn trong gói. Dữ liệu lưu nằm ở Library/Application Support/HNMO trong thư mục người dùng.">Extract HNMO-macos.zip and open Start HNMO.app (on first open if macOS warns about an unverified developer: Control-click the app -> Open, or allow it in System Settings -> Privacy &amp; Security -> Open Anyway). PostgreSQL is bundled. Your save is under Library/Application Support/HNMO in your home folder.</p>
-          <a class="button primary" href="/download?os=macos" data-vi="Tải cho macOS">Download for macOS</a>
+          <h3>macOS</h3>
+          <p class="download-spec">Apple Silicon · Intel · .zip</p>
+          <p data-vi="Giải nén HNMO-macos.zip rồi mở Start HNMO.app. Nếu lần đầu macOS chặn, mở Cài đặt hệ thống, chọn Quyền riêng tư &amp; Bảo mật rồi bấm Vẫn mở. Cơ sở dữ liệu có sẵn trong gói.">Extract HNMO-macos.zip and open Start HNMO.app. If macOS blocks it the first time, open System Settings, choose Privacy &amp; Security, then select Open Anyway. The database is included.</p>
           <p class="tour-note download-status-note" data-download-notice="macos" hidden></p>
+          <a class="button primary" href="/download?os=macos" data-vi="Tải cho macOS">Download for macOS</a>
         </article>
         <article>
-          <h3>Linux <span class="sample-label">x64 · ARM64 · .deb · .tar.gz</span></h3>
-          <p data-vi="Cài gói .deb trên Ubuntu/Debian hoặc giải nén bản .tar.gz trên mọi bản phân phối Linux. PostgreSQL có sẵn trong gói.">Install the .deb package on Ubuntu/Debian or extract a .tar.gz archive on any Linux distribution. PostgreSQL is bundled.</p>
-          <a class="button primary" href="/download?os=linux" data-vi="Tải cho Linux (x64 .deb)">Download for Linux (x64 .deb)</a>
-          <p class="tour-note">
+          <h3>Linux</h3>
+          <p class="download-spec">x64 · .deb</p>
+          <p data-vi="Cài gói .deb trên Ubuntu hoặc Debian. Trên các bản Linux khác, giải nén tệp .tar.gz. Cơ sở dữ liệu có sẵn trong gói.">Install the .deb package on Ubuntu or Debian. On other Linux systems, extract the .tar.gz file. The database is included.</p>
+          <p class="download-variants"><span data-vi="Bản khác:">Other versions:</span>
             <a href="/download?os=linux-tar" data-vi="x64 (.tar.gz)">x64 (.tar.gz)</a> ·
             <a href="/download?os=linux-arm64" data-vi="ARM64 (.deb)">ARM64 (.deb)</a> ·
             <a href="/download?os=linux-arm64-tar" data-vi="ARM64 (.tar.gz)">ARM64 (.tar.gz)</a>
           </p>
           <p class="tour-note download-status-note" data-download-notice="linux" hidden></p>
+          <a class="button primary" href="/download?os=linux" data-vi="Tải cho Linux">Download for Linux</a>
         </article>
       </div>
       <p class="tour-note"><a href="/setup.html#local" data-vi="Hướng dẫn cài đặt từng bước cho cả ba hệ điều hành">Step-by-step setup guide for all three systems</a></p>
@@ -102,9 +105,9 @@
       <div class="shell section">
         <h2 id="first-run-title" data-vi="Sau khi khởi động">After launch</h2>
         <ol class="steps">
-          <li><strong data-vi="Mở trang game">Open the game</strong><p data-vi="Lần đầu, HNMO cần vài phút để tạo dữ liệu lưu. Khi đã sẵn sàng, mở localhost:8080 trên máy chủ.">Allow a few minutes for the first run to create your save data. When ready, open localhost:8080 on the host.</p></li>
-          <li><strong data-vi="Tạo tài khoản chủ server">Create the host account</strong><p data-vi="Trên máy chủ, mở localhost:8080/control. Lần đầu, trang này hỏi tài khoản chủ server: tên, e-mail riêng tư và mật khẩu ít nhất 12 ký tự. Sau đó đăng nhập vào bảng quản trị.">On the host, open localhost:8080/control. The first time, it asks for the host account: a name, a private e-mail and a password of at least 12 characters. Then sign in to the admin panel.</p></li>
-          <li><strong data-vi="Giữ tiến trình của người chơi">Keep your progress</strong><p data-vi="Dữ liệu nằm trong thư mục save. Mở localhost:8080/control trên máy chủ để xem nhật ký, sao lưu hoặc dừng HNMO.">Progress lives in the save folder. On the host, localhost:8080/control provides logs, backups, and shutdown controls.</p></li>
+          <li><strong data-vi="Chờ lần khởi động đầu">Wait for the first start</strong><p data-vi="HNMO tạo dữ liệu lưu. Lần đầu mất khoảng 5 phút. Trên Windows, cửa sổ chủ máy của HNMO cho biết tiến độ.">HNMO creates your save data. The first start takes about 5 minutes. On Windows, the HNMO host window shows the progress.</p></li>
+          <li><strong data-vi="Tạo tài khoản chủ server">Create the host account</strong><p data-vi="Trên Windows, bấm Đăng ký trong cửa sổ chủ máy. Trên macOS hoặc Linux, lấy liên kết đăng ký trong terminal theo hướng dẫn. Đăng ký bằng Google, hoặc bằng tên và mật khẩu ít nhất 12 ký tự. Sau đó trình thiết lập ngắn sẽ mở ra.">On Windows, select Sign up in the host window. On macOS or Linux, get your sign-up link in the terminal as shown in the guide. Sign up with Google, or with a name and a password of at least 12 characters. A short setup wizard then opens.</p></li>
+          <li><strong data-vi="Vào chơi và giữ tiến trình">Play and keep your progress</strong><p data-vi="Bấm Mở game web trong cửa sổ chủ máy để vào chơi. Tiến trình nằm trong thư mục save. Bấm Sao lưu ngay để lưu một bản sao và Tắt HNMO để tắt. Trên macOS hoặc Linux, dùng trang Điều khiển máy chủ trong bảng quản trị.">Select Web game in the host window to play. Progress is kept in the save folder. Select Back up now to save a copy and Stop HNMO to shut down. On macOS or Linux, use Server control in the admin panel.</p></li>
         </ol>
       </div>
     </section>
@@ -123,6 +126,11 @@
           <a href="/setup.html#tailscale" data-vi="Xem ví dụ gửi lời mời và địa chỉ">Follow the invite example</a>
         </article>
         <article>
+          <h3 data-vi="Mời qua Cloudflare Tunnel">Invite with Cloudflare Tunnel</h3>
+          <p data-vi="Bật tunnel trong bảng quản trị để có một địa chỉ HTTPS cho người chơi trên trình duyệt. Không cần IP công khai hay mở cổng router.">Turn on the tunnel in the admin panel to get an HTTPS address for browser players. No public IP or router ports needed.</p>
+          <a href="/setup.html#tunnel" data-vi="Xem cách bật tunnel">See how to turn it on</a>
+        </article>
+        <article>
           <h3 data-vi="Mở online tại nhà">Go public from home</h3>
           <p data-vi="Dùng IP công khai và tên miền HTTPS để người chơi ở ngoài mạng nhà có thể vào game.">Use a public IP and HTTPS domain so players outside your home network can join.</p>
           <a href="/setup.html#home" data-vi="Cấu hình router, tên miền và HTTPS">Set up your router, domain, and HTTPS</a>
@@ -131,6 +139,11 @@
           <h3 data-vi="Mở server trên VPS">Host on a VPS</h3>
           <p data-vi="Chạy HNMO trên Ubuntu, quản trị riêng qua SSH và gửi người chơi một địa chỉ HTTPS công khai.">Run HNMO on Ubuntu, manage it privately over SSH, and give players a public HTTPS address.</p>
           <a href="/setup.html#vps" data-vi="Xem lệnh cài đặt trên VPS">See the VPS commands</a>
+        </article>
+        <article>
+          <h3 data-vi="Chưa biết chọn cách nào?">Not sure which one to choose?</h3>
+          <p data-vi="Xem bảng so sánh từng cách: phù hợp cho ai, bạn cần chuẩn bị gì và người chơi vào bằng cách nào.">Compare them in one table: who each one is for, what you need, and how players join.</p>
+          <a href="/setup.html#choose" data-vi="So sánh các cách mở server">Compare the ways to host</a>
         </article>
       </div>
     </section>

@@ -8,8 +8,8 @@
   const PAGES = new Set(__PAGES__);
   const lang = location.pathname.startsWith('/demo/en/') || location.pathname === '/demo/en' ? 'en' : 'vi';
   const T = lang === 'en'
-    ? { banner: 'HNMO admin panel demo: sample data, changes are not saved.', home: 'Back to HNMO', missing: 'This page is not in the demo. Install HNMO to use every page.', saved: 'Demo: changes are not saved.' }
-    : { banner: 'Bản demo admin panel HNMO, dữ liệu mẫu, không lưu thay đổi.', home: 'Về trang HNMO', missing: 'Trang này chưa có trong bản demo. Cài HNMO để dùng đủ tất cả trang.', saved: 'Bản demo: thay đổi không được lưu.' };
+    ? { banner: 'HNMO admin panel demo: sample data, changes are not saved.', home: 'Back to HNMO', missing: 'See more in HNMO', missingText: 'The demo shows five pages. Download HNMO to open this page and use the whole admin panel on your own server.', get: 'Download HNMO', stay: 'Stay in the demo', saved: 'Demo: changes are not saved.' }
+    : { banner: 'Bản demo admin panel HNMO, dữ liệu mẫu, không lưu thay đổi.', home: 'Về trang HNMO', missing: 'Tải HNMO để xem thêm', missingText: 'Bản demo chỉ có năm trang. Tải HNMO để mở trang này và dùng đủ bảng quản trị trên server của bạn.', get: 'Tải HNMO', stay: 'Xem tiếp demo', saved: 'Bản demo: thay đổi không được lưu.' };
 
   const banner = document.createElement('div');
   banner.className = 'hnmo-demo-banner';
@@ -25,6 +25,31 @@
   document.body.appendChild(toast);
   let timer;
   const say = (text) => { toast.textContent = text; toast.classList.add('show'); clearTimeout(timer); timer = setTimeout(() => toast.classList.remove('show'), 2600); };
+
+  const getLink = document.createElement('a');
+  getLink.href = '/downloads/';
+  getLink.textContent = T.get;
+  banner.append(getLink);
+
+  // A page which is not in the demo: say so and offer the download.
+  const more = document.createElement('dialog');
+  more.className = 'hnmo-demo-more';
+  more.setAttribute('aria-labelledby', 'hnmo-demo-more-title');
+  const moreTitle = document.createElement('h2');
+  moreTitle.id = 'hnmo-demo-more-title';
+  moreTitle.textContent = T.missing;
+  const moreText = document.createElement('p');
+  moreText.textContent = T.missingText;
+  const moreActions = document.createElement('div');
+  const moreGet = document.createElement('a');
+  moreGet.href = '/downloads/';
+  moreGet.textContent = T.get;
+  const moreStay = document.createElement('button');
+  moreStay.type = 'button';
+  moreStay.textContent = T.stay;
+  moreActions.append(moreGet, moreStay);
+  more.append(moreTitle, moreText, moreActions);
+  document.body.appendChild(more);
 
   // The page a link goes to ('' = the dashboard), '(outside)' for another part of the site, null for the home page.
   const route = (a) => {
@@ -52,12 +77,12 @@
   const holdsPage = (group) => { const items = itemsOf(group); return !!items && [...items.querySelectorAll('a[href]')].some((a) => route(a) === here); };
   for (const group of groups) setOpen(group, holdsPage(group));
 
-  // The pages which were fetched, by address; a failed one is forgotten, so the next click tries again.
+  // The pages which were fetched, by address; a failed one is forgotten, so the next click tries again. A redirect is the sign-in.
   const fetched = new Map();
   const load = (url) => {
     let page = fetched.get(url);
     if (!page) {
-      page = fetch(url).then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))));
+      page = fetch(url).then((r) => (r.ok && !r.redirected ? r.text() : Promise.reject(new Error(String(r.status)))));
       page.catch(() => fetched.delete(url));
       fetched.set(url, page);
     }
@@ -133,12 +158,13 @@
     if (e.ctrlKey || e.metaKey || e.shiftKey) return;
     const target = e.target instanceof Element ? e.target : null;
     if (!target) return;
+    if (target.closest('.hnmo-demo-more')) { if (target === moreStay || target === more) more.close(); return; }
     const a = target.closest('a[href]');
     if (a && !a.closest('.hnmo-demo-banner')) {
       const r = route(a);
       if (r === null) return;
       e.preventDefault();
-      if (!PAGES.has(r)) { say(T.missing); return; }
+      if (!PAGES.has(r)) { more.showModal(); return; }
       if (r !== here) show(pageUrl(r, lang), false);
       return;
     }

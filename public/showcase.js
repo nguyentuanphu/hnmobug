@@ -6,6 +6,7 @@ const translations = [...document.querySelectorAll('[data-vi], [data-vi-label], 
   english: element.textContent,
   label: element.getAttribute('aria-label'),
   alt: element.getAttribute('alt'),
+  src: element.getAttribute('src'),
 }));
 
 let language = navigator.language?.toLowerCase().startsWith('vi') ? 'vi' : 'en';
@@ -25,10 +26,11 @@ function applyLanguage() {
     languageButton.lang = vietnamese ? 'en' : 'vi';
     languageButton.textContent = vietnamese ? 'English' : 'Tiếng Việt';
   }
-  for (const { element, english, label, alt } of translations) {
+  for (const { element, english, label, alt, src } of translations) {
     if (element.dataset.vi) element.textContent = vietnamese ? element.dataset.vi : english;
     if (element.dataset.viLabel) element.setAttribute('aria-label', vietnamese ? element.dataset.viLabel : label);
     if (element.dataset.viAlt) element.alt = vietnamese ? element.dataset.viAlt : alt;
+    if (element.dataset.viSrc) element.src = vietnamese ? element.dataset.viSrc : src;
   }
   // Links into the admin panel demo open it in the page's language (Vietnamese at /demo/, English at /demo/en/).
   for (const link of document.querySelectorAll('a[data-demo-page]')) {

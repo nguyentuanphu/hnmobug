@@ -14,6 +14,7 @@ import {
   type JsonWebKey as CryptoJsonWebKey,
 } from 'node:crypto';
 import { cookies } from './auth.mts';
+import { isDemoPath } from './demo-pages.mts';
 import { hub, HUB_SECRET_SPECS, normalizeIp, resolveHubSecret, type Store } from './hub.mts';
 import { mutate } from './ledger.mts';
 
@@ -267,7 +268,7 @@ export function sanitizeNextPath(raw: unknown): string | null {
   try {
     const parsed = new URL(trimmed, 'https://hnmo.au');
     if (parsed.origin !== 'https://hnmo.au') return null;
-    if (!ALLOWED_NEXT_PATHS.has(parsed.pathname)) return null;
+    if (!ALLOWED_NEXT_PATHS.has(parsed.pathname) && !isDemoPath(parsed.pathname)) return null;
     return `${parsed.pathname}${parsed.search}`;
   } catch {
     return null;

@@ -653,7 +653,8 @@ test('AL-18b: every HTML file under public/ (including public/demo/**) and claim
     }
   };
   walk(PUBLIC_ROOT);
-  assert.ok(htmlFiles.length >= 60, `expected all public and demo HTML files, saw ${htmlFiles.length}`);
+  walk(join(PUBLIC_ROOT, '..', 'netlify', 'demo-pages'));
+  assert.ok(htmlFiles.length >= 18, `expected all public and demo HTML files, saw ${htmlFiles.length}`);
 
   const termsFile = join(PUBLIC_ROOT, 'terms', 'index.html');
   assert.ok(htmlFiles.includes(termsFile));

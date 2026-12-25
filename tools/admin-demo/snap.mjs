@@ -2,12 +2,12 @@ import { chromium } from 'playwright-core';
 import fs from 'node:fs'; import path from 'node:path';
 const ORIGIN = 'http://127.0.0.1:18095/';
 const OUT = process.argv[2] || '../../public/demo';
+// The pages need a sign-in, so they are kept outside public/ (netlify/functions/demo.mts); only the assets go to OUT.
+const PAGE_OUT = process.env.PAGE_OUT || '../../netlify/demo-pages';
 // vi (the default, at /demo/) or en (at /demo/en/); both share the assets under /demo/.
 const LANG = process.argv[3] === 'en' ? 'en' : 'vi';
-const PAGES = ['', 'server-control', 'logged-in', 'economy-dashboard', 'website-appearance', 'payments', 'server-plan',
-  'accounts', 'news', 'character-tools', 'guilds', 'leaderboards', 'anti-cheat', 'cash-shop-catalog', 'market', 'vip',
-  'timetable', 'castle-siege', 's9-events', 'gift-codes', 'servers', 'rate-tuning', 'gameplay-rules', 'resets-relife',
-  'qol-settings', 'item-definitions', 'edit-item-drops', 'seasons', 'admin-guide'];
+// Five pages only (owner, 22 Dec 2026); the same list is in netlify/lib/demo-pages.mts. The admin guide stays out.
+const PAGES = ['', 'servers', 'accounts', 'edit-item-drops', 'timetable'];
 const assets = new Set();
 const b = await chromium.launch({ channel: 'chrome' });
 const c = await b.newContext({ locale: LANG === 'en' ? 'en-US' : 'vi-VN', extraHTTPHeaders: { 'Accept-Language': LANG === 'en' ? 'en-US,en' : 'vi-VN,vi' }, viewport: { width: 1440, height: 900 } });
@@ -50,7 +50,7 @@ for (const route of PAGES.filter((r) => !process.env.ONLY || r === process.env.O
     .replace(/[A-Za-z]:\\[^<"]*?\\client\\src\\bin\\Data/g, 'HNMO\\client\\Data')
     .replace('</head>', '<link rel="stylesheet" href="demo-overlay.css"></head>')
     .replace('</body>', '<script src="demo-overlay.js"></script></body>');
-  const file = path.join(OUT, LANG === 'en' ? 'en' : '.', route || '.', 'index.html');
+  const file = path.join(PAGE_OUT, LANG, `${route || 'index'}.html`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, html);
   console.log('page', route || '/', html.length);

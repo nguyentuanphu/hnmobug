@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="The HNMO admin panel: run your servers, players, item drops, events and maps from the browser. Try the live demo." data-vi-content="Bảng quản trị HNMO: quản lý server, người chơi, vật phẩm rơi, sự kiện và bản đồ ngay trong trình duyệt. Dùng thử bản demo.">
+  <meta name="description" content="The HNMO admin panel: run all four realms, players, item drops, events and maps from the browser. Sign in to try the demo." data-vi-content="Bảng quản trị HNMO: quản lý cả bốn cụm server, người chơi, vật phẩm rơi, sự kiện và bản đồ ngay trong trình duyệt. Đăng nhập để dùng thử bản demo.">
   <meta name="theme-color" content="#111411">
   <title data-vi="Bảng quản trị — HNMO">Admin panel — HNMO</title>
   <link rel="stylesheet" href="/showcase.css">
@@ -33,22 +33,53 @@
       <h1 data-vi="Chỉnh luật chơi ngay trong trình duyệt.">Configure your game from the browser.</h1>
       <p class="section-lead" data-vi="Dùng cùng một bảng quản trị để xem ai đang chơi, quản lý tài khoản và tùy chỉnh trải nghiệm của người chơi.">Use one panel to see who's playing, manage accounts, and change how your world plays.</p>
       <div class="actions">
-        <a class="button primary" href="/demo/en/" data-demo-page="" data-vi="Mở bản demo bảng quản trị">Open the live admin panel demo</a>
+        <a class="button primary" href="/demo/en/" data-demo-page="" data-vi="Đăng nhập để xem demo">Sign in to see the demo</a>
       </div>
-      <p class="tour-note" data-vi="Bản demo là bảng quản trị thật chụp từ server mẫu: bấm qua menu, các tab và đổi tiếng Anh/tiếng Việt; thay đổi không được lưu.">The demo is the real admin panel captured from a demo server: browse the menu and tabs and switch English/Vietnamese; nothing is saved.</p>
+      <p class="tour-note" data-vi="Cần đăng nhập để xem demo. Demo có năm trang với dữ liệu mẫu: Tổng quan, Server, Người chơi, Vật phẩm rơi và Sự kiện. Thay đổi không được lưu. Tải HNMO để dùng đủ bảng quản trị.">You need to sign in to see the demo. It has five pages with sample data: Dashboard, Servers, Players, Item drops and Events. Nothing is saved. Download HNMO to use the whole admin panel.</p>
       <nav class="page-nav" aria-label="On this page" data-vi-label="Trong trang này">
+        <a href="#run" data-vi="Thiết lập và vận hành">Set up and run</a>
         <a href="#features" data-vi="Tính năng">Features</a>
         <a href="#screens" data-vi="Màn hình">Screens</a>
         <a href="#example" data-vi="Ví dụ">Example</a>
       </nav>
     </header>
 
+    <section class="shell section" id="run" aria-labelledby="run-title" style="padding-top:0">
+      <h2 id="run-title" data-vi="Thiết lập và vận hành server.">Set up and run your server.</h2>
+      <div class="hosting-options">
+        <article>
+          <h3 data-vi="Một bảng quản trị cho cả bốn cụm">One panel for all four realms</h3>
+          <p data-vi="Season 6.3, Season 9, Arena và Classic 0.97d: chuyển qua lại ở đầu trang. Tài khoản người chơi, danh sách khóa và tin tức dùng chung.">Season 6.3, Season 9, Arena and Classic 0.97d: switch between them at the top of the page. Player accounts, bans and news are shared.</p>
+        </article>
+        <article>
+          <h3 data-vi="Trình hướng dẫn thiết lập">Setup wizard</h3>
+          <p data-vi="Sau khi tạo tài khoản chủ server, một trình hướng dẫn ngắn giúp bạn đặt tên server, địa chỉ và chọn season. Bạn có thể bỏ qua và quay lại sau.">After you create the host account, a short wizard helps you set the server name, address and seasons. You can skip it and come back later.</p>
+        </article>
+        <article>
+          <h3 data-vi="Bật, tắt riêng từng cụm">Start and stop each realm</h3>
+          <p data-vi="Bật, khởi động lại hoặc tắt riêng từng cụm, từ bảng quản trị hoặc từ cửa sổ HNMO trên máy chủ Windows.">Start, restart or stop each realm on its own, from the admin panel or from the HNMO host window on Windows.</p>
+        </article>
+        <article>
+          <h3 data-vi="Trang thương hiệu">Brand page</h3>
+          <p data-vi="Thêm logo và chọn màu một lần. Logo và màu hiện trên bảng quản trị, website, game trên web, launcher máy tính và cửa sổ máy chủ.">Add your logo and choose your colours once. They appear on the admin panel, website, web game, desktop launcher and host window.</p>
+        </article>
+        <article>
+          <h3 data-vi="Liên kết bằng Google">Link with Google</h3>
+          <p data-vi="Một lần bấm mở trang liên kết server với tài khoản HNMO của bạn. Server đã liên kết chạy được cả bốn cụm.">One click opens the page that links your server to your HNMO account. A linked server can run all four realms.</p>
+        </article>
+        <article>
+          <h3 data-vi="Mọi tính năng, miễn phí">Every feature, free</h3>
+          <p data-vi="Có đủ mọi tính năng của bảng quản trị, không mất phí.">Every admin panel feature is included at no cost.</p>
+        </article>
+      </div>
+    </section>
+
     <section class="panel-band" id="features" aria-labelledby="features-title">
       <div class="shell section">
         <h2 id="features-title" data-vi="Bạn quản lý được những gì.">What you can manage.</h2>
-        <p class="section-lead" data-vi="Bấm vào một mục để mở đúng trang đó trong bản demo.">Tap a card to open that page in the live demo.</p>
+        <p class="section-lead" data-vi="Mục có dấu › mở được trong bản demo. Tải HNMO để dùng tất cả các mục còn lại.">Cards with › open in the demo. Download HNMO to use everything else.</p>
         <div class="hosting-options demo-cards">
-          <a class="demo-card" href="/demo/en/server-control/" data-demo-page="server-control">
+          <a class="demo-card" href="/demo/en/servers/" data-demo-page="servers">
             <h3 data-vi="Bảng điều khiển và server">Dashboard and servers</h3>
             <p data-vi="Trạng thái từng server game, tài khoản đang online, bật/tắt server và gửi thông báo cho toàn bộ người chơi.">Status of every game server, who is online, start or stop servers and broadcast messages to all players.</p>
             <span class="demo-card-go" aria-hidden="true">›</span>
@@ -63,31 +94,27 @@
             <p data-vi="Lịch sự kiện và boss, thông báo sự kiện, Castle Siege, sự kiện Season 6 và Season 9, boss thế giới, nhiệm vụ, mã quà tặng và hộp quà.">Event and boss timetable, event alerts, Castle Siege, Season 6 and Season 9 events, world bosses, missions, gift codes and gift boxes.</p>
             <span class="demo-card-go" aria-hidden="true">›</span>
           </a>
-          <a class="demo-card" href="/demo/en/gameplay-rules/" data-demo-page="gameplay-rules">
+          <article class="demo-card">
             <h3 data-vi="Luật chơi">Game rules</h3>
             <p data-vi="Server và tỉ lệ EXP, chỉnh tỉ lệ, reset, tính năng tiện ích, tự động chơi, cấp bậc riêng, kết hôn, thú cưỡi và bật/tắt từng nội dung.">Servers and rates, rate tuning, resets, quality-of-life features, autoplay, custom ranks, marriage, mounts and switching content on or off.</p>
-            <span class="demo-card-go" aria-hidden="true">›</span>
-          </a>
+          </article>
           <a class="demo-card" href="/demo/en/edit-item-drops/" data-demo-page="edit-item-drops">
             <h3 data-vi="Vật phẩm">Items</h3>
             <p data-vi="Định nghĩa vật phẩm, tỉ lệ rơi đồ theo quái và bản đồ, dòng chỉ số cố định và công thức Chaos Machine.">Item definitions, drops by monster and map, fixed options and Chaos Machine recipes.</p>
             <span class="demo-card-go" aria-hidden="true">›</span>
           </a>
-          <a class="demo-card" href="/demo/en/" data-demo-page="">
+          <article class="demo-card">
             <h3 data-vi="Thế giới">World</h3>
             <p data-vi="Bản đồ, trình sửa thế giới 3D, vùng xuất hiện quái, địa hình, NPC bán hàng, NPC buff, NPC dịch chuyển và sức mạnh quái.">Maps, the 3D world editor, monster spawn areas, terrain, merchants, buffer and teleport NPCs, and monster strength.</p>
-            <span class="demo-card-go" aria-hidden="true">›</span>
-          </a>
-          <a class="demo-card" href="/demo/en/market/" data-demo-page="market">
+          </article>
+          <article class="demo-card">
             <h3 data-vi="Cửa hàng trong game">In-game shops</h3>
             <p data-vi="Cash shop, chợ F6, giao dịch đảm bảo Shift+F6, ngân hàng ngọc F7, bán hàng offline và VIP.">Cash shop, market (F6), escrow (Shift+F6), jewel bank (F7), offline trade and VIP.</p>
-            <span class="demo-card-go" aria-hidden="true">›</span>
-          </a>
-          <a class="demo-card" href="/demo/en/seasons/" data-demo-page="seasons">
+          </article>
+          <article class="demo-card">
             <h3 data-vi="Hệ thống">System</h3>
             <p data-vi="Season, cài đặt host, cập nhật, theo dõi lỗi crash, sao lưu, nhật ký, plugin, tạo game server, đội quản trị, xác thực 2 bước và nhật ký quản trị.">Seasons, host settings, updates, crash watch, backups, logs, plug-ins, creating game servers, admin team, two-step sign-in and admin audit.</p>
-            <span class="demo-card-go" aria-hidden="true">›</span>
-          </a>
+          </article>
         </div>
       </div>
     </section>
