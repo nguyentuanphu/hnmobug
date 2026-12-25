@@ -4,3 +4,9 @@
 .hnmo-demo-toast.show{opacity:1}
 body{padding-bottom:44px}
 .hn-nav-group__items[hidden]{display:none!important}
+/* A thin line at the top while a page is on its way (shown only when it takes longer than a moment). */
+.hnmo-demo-loading::before{content:"";position:fixed;inset:0 0 auto;height:3px;z-index:100002;background:#ffd27a;transform-origin:left;animation:hnmo-demo-load 6s .15s cubic-bezier(.1,.7,.2,1) both}
+@keyframes hnmo-demo-load{from{transform:scaleX(0)}to{transform:scaleX(.9)}}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.12s}
+main h1:focus{outline:none}
+@media (prefers-reduced-motion:reduce){.hnmo-demo-loading::before{animation-duration:0s}}

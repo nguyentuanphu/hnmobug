@@ -1,0 +1,12 @@
+Read this before you create a server
+1. HNMO is only software. HNMO Developments shares it for you to run on your own computer, offline. HNMO Developments does not run this server.
+2. Opening the server to other people is your own decision. You are then its host, and all responsibilities, duties and costs that follow are yours.
+3. You find out about and follow the law where you live, where the server runs and where your players are: copyright, game licensing, business, tax, payments, player age and personal data.
+4. You get your own legal advice and your own licences. If the law requires a licence or permission from a government authority or a rights holder, you must have it before you open the server. HNMO Developments does not give legal advice. An HNMO server plan does not replace any of these licences.
+5. Your players contact you, not HNMO Developments, about accounts, characters, items, payments, refunds, events, bans and complaints.
+6. You keep and protect your players' data, make your own backups and install security updates.
+7. The software is provided "as is", without warranty. As far as the law allows, HNMO Developments is not liable for any damage, lost data, lost income, dispute, claim or fine that comes from using the software or running a server.
+8. If a third party makes a claim because of your server, you deal with it and pay for it, as far as the law allows.
+9. You do not present yourself as HNMO Developments or say that HNMO Developments endorses your server.
+10. Your acceptance is recorded as evidence: account, date and time, language and the version of this text. The record is kept on your server and, once the server is linked, on the HNMO Hub.
+I am old enough by law to accept this. I have read, understood and accept it. I am responsible for my own server.

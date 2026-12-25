@@ -1002,7 +1002,8 @@ test('concurrent Promise.all double-exchange race: single-use CAS allows exactly
   const admHlClaims = JSON.parse(Buffer.from(admWin.hostLink.payload, 'base64').toString('utf8')) as { rev: number };
   assert.equal(admHlClaims.rev, 1);
   assert.equal((await readHostLink(store, MACHINE_RACE_ADMIN))?.rev, 1);
-  assert.equal((await store.list({ prefix: 'account-sessions/' })).blobs.length, 2, 'admin-auth never adds portal sessions');
+  const kinds = await Promise.all((await store.list({ prefix: 'account-sessions/' })).blobs.map(async (b) => ((await store.get(b.key, { type: 'json' })) as { clientType: string }).clientType));
+  assert.deepEqual(kinds.sort(), ['desktop', 'desktop', 'server'], "admin-auth never adds portal sessions, only the server's own one, once");
 });
 
 test('exact now == expiresAtUtc boundary: valid at expiresMs - 1, expired at exact boundary now == expiresAtUtc and expiresMs + 1', async (t) => {

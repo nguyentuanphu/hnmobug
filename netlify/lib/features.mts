@@ -4,6 +4,7 @@
 //     (`addon: 'feature'`) tied to them are hidden/rejected so nobody pays for free features.
 //   - Independent Emergency Kill-Switch (`globalDisable`) & per-host overrides (`hostOverrides[machine]`) ALWAYS apply
 //     even while `enforceFeatureGates` is OFF; killing a feature globally also hides any shop add-on tied to it.
+import { hostRulesFor, isEmptySwitches, normalizeHostRules, TEST_BOTS_FEATURE_ID, type HostKind, type HostRulesConfig, type HostSwitches, type SignedHostRules } from './host-rules.mts';
 import { ensureLicenceKey, type Store } from './hub.mts';
 import { mergeFeatureIds, normalizeFeatureIds, privatePem, signPayload, VALID_SEASONS, type Season } from './keys.mts';
 import { mutate } from './ledger.mts';
@@ -138,6 +139,8 @@ export interface FeaturePolicyConfig {
   globalDisable: string[];
   hostOverrides: Record<string, HostFeatureOverride>;
   seasonSwitches: Partial<Record<Season, SeasonSwitchRule>>;
+  /** What hosts without and with a Google account may use, and single hosts. */
+  hostRules: HostRulesConfig;
   revision: number;
   updatedAt: string | null;
 }
@@ -162,6 +165,8 @@ export interface SignedFeaturePolicy extends FeatureEvaluation {
    * the unsigned `limits.enforce` beside it is for older servers. Optional when verifying older policies.
    */
   folderLimitEnforced?: boolean;
+  /** The switched functions and limits for this host (HNMO 1.0.9); left out when nothing is switched. */
+  hostRules?: SignedHostRules;
   /** Base64 UTF-8 JSON of the signed claims above (omitted only if no hub licence key exists yet). */
   payload?: string;
   /** Base64 Ed25519 signature over `HNMO-FEATURE-POLICY-V1\n` + payload UTF-8 bytes. */
@@ -173,6 +178,7 @@ export const DEFAULT_FEATURE_POLICY: FeaturePolicyConfig = {
   globalDisable: [],
   hostOverrides: {},
   seasonSwitches: {},
+  hostRules: normalizeHostRules(null),
   revision: 0,
   updatedAt: null,
 };
@@ -292,7 +298,7 @@ export function normalizeSeasonSwitches(raw: unknown): Partial<Record<Season, Se
 }
 
 export function normalizeFeatureConfig(raw: unknown): FeaturePolicyConfig {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...DEFAULT_FEATURE_POLICY, hostOverrides: {}, seasonSwitches: {} };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...DEFAULT_FEATURE_POLICY, hostOverrides: {}, seasonSwitches: {}, hostRules: normalizeHostRules(null) };
   const obj = raw as Record<string, unknown>;
   const hostOverrides: Record<string, HostFeatureOverride> = {};
   if (obj.hostOverrides && typeof obj.hostOverrides === 'object' && !Array.isArray(obj.hostOverrides)) {
@@ -318,6 +324,7 @@ export function normalizeFeatureConfig(raw: unknown): FeaturePolicyConfig {
     globalDisable: normalizeFeatureIds(obj.globalDisable),
     hostOverrides,
     seasonSwitches: normalizeSeasonSwitches(obj.seasonSwitches),
+    hostRules: normalizeHostRules(obj.hostRules),
     revision: typeof obj.revision === 'number' && Number.isInteger(obj.revision) && obj.revision >= 0 ? obj.revision : 0,
     updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt.slice(0, 40) : null,
   };
@@ -336,6 +343,8 @@ export interface FeaturePolicyPatch {
     enable?: string[];
     note?: string;
   };
+  /** Replaces the switches of a kind of host, or of one host. */
+  hostRules?: Partial<Record<HostKind, HostSwitches>> & { host?: { machine: string; switches: HostSwitches } };
 }
 
 export async function saveFeaturePolicy(
@@ -364,17 +373,25 @@ export async function saveFeaturePolicy(
         };
       }
     }
+    const hostRules = { ...current.hostRules, ...(patch.hostRules?.offline ? { offline: patch.hostRules.offline } : {}), ...(patch.hostRules?.linked ? { linked: patch.hostRules.linked } : {}) };
+    if (patch.hostRules?.host) {
+      const m = cleanMachine(patch.hostRules.host.machine);
+      if (!m) throw new Error('invalid machine');
+      hostRules.hosts = { ...hostRules.hosts, [m]: patch.hostRules.host.switches };
+      if (isEmptySwitches(hostRules.hosts[m])) delete hostRules.hosts[m];
+    }
     const pendingAudit = readPendingSeasonAudit(stored);
     const next: StoredFeaturePolicyDoc = {
       enforceFeatureGates: typeof patch.enforceFeatureGates === 'boolean' ? patch.enforceFeatureGates : current.enforceFeatureGates,
       globalDisable: patch.globalDisable !== undefined ? normalizeFeatureIds(patch.globalDisable) : current.globalDisable,
       hostOverrides: nextOverrides,
       seasonSwitches: current.seasonSwitches,
+      hostRules,
       revision: current.revision + 1,
       updatedAt: at,
       ...(pendingAudit.length ? { pendingSeasonAudit: pendingAudit } : {}),
     };
-    return { next, result: { enforceFeatureGates: next.enforceFeatureGates, globalDisable: next.globalDisable, hostOverrides: next.hostOverrides, seasonSwitches: next.seasonSwitches, revision: next.revision, updatedAt: next.updatedAt } };
+    return { next, result: { enforceFeatureGates: next.enforceFeatureGates, globalDisable: next.globalDisable, hostOverrides: next.hostOverrides, seasonSwitches: next.seasonSwitches, hostRules: next.hostRules, revision: next.revision, updatedAt: next.updatedAt } };
   });
 }
 
@@ -873,6 +890,11 @@ export async function buildSignedFeaturePolicy(
   const cleanM = cleanMachine(machine) ?? '0'.repeat(16);
   const evaluated = evaluateHostFeatures(config, cleanM, licenceFeatures, legacy);
   const seasonSwitches = evaluateSeasonSwitches(config, cleanM, now, legacy);
+  const hostRules = hostRulesFor(config.hostRules, cleanM, legacy);
+  // The test bots open only when the policy names them, also while the switch for sold features is off.
+  const enabledFeatures = hostRules?.host?.features['test-bots'] === true && !isFeatureDisabledInSet(TEST_BOTS_FEATURE_ID, new Set(evaluated.disabledFeatures))
+    ? mergeFeatureIds(evaluated.enabledFeatures, [TEST_BOTS_FEATURE_ID])
+    : evaluated.enabledFeatures;
   const issuedAt = now.toISOString();
   const expiresAt = new Date(now.getTime() + FEATURE_POLICY_TTL_DAYS * DAY_MS).toISOString();
   const claims = {
@@ -880,13 +902,14 @@ export async function buildSignedFeaturePolicy(
     machine: cleanM,
     enforceFeatureGates: evaluated.enforceFeatureGates,
     globalDisable: evaluated.globalDisable,
-    enabledFeatures: evaluated.enabledFeatures,
+    enabledFeatures,
     disabledFeatures: evaluated.disabledFeatures,
     revision: config.revision,
     issuedAt,
     expiresAt,
     seasonSwitches,
     folderLimitEnforced: (await readLimits(store)).enforce,
+    ...(hostRules ? { hostRules } : {}),
   };
 
   const hasWrapSecret = typeof process.env.LICENCE_KEY_SECRET === 'string' && process.env.LICENCE_KEY_SECRET.length >= 32;
@@ -974,6 +997,7 @@ export function verifySignedFeaturePolicy(
     if (!listsEqual(claims.disabledFeatures, policy.disabledFeatures)) return false;
     if (!seasonSwitchesEqual(claims.seasonSwitches, policy.seasonSwitches, policy.machine)) return false;
     if (claims.folderLimitEnforced !== policy.folderLimitEnforced) return false;
+    if (JSON.stringify(claims.hostRules) !== JSON.stringify(policy.hostRules)) return false;
     const exp = Date.parse(String(claims.expiresAt ?? ''));
     if (!Number.isFinite(exp) || exp <= now.getTime()) return false;
     return true;

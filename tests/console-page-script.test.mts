@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -245,6 +246,29 @@ test('the console page script parses and keeps valid regex escapes and feature U
   `, ctx);
 
   const card = vm.runInContext(`machineCard({ machine: 'aa11bb22cc33dd44', host: null, setup: { ip: '198.51.100.99', country: 'AU', system: { os:'Windows', arch:'x64', cpu:'x', cores:4, ramGb:16, freeDiskGb:50, dotnet:'8' }, game: { seasons:['s6'], servers:['main'], name:'G', address:'g.example', language:'en' }, host: { name:'Alice', contact:'' }, firstAt:'2026-12-16T00:00:00Z', times:1, version:'1.0.8' }, test: false })`, ctx) as FakeEl;
+  // Servers which still have the name every new server starts with are told apart (owner, 25 Dec 2026).
+  const names = vm.runInContext(`(() => {
+    const before = state;
+    const one = (machine, name, host, extra) => ({ machine, at: '2026-12-25T00:00:00Z', ip: '198.51.100.7', country: 'AU · Australia', city: 'Parramatta, New South Wales', game: { name }, host, ...extra });
+    state = { ...before, hosts: [{ machine: 'eeeeeeeeeeee0005', lastSeen: '2026-12-25T00:00:00Z', latest: { game: { name: 'HenryN Mu Online' }, host: {} }, lastIp: '198.51.100.8', lastCountry: 'VN · Vietnam', lastCity: 'Da Nang' }],
+      setups: [one('aaaaaaaaaaaa0001', 'HenryN Mu Online', { name: 'Minh' }), one('bbbbbbbbbbbb0002', 'henryn mu online', {}), one('cccccccccccc0003', 'My World', {}), one('dddddddddddd0004', 'Twin', {}), one('ffffffffffff0006', 'Twin', { name: 'Lan' }), one('eeeeeeeeeeee0005', 'HenryN Mu Online', {})],
+      hostsEnrichment: { byMachine: { bbbbbbbbbbbb0002: { owner: { email: 'host@example.com' } } } } };
+    const out = ['aaaaaaaaaaaa0001', 'bbbbbbbbbbbb0002', 'cccccccccccc0003', 'dddddddddddd0004', 'eeeeeeeeeeee0005', 'ffffffffffff0006'].map(serverName);
+    out.push(placeOf(machineOf('eeeeeeeeeeee0005')).place, placeOf(machineOf('aaaaaaaaaaaa0001')).place);
+    state = before;
+    return JSON.stringify(out);
+  })()`, ctx) as string;
+  assert.deepEqual(JSON.parse(names), [
+    'HenryN Mu Online (Minh, Parramatta, New South Wales) · …0001',
+    'henryn mu online (host@example.com, Parramatta, New South Wales) · …0002',
+    'My World',
+    'Twin (Parramatta, New South Wales) · …0004',
+    'HenryN Mu Online (Da Nang) · …0005',
+    'Twin (Lan, Parramatta, New South Wales) · …0006',
+    'Da Nang, Vietnam',
+    'Parramatta, New South Wales, Australia',
+  ]);
+
   const cardText = card.textTree();
   assert.match(cardText, /198\.51\.100\.99/, 'Hosts card exposes normalized real IP to authenticated owner');
   assert.match(cardText, /Australia/, 'a country by its name');
@@ -285,9 +309,9 @@ test('the console page script parses and keeps valid regex escapes and feature U
     // Exercise the Downloads tab rendering & toggle click handler.
     const downloadsView = vm.runInContext(`VIEWS.downloads()`, ctx) as FakeEl;
     const dlText = downloadsView.textTree();
-    assert.match(dlText, /Links copied before turning a switch OFF may still work until cached\/expired\./);
-    assert.match(dlText, /Client download \(HNMO-client\.zip\)/);
-    assert.match(dlText, /Auto-Updates/);
+    assert.match(dlText, /Links copied before turning a switch OFF may still work for a short time\./);
+    assert.match(dlText, /Game for players/);
+    assert.match(dlText, /Updates of servers in use/);
     const buttons = downloadsView.findAll((n) => n.tagName === 'BUTTON');
     assert.equal(buttons.length, 6);
     await Promise.resolve((buttons[0].listeners.click ?? [])[0]?.({ preventDefault: () => {} }));
@@ -306,12 +330,12 @@ test('the console page script parses and keeps valid regex escapes and feature U
     );
     const macPendingView = vm.runInContext(`VIEWS.downloads()`, ctx) as FakeEl;
     const pendingText = macPendingView.textTree();
-    assert.match(pendingText, /macOS version coming soon/);
+    assert.match(pendingText, /isn’t open yet/);
     assert.match(pendingText, /Recent switch changes/);
-    assert.match(pendingText, /client: ON -> OFF/);
+    assert.match(pendingText, /Game for players: ON → OFF/);
     assert.match(pendingText, /<img src=x onerror=alert\(1\)>/);
     assert.equal(macPendingView.findAll((n) => n.tagName === 'IMG').length, 0);
-    assert.equal(macPendingView.findAll((n) => n.tagName === 'BUTTON').length, 6);
+    assert.equal(macPendingView.findAll((n) => n.tagName === 'BUTTON' && n.attrs.class !== 'more').length, 6);
 
     // Exercise Security view auto-created managed keys (Rotate-only, zero Create or HVR_PUBLISH_KEY) and XSS-safe audit.
     vm.runInContext(
@@ -325,13 +349,13 @@ test('the console page script parses and keeps valid regex escapes and feature U
     );
     const secView = vm.runInContext(`VIEWS.security()`, ctx) as FakeEl;
     const secText = secView.textTree();
-    assert.match(secText, /Hub Signing Keys/);
-    assert.match(secText, /HVR signing key/);
-    assert.match(secText, /Admin-auth assertion key/);
-    assert.match(secText, /Hub-link receipt key/);
+    assert.match(secText, /Keys the Hub makes by itself/);
+    assert.match(secText, /Releases of HVR/);
+    assert.match(secText, /Google sign-in in the admin panel/);
+    assert.match(secText, /Link between a server and its account/);
     assert.doesNotMatch(secText, /HVR_PUBLISH_KEY/);
     assert.doesNotMatch(secText, /\bCreate key\b/);
-    assert.match(secText, /\bRotate key\b/);
+    assert.match(secText, /\bChange this key\b/);
     assert.match(secText, /Netlify env override is currently active/);
     assert.match(secText, /<script>alert\(1\)<\/script>/);
     assert.equal(secView.findAll((n) => n.tagName === 'SCRIPT').length, 0);
@@ -339,7 +363,7 @@ test('the console page script parses and keeps valid regex escapes and feature U
     // Also confirm Vietnamese dictionary translates Security & HVR without HVR_PUBLISH_KEY.
     vm.runInContext(`lang = 'vi';`, ctx);
     const viSecText = (vm.runInContext(`VIEWS.security()`, ctx) as FakeEl).textTree();
-    assert.match(viSecText, /Khoá ký của Hub/);
+    assert.match(viSecText, /Khoá Hub tự tạo/);
     assert.doesNotMatch(viSecText, /HVR_PUBLISH_KEY/);
 
     // Exercise Keys & secrets view, Hosts header link + footer link navigation, X-Console: 1 on GETs, and EN/VI toggle.
@@ -350,7 +374,7 @@ test('the console page script parses and keeps valid regex escapes and feature U
     assert.ok(keysGetCall);
     assert.equal(keysGetCall.headers['X-Console'], '1');
     const keysText = keysView.textTree();
-    assert.match(keysText, /Keys & secrets inventory/);
+    assert.match(keysText, /All keys in one list/);
     assert.match(keysText, /HVR Ed25519 signing key/);
     assert.match(keysText, /RELEASE_PUBLISH_KEY/);
     assert.match(keysText, /Cloudflare R2 API tokens/);
@@ -361,8 +385,59 @@ test('the console page script parses and keeps valid regex escapes and feature U
     vm.runInContext(`lang = 'vi';`, ctx);
     const keysViView = vm.runInContext(`VIEWS.keys()`, ctx) as FakeEl;
     await new Promise((r) => setImmediate(r));
-    assert.match(keysViView.textTree(), /Danh sách Khoá & bí mật/);
+    assert.match(keysViView.textTree(), /Mọi khoá trong một danh sách/);
     assert.match(keysViView.textTree(), /Ngừng dùng khoá phát hành cũ/);
+
+    // A Sydney wall-clock time becomes the right instant in summer, in winter, and around both clock changes.
+    for (const [local, iso] of [['2026-12-24T10:00', '2026-12-23T23:00:00.000Z'], ['2026-07-01T10:00', '2026-07-01T00:00:00.000Z'],
+      ['2027-04-04T01:30', '2027-04-03T14:30:00.000Z'], ['2027-04-04T04:00', '2027-04-03T18:00:00.000Z'],
+      ['2026-10-04T01:30', '2026-10-03T15:30:00.000Z'], ['2026-10-04T04:00', '2026-10-03T17:00:00.000Z']]) {
+      assert.equal(vm.runInContext(`sydneyToIso('${local}')`, ctx), iso);
+      assert.equal(vm.runInContext(`sydneyLocal('${iso}')`, ctx), local);
+    }
+
+    assert.equal(vm.runInContext(`sydneyToIso('2027-10-03T02:30')`, ctx), '2027-10-02T16:30:00.000Z', 'a skipped time moves forward, not back');
+    assert.equal(vm.runInContext(`sydneyToIso('2027-04-04T02:30')`, ctx), '2027-04-03T15:30:00.000Z', 'a repeated time is the first one');
+
+    // Overview: what needs the owner, with a way to it. Owners: one line per account with its servers by name.
+    vm.runInContext(`
+      lang = 'en';
+      state.today = '2026-12-24'; state.pendingBugs = 2; state.requests = [{ id:'r1', status:'open', machine:'ee11' }];
+      state.setups = [];
+      state.licences = [{ id:'l1', licensee:'Owner One', maxPlayers:50, expires:'2026-12-30', machine:'dd44', computers:[], features:[] }];
+      const mk = (machine, name, licenceProblem) => ({ machine, firstSeen:'2026-12-01T00:00:00Z', lastSeen:new Date().toISOString(), licenceProblem, test:false, latest:{ version:'1.0.8', game:{ name, seasons:['s6'] }, host:{ name:'H' }, players:{ peak:3, limit:50 }, health:{} } });
+      state.hosts = [mk('dd44', 'MU One', null), mk('ee11', 'MU Two', 'expired')];
+      const own = { kind:'google', accountId:'acc-1', email:'one@example.com', displayName:'One', lastLoginAt:'2026-12-20T00:00:00Z', signInHistory:[] };
+      state.hostsEnrichment = { summary:{ total:2 }, byMachine:{ dd44:{ owner:own }, ee11:{ owner:{ kind:'offline', accountId:null } } } };
+    `, ctx);
+    const homeText = (vm.runInContext(`VIEWS.home()`, ctx) as FakeEl).textTree();
+    assert.match(homeText, /Licence requests to answer: 1/);
+    assert.match(homeText, /Bug reports to look at: 2/);
+    assert.match(homeText, /Servers with a problem: 1/);
+    assert.match(homeText, /Licences which end within 14 days: 1/);
+    assert.match(homeText, /MU Two/);
+    const ownersView = vm.runInContext(`VIEWS.owners()`, ctx) as FakeEl;
+    const lines = ownersView.findAll((n) => n.tagName === 'SUMMARY').map((n) => n.textTree());
+    assert.equal(lines.length, 2);
+    assert.match(lines[0], /One.*one@example\.com · 1 server · 1 licence/s);
+    assert.match(lines[1], /Servers without an account/);
+    assert.match(ownersView.textTree(), /MU One/);
+
+    // A server that only claims an old id gets neither the name nor the licence of it; with proof it does.
+    const claim = (proof: boolean) => {
+      vm.runInContext(`state.setups = [{ machine:'ff99', legacyMachine:'dd44', legacyMachineVerified:${proof}, at:'2099-01-01T00:00:00Z', firstAt:'2099-01-01T00:00:00Z', test:false, game:{ name:'Claimer', seasons:['s6'] }, host:{ name:'X' } }]; state.hosts = [mk('ee11', 'MU Two', null)];`, ctx);
+      return vm.runInContext(`serverName('dd44')`, ctx);
+    };
+    assert.equal(claim(false), 'dd44');
+    assert.doesNotMatch((vm.runInContext(`VIEWS.owners()`, ctx) as FakeEl).textTree(), /1 licence/);
+    assert.equal(claim(true), 'Claimer');
+    assert.match((vm.runInContext(`VIEWS.owners()`, ctx) as FakeEl).textTree(), /1 licence/);
+    vm.runInContext(`state.hosts.push(mk('dd44', 'MU One', null));`, ctx);
+    assert.equal(vm.runInContext(`serverName('dd44')`, ctx), 'MU One', 'its own id counts first');
+    assert.equal(vm.runInContext(`serverNameId('a1b2c3d4dd44')`, ctx), 'a1b2c3d4dd44');
+    vm.runInContext(`state.licences[0].expires = '2026-12-01';`, ctx);
+    assert.doesNotMatch((vm.runInContext(`VIEWS.owners()`, ctx) as FakeEl).textTree(), /1 licence/, 'an expired licence does not count');
+    vm.runInContext(`state.setups = [];`, ctx);
 
     // Exercise unified Hosts tab (no separate Host accounts tab) with filter chips, summary, columns, drawer, and VI toggle.
     vm.runInContext(`
@@ -459,4 +534,12 @@ test('the hosts audit log is a collapsed <details> with a compact table and a sh
   assert.match(html, /hostsAuditCount:'\{n\} mục · mới nhất \{t\}'/);
   assert.match(html, /rows\.slice\(0, auditShown\)/);
   assert.match(html, /hostsAuditMore:'Xem thêm \{n\} mục'/);
+});
+
+test('every key of the inventory has a plain name on the console', () => {
+  const inventory = readFileSync(new URL('../netlify/lib/keys-secrets.mts', import.meta.url), 'utf8');
+  const page = consolePage('/c/test-console-slug-1234');
+  const ids = [...inventory.matchAll(/^\s+id: '([a-z0-9-]+)',/gm)].map((m) => m[1]);
+  assert.ok(ids.length > 15);
+  for (const id of ids) assert.ok(page.includes(`'${id}':['`), `no plain name for ${id}`);
 });

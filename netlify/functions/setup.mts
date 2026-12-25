@@ -1,7 +1,7 @@
 // POST /api/setup: an HNMO server's first-setup report (owner's choice, 2026-11-21), sent once about ten minutes after its
 // first start: its system (OS, CPU and cores, RAM, free disk, HNMO and .NET versions, machine id), its game (name,
 // servers and seasons on, public address, language) and the host's optional name and contact. The hub keeps it with the
-// IP it came from and that IP's country; the server's setup page tells the host so. Never player accounts. The first
+// IP it came from, that IP's country and nearest town; the server's setup page tells the host so. Never player accounts. The first
 // answer brings the computer's automatic error key (autoErrorKey).
 import { activeMachineLicenceFeatures, buildSignedFeaturePolicy, verifiedLegacyMachine } from '../lib/features.mts';
 import { checkLicence } from '../lib/license.mts';
@@ -13,8 +13,7 @@ import { clientIp, countOnce, hub, ipHash, json, licenceKeys, noteCloneSighting,
 import { firstAutoErrorKey } from '../lib/shop.mts';
 import { readReportSettings } from '../lib/report-settings.mts';
 import { notifyNewHost } from '../lib/notify.mts';
-
-interface Geo { country?: { code?: string; name?: string } }
+import { cityOf, countryOf, type Geo } from '../lib/geo.mts';
 
 export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
@@ -49,7 +48,8 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
   const legacyMachineVerified = Boolean(authenticatedLegacy)
     || (!licence.valid && licence.reason === 'none' && Boolean(legacyClean && previous?.legacyMachineVerified && previous?.legacyMachine === legacyClean));
   const now = receivedAt.toISOString();
-  const country = context.geo?.country?.code ? `${context.geo.country.code}${context.geo.country.name ? ' · ' + context.geo.country.name : ''}` : (req.headers.get('x-country') ?? '').slice(0, 40);
+  const country = countryOf(context.geo) || (req.headers.get('x-country') ?? '').slice(0, 40);
+  const city = cityOf(context.geo);
   const linkedRec = (await store.get(`${HOST_LINK_PREFIX}${machine}`, { type: 'json' })) as HostLinkRecord | null;
   const linkedAccountId = linkedRec ? (!linkedRec.deleted ? linkedRec.accountId : null) : (previous?.accountId ?? null);
   const record: SetupRecord = {
@@ -64,6 +64,7 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
     licensee: licence.valid ? licence.licensee : null,
     ip,
     country,
+    ...(city ? { city } : {}),
     ...setup,
     heardFrom: setup.heardFrom ?? previous?.heardFrom ?? null,
   };
@@ -83,7 +84,6 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
       cpu: setup.system.cpu,
       cores: setup.system.cores,
       ramGb: setup.system.ramGb,
-      ip,
     }, new Date());
   }
   const entitlement = folderEntitlement(licence, issued, machine, legacy, today, keys);

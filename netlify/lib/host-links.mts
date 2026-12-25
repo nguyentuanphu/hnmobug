@@ -18,6 +18,8 @@ import { signPayload, type Ed25519SigningKey } from './keys.mts';
 import { mutate, readVersioned } from './ledger.mts';
 import { deleteAccountDownloads } from './gated-downloads.mts';
 import { wipeAccountHostIps } from './limits.mts';
+import { accountsThatAccepted, AGREEMENT_LATEST_PREFIX, type AgreementSummary } from './host-agreement.mts';
+import { endServerSessions } from './server-sessions.mts';
 
 export const HOST_LINK_DOMAIN = 'HNMO-HOST-LINK-V1\n';
 export const HOST_LINK_SIGN_DOMAIN = HOST_LINK_DOMAIN;
@@ -46,6 +48,8 @@ export interface HostLinkRecord {
   updatedAt: string;
   unlinkedAt?: string | null;
   revokedAt?: string;
+  /** The newest host agreement this account accepted on this computer (the evidence itself is in host-agreements/). */
+  agreement?: AgreementSummary;
 }
 
 export interface HostLinkClaims {
@@ -120,6 +124,10 @@ export interface ConsoleHostEnrichedItem {
   machine: string;
   owner: ConsoleHostOwnerDetail;
   plan: ConsoleHostPlanInfo;
+  /** The host agreement its present owner accepted; null when none was received. */
+  agreement: Omit<AgreementSummary, 'accountId'> | null;
+  /** Another account accepted it on this computer before; that evidence is in the CSV. */
+  agreementOfFormer: boolean;
 }
 
 export interface ConsoleHostsSummary {
@@ -246,6 +254,7 @@ export async function recordMachineAccountLink(
         keyId: input.keyId ?? current?.keyId ?? '',
         createdAt: !current?.deleted && current?.createdAt ? current.createdAt : at,
         updatedAt: at,
+        ...(current?.agreement?.accountId === input.accountId ? { agreement: current.agreement } : {}),
       };
       return { next, result: { allowed: true, record: next } };
     },
@@ -372,6 +381,10 @@ export async function issueAdminHostLinkOnExchange(
 export async function readHostLink(store: Store, machine: string): Promise<HostLinkRecord | null> {
   return (await store.get(`${HOST_LINK_PREFIX}${machine}`, { type: 'json' })) as HostLinkRecord | null;
 }
+
+/** Whether the computer is linked to this account now. */
+export const isLinkedTo = (link: HostLinkRecord | null, accountId: string): boolean =>
+  Boolean(link && link.active && !link.disabled && !link.deleted && link.accountId === accountId);
 
 export type IssueAccountHostLinkResult =
   | { ok: true; hostLink: HostLinkReceiptEnvelope; record: HostLinkRecord }
@@ -595,6 +608,8 @@ export async function unlinkHostLink(
       });
     }
   }
+  // Also when it was unlinked before: an earlier try may have stopped before this.
+  if (!outcome.forbidden && !outcome.disabled) await endServerSessions(store, machine, accountId, outcome.unlinked, now);
   return outcome;
 }
 
@@ -723,7 +738,8 @@ export async function buildConsoleHostsEnrichment(
   byMachine: Record<string, ConsoleHostEnrichedItem>;
   decryptedEmailsViewed: number;
 }> {
-  const [hosts, setups, marks, accounts, hostLinks, licences] = await Promise.all([
+  const [accepted, hosts, setups, marks, accounts, hostLinks, licences] = await Promise.all([
+    accountsThatAccepted(store),
     listJson<HostRecord>(store, 'hosts/'),
     listJson<SetupRecord>(store, 'setups/'),
     listJson<{ machine: string }>(store, 'marks/'),
@@ -865,6 +881,13 @@ export async function buildConsoleHostsEnrichment(
     else summary.offline++;
     if (entry.test) summary.test++;
 
+    const acceptedBy = accepted.get(m) ?? new Set<string>();
+    let summaryOfOwner = acc && link?.agreement?.accountId === acc.id ? link.agreement : null;
+    // Only when a computer came back to an earlier account is the summary not on the link.
+    if (acc && !summaryOfOwner && acceptedBy.has(acc.id)) {
+      summaryOfOwner = (await store.get(`${AGREEMENT_LATEST_PREFIX}${m}/${acc.id}`, { type: 'json' })) as AgreementSummary | null;
+    }
+    const { accountId: _agreedBy, ...agreed } = summaryOfOwner ?? { accountId: null };
     byMachine[m] = {
       machine: m,
       owner: {
@@ -884,6 +907,8 @@ export async function buildConsoleHostsEnrichment(
         trialClaimedAt,
       },
       plan,
+      agreement: summaryOfOwner ? agreed as ConsoleHostEnrichedItem['agreement'] : null,
+      agreementOfFormer: [...acceptedBy].some((id) => id !== acc?.id),
     };
   }
 
@@ -900,6 +925,37 @@ async function collectOwnedMachines(store: Store, accountId: string): Promise<Se
     if (link.accountId === accountId) machines.add(link.machine);
   }
   return machines;
+}
+
+/** One server of an account, as its owner may see it in another HNMO program: no address, contact or licence. */
+export interface OwnServer {
+  machine: string;
+  name: string;
+  version: string;
+  seasons: string[];
+  lastReport: string | null;
+}
+
+/** The servers which are linked to this account now, the newest report first; at most 50. */
+export async function ownServers(store: Store, accountId: string): Promise<OwnServer[]> {
+  const servers = await Promise.all([...await collectOwnedMachines(store, accountId)].map(async (machine): Promise<OwnServer | null> => {
+    const [link, host, setup] = await Promise.all([
+      store.get(`${HOST_LINK_PREFIX}${machine}`, { type: 'json' }) as Promise<HostLinkRecord | null>,
+      store.get(`hosts/${machine}`, { type: 'json' }) as Promise<HostRecord | null>,
+      store.get(`setups/${machine}`, { type: 'json' }) as Promise<SetupRecord | null>,
+    ]);
+    if (!link || link.accountId !== accountId || !link.active || link.disabled || link.deleted) return null;
+    return {
+      machine,
+      name: host?.latest?.game?.name || setup?.game?.name || '',
+      version: host?.latest?.version || setup?.version || '',
+      seasons: setup?.game?.seasons ?? [],
+      lastReport: host?.lastSeen ?? setup?.at ?? null,
+    };
+  }));
+  return servers.filter((server) => server !== null)
+    .sort((a, b) => (b.lastReport ?? '').localeCompare(a.lastReport ?? ''))
+    .slice(0, 50);
 }
 
 export async function revokeLinksForAccount(store: Store, accountId: string, nowIso: string, markDeleted: boolean): Promise<number> {
@@ -1027,7 +1083,11 @@ export async function enableHostAccount(
   return { ok: true, enabledAt: at, linksUpdated, audit };
 }
 
-/** Permanently clears PII and links for a host account (same cleanup as `/api/account/me` DELETE) and logs audit. */
+/**
+ * Permanently clears PII and links for a host account (same cleanup as `/api/account/me` DELETE) and logs audit.
+ * `host-agreements/` stays on purpose: it is the evidence that the host accepted the agreement and holds only the
+ * account's number, never the address or name erased here.
+ */
 export async function deleteHostAccount(
   store: Store,
   accountId: string,

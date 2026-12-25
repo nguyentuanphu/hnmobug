@@ -731,6 +731,8 @@ test('console Seasons UI renders EN/VI, searches host picker, confirms emergency
     },
   }];
 
+  const asked: string[] = [];
+  let answer = false;
   const ctx: Record<string, unknown> = {
     document: {
       documentElement: { lang: 'en' },
@@ -792,7 +794,7 @@ test('console Seasons UI renders EN/VI, searches host picker, confirms emergency
       }
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     },
-    Intl, URLSearchParams, confirm: () => false, setTimeout: () => 0, CSS: { escape: (x: string) => x }, Date, console,
+    Intl, URLSearchParams, confirm: (text: string) => { asked.push(text); return answer; }, setTimeout: () => 0, CSS: { escape: (x: string) => x }, Date, console,
   };
   vm.createContext(ctx);
   vm.runInContext(scripts[0], ctx);
@@ -814,10 +816,11 @@ test('console Seasons UI renders EN/VI, searches host picker, confirms emergency
   const seasonsView = vm.runInContext('VIEWS.seasons()', ctx) as FakeEl;
   await new Promise((r) => setImmediate(r));
   const enText = seasonsView.textTree();
-  assert.match(enText, /Season 6\.3 \(s6\)/);
-  assert.match(enText, /Season 9 \(s9\)/);
-  assert.match(enText, /Arena \(arena\)/);
-  assert.match(enText, /Classic 0\.97d \(classic\)/);
+  assert.match(enText, /Season 6\.3/);
+  assert.match(enText, /Season 9/);
+  assert.match(enText, /Arena/);
+  assert.match(enText, /Classic/);
+  assert.doesNotMatch(enText, /\((s6|s9|arena|classic)\)/, 'seasons are named, never shown as codes');
   assert.match(enText, /<img src=x onerror=alert\(1\)>/);
   assert.equal(seasonsView.findAll((n) => n.tagName === 'IMG').length, 0);
 
@@ -828,10 +831,16 @@ test('console Seasons UI renders EN/VI, searches host picker, confirms emergency
   assert.equal(apiCalls.filter((c) => c.action === 'seasons' && c.body).length, 0);
   assert.match(s9Card.textTree(), /Enter a non-empty English reason/);
 
-  // Turn off submits directly without confirmation dialog
+  // Turn off asks first and names the season and the servers; a no sends nothing
   const s9Inputs = s9Card.findAll((n) => n.tagName === 'INPUT' && !n.attrs.type);
   s9Inputs[0].value = 'S9 maintenance';
   s9Inputs[1].value = 'Bảo trì S9';
+  assert.equal(asked.length, 0, 'nothing to ask while the form is not complete');
+  await (s9TurnOff.listeners.click ?? [])[0]?.({});
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /Season 9.*All servers/);
+  assert.equal(apiCalls.filter((c) => c.action === 'seasons' && c.body).length, 0);
+  answer = true;
   await (s9TurnOff.listeners.click ?? [])[0]?.({});
   const turnOffPost = apiCalls.find((c) => c.action === 'seasons' && (c.body as { action?: string } | undefined)?.action === 'turn-off');
   assert.ok(turnOffPost);
@@ -853,6 +862,7 @@ test('console Seasons UI renders EN/VI, searches host picker, confirms emergency
   const turnOnPost = apiCalls.find((c) => c.action === 'seasons' && (c.body as { action?: string } | undefined)?.action === 'turn-on');
   assert.ok(turnOnPost);
   assert.deepEqual(turnOnPost.body, { season: 's9', action: 'turn-on' });
+  assert.equal(asked.length, 2, 'turning on does not ask');
 
   // Scope switch to selected hosts + search host picker
   const s6Card = seasonsView.findAll((n) => n.attrs['data-season'] === 's6')[0];
@@ -877,7 +887,8 @@ test('console Seasons UI renders EN/VI, searches host picker, confirms emergency
   const dialog = seasonsView.findAll((n) => n.attrs.role === 'dialog')[0];
   assert.ok(dialog, 'Emergency stop must open explicit role="dialog" confirmation');
   assert.equal(dialog.attrs['aria-modal'], 'true');
-  assert.match(dialog.textTree(), /graceful stop/);
+  assert.match(dialog.textTree(), new RegExp('MU Beta · …' + MACHINE_B.slice(-4)), 'the dialog names the chosen server and shows the end of its id');
+  assert.doesNotMatch(dialog.textTree(), new RegExp(MACHINE_B));
   assert.equal(apiCalls.filter((c) => c.action === 'seasons' && (c.body as { action?: string } | undefined)?.action === 'emergency-stop').length, 0);
 
   // Cancel closes dialog without calling API
@@ -909,9 +920,9 @@ test('console Seasons UI renders EN/VI, searches host picker, confirms emergency
   const viView = vm.runInContext('VIEWS.seasons()', ctx) as FakeEl;
   await new Promise((r) => setImmediate(r));
   const viText = viView.textTree();
-  assert.match(viText, /Công tắc bật\/tắt Season từ xa/);
+  assert.match(viText, /Bật và tắt season/);
   assert.match(viText, /Dừng khẩn cấp/);
-  assert.match(viText, /Nhật ký thay đổi công tắc season/);
+  assert.match(viText, /Những gì đã thay đổi/);
 });
 
 test('console Seasons UI handles rollover until, Escape/Tab dialog trap, background refresh pause, dirty drafts, offline/expired tags, empty hosts, XSS, and dynamic audit refresh', async () => {
@@ -1080,7 +1091,7 @@ test('console Seasons UI handles rollover until, Escape/Tab dialog trap, backgro
       }
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     },
-    Intl, URLSearchParams, confirm: () => false, setTimeout: () => 0, CSS: { escape: (x: string) => x }, Date, console,
+    Intl, URLSearchParams, confirm: () => true, setTimeout: () => 0, CSS: { escape: (x: string) => x }, Date, console,
   };
   vm.createContext(ctx);
   vm.runInContext(script, ctx);
@@ -1111,9 +1122,8 @@ test('console Seasons UI handles rollover until, Escape/Tab dialog trap, backgro
   assert.equal(seasonsView.findAll((n) => ['SCRIPT', 'IMG', 'B', 'SVG'].includes(n.tagName)).length, 0);
 
   const s9Card = seasonsView.findAll((n) => n.attrs['data-season'] === 's9')[0];
-  assert.match(s9Card.textTree(), /Expired \(ON\)/);
-  assert.match(s9Card.textTree(), /Expired at 2025-01-01T00:00:00\.000Z/);
-  assert.doesNotMatch(s9Card.textTree(), /Active until 2025-01-01/);
+  assert.match(s9Card.textTree(), /was on again/);
+  assert.doesNotMatch(s9Card.textTree(), /2025-01-01T00:00/);
 
   // Empty hosts scope client error on Classic card
   const classicCard = seasonsView.findAll((n) => n.attrs['data-season'] === 'classic')[0];
@@ -1124,19 +1134,28 @@ test('console Seasons UI handles rollover until, Escape/Tab dialog trap, backgro
   classicInputs[0].value = 'Test EN';
   classicInputs[1].value = 'Test VI';
   await (classicCard.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Turn off')[0].listeners.click ?? [])[0]?.({});
-  assert.match(classicCard.textTree(), /Select at least one valid host machine ID/);
+  assert.match(classicCard.textTree(), /Choose at least one server/);
 
   // Invalid calendar rollover until (2026-02-31T00:00:00Z) rejected client-side & preview stays empty
   classicSelect.value = 'global';
   (classicSelect.listeners.change ?? [])[0]?.({});
-  classicInputs[2].value = '2026-02-31T00:00:00Z';
-  (classicInputs[2].listeners.input ?? [])[0]?.({});
+  const classicUntil = classicCard.findAll((n) => n.attrs.type === 'datetime-local')[0];
+  classicUntil.value = '2026-02-31T00:00:00Z';
+  (classicUntil.listeners.input ?? [])[0]?.({});
   assert.doesNotMatch(classicCard.textTree(), /2026-03-03/);
   await (classicCard.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Turn off')[0].listeners.click ?? [])[0]?.({});
-  assert.match(classicCard.textTree(), /Enter a future ISO-8601 UTC timestamp/);
+  assert.match(classicCard.textTree(), /Choose a time in the future/);
+
+  // A half-filled date reads as empty in a browser: an error, not a switch without an end
+  classicUntil.value = '';
+  (classicUntil as unknown as { validity: unknown }).validity = { badInput: true };
+  await (classicCard.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Turn off')[0].listeners.click ?? [])[0]?.({});
+  assert.match(classicCard.textTree(), /Choose a time in the future/);
+  assert.doesNotMatch(seasonsView.textTree(), /dev-dyn/, 'nothing was sent');
+  (classicUntil as unknown as { validity: unknown }).validity = { badInput: false };
 
   // Dynamic POST /api/seasons updates audit log AND preserves dirty Arena draft
-  classicInputs[2].value = '';
+  classicUntil.value = '';
   await (classicCard.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Turn off')[0].listeners.click ?? [])[0]?.({});
   assert.match(seasonsView.textTree(), /dev-dyn/);
   assert.equal(seasonsView.findAll((n) => n.attrs['data-season'] === 'arena')[0].findAll((n) => n.tagName === 'INPUT' && !n.attrs.type)[0].value, 'My unsaved arena draft');
@@ -1473,7 +1492,7 @@ test('console Seasons UI handles pending-audit warning, stale initial GET race, 
       }
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     },
-    Intl, URLSearchParams, confirm: () => false, setTimeout: () => 0, CSS: { escape: (x: string) => x }, Date, console,
+    Intl, URLSearchParams, confirm: () => true, setTimeout: () => 0, CSS: { escape: (x: string) => x }, Date, console,
   };
   vm.createContext(ctx);
   vm.runInContext(script, ctx);
@@ -1567,13 +1586,13 @@ test('console Seasons UI handles pending-audit warning, stale initial GET race, 
   byId.get('view')!.replaceChildren(enView);
   resolveInitialGet!();
   await new Promise((r) => setImmediate(r));
-  const detailsBefore = enView.findAll((n) => n.tagName === 'DETAILS')[0];
+  const detailsBefore = enView.findAll((n) => n.tagName === 'DETAILS' && /^\s*What was changed/.test(n.textTree()))[0];
   detailsBefore.open = true;
   (detailsBefore.listeners.toggle ?? [])[0]?.({});
   const moreBtn = detailsBefore.findAll((n) => n.tagName === 'BUTTON' && /Show 5 more/.test(n.textContent))[0];
   assert.ok(moreBtn);
   (moreBtn.listeners.click ?? [])[0]?.({});
-  const detailsAfter = enView.findAll((n) => n.tagName === 'DETAILS')[0];
+  const detailsAfter = enView.findAll((n) => n.tagName === 'DETAILS' && /^\s*What was changed/.test(n.textTree()))[0];
   assert.equal(detailsAfter.open, true, 'audit <details> must remain open after Show more');
   assert.equal(detailsAfter.findAll((n) => n.tagName === 'TR').length, 16, 'header + 15 audit rows');
 

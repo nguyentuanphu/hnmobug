@@ -9,8 +9,10 @@ import { readFeaturePolicy } from '../lib/features.mts';
 import { authenticRequest, clientIp, countOnce, hub, ipHash, json, type RequestRecord } from '../lib/hub.mts';
 import { TransientError } from '../lib/ledger.mts';
 import { cleanFolder } from '../lib/limits.mts';
+import { EXACT_MACHINE_RE } from '../lib/licence-concurrency.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { cleanMachine } from '../lib/report.mts';
+import { isForOtherServer } from '../lib/server-sessions.mts';
 import { CHECKOUTS_PER_DAY, forSale, providers, readCatalogue, ShopError, startCheckout, startTrial } from '../lib/shop.mts';
 import { DONATE_IP_CHECKOUTS_PER_DAY, publicDonateSettings, readDonateSettings, startDonationCheckout } from '../lib/donate.mts';
 
@@ -90,6 +92,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         };
       } else {
         const auth = await readAuthenticatedAccount(req, store);
+        if (auth && isForOtherServer(auth.session, machine, folder)) return json({ error: auth.session.machine === machine ? 'other-folder' : 'other-machine' }, 403);
         if (auth) {
           claimCtx = {
             accountId: auth.account.id,
@@ -134,10 +137,18 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         provider: body.provider,
       }));
     }
+    const rawMachine = typeof body.machine === 'string' ? body.machine.trim() : '';
+    const rawToMachine = typeof body.toMachine === 'string' ? body.toMachine.trim() : '';
     if (!(await countOnce(store, `limits/${sydneyDay()}/checkout/m-${machine}`, CHECKOUTS_PER_DAY))) return json({ error: 'limit' }, 429);
     return json(await startCheckout(store, {
-      machine, legacyMachine: legacy, request: request!, packageId: body.packageId, currency: body.currency, provider: body.provider,
-      toMachine: cleanMachine(body.toMachine),
+      machine,
+      strictMachine: EXACT_MACHINE_RE.test(rawMachine),
+      legacyMachine: legacy,
+      request: request!,
+      packageId: body.packageId,
+      currency: body.currency,
+      provider: body.provider,
+      toMachine: EXACT_MACHINE_RE.test(rawToMachine) ? rawToMachine : null,
     }));
   } catch (error) {
     if (error instanceof TransientError) return json({ error: 'busy' }, 503);

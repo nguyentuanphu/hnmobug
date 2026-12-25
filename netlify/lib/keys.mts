@@ -87,6 +87,8 @@ export interface LicenceBody {
   features?: string[];
   /** Game seasons covered by this licence (omitted for older or unrestricted licences). */
   seasons?: Season[];
+  /** Whether legacy (computer-name) machine IDs may still be used (false for newly issued post-cutover licences). */
+  legacyAllowed?: boolean;
 }
 
 export const VALID_SEASONS = ['s6', 's9', 'arena', 'classic'] as const;

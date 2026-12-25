@@ -103,7 +103,9 @@ back. Every package gets every update (owner, 2026-11-28).
   Pro monthly, yearly and lifetime, +100 players, upgrades, move, second computer); a package without a price isn't
   sold. `"prices": {"vnd": whole đồng, "aud": cents, "usd": cents}`.
 - **Cards (Stripe):** `STRIPE_SECRET_KEY` (`sk_live_…`) and `STRIPE_WEBHOOK_SECRET` (`whsec_…`); the test keys
-  `LICENCE_STRIPE_TEST_KEY` / `LICENCE_STRIPE_WEBHOOK_SECRET` are used when no live key is set. Webhook:
+  `LICENCE_STRIPE_TEST_KEY` / `LICENCE_STRIPE_WEBHOOK_SECRET` count only where
+  `HNMO_ALLOW_TEST_PAYMENTS` is `1` (a preview or a test site, never the public one: a test payment gives a real licence).
+  Withdrawing a paid subscription also ends it at Stripe. Webhook:
   `https://<site>/api/licence-stripe` with `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
   `invoice.paid`, `charge.refunded`, `charge.dispute.created`.
 - **VietQR through PayOS (automatic):** `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY`; webhook

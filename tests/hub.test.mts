@@ -220,7 +220,7 @@ test('the same bug from two servers is one issue that counts both', () => {
   assert.match(summary, /Open bugs: 1 \(skill 1\)/);
 });
 
-test('a licence seen on two computers is withdrawn by itself; the old and new id of one computer count once; giving it back allows more', async () => {
+test('a licence seen on two computers is flagged for review (never auto-withdrawn); the old and new id of one computer count once; giving it back allows more', async () => {
   const store = memoryStore();
   useStoreForTests(store);
   const base = `/c/${process.env.CONSOLE_SLUG}`;
@@ -230,9 +230,10 @@ test('a licence seen on two computers is withdrawn by itself; the old and new id
   const jar = signedIn.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
   const as = { ...h, cookie: jar };
   await consoleFn(post(`${base}/api/make-key`, {}, as), ctx);
-  const issued = await (await consoleFn(post(`${base}/api/issue`, { licensee: 'Shared', maxPlayers: 30 }, as), ctx)).json() as { licence: { id: string; file: string } };
-  const weekly = (machine: string, legacyMachine?: string) => ({ machine, legacyMachine, version: '1.1', licence: issued.licence.file, players: { peak: 3, limit: 30 } });
   const OLD = 'aaaaaaaaaaaaaaaa', NEW = 'bbbbbbbbbbbbbbbb', OTHER = 'cccccccccccccccc';
+  assert.equal((await consoleFn(post(`${base}/api/issue`, { licensee: 'Shared', maxPlayers: 30 }, as), ctx)).status, 400, 'machine id required');
+  const issued = await (await consoleFn(post(`${base}/api/issue`, { licensee: 'Shared', maxPlayers: 30, machine: OLD }, as), ctx)).json() as { licence: { id: string; file: string } };
+  const weekly = (machine: string, legacyMachine?: string) => ({ machine, legacyMachine, version: '1.1', licence: issued.licence.file, players: { peak: 3, limit: 30 } });
 
   // One computer: first under its old id, then (after the update) its real id with the old one beside it.
   assert.equal((await (await weeklyFn(post('/api/weekly', weekly(OLD)), ctx)).json() as { revoked: boolean }).revoked, false);
@@ -245,17 +246,20 @@ test('a licence seen on two computers is withdrawn by itself; the old and new id
   assert.equal(store.data.has(`hosts/${OLD}`), false, 'its record moved to the new id');
   assert.equal(JSON.parse(store.data.get(`hosts/${NEW}`)!).weeks.length, 2);
 
-  // Another computer with the same licence: withdrawn, with the reason the console shows.
+  // Another computer with the same licence: flagged for review, NEVER auto-withdrawn.
   const shared = await (await weeklyFn(post('/api/weekly', weekly(OTHER)), ctx)).json() as { revoked: boolean };
-  assert.equal(shared.revoked, true);
-  type Lic = { id: string; revoked: string | null; revokedReason?: string; manyComputers?: boolean; computers: { machine: string }[] };
+  assert.equal(shared.revoked, false);
+  type Lic = { id: string; revoked: string | null; revokedReason?: string; sharedFlaggedAt?: string | null; sharedFlagReason?: string | null; manyComputers?: boolean; computers: { machine: string }[] };
   const state = async () => (await (await consoleFn(new Request(`https://hub.example${base}/api/state`, { headers: { cookie: jar, 'X-Console': '1' } }), ctx)).json() as { licences: Lic[] }).licences[0];
-  const withdrawn = await state();
-  assert.ok(withdrawn.revoked);
-  assert.match(withdrawn.revokedReason!, /seen on 2 computers: bbbbbbbbbbbbbbbb, cccccccccccccccc/);
-  assert.deepEqual(withdrawn.computers.map((c) => c.machine), [NEW, OTHER]);
+  const flagged = await state();
+  assert.equal(flagged.revoked, null);
+  assert.ok(flagged.sharedFlaggedAt);
+  assert.match(flagged.sharedFlagReason!, /seen on 2 computers: bbbbbbbbbbbbbbbb, cccccccccccccccc/);
+  assert.deepEqual(flagged.computers.map((c) => c.machine), [NEW, OTHER]);
 
-  // The developer gives it back: more computers are fine for it from then on.
+  // Owner explicitly withdraws extras, then gives it back: more computers are fine for it from then on.
+  await consoleFn(post(`${base}/api/revoke`, { licence: issued.licence.id, scope: 'extras' }, as), ctx);
+  assert.ok((await state()).revoked);
   await consoleFn(post(`${base}/api/revoke`, { licence: issued.licence.id, undo: true }, as), ctx);
   const back = await state();
   assert.equal(back.revoked, null);
@@ -277,12 +281,13 @@ test('the first-setup report keeps the system, the game, the host and the IP wit
     host: { name: 'Minh', contact: 'zalo 0900' },
     password: 'never kept',
   };
-  const geo = { ...ctx, geo: { country: { code: 'VN', name: 'Vietnam' } } };
+  const geo = { ...ctx, geo: { country: { code: 'VN', name: 'Vietnam' }, city: 'Hue\u0000', subdivision: { name: 'Thua Thien Hue' } } };
   assert.equal((await setupFn(post('/api/setup', { machine: 'x' }), geo)).status, 400);
   assert.equal((await setupFn(post('/api/setup', report), geo)).status, 200);
   const kept = JSON.parse(store.data.get('setups/dddddddddddddddd')!);
   assert.equal(kept.ip, '203.0.113.9');
   assert.equal(kept.country, 'VN · Vietnam');
+  assert.equal(kept.city, 'Hue, Thua Thien Hue');
   assert.equal(kept.legacyMachine, 'eeeeeeeeeeeeeeee');
   assert.equal(kept.system.ramGb, 15.9);
   assert.deepEqual(kept.game.seasons, ['s6', 'arena', 'classic']);

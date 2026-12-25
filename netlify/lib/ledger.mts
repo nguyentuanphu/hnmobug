@@ -45,3 +45,26 @@ export async function mutate<T, R>(store: Store, key: string, change: (current: 
   }
   throw new TransientError();
 }
+
+/**
+ * Plain-text counterpart to `mutate`: reads with strong consistency and writes conditionally via `onlyIfNew` / `onlyIfMatch`.
+ */
+export async function mutateText<R>(
+  store: Store,
+  key: string,
+  change: (current: string | null) => Promise<Change<string, R>>,
+): Promise<R> {
+  for (let attempt = 0; attempt < MAX_TRIES; attempt++) {
+    const found = await store.getWithMetadata(key, { type: 'text', consistency: 'strong' }) as { data: string; etag?: string } | null;
+    const value = found ? found.data : null;
+    const etag = found?.etag ?? null;
+    const outcome = await change(value);
+    if ('keep' in outcome) return outcome.keep;
+    const write = etag === null
+      ? await store.set(key, outcome.next, { onlyIfNew: true })
+      : await store.set(key, outcome.next, { onlyIfMatch: etag });
+    if (write.modified !== false) return outcome.result;
+    await new Promise(resolve => setTimeout(resolve, 2 * (attempt + 1)));
+  }
+  throw new TransientError();
+}

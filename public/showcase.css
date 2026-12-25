@@ -152,6 +152,10 @@ h3 { margin-bottom: .4rem; line-height: 1.3; }
 .guide-steps li::marker { color: var(--gold); font-weight: 700; }
 .guide-section pre { max-width: 100%; overflow: auto; padding: .9rem; border: 1px solid var(--line); border-radius: .4rem; background: var(--panel); color: var(--gold); font: .9rem/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .guide-shot { max-width: 45rem; margin-block: 1.3rem 2rem; }
+/* The approved lines carry their own numbers. */
+.agreement-points { list-style: none; padding-inline-start: 0; }
+.agreement-points li { max-width: 51rem; padding-inline-start: 0; }
+.guide-section .agreement-accept { padding: .9rem 1rem; border: 1px solid var(--line); border-inline-start: 3px solid var(--gold); border-radius: .4rem; background: var(--panel); color: inherit; }
 .guide-end { padding-top: 1rem; }
 @media (max-width: 44rem) {
   .shell { width: calc(100% - 2rem); }

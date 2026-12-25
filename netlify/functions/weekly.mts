@@ -1,8 +1,8 @@
 // POST /api/weekly: an HNMO server's weekly report (once in 6 days per server folder; the developer sets the days): its licence, version, players, health,
-// features and up to 50 bug reports its owner forwarded. The answer tells the server whether its licence was withdrawn.
+// features and up to 50 bug reports its owner forwarded. The answer tells the server whether its licence was withdrawn: `withdrawals` is the signed list (lib/licence-withdrawals.mts), `revoked` the plain word for 1.0.8 servers.
 // The bug reports wait for the daily GitHub Action (tools/reports-to-issues.mts). A licence seen on 2 or more computers
-// lately is withdrawn by itself (owner, 2026-11-21); a server that moved to the real machine id sends its old id too
-// (legacyMachine), and its record moves to the new id.
+// lately is flagged for owner review (never withdrawn automatically); a server that moved to the real machine id sends
+// its old id too (legacyMachine), and its record moves to the new id.
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { activeMachineLicenceFeatures, buildSignedFeaturePolicy, verifiedLegacyMachine } from '../lib/features.mts';
 import { checkLicence } from '../lib/license.mts';
@@ -13,7 +13,9 @@ import { checkAutoErrorKey } from '../lib/shop.mts';
 import { cleanFolder, folderEntitlement, noteFolder, readLimits } from '../lib/limits.mts';
 import { HOST_LINK_PREFIX, readHostLinkStatus, type HostLinkRecord } from '../lib/host-links.mts';
 import { clientIp, countOnce, hub, ipHash, json, licenceKeys, noteCloneSighting, noteLicenceUse, withdrawIfShared, type HostRecord, type LicenceRecord } from '../lib/hub.mts';
+import { withdrawalsForReport } from '../lib/licence-withdrawals.mts';
 import { notifyCrashSpike, notifyIntegrityModified, notifySharedLicence } from '../lib/notify.mts';
+import { cityOf, countryOf, type Geo } from '../lib/geo.mts';
 
 const DAY = 24 * 3600 * 1000;
 
@@ -28,7 +30,7 @@ function mayForwardWithSetting(machine: string, supplied: unknown): boolean {
   } catch { return false; }
 }
 
-export default async (req: Request, context: { ip?: string }) => {
+export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
   const raw = await req.text();
   if (raw.length > 300_000) return json({ error: 'too big' }, 413);
@@ -93,7 +95,6 @@ export default async (req: Request, context: { ip?: string }) => {
       legacyMachine: legacy,
       fingerprint: body.fingerprint,
       os: weekly.os,
-      ip,
     }, now);
   }
   const entitlement = folderEntitlement(licence, issued, machine, legacy, today, keys, revoked);
@@ -110,7 +111,9 @@ export default async (req: Request, context: { ip?: string }) => {
     machine,
     firstSeen: previous?.firstSeen ?? now.toISOString(),
     lastSeen: now.toISOString(),
-    ...(ip ? { lastIp: ip } : previous?.lastIp ? { lastIp: previous.lastIp } : {}),
+    // The place belongs to the address: a new address never keeps the place of the old one.
+    ...(ip ? { lastIp: ip, lastCountry: countryOf(context?.geo), lastCity: cityOf(context?.geo) }
+      : previous?.lastIp ? { lastIp: previous.lastIp, lastCountry: previous.lastCountry ?? '', lastCity: previous.lastCity ?? '' } : {}),
     ...(linkedAccountId ? { accountId: linkedAccountId } : {}),
     licensee: licence.valid ? licence.licensee : null,
     licenceId: licence.valid ? licence.id : null,
@@ -159,20 +162,29 @@ export default async (req: Request, context: { ip?: string }) => {
   const effectiveIssued = revoked && issued ? { ...issued, revoked: now.toISOString() } : issued;
   const authenticatedLegacy = verifiedLegacyMachine(machine, legacy, licence, effectiveIssued, today);
   const activeFeatures = await activeMachineLicenceFeatures(store, machine, today, licence, effectiveIssued, authenticatedLegacy);
-  const featurePolicy = await buildSignedFeaturePolicy(
-    store,
-    machine,
-    activeFeatures,
-    now,
-    undefined,
-    { grant: authenticatedLegacy, restrict: legacy },
-  );
+  const [featurePolicy, withdrawals] = await Promise.all([
+    buildSignedFeaturePolicy(
+      store,
+      machine,
+      activeFeatures,
+      now,
+      undefined,
+      { grant: authenticatedLegacy, restrict: legacy },
+    ),
+    withdrawalsForReport(store, licence, issued, {
+      machine,
+      claimedLegacy: legacy,
+      provenLegacy: authenticatedLegacy,
+      previousLicenceId: previous?.machine === machine ? previous.licenceId : null,
+    }),
+  ]);
   const hostLink = await readHostLinkStatus(store, machine);
   return json({
     ok: true,
     bugs: bugs.length,
     autoAccepted: [...autoAccepted],
     revoked,
+    ...(withdrawals ? { withdrawals } : {}),
     limits: await readLimits(store),
     featurePolicy,
     reports,

@@ -50,7 +50,7 @@ async function sendOnce(
   return { skipped: false, result };
 }
 
-/** Immediate trigger: first /api/setup for a machine id. Never includes IP, contact, or licence. */
+/** Immediate trigger: first /api/setup for a machine id. Never includes IP, contact, or licence; the nearest town is a guess. */
 export async function notifyNewHost(
   store: Store,
   setup: SetupRecord,
@@ -60,7 +60,7 @@ export async function notifyNewHost(
 ): Promise<{ skipped: boolean; result?: PushSendResult }> {
   if (!isFirstForMachine || setup.test) return { skipped: true };
   const game = setup.game.name || 'Unnamed server';
-  const country = setup.country || 'Unknown country';
+  const country = [setup.city, setup.country].filter(Boolean).join(', ') || 'Unknown country';
   const os = setup.system.os || 'Unknown OS';
   const version = setup.version || 'unknown';
   return sendOnce(
@@ -117,7 +117,7 @@ export async function notifySharedLicence(
     `notify-sent/shared-licence/${machine}`,
     {
       title: `Licence shared on ${computerCount} machines`,
-      body: `${game} · licence withdrawn automatically`,
+      body: `${game} · flagged for owner review`,
       url: hostUrl(machine, env),
       tag: `shared-licence-${machine}`,
     },
