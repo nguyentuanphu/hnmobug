@@ -7,12 +7,15 @@ export function notFoundPage(): string {
 <body><main class="shell section"><h1>Page not found</h1><p><a href="/">Back to HNMO</a></p></main></body></html>`;
 }
 
+/** Changes with public/console.css, so a browser never draws the new page with the style sheet it kept (a test compares it). */
+export const CONSOLE_CSS = '0ba4a0b8648b';
+
 export function consolePage(base: string): string {
   return `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><meta name="theme-color" content="#111411"><meta name="apple-mobile-web-app-capable" content="yes"><title>HNMO console</title>
 <link rel="manifest" href="${base}/manifest.webmanifest"><link rel="apple-touch-icon" href="${base}/icon.svg">
-<link rel="stylesheet" href="/console.css"></head>
+<link rel="stylesheet" href="/console.css?v=${CONSOLE_CSS}"></head>
 <body>
 <header class="topbar">
   <div class="topbar-inner">
@@ -261,7 +264,7 @@ function fold(key, head, attrs, ...body) {
 // Lists that grow over time (owner, 14 Dec 2026): show the first few, a search box once the list is long, and
 // "Show more". What was typed and how far it was opened survive a re-render of the tab.
 const growMem = {};
-function grow(key, items, render, text, size = 20, hint = 'searchList') {
+function grow(key, items, render, text, size = 5, hint = 'searchList') {
   const mem = growMem[key] || (growMem[key] = { q:'', n:size });
   const box = el('div', { class:'grow' }), list = el('div'), more = el('button', { type:'button', class:'more' });
   const search = text && items.length > size ? el('input', { type:'search', placeholder:t(hint), 'aria-label':t(hint) }) : null;
@@ -275,7 +278,7 @@ function grow(key, items, render, text, size = 20, hint = 'searchList') {
     more.hidden = rest <= 0;
     more.textContent = t('showMore') + ' (' + Math.max(rest, 0) + ')';
   };
-  more.addEventListener('click', () => { mem.n += size; draw(); });
+  more.addEventListener('click', () => { mem.n += Math.max(size, 20); draw(); });
   if (search) { search.value = mem.q; search.addEventListener('input', () => { mem.q = search.value; mem.n = size; draw(); }); box.append(el('div', { class:'list-search' }, search)); }
   box.append(list, more);
   draw();
@@ -328,7 +331,7 @@ const tabs = document.getElementById('tabs');
 const viewTitle = document.getElementById('view-title');
 const view = document.getElementById('view');
 /**
- * Every box with a heading can be closed (owner, 26 Dec 2026). The button stands inside the heading, so a screen reader
+ * Every box with a heading is one line until it is opened (owner, 26 Dec 2026), only the overview stays open. The button stands inside the heading, so a screen reader
  * still finds the heading; a box which draws itself again gets its button back and stays as it was.
  */
 function foldCards() {
@@ -336,6 +339,7 @@ function foldCards() {
     const head = card.firstElementChild;
     if (!head || !/^H[23]$/.test(head.tagName) || head.querySelector('.fold-btn') || card.classList.contains('season-dialog')) continue;
     const key = 'card-' + tab + '-' + [...head.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join('').trim();
+    if (!(key in foldMem)) foldMem[key] = tab !== 'home';
     const mark = el('button', { type:'button', class:'fold-btn', 'aria-expanded': String(!foldMem[key]), title: t('foldBox') });
     mark.append(...head.childNodes);
     head.append(mark);
@@ -933,7 +937,7 @@ const VIEWS = {
       if (!shopOrders.length) list.append(el('li', { class:'muted', text:t('noShopOrders') }));
       for (const o of shopOrders) {
         const name = o.name[lang] ?? o.name.en;
-        const line = [when(o.at), name, o.amount, o.provider, t('st-' + o.status), o.transferCode, o.machine, o.toMachine ? '→ ' + o.toMachine : '', o.licenceId, o.note].filter(Boolean).join(' · ');
+        const line = [when(o.at), name, o.amount, o.provider, t('st-' + o.status), o.transferCode, o.machine ? serverName(o.machine) : '', o.toMachine ? '→ ' + serverName(o.toMachine) : '', o.licenceId, o.note].filter(Boolean).join(' · ');
         const item = el('div', { class:'order-row', text:line });
         if (o.status === 'awaiting-transfer') {
           const act = (action, ask) => el('button', { type:'button', text:t(action === 'shop-order-paid' ? 'markPaid' : 'cancelOrder'), on:{ click:async () => {
@@ -953,7 +957,7 @@ const VIEWS = {
       if (!donationRows.length) donationsList.append(el('li', { class:'muted', text:t('noDonations') }));
       for (const d of donationRows) {
         const statusLabel = d.status === 'failed' ? t('donateStFailed') : d.status === 'refunded' ? t('donateStRefunded') : t('st-' + d.status);
-        const line = [when(d.at), d.machine, d.request ? d.request : t('donateStandalone'), d.amount, d.provider, statusLabel, d.transferCode, d.orderCode ? 'PayOS#' + d.orderCode : '', d.note].filter(Boolean).join(' · ');
+        const line = [when(d.at), d.machine ? serverName(d.machine) : '', d.request ? d.request : t('donateStandalone'), d.amount, d.provider, statusLabel, d.transferCode, d.orderCode ? 'PayOS#' + d.orderCode : '', d.note].filter(Boolean).join(' · ');
         const item = el('div', { class:'order-row', text:line });
         if (d.status === 'awaiting-transfer') {
           const act = (action, ask) => el('button', { type:'button', text:t(action === 'shop-donation-paid' ? 'markPaid' : 'cancelOrder'), on:{ click:async () => {
@@ -967,11 +971,12 @@ const VIEWS = {
         donationsList.append(el('li', {}, deletable ? swipeable(item, t('askDonation'), async () => { await api('forget', { kind:'donation', id:d.id }); render(); }) : item));
       }
 
-      const ledgerPair = el('div', { class:'methods' },
-        el('div', {}, el('h2', { text:t('shopOrders') }), list),
-        el('div', {}, el('h2', { text:t('donationsListTitle') }), donationsList));
+      const rowsOf = (key, rows, ul) => rows.length ? grow(key, [...ul.children].map((li) => el('div', { class:'line-row' }, ...li.childNodes)), (x) => x, (x) => x.textContent) : ul;
+      const waiting = (rows) => rows.filter((x) => x.status === 'awaiting-transfer').length;
+      const count = (rows) => waiting(rows) ? ['warn', t('st-awaiting-transfer') + ': ' + waiting(rows)] : ['', String(rows.length)];
+      const ledgers = [part('sec-orders', t('shopOrders'), count(shopOrders), rowsOf('orders', shopOrders, list)), part('sec-donations', t('donationsListTitle'), count(donationRows), rowsOf('donations', donationRows, donationsList))];
 
-      panel.replaceChildren(form, preview, el('h2', { text:t('paymentTitle') }), el('div', { class:'methods' }, stripeBox, payosBox, bankForm), limitsBox, featuresBox, donateBox, ledgerPair, el('h2', { text:t('orderReview') }), orderResults({ orders, hasMore }));
+      panel.replaceChildren(form, preview, el('h2', { text:t('paymentTitle') }), el('div', { class:'methods' }, stripeBox, payosBox, bankForm), limitsBox, featuresBox, donateBox, ...ledgers, part('sec-old-orders', t('orderReview'), null, orderResults({ orders, hasMore })));
     }).catch((error) => { console.error(error); panel.textContent = t('commerceUnavailable'); });
     return panel;
   },
@@ -991,14 +996,14 @@ const VIEWS = {
         await load();
       } catch { cutoverStatus.textContent = t('legacyCutoverBad'); }
     });
-    const wrap = el('div', {}, newComputersBox(), el('h2', { text: t('requests') + ' (' + open + ')' }), VIEWS.requests(), newComputersSettings(),
-      grantForm(), fold('grant-manual', [el('strong', { class:'grp-title', text: t('grantManual') })], { class:'item gap' }, issueForm({})), el('h2', { text: t('licences') }),
+    const wrap = el('div', {}, newComputersBox(), (open ? openPart : (key, title, ...kids) => part(key, title, null, ...kids))('sec-requests', t('requests') + ' (' + open + ')', VIEWS.requests()), newComputersSettings(),
+      grantForm(), fold('grant-manual', [el('strong', { class:'grp-title', text: t('grantManual') })], { class:'item gap' }, issueForm({})),
       fold('legacy-cutover', [el('strong', { class:'grp-title', text: t('legacyCutoverTitle') })], { class:'item gap' }, cutoverCard));
     const auto = state.licences.filter(isAutoWithdrawn);
     if (auto.length) wrap.append(fold('auto-withdrawn', [el('strong', { class:'grp-title', text: t('autoTitle') + ' (' + auto.length + ')' })], { class:'item gap' },
       el('p', { class:'muted', text: t('autoHint') }), ...auto.map((l) => el('div', { class:'line-row' }, el('div', {}, el('strong', { text: l.licensee }), el('div', { class:'muted', text: [l.machine ? serverName(l.machine) : t('unbound'), planText(l), when(l.revoked)].join(' · ') })),
         el('button', { type:'button', text: t('undo'), on:{ click: async () => { if (!confirm(t('undoAsk').replace('{host}', () => l.licensee).replace('{server}', () => l.machine ? serverName(l.machine) : t('unbound')))) return; await api('revoke', { licence:l.id, undo:true }); await load(); } } })))));
-    wrap.append(grow('licences', state.licences, (l) => {
+    wrap.append(part('sec-licences', t('licences') + ' (' + state.licences.length + ')', null, grow('licences', state.licences, (l) => {
       const copy = el('button', { type:'button', text: t('copy'), on:{ click: async () => { await navigator.clipboard.writeText(l.file); copy.textContent = t('copied'); } } });
       const expired = l.expires && l.expires < state.today;
       const reasonText = String(l.revokedReason || '').toLowerCase();
@@ -1034,7 +1039,7 @@ const VIEWS = {
           el('button', { type:'button', class:l.revoked ? '' : 'danger', text:t(l.revoked ? 'undo' : 'revokeExtras'), on:{ click:async () => { if (!confirm((l.revoked ? t('undoAsk') : t('revokeExtrasAsk')).replace('{host}', () => l.licensee).replace('{server}', () => l.machine ? serverName(l.machine) : t('unbound')))) return; await api('revoke', l.revoked ? { licence:l.id, undo:true } : { licence:l.id, scope:'extras' }); await load(); } } }),
           ...pinnedMachines.map((pm) => el('button', { type:'button', text: pinnedMachines.length > 1 ? t('resetClientKey') + ' (' + serverName(pm) + ')' : t('resetClientKey'), on:{ click:async () => { if (!confirm(t('resetClientKeyAsk').replace('{machine}', namedMachine(pm)))) return; await api('reset-client-key', { licence:l.id, machine:pm }); await load(); } } })),
           el('button', { type:'button', class:'danger', text:t('deleteLicence'), on:{ click:async () => { if (!confirm(t('deleteLicenceAsk'))) return; await api('delete-licence', { licence:l.id }); await load(); } } })));
-    }, (l) => JSON.stringify(l)));
+    }, (l) => JSON.stringify(l))));
     return wrap;
   },
   bugs() {
@@ -1237,7 +1242,7 @@ const VIEWS = {
     const mapCard = (titleKey, obj, nameOf = (k) => k) => {
       const entries = Object.entries(obj || {}).sort((a, b) => b[1] - a[1]);
       return el('div', { class:'card' }, el('h3', { text: t(titleKey) }),
-        entries.length ? grow('stats-' + titleKey, entries, ([k, v]) => el('div', { class:'row' }, el('span', { text: nameOf(k) }), el('strong', { text: String(v) })), ([k]) => nameOf(k), 10) : el('p', { class:'muted', text: t('none') }));
+        entries.length ? grow('stats-' + titleKey, entries, ([k, v]) => el('div', { class:'row' }, el('span', { text: nameOf(k) }), el('strong', { text: String(v) })), ([k]) => nameOf(k)) : el('p', { class:'muted', text: t('none') }));
     };
     api('stats').then((s) => {
       const summary = el('div', { class:'card stats' },
@@ -1247,7 +1252,7 @@ const VIEWS = {
         stat('statsUptime', String(s.totalUptimeHours)));
       const dlCard = el('div', { class:'card' }, el('h3', { text: t('statsDownloads') }),
         el('p', { text: Object.entries(s.downloads?.total || {}).map(([k, v]) => sourceName(k) + ': ' + v).join(' · ') || t('none') }),
-        grow('stats-dl', s.downloads?.byDay || [], (d) => el('div', { class:'muted', text: d.day + ': ' + Object.entries(d.counts).filter(([, v]) => v > 0).map(([k, v]) => sourceName(k) + ' ' + v).join(', ') }), null, 14));
+        grow('stats-dl', s.downloads?.byDay || [], (d) => el('div', { class:'muted', text: d.day + ': ' + Object.entries(d.counts).filter(([, v]) => v > 0).map(([k, v]) => sourceName(k) + ' ' + v).join(', ') }), null));
       const gd = s.gatedDownloads || { total: 0, byOs: {}, byDay: [] };
       const gatedOsSummary = Object.entries(gd.byOs || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => valueName(k) + ': ' + v).join(' · ');
       const gatedCard = el('div', { class:'card' }, el('h3', { text: t('statsGatedDownloads') }),
@@ -1259,9 +1264,9 @@ const VIEWS = {
             }, null, 14)
           : el('p', { class:'muted', text: t('none') }));
       const weekCard = el('div', { class:'card' }, el('h3', { text: t('statsNewWeek') }),
-        s.newPerWeek?.length ? grow('stats-week', s.newPerWeek, (w) => el('div', { class:'row' }, el('span', { text: w.week }), el('strong', { text: String(w.count) })), null, 12) : el('p', { class:'muted', text: t('none') }));
+        s.newPerWeek?.length ? grow('stats-week', s.newPerWeek, (w) => el('div', { class:'row' }, el('span', { text: w.week }), el('strong', { text: String(w.count) })), null) : el('p', { class:'muted', text: t('none') }));
       const hostsCard = el('div', { class:'card' }, el('h3', { text: t('statsHosts') }),
-        s.hosts?.length ? grow('stats-hosts', s.hosts, (h) => el('div', { class:'muted', text: (machineOf(h.machine) ? serverName(h.machine) : h.gameName === '(unnamed)' ? t('grantUnnamed') : h.gameName) + ' · ' + valueName(countryName(h.country)) + ' · ' + valueName(h.os) + ' · v' + valueName(h.version) + ' · ' + h.runDays + ' ' + t('statsRunDays') + ' (' + h.uptimeHours + ' h, ' + t('statPeak') + ' ' + h.peakPlayers + ')' + (h.silent ? ' · ' + t('statSilent') : '') }), (h) => JSON.stringify(h), 15) : el('p', { class:'muted', text: t('none') }));
+        s.hosts?.length ? grow('stats-hosts', s.hosts, (h) => el('div', { class:'muted', text: (machineOf(h.machine) ? serverName(h.machine) : h.gameName === '(unnamed)' ? t('grantUnnamed') : h.gameName) + ' · ' + valueName(countryName(h.country)) + ' · ' + valueName(h.os) + ' · v' + valueName(h.version) + ' · ' + h.runDays + ' ' + t('statsRunDays') + ' (' + h.uptimeHours + ' h, ' + t('statPeak') + ' ' + h.peakPlayers + ')' + (h.silent ? ' · ' + t('statSilent') : '') }), (h) => JSON.stringify(h)) : el('p', { class:'muted', text: t('none') }));
       wrap.replaceChildren(summary, mapCard('statsCountries', s.byCountry, (c) => valueName(countryName(c))), mapCard('statsOs', s.byOs, valueName), mapCard('statsVersions', s.byVersion, valueName), mapCard('statsSources', s.bySource, sourceName), weekCard, dlCard, gatedCard, hostsCard);
     }).catch((e) => wrap.replaceChildren(el('p', { class:'bad', text: String(e.message || e) })));
     return wrap;

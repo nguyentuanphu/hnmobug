@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { consolePage } from '../netlify/lib/console-page.mts';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { CONSOLE_CSS, consolePage } from '../netlify/lib/console-page.mts';
 import { grantsLess } from '../netlify/lib/shop.mts';
 
 const page = consolePage('/c/test-console-slug-1234');
@@ -39,4 +41,16 @@ test('a server is shown with its host, place, licence and id where the owner dec
 test('every box with a heading gets its button to close it', () => {
   assert.match(page, /new MutationObserver\(foldCards\)\.observe\(view/);
   assert.match(page, /'aria-expanded': String\(!foldMem\[key\]\)/);
+});
+
+test('boxes start closed and long lists start with five rows', () => {
+  assert.match(page, /if \(!\(key in foldMem\)\) foldMem\[key\] = tab !== 'home';/);
+  assert.match(page, /function grow\(key, items, render, text, size = 5,/);
+  for (const part of ['sec-orders', 'sec-donations', 'sec-old-orders', 'sec-licences', 'sec-requests']) assert.ok(page.includes(`'${part}'`), part);
+});
+
+test('the page asks for the style sheet it was made with', () => {
+  const css = readFileSync(new URL('../public/console.css', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  assert.equal(CONSOLE_CSS, createHash('sha256').update(css).digest('hex').slice(0, 12), 'put the new value into CONSOLE_CSS');
+  assert.ok(page.includes(`href="/console.css?v=${CONSOLE_CSS}"`));
 });
