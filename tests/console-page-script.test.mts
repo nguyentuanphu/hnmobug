@@ -246,6 +246,29 @@ test('the console page script parses and keeps valid regex escapes and feature U
   `, ctx);
 
   const card = vm.runInContext(`machineCard({ machine: 'aa11bb22cc33dd44', host: null, setup: { ip: '198.51.100.99', country: 'AU', system: { os:'Windows', arch:'x64', cpu:'x', cores:4, ramGb:16, freeDiskGb:50, dotnet:'8' }, game: { seasons:['s6'], servers:['main'], name:'G', address:'g.example', language:'en' }, host: { name:'Alice', contact:'' }, firstAt:'2026-12-16T00:00:00Z', times:1, version:'1.0.8' }, test: false })`, ctx) as FakeEl;
+  // Servers which still have the name every new server starts with are told apart (owner, 25 Dec 2026).
+  const names = vm.runInContext(`(() => {
+    const before = state;
+    const one = (machine, name, host, extra) => ({ machine, at: '2026-12-25T00:00:00Z', ip: '198.51.100.7', country: 'AU · Australia', city: 'Parramatta, New South Wales', game: { name }, host, ...extra });
+    state = { ...before, hosts: [{ machine: 'eeeeeeeeeeee0005', lastSeen: '2026-12-25T00:00:00Z', latest: { game: { name: 'HenryN Mu Online' }, host: {} }, lastIp: '198.51.100.8', lastCountry: 'VN · Vietnam', lastCity: 'Da Nang' }],
+      setups: [one('aaaaaaaaaaaa0001', 'HenryN Mu Online', { name: 'Minh' }), one('bbbbbbbbbbbb0002', 'henryn mu online', {}), one('cccccccccccc0003', 'My World', {}), one('dddddddddddd0004', 'Twin', {}), one('ffffffffffff0006', 'Twin', { name: 'Lan' }), one('eeeeeeeeeeee0005', 'HenryN Mu Online', {})],
+      hostsEnrichment: { byMachine: { bbbbbbbbbbbb0002: { owner: { email: 'host@example.com' } } } } };
+    const out = ['aaaaaaaaaaaa0001', 'bbbbbbbbbbbb0002', 'cccccccccccc0003', 'dddddddddddd0004', 'eeeeeeeeeeee0005', 'ffffffffffff0006'].map(serverName);
+    out.push(placeOf(machineOf('eeeeeeeeeeee0005')).place, placeOf(machineOf('aaaaaaaaaaaa0001')).place);
+    state = before;
+    return JSON.stringify(out);
+  })()`, ctx) as string;
+  assert.deepEqual(JSON.parse(names), [
+    'HenryN Mu Online (Minh, Parramatta, New South Wales) · …0001',
+    'henryn mu online (host@example.com, Parramatta, New South Wales) · …0002',
+    'My World',
+    'Twin (Parramatta, New South Wales) · …0004',
+    'HenryN Mu Online (Da Nang) · …0005',
+    'Twin (Lan, Parramatta, New South Wales) · …0006',
+    'Da Nang, Vietnam',
+    'Parramatta, New South Wales, Australia',
+  ]);
+
   const cardText = card.textTree();
   assert.match(cardText, /198\.51\.100\.99/, 'Hosts card exposes normalized real IP to authenticated owner');
   assert.match(cardText, /Australia/, 'a country by its name');

@@ -88,7 +88,7 @@ const T = {
     open:'waiting', issued:'issued', declined:'declined', withdrawn:'withdrawn', copy:'Copy file', copied:'Copied', pending:'reports wait for the daily filing as issues', openIssues:'Open the issues',
     searchList:'Search…', showMore:'Show more', noMatch:'Nothing matches.', showPublicKey:'Show public key', signsNewest:'newest', lastSeenAt:'last used', fullAgent:'Full browser details', thisDevice:'this browser',
     makeKey:'Make the licence key', keyMade:'Licence key made', keyHint:'Give this public key to Claude to put into HNMO (licence-pub.pem), once:', relKeyTitle:'Release signing key', relKeyHint:'Signs every HNMO release (the integrity list and the update manifest). It is made here and never leaves the hub: the package workflow asks the hub to sign. Give the public key and its id to Claude to put into HNMO, once:', makeRelKey:'Make the release key', relKeyMade:'Release key made', relKeyId:'Key id', replaceRelKey:'Replace the release key', replaceRelKeyAsk:'Replace the release key? HNMO builds that know only the old key will not trust releases signed with the new one.', relSigns:'Last signatures', noRelSigns:'Nothing signed yet.', devices:'Trusted browsers', forget:'Remove', thisOne:'this browser', saved:'Done.', grace:'over the limit since', uptime:'Up', os:'System', integrity:{ok:'unchanged', modified:'MODIFIED', unsigned:'unsigned build', unknown:'unknown'},
-    host:'Host', system:'System', game:'Game', place:'IP and country', withdrawnMoved:'moved', withdrawnRefunded:'refunded', withdrawnDisputed:'disputed', computers:'Computers seen', cloneFlagged:'clone flagged (passive)', manyOk:'more computers allowed', sentTimes:'times sent', oldId:'old id',
+    host:'Host', system:'System', game:'Game', place:'IP and nearest town', placeGuess:'the town is a guess from the address', defaultName:'default name', withdrawnMoved:'moved', withdrawnRefunded:'refunded', withdrawnDisputed:'disputed', computers:'Computers seen', cloneFlagged:'clone flagged (passive)', manyOk:'more computers allowed', sentTimes:'times sent', oldId:'old id',
     legacyCutoverTitle:'Legacy machine ID cutover (UTC)', legacyCutoverUnset:'Not set yet (recorded on first heartbeat or save below)', legacyCutoverHint:'Only licences issued before this UTC timestamp (and not yet retired) may migrate once from an old computer-name ID. All newly issued licences require an exact 16-hex machine ID.', legacyCutoverSave:'Save cutover', legacyCutoverBad:'Enter a valid ISO UTC timestamp, e.g. 2026-12-20T00:00:00Z.', concurrentBootsFlag:'concurrent boot IDs', activeBoots:'Active boots (2.5h)', allowedBoots:'Boots (active/allowed)', sharedFlagged:'shared-computer flag (review only)', legacyRetiredLabel:'legacy ID retired', parentLicence:'Parent licence', revokeExtras:'Withdraw paid extras (keep Free 10)', withdrawnExtras:'extras withdrawn (Free 10)', resetClientKey:'Reset beat key', resetClientKeyAsk:'Clear the pinned heartbeat key for machine {machine} on this licence? The next heartbeat from that machine will pin a new key.',
     noMuName:'(unnamed server)', noHost:'host not filled in', markTest:'It is a test machine', markReal:'It is a real host', allTest:'Mark every real host here as a test machine', allTestAsk:'Mark all these as your test machines?', details:'Details', firstSetup:'First setup', noReport:'no weekly report yet', latestTitle:'Newest HNMO release', latestHint:'The version HNMO servers are offered (their admin panel shows it with an Update button). Build it first: the package workflow uploads each version to the update storage. Empty version: none offered. The download link may stay empty (the version’s HNMO.zip on the update storage).', latestTag:'Version (1.0.0)', latestHeld:'Held by you: the package workflow cannot publish a release until you resume it. The highest version offered so far is ', latestResume:'Resume automatic publishing', latestResumed:'Resumed.', latestHeldSaved:'Saved. Automatic publishing is held until you resume it.', latestUrl:'Download link of the whole folder (optional)', latestNotes:'Notes', save:'Save', machineId:'Machine id', plugins:'plug-ins', reportsSent:'bug reports', none2:'No test machines.',
     stats:'Statistics', notifications:'Notifications', turnOnPush:'Turn on notifications', sendTestPush:'Send test notification', pushOff:'Push keys (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) are not set on the site.', pushReady:'Push notifications ready.', pushNeedHttps:'Push requires HTTPS and a supported browser.', pushIosHint:'iPhone / iPad: requires iOS 16.4+ and adding this console to your Home Screen from Safari.', pushDevices:'Notification devices', pushNone:'No notification devices yet.', crashThreshold:'Crash spike alert threshold (weekly crashes)', statsActive:'Active hosts', statsSilent:'Silent (14+ days)', statsPeak:'Highest player peak', statsUptime:'Total uptime (hours)', statsCountries:'By country', statsOs:'By OS', statsVersions:'By version', statsSources:'Host sources', statsNewWeek:'New hosts per week', statsDownloads:'Downloads by source', statsGatedDownloads:'Signed-in host downloads (per day)', statsGatedTotal:'Total signed-in downloads', statsHosts:'Host runtimes', statsRunDays:'days',
@@ -137,7 +137,7 @@ const T = {
     open:'đang chờ', issued:'đã cấp', declined:'đã từ chối', withdrawn:'đã thu hồi', copy:'Copy file', copied:'Đã copy', pending:'báo lỗi chờ được chuyển thành issue mỗi ngày', openIssues:'Mở danh sách issue',
     searchList:'Tìm…', showMore:'Xem thêm', noMatch:'Không có kết quả.', showPublicKey:'Xem khóa công khai', signsNewest:'mới nhất', lastSeenAt:'dùng lần cuối', fullAgent:'Chi tiết trình duyệt', thisDevice:'trình duyệt này',
     makeKey:'Tạo khóa giấy phép', keyMade:'Đã có khóa giấy phép', keyHint:'Đưa public key này cho Claude để đặt vào HNMO (licence-pub.pem), một lần:', relKeyTitle:'Khóa ký bản phát hành', relKeyHint:'Ký mọi bản HNMO (danh sách toàn vẹn và manifest cập nhật). Khóa được tạo ở đây và không bao giờ rời hub: workflow đóng gói nhờ hub ký. Đưa public key và mã khóa này cho Claude để đặt vào HNMO, một lần:', makeRelKey:'Tạo khóa ký bản phát hành', relKeyMade:'Đã có khóa ký bản phát hành', relKeyId:'Mã khóa', replaceRelKey:'Thay khóa ký bản phát hành', replaceRelKeyAsk:'Thay khóa ký bản phát hành? Các bản HNMO chỉ biết khóa cũ sẽ không tin các bản được ký bằng khóa mới.', relSigns:'Các lần ký gần nhất', noRelSigns:'Chưa ký lần nào.', devices:'Trình duyệt tin cậy', forget:'Xóa', thisOne:'trình duyệt này', saved:'Xong.', grace:'vượt giới hạn từ', uptime:'Chạy', os:'Hệ điều hành', integrity:{ok:'nguyên vẹn', modified:'BỊ SỬA', unsigned:'bản chưa ký', unknown:'chưa rõ'},
-    host:'Chủ server', system:'Hệ thống', game:'Game', place:'IP và quốc gia', withdrawnMoved:'đã chuyển máy', withdrawnRefunded:'đã hoàn tiền', withdrawnDisputed:'tranh chấp', computers:'Các máy đã thấy', cloneFlagged:'nghi nhân bản (chỉ gắn cờ)', manyOk:'cho phép nhiều máy', sentTimes:'lần gửi', oldId:'mã cũ',
+    host:'Chủ server', system:'Hệ thống', game:'Game', place:'IP và nơi gần nhất', placeGuess:'thành phố chỉ là ước đoán theo IP', defaultName:'tên mặc định', withdrawnMoved:'đã chuyển máy', withdrawnRefunded:'đã hoàn tiền', withdrawnDisputed:'tranh chấp', computers:'Các máy đã thấy', cloneFlagged:'nghi nhân bản (chỉ gắn cờ)', manyOk:'cho phép nhiều máy', sentTimes:'lần gửi', oldId:'mã cũ',
     legacyCutoverTitle:'Mốc ngừng dùng mã máy cũ (UTC)', legacyCutoverUnset:'Chưa đặt (tự ghi UTC ở heartbeat đầu tiên hoặc lưu bên dưới)', legacyCutoverHint:'Chỉ các giấy phép cấp trước mốc UTC này (và chưa thu hồi mã cũ) mới được chuyển một lần từ mã tên máy cũ. Mọi giấy phép cấp mới bắt buộc mã máy 16 ký tự hex.', legacyCutoverSave:'Lưu mốc', legacyCutoverBad:'Nhập thời gian ISO UTC hợp lệ, vd 2026-12-20T00:00:00Z.', concurrentBootsFlag:'trùng phiên chạy (boot ID)', activeBoots:'Phiên chạy đang hoạt động (2.5h)', allowedBoots:'Phiên chạy (đang chạy/cho phép)', sharedFlagged:'cảnh báo dùng nhiều máy (chỉ gắn cờ)', legacyRetiredLabel:'đã ngừng mã cũ', parentLicence:'Giấy phép gốc', revokeExtras:'Thu hồi gói trả phí (giữ Miễn phí 10)', withdrawnExtras:'đã thu hồi gói trả phí (Miễn phí 10)', resetClientKey:'Đặt lại khoá heartbeat', resetClientKeyAsk:'Xoá khoá heartbeat đã ghim của máy {machine} trên giấy phép này? Lần heartbeat tiếp theo từ máy đó sẽ ghim khoá mới.',
     noMuName:'(server chưa có tên)', noHost:'chưa điền chủ server', markTest:'Đây là máy test', markReal:'Đây là máy thật', allTest:'Đánh dấu tất cả máy ở đây là máy test', allTestAsk:'Đánh dấu tất cả những máy này là máy test của anh?', details:'Chi tiết', firstSetup:'Cài đặt lần đầu', noReport:'chưa có báo cáo tuần', latestTitle:'Bản HNMO mới nhất', latestHint:'Phiên bản được đưa cho các server HNMO (admin panel của họ hiện kèm nút Cập nhật). Build trước: workflow đóng gói tự đưa mỗi phiên bản lên kho cập nhật. Để trống phiên bản: không đưa bản nào. Link tải có thể để trống (dùng HNMO.zip của phiên bản đó trên kho cập nhật).', latestTag:'Phiên bản (1.0.0)', latestHeld:'Đang giữ theo ý anh: workflow đóng gói không thể đưa bản mới lên cho tới khi anh bật lại. Phiên bản cao nhất từng được đưa là ', latestResume:'Bật lại tự đăng bản mới', latestResumed:'Đã bật lại.', latestHeldSaved:'Đã lưu. Tự đăng bản mới đang bị giữ cho tới khi anh bật lại.', latestUrl:'Link tải trọn bộ (không bắt buộc)', latestNotes:'Ghi chú', save:'Lưu', machineId:'Mã máy', plugins:'plug-in', reportsSent:'báo lỗi', none2:'Không có máy test.',
     stats:'Thống kê', notifications:'Thông báo', turnOnPush:'Bật thông báo', sendTestPush:'Gửi thông báo thử', pushOff:'Chưa đặt khoá push (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) trên site.', pushReady:'Thông báo đẩy sẵn sàng.', pushNeedHttps:'Thông báo đẩy cần HTTPS và trình duyệt hỗ trợ.', pushIosHint:'iPhone / iPad: cần iOS 16.4+ và thêm trang quản lý này vào Màn hình chính từ Safari.', pushDevices:'Thiết bị nhận thông báo', pushNone:'Chưa có thiết bị nào.', crashThreshold:'Ngưỡng cảnh báo sập tuần (số lần sập)', statsActive:'Máy đang chạy', statsSilent:'Im lặng (14+ ngày)', statsPeak:'Người chơi cao nhất', statsUptime:'Tổng giờ chạy', statsCountries:'Theo quốc gia', statsOs:'Theo hệ điều hành', statsVersions:'Theo phiên bản', statsSources:'Nguồn biết đến', statsNewWeek:'Máy mới theo tuần', statsDownloads:'Lượt tải theo nguồn', statsGatedDownloads:'Lượt tải máy chủ (đã đăng nhập, theo ngày)', statsGatedTotal:'Tổng lượt tải đã đăng nhập', statsHosts:'Thời gian chạy từng máy', statsRunDays:'ngày',
@@ -219,7 +219,8 @@ const shortAt = (iso) => { if (!iso) return ''; const p = Object.fromEntries(new
 const uaName = (ua) => { ua = String(ua || ''); const has = (x) => ua.includes(x); const dev = has('iPhone') ? 'iPhone' : has('iPad') ? 'iPad' : has('Android') ? 'Android' : has('Windows') ? 'Windows' : (has('Mac OS X') || has('Macintosh')) ? 'Mac' : has('Linux') ? 'Linux' : '?'; const br = has('Edg/') ? 'Edge' : has('Firefox/') ? 'Firefox' : (has('CriOS') || has('Chrome/')) ? 'Chrome' : has('Safari/') ? 'Safari' : ''; return br ? dev + ' · ' + br : dev; };
 const SEASON_NAMES = { s6:'Season 6.3', s9:'Season 9', arena:'Arena', classic:'Classic 0.97d' };
 const seasonNames = (ids) => (Array.isArray(ids) && ids.length ? ids : ['s6']).map((id) => SEASON_NAMES[id] || id).join(', ');
-const countryName = (code) => { try { return /^[A-Z]{2}$/.test(code || '') ? new Intl.DisplayNames([lang], { type:'region' }).of(code) : (code || ''); } catch { return code || ''; } };
+/** The country in the language of the page: from its code, or from the "VN · Vietnam" the Hub keeps. */
+const countryName = (code) => { const two = /^([A-Z]{2})( · |$)/.exec(code || ''); try { return two ? new Intl.DisplayNames([lang], { type:'region' }).of(two[1]) : (code || ''); } catch { return code || ''; } };
 /** A value of a list in the statistics; the server's "unknown" in the language of the page. */
 const valueName = (value) => !value || /^unknown$/i.test(value) ? t('unknown') : value;
 /** A feature's name; a part of a feature ("feature:part") keeps its part behind the name. */
@@ -1232,7 +1233,7 @@ const VIEWS = {
       const weekCard = el('div', { class:'card' }, el('h3', { text: t('statsNewWeek') }),
         s.newPerWeek?.length ? grow('stats-week', s.newPerWeek, (w) => el('div', { class:'row' }, el('span', { text: w.week }), el('strong', { text: String(w.count) })), null, 12) : el('p', { class:'muted', text: t('none') }));
       const hostsCard = el('div', { class:'card' }, el('h3', { text: t('statsHosts') }),
-        s.hosts?.length ? grow('stats-hosts', s.hosts, (h) => el('div', { class:'muted', text: (h.gameName === '(unnamed)' ? t('grantUnnamed') : h.gameName) + ' · ' + valueName(countryName(h.country)) + ' · ' + valueName(h.os) + ' · v' + valueName(h.version) + ' · ' + h.runDays + ' ' + t('statsRunDays') + ' (' + h.uptimeHours + ' h, ' + t('statPeak') + ' ' + h.peakPlayers + ')' + (h.silent ? ' · ' + t('statSilent') : '') }), (h) => JSON.stringify(h), 15) : el('p', { class:'muted', text: t('none') }));
+        s.hosts?.length ? grow('stats-hosts', s.hosts, (h) => el('div', { class:'muted', text: (machineOf(h.machine) ? serverName(h.machine) : h.gameName === '(unnamed)' ? t('grantUnnamed') : h.gameName) + ' · ' + valueName(countryName(h.country)) + ' · ' + valueName(h.os) + ' · v' + valueName(h.version) + ' · ' + h.runDays + ' ' + t('statsRunDays') + ' (' + h.uptimeHours + ' h, ' + t('statPeak') + ' ' + h.peakPlayers + ')' + (h.silent ? ' · ' + t('statSilent') : '') }), (h) => JSON.stringify(h), 15) : el('p', { class:'muted', text: t('none') }));
       wrap.replaceChildren(summary, mapCard('statsCountries', s.byCountry, (c) => valueName(countryName(c))), mapCard('statsOs', s.byOs, valueName), mapCard('statsVersions', s.byVersion, valueName), mapCard('statsSources', s.bySource, sourceName), weekCard, dlCard, gatedCard, hostsCard);
     }).catch((e) => wrap.replaceChildren(el('p', { class:'bad', text: String(e.message || e) })));
     return wrap;
@@ -1600,7 +1601,7 @@ const VIEWS = {
         const q = searchInput.value.trim().toLowerCase();
         const items = candidateList().filter((item) => {
           if (!q) return true;
-          return [item.machine, item.gameName, item.hostName, item.version, item.seasons.length ? seasonNames(item.seasons) : ''].join(' ').toLowerCase().includes(q);
+          return [item.machine, item.offline ? '' : serverName(item.machine), item.gameName, item.hostName, item.version, item.seasons.length ? seasonNames(item.seasons) : ''].join(' ').toLowerCase().includes(q);
         });
         selectedLine.textContent = t('seasonsPickSelected').replace('{n}', String(selected.size));
         if (!items.length) {
@@ -1616,7 +1617,7 @@ const VIEWS = {
             else selected.delete(item.machine);
             selectedLine.textContent = t('seasonsPickSelected').replace('{n}', String(selected.size));
           });
-          const title = (item.gameName || t('seasonsUnknownHost')) + ' · …' + item.machine.slice(-4);
+          const title = item.offline ? t('seasonsUnknownHost') + ' · …' + item.machine.slice(-4) : serverNameId(item.machine);
           const meta = [item.hostName, item.version ? ('v' + item.version) : '', item.seasons.length ? seasonNames(item.seasons) : '', item.offline ? t('seasonsOfflineTag') : ''].filter(Boolean).join(' · ');
           return el('label', { class:'host-picker-item' }, cb, el('div', {}, el('div', { text: title }), meta ? el('div', { class:'muted', text: meta }) : null));
         }));
@@ -2112,8 +2113,8 @@ function machineFlags(m, owner) {
 }
 function machineCard(m, enriched, onOwnerChanged) {
   const h = m.host, s = m.setup, latest = h ? h.latest : null;
-  const muName = (latest && latest.game && latest.game.name) || (s && s.game.name) || '';
-  const hostName = (latest && latest.host && latest.host.name) || (s && s.host.name) || '';
+  const muName = gameNameOf(m);
+  const givenHost = (latest && latest.host && latest.host.name) || (s && s.host.name) || '';
   const contact = (latest && latest.host && latest.host.contact) || (s && s.host.contact) || '';
   const owner = enriched && enriched.owner ? enriched.owner : { kind: 'offline', accountId: null, email: null, displayName: null, authMethods: [], createdAt: null, lastLoginAt: null, disabledAt: null, signInHistory: [], otherServers: [], linkActive: false };
   const plan = enriched && enriched.plan ? enriched.plan : null;
@@ -2122,25 +2123,25 @@ function machineCard(m, enriched, onOwnerChanged) {
   const planCls = h && h.licenceProblem ? 'bad' : (plan && (plan.kind === 'paid' || plan.kind === 'free-all-seasons')) ? 'ok' : (plan && plan.kind === 'trial') ? 'warn' : '';
   const seasonsText = seasonNames((latest && latest.game && latest.game.seasons) || (s && s.game && s.game.seasons));
   const version = (latest && latest.version) || (s && s.version) || '';
-  const machineIp = (s && s.ip) || (h && h.lastIp) || '';
-  const machineCountry = (s && s.country) || '';
+  const where = placeOf(m), machineIp = where.ip, machinePlace = where.place;
   const p = latest ? latest.players : null, hl = latest ? latest.health : null;
   const limit = p ? (p.limit || 10) : 10;
   const problem = h && h.licenceProblem ? (t('licenceProblems')[h.licenceProblem] || h.licenceProblem) : '';
   // What needs a look, already on the closed line.
   const flags = machineFlags(m, owner);
-  const facts = [hostName ? '👤 ' + hostName : t('noHost'), p ? p.peak + '/' + limit + ' ' + t('playersShort') : t('noReport'), seasonsText, h ? t('lastReportShort') + ' ' + short(h.lastSeen) : ''].filter(Boolean).join(' · ');
+  const facts = [givenHost ? '👤 ' + givenHost : t('noHost'), p ? p.peak + '/' + limit + ' ' + t('playersShort') : t('noReport'), seasonsText, h ? t('lastReportShort') + ' ' + short(h.lastSeen) : ''].filter(Boolean).join(' · ');
   const shell = fold('host-' + m.machine, [
-    el('strong', { class:'grp-title host-name', text: muName || t('noMuName') + ' …' + m.machine.slice(-4) }),
+    el('strong', { class:'grp-title host-name', text: hostName(m) }),
+    isDefaultName(muName) ? el('span', { class:'badge', text: t('defaultName') }) : null,
     m.test ? el('span', { class:'badge warn', text: t('hostsFilterTest') }) : null,
     el('span', { class:'badge ' + planCls, text: planText }),
     el('span', { class:'muted facts', text: facts }),
     flags.length ? el('span', { class:'facts chips' }, ...flags.map(([cls, text]) => el('span', { class:'badge ' + cls, text }))) : null], { class:'host-fold', 'data-machine': m.machine });
   const card = shell.children[1];
   const group = (key, ...kids) => card.append(el('section', { class:'host-group' }, el('strong', { text: t(key) }), el('div', { class:'stats' }, ...kids)));
-  group('boxWho', stat('hostsColHost', hostName || t('noHost')), contact ? stat('contact', contact) : null,
+  group('boxWho', stat('hostsColHost', givenHost || t('noHost')), contact ? stat('contact', contact) : null,
     stat('hostsColOwner', ownerText, owner.disabledAt ? 'bad' : owner.kind === 'offline' ? 'muted' : 'ok'),
-    machineIp || machineCountry ? stat('countryIp', [countryName(machineCountry), machineIp].filter(Boolean).join(' · ')) : null);
+    machineIp || machinePlace ? stat('countryIp', [machinePlace, machineIp].filter(Boolean).join(' · ')) : null);
   group('boxServer', stat('seasonsRun', seasonsText), stat('version', version || '-'), stat('hostsColPlan', planText, planCls), stat('lastSeen', h ? short(h.lastSeen) : t('noReport')));
   if (h) group('boxWeek', stat('players', p.peak + ' / ' + limit, p.peak > limit ? 'bad' : ''),
     stat('accounts', p.accounts + ' / ' + p.characters),
@@ -2164,10 +2165,10 @@ function machineCard(m, enriched, onOwnerChanged) {
     const sy = s.system, g = s.game;
     info.push(t('system') + ': ' + sy.os + ' · ' + sy.arch + ' · ' + sy.cpu + ' · ' + sy.cores + ' cores · ' + sy.ramGb + ' GB RAM · ' + (sy.freeDiskGb ?? '?') + ' GB free · ' + sy.dotnet);
     info.push(t('game') + ': ' + [seasonNames(g.seasons), g.servers.length + ' servers', g.publicAddress, g.language].filter(Boolean).join(' · '));
-    if (machineIp || machineCountry) info.push(t('place') + ': ' + [machineIp, countryName(machineCountry)].filter(Boolean).join(', '));
+    if (machineIp || machinePlace) info.push(t('place') + ': ' + [machineIp, machinePlace].filter(Boolean).join(', ') + (where.town ? ' (' + t('placeGuess') + ')' : ''));
     info.push(t('firstSetup') + ': ' + when(s.firstAt) + ' · ' + s.times + ' ' + t('sentTimes'));
   } else if (machineIp) {
-    info.push(t('place') + ': ' + machineIp);
+    info.push(t('place') + ': ' + [machineIp, machinePlace].filter(Boolean).join(', ') + (where.town ? ' (' + t('placeGuess') + ')' : ''));
   }
   info.push(t('machineId') + ': ' + m.machine + (s && s.legacyMachine ? ' · ' + t('oldId') + ' ' + s.legacyMachine : ''));
   card.append(el('details', {}, el('summary', { text: t('details') }), ...info.map((line) => el('div', { class:'muted', text: line }))));
@@ -2477,7 +2478,38 @@ const namedMachine = (machine) => { const name = serverName(machine); return nam
 const serverName = (machine) => { const m = machineOf(machine); return m ? hostName(m) : machine; };
 /** Name and the end of the id, where two servers with the same name must not be mixed up. */
 const serverNameId = (machine) => { const name = serverName(machine), end = '…' + machine.slice(-4); return name === machine || name.endsWith(end) ? name : name + ' · ' + end; };
-const hostName = (m) => (m.host && m.host.latest && m.host.latest.game && m.host.latest.game.name) || (m.setup && m.setup.game && m.setup.game.name) || t('grantUnnamed') + ' …' + m.machine.slice(-4);
+/** The name every new server starts with; a server which still has it is told apart by its host, its town and its id. */
+const DEFAULT_GAME_NAME = 'HenryN Mu Online';
+const gameNameOf = (m) => (m.host && m.host.latest && m.host.latest.game && m.host.latest.game.name) || (m.setup && m.setup.game && m.setup.game.name) || '';
+const isDefaultName = (name) => String(name || '').trim().toLowerCase() === DEFAULT_GAME_NAME.toLowerCase();
+/** Who runs the server: the name the host gave, else the Google or e-mail account, else the contact. */
+const hostOf = (m) => {
+  const latest = (m.host && m.host.latest && m.host.latest.host) || {}, first = (m.setup && m.setup.host) || {};
+  const more = state && state.hostsEnrichment && state.hostsEnrichment.byMachine && state.hostsEnrichment.byMachine[m.machine];
+  const owner = (more && more.owner) || {};
+  return latest.name || first.name || owner.displayName || owner.email || latest.contact || first.contact || '';
+};
+/** Where the newest address is: the nearest town and the country, as far as they are known. A guess from the address. */
+const placeOf = (m) => {
+  const h = m.host || {}, s = m.setup || {}, fromHost = !!(h.lastCountry || h.lastCity);
+  return { ip: h.lastIp || s.ip || '', place: [fromHost ? h.lastCity : s.city, countryName(fromHost ? h.lastCountry : s.country)].filter(Boolean).join(', '), town: (fromHost ? h.lastCity : s.city) || '' };
+};
+/** How many servers have each name. Counted once for each load of the lists. */
+let nameCounts = { of: null, counts: new Map() };
+const sameName = (name) => {
+  if (nameCounts.of !== state) {
+    const counts = new Map();
+    for (const m of allMachines()) { const key = gameNameOf(m).trim().toLowerCase(); counts.set(key, (counts.get(key) || 0) + 1); }
+    nameCounts = { of: state, counts };
+  }
+  return (nameCounts.counts.get(String(name).trim().toLowerCase()) || 0) > 1;
+};
+const hostName = (m) => {
+  const name = gameNameOf(m), end = '…' + m.machine.slice(-4);
+  if (name && !isDefaultName(name) && !sameName(name)) return name;
+  const who = [hostOf(m), placeOf(m).town || placeOf(m).place].filter(Boolean).join(', ');
+  return (name || t('grantUnnamed')) + (who ? ' (' + who + ')' : '') + ' · ' + end;
+};
 /** The running licence of a computer: the newest one that is not withdrawn and not over. */
 const licenceOf = (machine) => (state.licences || []).find((l) => l.machine === machine && !l.revoked && (!l.expires || l.expires >= state.today)) || null;
 const isInForce = (l) => !l.revoked && (!l.expires || l.expires >= state.today);

@@ -1,5 +1,5 @@
 // What a game server may send, cleaned and cut to size. Nothing else is kept: no player login, e-mail or password. The IP
-// only as a salted hash for the limits, except the first-setup report, which keeps the IP it came from and its country
+// only as a salted hash for the limits, except the first-setup report, which keeps the IP it came from, its country and nearest town
 // (owner's choice, 2026-11-21; the server's setup page tells the host).
 import { normalizeSeasons, VALID_SEASONS, type Season } from './keys.mts';
 import { cleanSource, type SourceTag } from './source.mts';

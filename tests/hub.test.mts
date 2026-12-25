@@ -281,12 +281,13 @@ test('the first-setup report keeps the system, the game, the host and the IP wit
     host: { name: 'Minh', contact: 'zalo 0900' },
     password: 'never kept',
   };
-  const geo = { ...ctx, geo: { country: { code: 'VN', name: 'Vietnam' } } };
+  const geo = { ...ctx, geo: { country: { code: 'VN', name: 'Vietnam' }, city: 'Hue\u0000', subdivision: { name: 'Thua Thien Hue' } } };
   assert.equal((await setupFn(post('/api/setup', { machine: 'x' }), geo)).status, 400);
   assert.equal((await setupFn(post('/api/setup', report), geo)).status, 200);
   const kept = JSON.parse(store.data.get('setups/dddddddddddddddd')!);
   assert.equal(kept.ip, '203.0.113.9');
   assert.equal(kept.country, 'VN · Vietnam');
+  assert.equal(kept.city, 'Hue, Thua Thien Hue');
   assert.equal(kept.legacyMachine, 'eeeeeeeeeeeeeeee');
   assert.equal(kept.system.ramGb, 15.9);
   assert.deepEqual(kept.game.seasons, ['s6', 'arena', 'classic']);

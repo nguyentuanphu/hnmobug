@@ -15,6 +15,7 @@ import { HOST_LINK_PREFIX, readHostLinkStatus, type HostLinkRecord } from '../li
 import { clientIp, countOnce, hub, ipHash, json, licenceKeys, noteCloneSighting, noteLicenceUse, withdrawIfShared, type HostRecord, type LicenceRecord } from '../lib/hub.mts';
 import { withdrawalsForReport } from '../lib/licence-withdrawals.mts';
 import { notifyCrashSpike, notifyIntegrityModified, notifySharedLicence } from '../lib/notify.mts';
+import { cityOf, countryOf, type Geo } from '../lib/geo.mts';
 
 const DAY = 24 * 3600 * 1000;
 
@@ -29,7 +30,7 @@ function mayForwardWithSetting(machine: string, supplied: unknown): boolean {
   } catch { return false; }
 }
 
-export default async (req: Request, context: { ip?: string }) => {
+export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
   const raw = await req.text();
   if (raw.length > 300_000) return json({ error: 'too big' }, 413);
@@ -110,7 +111,9 @@ export default async (req: Request, context: { ip?: string }) => {
     machine,
     firstSeen: previous?.firstSeen ?? now.toISOString(),
     lastSeen: now.toISOString(),
-    ...(ip ? { lastIp: ip } : previous?.lastIp ? { lastIp: previous.lastIp } : {}),
+    // The place belongs to the address: a new address never keeps the place of the old one.
+    ...(ip ? { lastIp: ip, lastCountry: countryOf(context?.geo), lastCity: cityOf(context?.geo) }
+      : previous?.lastIp ? { lastIp: previous.lastIp, lastCountry: previous.lastCountry ?? '', lastCity: previous.lastCity ?? '' } : {}),
     ...(linkedAccountId ? { accountId: linkedAccountId } : {}),
     licensee: licence.valid ? licence.licensee : null,
     licenceId: licence.valid ? licence.id : null,
