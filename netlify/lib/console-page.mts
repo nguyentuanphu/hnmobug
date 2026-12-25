@@ -201,6 +201,9 @@ Object.assign(T.vi, { home:'Tổng quan', owners:'Chủ server', homeTodo:'Việ
   managedKeyAuditTitle:'Những gì đã xảy ra với các khoá', managedKeyAuditDevice:'Trình duyệt', managedKeyAuditActionCreate:'tự tạo', managedKeyAuditActionRotate:'đã đổi', managedKeyAuditActionView:'xem danh sách', managedKeyAuditActionRetire:'ngừng khoá cũ',
   keysTitle:'Mọi khoá trong một danh sách', keysHint:'Bấm vào một dòng để xem khoá nằm ở đâu và phải làm gì nếu bị lộ. Bản thân khoá không bao giờ hiện ra.', keysAllGood:'Mọi thứ đều ổn.', keysLook:'{n} khoá cần xem', keysStOk:'ổn', keysStExternal:'giữ ở nơi khác', keysTechName:'Tên kỹ thuật',
   hvrTitle:'HVR, điều khiển máy chủ từ xa', hvrHint:'Tải HVR ở đây. Các bản đang dùng tự cập nhật.', hvrDownloadExe:'HVR cho Windows, một file', hvrDownloadZip:'HVR cho Windows, trọn bộ', hvrDownloadLinux:'HVR cho máy chủ Linux', hvrDownloadsTitle:'Tải xuống', hvrManageTitle:'Đổi hoặc ngừng phiên bản đang đưa ra', hvrManageHint:'Bản mới tự lên. Để trống phiên bản rồi lưu: không đưa ra bản nào, và bản mới phải chờ anh.', hvrNone:'Chưa có bản HVR nào.' });
+// The switches of the functions of a host (owner, 25 Dec 2026): offline and Google, and per single host.
+Object.assign(T.en, { offlineNoName:'Offline account, no name yet', hfTitle:'Functions of the hosts', hfChanged:'{n} changed', hfAllDefault:'all as set by default', hfHint:'Two kinds of hosts: with a Google account, and offline (without one). A single host can be switched in its own box below; that goes first. A server takes the change over at its next contact with the Hub, usually within an hour.', hfNotice:'Offline servers which were in use before 1.0.9 keep everything for 14 days after their update.', hfFunction:'Function', hfOffline:'Offline', hfGoogle:'Google', hfOn:'On', hfOff:'Off', hfMark:'changed', hfOnlyHost:'only per host', hfPlayers:'Players at once', hfBots:'Bots at once in a season', hfByLicence:'by the licence', hfNoLimit:'no limit', hfDefaultN:'usually {n}', hfSave:'Save', hfReset:'Everything back to default', hfResetAsk:'Set all functions and numbers for both kinds of hosts back to default?', hfLoseAsk:'These functions will be switched off:', hfBad:'Please check the numbers: whole numbers only, players at least 1.', hfFailed:'Not saved. Please try again.', hfHostTitle:'Functions of this host', hfHostHint:'This host counts as: {kind}. "As usual" follows the box for all hosts.', hfUsual:'As usual ({state})', hfHostColumn:'This host', hfHostReset:'Everything as usual', hfHostResetAsk:'Remove all switches made only for {name}?' });
+Object.assign(T.vi, { offlineNoName:'Tài khoản offline, chưa có tên', hfTitle:'Chức năng của các host', hfChanged:'đã đổi {n} mục', hfAllDefault:'tất cả theo mặc định', hfHint:'Có hai loại host: có tài khoản Google và offline (không có). Muốn đổi riêng một host thì mở ô của host đó bên dưới; cái đặt riêng được ưu tiên. Máy chủ nhận thay đổi ở lần liên lạc Hub kế tiếp, thường trong vòng một giờ.', hfNotice:'Máy chủ offline đã dùng từ trước bản 1.0.9 vẫn giữ đủ chức năng 14 ngày sau khi cập nhật.', hfFunction:'Chức năng', hfOffline:'Offline', hfGoogle:'Google', hfOn:'Đang bật', hfOff:'Đang tắt', hfMark:'đã đổi', hfOnlyHost:'chỉ bật riêng từng host', hfPlayers:'Số người chơi cùng lúc', hfBots:'Số bot cùng lúc mỗi season', hfByLicence:'theo giấy phép', hfNoLimit:'không giới hạn', hfDefaultN:'thường là {n}', hfSave:'Lưu', hfReset:'Đưa tất cả về mặc định', hfResetAsk:'Đưa mọi chức năng và con số của cả hai loại host về mặc định?', hfLoseAsk:'Những chức năng này sẽ bị tắt:', hfBad:'Xem lại các con số: chỉ nhận số nguyên, số người chơi ít nhất là 1.', hfFailed:'Chưa lưu được, anh thử lại.', hfHostTitle:'Chức năng riêng của host này', hfHostHint:'Host này thuộc loại: {kind}. "Theo chung" là theo bảng cho tất cả host.', hfUsual:'Theo chung ({state})', hfHostColumn:'Host này', hfHostReset:'Đưa tất cả về theo chung', hfHostResetAsk:'Bỏ mọi công tắc đặt riêng cho {name}?' });
 /** What a key is for, in plain words, by the id of the inventory. */
 const KEY_NAMES = {
   'key-hvr':['Releases of HVR', 'Bản phát hành HVR'], 'key-admin-auth':['Google sign-in in the admin panel', 'Đăng nhập Google ở admin panel'], 'key-hvr-auth':['Google sign-in in HVR', 'Đăng nhập Google ở HVR'], 'key-hub-link':['Link between a server and its account', 'Liên kết máy chủ với tài khoản'],
@@ -2129,7 +2132,8 @@ function machineCard(m, enriched, onOwnerChanged) {
   const problem = h && h.licenceProblem ? (t('licenceProblems')[h.licenceProblem] || h.licenceProblem) : '';
   // What needs a look, already on the closed line.
   const flags = machineFlags(m, owner);
-  const facts = [givenHost ? '👤 ' + givenHost : t('noHost'), p ? p.peak + '/' + limit + ' ' + t('playersShort') : t('noReport'), seasonsText, h ? t('lastReportShort') + ' ' + short(h.lastSeen) : ''].filter(Boolean).join(' · ');
+  const noName = t(owner.kind === 'offline' ? 'offlineNoName' : 'noHost');
+  const facts = [givenHost ? '👤 ' + givenHost : noName, p ? p.peak + '/' + limit + ' ' + t('playersShort') : t('noReport'), seasonsText, h ? t('lastReportShort') + ' ' + short(h.lastSeen) : ''].filter(Boolean).join(' · ');
   const shell = fold('host-' + m.machine, [
     el('strong', { class:'grp-title host-name', text: hostName(m) }),
     isDefaultName(muName) ? el('span', { class:'badge', text: t('defaultName') }) : null,
@@ -2139,9 +2143,10 @@ function machineCard(m, enriched, onOwnerChanged) {
     flags.length ? el('span', { class:'facts chips' }, ...flags.map(([cls, text]) => el('span', { class:'badge ' + cls, text }))) : null], { class:'host-fold', 'data-machine': m.machine });
   const card = shell.children[1];
   const group = (key, ...kids) => card.append(el('section', { class:'host-group' }, el('strong', { text: t(key) }), el('div', { class:'stats' }, ...kids)));
-  group('boxWho', stat('hostsColHost', givenHost || t('noHost')), contact ? stat('contact', contact) : null,
+  group('boxWho', stat('hostsColHost', givenHost || noName), contact ? stat('contact', contact) : null,
     stat('hostsColOwner', ownerText, owner.disabledAt ? 'bad' : owner.kind === 'offline' ? 'muted' : 'ok'),
-    machineIp || machinePlace ? stat('countryIp', [machinePlace, machineIp].filter(Boolean).join(' · ')) : null);
+    machineIp || machinePlace ? stat('countryIp', [machinePlace, machineIp].filter(Boolean).join(' · ')) : null,
+    stat('machineId', m.machine));
   group('boxServer', stat('seasonsRun', seasonsText), stat('version', version || '-'), stat('hostsColPlan', planText, planCls), stat('lastSeen', h ? short(h.lastSeen) : t('noReport')));
   if (h) group('boxWeek', stat('players', p.peak + ' / ' + limit, p.peak > limit ? 'bad' : ''),
     stat('accounts', p.accounts + ' / ' + p.characters),
@@ -2238,6 +2243,7 @@ function machineCard(m, enriched, onOwnerChanged) {
       el('div', { style:'margin-top:6px' }, el('strong', { text: t('hostsOwnerHistory') }), ...histEls),
       ownerBtns));
   }
+  card.append(hostFunctionsOf(m, owner));
   const hf = hostFeatureInfo(m);
   card.append(featureList(m, hf));
   const curOv = (state.featurePolicy && state.featurePolicy.hostOverrides && state.featurePolicy.hostOverrides[m.machine]) || {};
@@ -2272,6 +2278,113 @@ function machineCard(m, enriched, onOwnerChanged) {
     el('button', { type:'button', text: m.test ? t('markReal') : t('markTest'), on:{ click: async () => { await api('mark', { machine: m.machine, test: !m.test }); await load(); } } }),
     el('button', { type:'button', class:'danger', text: t('deleteMachine'), on:{ click: async () => { if (!confirm(t('deleteMachineAsk'))) return; await api('delete-machine', { machine: m.machine }); await load(); } } })));
   return shell;
+}
+const NO_SWITCHES = { features:{}, players:null, bots:null };
+const hostRules = () => (state.featurePolicy && state.featurePolicy.hostRules) || { offline:NO_SWITCHES, linked:NO_SWITCHES, hosts:{} };
+const hostFunctions = () => (state.hostFunctions || []).flatMap((g) => g.functions);
+/** Whether a kind of host has a function: as switched, else the default. */
+const kindHas = (kind, f) => { const set = hostRules()[kind].features[f.key]; return set !== undefined ? set : !f.singleHostOnly && (kind === 'linked' || f.offline); };
+const switchCount = (s) => Object.keys(s.features).length + (s.players === null ? 0 : 1) + (s.bots === null ? 0 : 1);
+const hfName = (f) => f.name[lang] || f.name.en;
+/** An empty field keeps the default (null); undefined: not a number the Hub takes. */
+const hfNumber = (input, min) => { if (input.validity && input.validity.badInput) return undefined; if (input.value === '') return null; const n = Number(input.value); return Number.isInteger(n) && n >= min && n <= 100000 ? n : undefined; };
+const hfLimitText = (kind, which) => { const n = state.hostLimits && state.hostLimits[kind][which]; return n === null || n === undefined ? t(which === 'players' ? 'hfByLicence' : 'hfNoLimit') : t('hfDefaultN').replace('{n}', String(n)); };
+const hfLimitInput = (label, which, value, hint) => el('input', { type:'number', min: which === 'players' ? '1' : '0', max:'100000', step:'1', inputmode:'numeric', 'aria-label':label, placeholder:hint, value: value === null ? '' : String(value) });
+/** A table with a heading row for every group; the columns get their names again on a narrow screen. */
+function hfTable(title, columns, cells, limits) {
+  const row = (name, kids) => el('tr', {}, el('th', { scope:'row', text:name }), ...kids.map((kid, i) => el('td', columns.length > 1 ? { 'data-label':columns[i] } : {}, kid)));
+  const parts = (state.hostFunctions || []).map((g) => el('tbody', {}, el('tr', { class:'hf-group' }, el('th', { scope:'rowgroup', colspan:String(columns.length + 1), text: g.name[lang] || g.name.en })), ...g.functions.map((f) => row(hfName(f), cells(f)))));
+  return el('div', { class:'hf-wrap' }, el('table', { class:'hf-table', 'aria-label':title },
+    el('thead', {}, el('tr', {}, el('th', { scope:'col', text:t('hfFunction') }), ...columns.map((c) => el('th', { scope:'col', text:c })))),
+    el('tbody', {}, row(t('hfPlayers'), limits.players), row(t('hfBots'), limits.bots)), ...parts));
+}
+/** The switches for all hosts: one column for offline hosts, one for hosts with a Google account. */
+function hostFunctionsBox() {
+  const rules = hostRules(), kinds = ['offline', 'linked'], columns = [t('hfOffline'), t('hfGoogle')];
+  const count = switchCount(rules.offline) + switchCount(rules.linked);
+  const boxes = { offline:new Map(), linked:new Map() };
+  const status = el('span', { class:'muted', role:'status' });
+  const cell = (f, kind, i) => {
+    if (f.singleHostOnly) return el('span', { class:'muted', text:t('hfOnlyHost') });
+    const usual = kind === 'linked' || f.offline;
+    // The label names the present state, so nobody has to guess what a press will do.
+    const box = el('input', { type:'checkbox', switch:'', role:'switch', 'aria-label': hfName(f) + ', ' + columns[i] });
+    box.checked = kindHas(kind, f);
+    const word = el('span'), mark = el('span', { class:'badge warn', text:t('hfMark') });
+    const show = () => { word.textContent = t(box.checked ? 'hfOn' : 'hfOff'); mark.hidden = box.checked === usual; };
+    box.addEventListener('change', show);
+    boxes[kind].set(f, box);
+    show();
+    return el('label', { class:'hf-switch' }, box, word, mark);
+  };
+  const inputs = { offline:{}, linked:{} };
+  const limitCells = (which) => kinds.map((kind, i) => (inputs[kind][which] = hfLimitInput(t(which === 'players' ? 'hfPlayers' : 'hfBots') + ', ' + columns[i], which, rules[kind][which], hfLimitText(kind, which))));
+  const send = async (body) => {
+    status.textContent = '';
+    try { const r = await api('host-rules', body); state.featurePolicy = r.policy; } catch { status.textContent = t('hfFailed'); return; }
+    await load();
+  };
+  const save = async () => {
+    const body = {}, lose = [];
+    for (const [i, kind] of kinds.entries()) {
+      const players = hfNumber(inputs[kind].players, 1), bots = hfNumber(inputs[kind].bots, 0);
+      if (players === undefined || bots === undefined) { status.textContent = t('hfBad'); return; }
+      body[kind] = { features: Object.fromEntries([...boxes[kind]].map(([f, box]) => [f.key, box.checked])), players, bots };
+      for (const [f, box] of boxes[kind]) if (!box.checked && kindHas(kind, f)) lose.push(columns[i] + ': ' + hfName(f));
+    }
+    if (lose.length && !confirm(t('hfLoseAsk') + '\\n' + lose.join('\\n'))) return;
+    await send(body);
+  };
+  return part('host-functions', t('hfTitle'), [count ? 'warn' : '', count ? t('hfChanged').replace('{n}', String(count)) : t('hfAllDefault')],
+    el('p', { class:'muted', text:t('hfHint') }), el('p', { class:'muted', text:t('hfNotice') }),
+    hfTable(t('hfTitle'), columns, (f) => kinds.map((kind, i) => cell(f, kind, i)), { players:limitCells('players'), bots:limitCells('bots') }),
+    el('div', { class:'row' }, el('button', { type:'button', class:'primary', text:t('hfSave'), on:{ click:save } }),
+      el('button', { type:'button', text:t('hfReset'), on:{ click: async () => { if (confirm(t('hfResetAsk'))) await send({ offline:NO_SWITCHES, linked:NO_SWITCHES }); } } }), status));
+}
+/** The switches of one host. Drawn when it is opened: a console with many hosts would hold thousands of fields. */
+function hostFunctionsOf(m, owner) {
+  const set = hostRules().hosts[m.machine] || NO_SWITCHES, kind = owner.linkActive ? 'linked' : 'offline', count = switchCount(set);
+  const key = 'functions-' + m.machine;
+  const box = el('details', {}, el('summary', { text:t('hfHostTitle') + (count ? ' (' + t('hfChanged').replace('{n}', String(count)) + ')' : '') }));
+  let drawn = false;
+  const draw = () => {
+    if (drawn) return;
+    drawn = true;
+    const choices = new Map(), inputs = {}, status = el('span', { class:'muted', role:'status' });
+    const cell = (f) => {
+      const usual = t('hfUsual').replace('{state}', () => t(kindHas(kind, f) ? 'hfOn' : 'hfOff').toLocaleLowerCase(lang));
+      const select = el('select', { 'aria-label':hfName(f) }, el('option', { value:'', text:usual }), el('option', { value:'on', text:t('hfOn') }), el('option', { value:'off', text:t('hfOff') }));
+      const now = set.features[f.key];
+      select.value = now === undefined ? '' : now ? 'on' : 'off';
+      choices.set(f, select);
+      return [select];
+    };
+    const limitCell = (which) => { const usual = hostRules()[kind][which]; return [(inputs[which] = hfLimitInput(t(which === 'players' ? 'hfPlayers' : 'hfBots'), which, set[which], usual === null ? hfLimitText(kind, which) : t('hfDefaultN').replace('{n}', String(usual))))]; };
+    const send = async (host) => {
+      status.textContent = '';
+      try { const r = await api('host-rules', { machine:m.machine, host }); state.featurePolicy = r.policy; } catch { status.textContent = t('hfFailed'); return; }
+      await load();
+    };
+    const save = async () => {
+      const players = hfNumber(inputs.players, 1), bots = hfNumber(inputs.bots, 0);
+      if (players === undefined || bots === undefined) { status.textContent = t('hfBad'); return; }
+      const features = {}, lose = [];
+      for (const [f, select] of choices) {
+        const before = set.features[f.key] ?? kindHas(kind, f);
+        if (select.value) features[f.key] = select.value === 'on';
+        if (before && !(features[f.key] ?? kindHas(kind, f))) lose.push(hfName(f));
+      }
+      if (lose.length && !confirm(hostName(m) + '\\n' + t('hfLoseAsk') + '\\n' + lose.join('\\n'))) return;
+      await send({ features, players, bots });
+    };
+    box.append(el('p', { class:'muted', text:t('hfHostHint').replace('{kind}', () => t(kind === 'linked' ? 'hfGoogle' : 'hfOffline')) }),
+      hfTable(t('hfHostTitle'), [t('hfHostColumn')], cell, { players:limitCell('players'), bots:limitCell('bots') }),
+      el('div', { class:'row' }, el('button', { type:'button', class:'primary', text:t('hfSave'), on:{ click:save } }),
+        el('button', { type:'button', text:t('hfHostReset'), on:{ click: async () => { if (confirm(t('hfHostResetAsk').replace('{name}', () => hostName(m)))) await send(NO_SWITCHES); } } }), status));
+  };
+  if (openMem[key]) { box.open = true; draw(); }
+  box.addEventListener('toggle', () => { openMem[key] = box.open; if (box.open) draw(); });
+  return box;
 }
 /** Whether the host of one server accepted the host agreement, and how. */
 function agreementBox(a, former, linked) {
@@ -2435,6 +2548,7 @@ function unifiedHostsView() {
       offNote,
       chipsRow
     ),
+    hostFunctionsBox(),
     listWrap,
     part('host-agreements', t('agreementsTitle'), null, el('p', { class:'muted', text: t('agreementsHint') }),
       el('a', { href: BASE + '/api/host-agreements.csv', download:'', style:'justify-self:start;padding:.65rem .8rem;border:1px solid var(--line);border-radius:.4rem;background:var(--surface);color:inherit;text-decoration:none', text: t('agreementsCsv') })),

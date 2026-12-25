@@ -73,6 +73,7 @@ import {
   saveSeasonSwitchWithAudit,
   validateSeasonSwitchInput,
 } from '../lib/features.mts';
+import { HOST_FUNCTION_GROUPS, HOST_LIMIT_DEFAULTS, parseHostSwitches } from '../lib/host-rules.mts';
 import { consoleConfirmView, decideComputer, saveOwnerOnly } from '../lib/computer-confirm.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { readReportSettings, saveReportSettings } from '../lib/report-settings.mts';
@@ -587,6 +588,8 @@ self.addEventListener('notificationclick', (event) => {
       hvrStorageUrl: hvrStorage(),
       featurePolicy: stripSeasonSwitches(featurePolicy),
       featureCatalog: FEATURE_CATALOG,
+      hostFunctions: HOST_FUNCTION_GROUPS,
+      hostLimits: HOST_LIMIT_DEFAULTS,
       hostFeatures,
       ipAudit: ipAudit.slice(0, 20),
       plans: (await readCatalogue(store)).filter((p) => p.kind !== 'addon').sort((a, b) => a.order - b.order),
@@ -656,6 +659,24 @@ self.addEventListener('notificationclick', (event) => {
       },
     });
     await Promise.all([purge('licence-packages'), purge('directory')]);
+    return json({ ok: true, policy: stripSeasonSwitches(saved) });
+  }
+  if (action === 'host-rules') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    let saved;
+    if (body?.machine !== undefined) {
+      const machine = cleanMachine(body.machine);
+      if (!machine) return json({ error: 'machine' }, 400);
+      const switches = parseHostSwitches(body.host);
+      if (!switches) return json({ error: 'host-rules' }, 400);
+      saved = await saveFeaturePolicy(store, { hostRules: { host: { machine, switches } } });
+    } else {
+      const offline = parseHostSwitches(body?.offline, 'offline');
+      const linked = parseHostSwitches(body?.linked, 'linked');
+      if (!offline || !linked) return json({ error: 'host-rules' }, 400);
+      saved = await saveFeaturePolicy(store, { hostRules: { offline, linked } });
+    }
     return json({ ok: true, policy: stripSeasonSwitches(saved) });
   }
   if (action === 'seasons') {
