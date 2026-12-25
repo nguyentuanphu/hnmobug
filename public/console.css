@@ -226,3 +226,15 @@ details.grp > .fold-body { display: grid; gap: .9rem; padding: .9rem 1rem 1rem; 
   .hf-table td[data-label] { display: grid; grid-template-columns: 5rem minmax(0, 1fr); align-items: center; }
   .hf-table td[data-label]::before { content: attr(data-label); color: var(--muted); }
 }
+
+/* Every box with a heading can be closed. */
+.fold-btn { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; width: 100%; min-height: 2.75rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.fold-btn:hover { background: none; }
+.fold-btn::before { content: "\25B8"; color: var(--accent); transition: transform .12s; }
+.fold-btn[aria-expanded="true"]::before { transform: rotate(90deg); }
+.card.folded > :not(:first-child) { display: none; }
+.card.folded > :first-child { margin-bottom: 0; }
+
+/* Who a server belongs to. */
+.who { display: block; font-size: .875rem; }
+.who-box { margin: .4rem 0; padding-inline-start: .75rem; border-inline-start: 2px solid var(--line); }

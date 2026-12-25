@@ -75,7 +75,7 @@ const T = {
     grantTitle:'Give a licence to hosts', grantHint:'Tick one or more hosts, choose a package, then press the button. A host that has just asked gets it by itself within an hour; a request older than 6 hours can take up to a day. Version 1.0.8 can\u2019t fetch a licence without a request: such a host presses "Send the request" once on its Server plan page.',
     grantHosts:'1. Hosts', grantPackage:'2. Package', grantCustom:'My own numbers', grantAllShown:'Tick all shown', grantNoneShown:'Untick all', grantRealOnly:'Hide test machines', grantAsked:'asked for a licence', grantNow:'now', grantFree:'free, 10 players', grantPlayersN:'{n} players', grantUntil:'until {d}', grantForever:'no end date', grantFolders:'Server folders', grantSeasons:'Seasons', grantButton:'Give to {n} hosts', grantPick:'Tick a host first', grantAsk:'Give this licence to {n} hosts?', grantLess:'These hosts would get LESS than they have now:', grantAccounts:'Google or email account that gets it:', grantNoAccount:'no account linked, so the host has to press Ask for a plan', grantOtherAccount:'the licence belongs to another account than the one linked now, so the host has to press Ask for a plan', grantGiven:'Given', grantWaiting:'Saved. Version 1.0.8: the host presses "Send the request" once, then "Check now"', grantChanged:'the licence just changed (bought something?), nothing was touched; look again and press once more', grantBad:'Not given', grantCheck:'Check the players, the end date and the Seasons.', grantUnnamed:'Server without a name', grantManual:'Issue by computer id (for a computer that is not in the list)',
     directoryTitle:'Public server directory (/j links)', directoryEmpty:'No servers listed yet.', directoryBlock:'Block', directoryUnblock:'Unblock', directoryRemove:'Remove', directoryBlocked:'Blocked',
-    limitsTitle:'One folder per computer', limitsHint:'A licence runs one server folder on one computer; the Extra folders add-on allows more. Free computers sharing one public address are flagged too.', limitsTurnOn:'Turn on', limitsTurnOff:'Turn off', limitsOn:'on', limitsOff:'off', limitsOnNote:'On: a server holds a place per folder on its computer; a second folder gets no players until a place is free.', limitsOffNote:'Off while you test: everyone may run as many folders as they like. The hub still notes and flags them.', flagsTitle:'Flags (for you to judge, nothing is blocked by itself)', flagFolders:'Computer {machine} runs {count} folders, allowed {allowed}', flagAddress:'{count} free computers share the public address {code}', flagAside:'Set aside', noFlags:'No flags.', reportsTitle:'What servers send and when', reportsHint:'Servers send the bug reports their host forwarded on their own, and a weekly report. Every answer tells them these numbers.', bugHours:'Hours between two bug sends (per server folder)', bugsPerDay:'Bug reports a day (per computer)', weeklyMinDays:'Days between two weekly reports (per server folder)', reportsBad:'Use whole numbers: hours 1–168, bugs 1–200, days 1–30.',
+    limitsTitle:'One folder per computer', limitsHint:'A licence runs one server folder on one computer; the Extra folders add-on allows more. Free computers sharing one public address are flagged too.', limitsTurnOn:'Turn on', limitsTurnOff:'Turn off', limitsOn:'on', limitsOff:'off', limitsOnNote:'On: a server holds a place per folder on its computer; a second folder gets no players until a place is free.', limitsOffNote:'Off while you test: everyone may run as many folders as they like. The hub still notes and flags them.', flagsTitle:'Flags (for you to judge, nothing is blocked by itself)', flagFolders:'{machine} runs {count} folders, allowed {allowed}', flagAddress:'{count} free computers share the public address {code}', flagAside:'Set aside', noFlags:'No flags.', reportsTitle:'What servers send and when', reportsHint:'Servers send the bug reports their host forwarded on their own, and a weekly report. Every answer tells them these numbers.', bugHours:'Hours between two bug sends (per server folder)', bugsPerDay:'Bug reports a day (per computer)', weeklyMinDays:'Days between two weekly reports (per server folder)', reportsBad:'Use whole numbers: hours 1–168, bugs 1–200, days 1–30.',
     'grp-trial':'Free trial', 'grp-month':'Monthly plans', 'grp-year':'Yearly plans', 'grp-lifetime':'Lifetime plans', 'grp-addon':'Add-ons', pkgCount:'packages', delete:'Delete', swipeHint:'Swipe left (or drag with the mouse) to delete an entry.', askMachine:'Remove this computer from the hub? It shows up again if it reports again.', askRequest:'Delete this licence request? A licence already issued stays.', askOrder:'Delete this unpaid order?', reload:'Refresh',
     commerce:'Server plans & shop', orderReview:'Older test orders', commerceHint:'Open a package to edit it. Fill in a price in any currency; a package with no price is not sold, and the trial is free. Saving updates the Server plan page (/server-plan) of every server. Licences are signed by themselves once a payment is confirmed.', shopOrders:'Orders', bankTitle:'Bank transfer (VietQR)', bankHint:'Your account for ordinary transfers: the server shows its VietQR code with the amount and the order note. Mark an order paid when the money is on your statement; unpaid ones end after 7 days.', bankBin:'Bank', bankAccount:'Account number', bankName:'Account name', bankPrefix:'Note starts with', bankClear:'Remove', markPaid:'Mark as paid', cancelOrder:'Cancel', confirmPaid:'Did you see this amount with this note on your bank statement?', noShopOrders:'No orders yet.', 'st-pending':'Waiting for payment', 'st-awaiting-transfer':'Waiting for the transfer', 'st-paid':'Paid', 'st-issued':'Licence issued', 'st-refunded':'Refunded · withdrawn', 'st-failed':'Paid · nothing to change', 'st-paid-needs-review':'Money received · needs your decision (refund by hand)', 'st-cancelled':'Cancelled', 'st-expired':'Ended unpaid', invalidBank:'Check the bank: 6-digit BIN, account number, the account name in capitals.', invalidPackages:'Could not save. Review the package fields and make sure each ID is unique.', commerceUnavailable:'Could not load Server plan shop.', paid:'Test payment verified', review:'Refund or dispute — review required',
     orderStatus:'Status', allOrders:'All statuses', orderFrom:'From date (Sydney)', orderTo:'To date (Sydney)',
@@ -124,7 +124,7 @@ const T = {
     grantTitle:'Cấp gói cho host', grantHint:'Tick một hoặc nhiều host, chọn gói rồi bấm nút. Host vừa gửi yêu cầu sẽ tự nhận trong vòng một giờ; yêu cầu đã gửi quá 6 giờ có thể mất tới một ngày. Bản 1.0.8 chưa tự lấy được giấy phép khi chưa có yêu cầu: host đó bấm "Gửi yêu cầu" một lần ở trang Gói máy chủ.',
     grantHosts:'1. Host', grantPackage:'2. Gói', grantCustom:'Tự chọn số', grantAllShown:'Tick hết danh sách đang hiện', grantNoneShown:'Bỏ tick hết', grantRealOnly:'Ẩn máy thử', grantAsked:'đang xin giấy phép', grantNow:'đang có', grantFree:'miễn phí, 10 người', grantPlayersN:'{n} người', grantUntil:'đến {d}', grantForever:'không hết hạn', grantFolders:'Số folder server', grantSeasons:'Season', grantButton:'Cấp cho {n} host', grantPick:'Hãy tick host trước', grantAsk:'Cấp gói này cho {n} host?', grantLess:'Các host này sẽ nhận ÍT HƠN đang có:', grantAccounts:'Tài khoản Google hoặc email sẽ nhận:', grantNoAccount:'chưa liên kết tài khoản, host phải bấm Xin gói', grantOtherAccount:'giấy phép thuộc tài khoản khác với tài khoản đang liên kết, host phải bấm Xin gói', grantGiven:'Đã cấp', grantWaiting:'Đã lưu. Bản 1.0.8: host bấm "Gửi yêu cầu" một lần, rồi "Kiểm tra ngay"', grantChanged:'giấy phép vừa đổi (host mới mua thêm?), chưa sửa gì, xem lại rồi bấm lần nữa', grantBad:'Chưa cấp được', grantCheck:'Kiểm tra lại số người, ngày hết hạn và Season.', grantUnnamed:'Server chưa đặt tên', grantManual:'Cấp bằng mã máy (cho máy không có trong danh sách)',
     directoryTitle:'Danh sách server công khai (link /j)', directoryEmpty:'Chưa có server nào đăng ký.', directoryBlock:'Chặn', directoryUnblock:'Bỏ chặn', directoryRemove:'Xoá', directoryBlocked:'Đã chặn',
-    limitsTitle:'Một folder mỗi máy', limitsHint:'Một licence chạy một folder server trên một máy; gói Thêm folder cho phép nhiều hơn. Các máy miễn phí cùng một địa chỉ công cộng cũng bị cắm cờ.', limitsTurnOn:'Bật', limitsTurnOff:'Tắt', limitsOn:'đang bật', limitsOff:'đang tắt', limitsOnNote:'Bật: server giữ một chỗ cho mỗi folder trên máy của nó; folder thứ hai không có người chơi cho tới khi có chỗ trống.', limitsOffNote:'Tắt khi đang test: ai cũng chạy bao nhiêu folder tùy ý. Hub vẫn ghi nhận và cắm cờ.', flagsTitle:'Cờ (để anh xem xét, không có gì bị chặn tự động)', flagFolders:'Máy {machine} chạy {count} folder, được phép {allowed}', flagAddress:'{count} máy miễn phí dùng chung địa chỉ công cộng {code}', flagAside:'Bỏ qua', noFlags:'Không có cờ.', reportsTitle:'Server gửi gì và khi nào', reportsHint:'Server tự gửi các báo lỗi mà host đã chuyển tiếp, và một báo cáo hằng tuần. Mỗi câu trả lời của hub báo cho server các con số này.', bugHours:'Số giờ giữa hai lần gửi báo lỗi (mỗi folder server)', bugsPerDay:'Số báo lỗi mỗi ngày (mỗi máy)', weeklyMinDays:'Số ngày giữa hai báo cáo tuần (mỗi folder server)', reportsBad:'Dùng số nguyên: giờ 1–168, báo lỗi 1–200, ngày 1–30.',
+    limitsTitle:'Một folder mỗi máy', limitsHint:'Một licence chạy một folder server trên một máy; gói Thêm folder cho phép nhiều hơn. Các máy miễn phí cùng một địa chỉ công cộng cũng bị cắm cờ.', limitsTurnOn:'Bật', limitsTurnOff:'Tắt', limitsOn:'đang bật', limitsOff:'đang tắt', limitsOnNote:'Bật: server giữ một chỗ cho mỗi folder trên máy của nó; folder thứ hai không có người chơi cho tới khi có chỗ trống.', limitsOffNote:'Tắt khi đang test: ai cũng chạy bao nhiêu folder tùy ý. Hub vẫn ghi nhận và cắm cờ.', flagsTitle:'Cờ (để anh xem xét, không có gì bị chặn tự động)', flagFolders:'{machine}: chạy {count} folder, được phép {allowed}', flagAddress:'{count} máy miễn phí dùng chung địa chỉ công cộng {code}', flagAside:'Bỏ qua', noFlags:'Không có cờ.', reportsTitle:'Server gửi gì và khi nào', reportsHint:'Server tự gửi các báo lỗi mà host đã chuyển tiếp, và một báo cáo hằng tuần. Mỗi câu trả lời của hub báo cho server các con số này.', bugHours:'Số giờ giữa hai lần gửi báo lỗi (mỗi folder server)', bugsPerDay:'Số báo lỗi mỗi ngày (mỗi máy)', weeklyMinDays:'Số ngày giữa hai báo cáo tuần (mỗi folder server)', reportsBad:'Dùng số nguyên: giờ 1–168, báo lỗi 1–200, ngày 1–30.',
     'grp-trial':'Dùng thử', 'grp-month':'Gói theo tháng', 'grp-year':'Gói theo năm', 'grp-lifetime':'Gói vĩnh viễn', 'grp-addon':'Mua thêm', pkgCount:'gói', delete:'Xoá', swipeHint:'Vuốt sang trái (hoặc kéo chuột) để xoá một mục.', askMachine:'Xoá máy này khỏi hub? Máy sẽ hiện lại nếu nó báo cáo lần nữa.', askRequest:'Xoá yêu cầu này? Tệp đã cấp vẫn còn.', askOrder:'Xoá đơn chưa trả tiền này?', reload:'Làm mới',
     commerce:'Gói máy chủ', orderReview:'Đơn thử nghiệm cũ', commerceHint:'Bấm vào từng gói để sửa. Điền giá ở tiền tệ nào cũng được; gói không có giá thì không bán, gói dùng thử miễn phí. Lưu xong, trang Gói máy chủ (/server-plan) của mọi server cập nhật theo. Gói tự được ký khi thanh toán được xác nhận.', shopOrders:'Đơn hàng', bankTitle:'Chuyển khoản ngân hàng (VietQR)', bankHint:'Tài khoản nhận chuyển khoản thường: server hiện mã VietQR có sẵn số tiền và nội dung của đơn. Bấm "Đã nhận tiền" khi thấy tiền trong sao kê; đơn chưa trả quá 7 ngày tự hết hạn.', bankBin:'Ngân hàng', bankAccount:'Số tài khoản', bankName:'Tên chủ tài khoản', bankPrefix:'Nội dung bắt đầu bằng', bankClear:'Xoá', markPaid:'Đã nhận tiền', cancelOrder:'Huỷ', confirmPaid:'Anh đã thấy đúng số tiền với nội dung này trong sao kê chưa?', noShopOrders:'Chưa có đơn nào.', 'st-pending':'Chờ thanh toán', 'st-awaiting-transfer':'Chờ chuyển khoản', 'st-paid':'Đã trả tiền', 'st-issued':'Đã cấp gói', 'st-refunded':'Đã hoàn tiền · đã thu hồi', 'st-failed':'Đã trả · không có gì để đổi', 'st-paid-needs-review':'Đã nhận tiền · cần anh quyết (mặc định hoàn tiền thủ công)', 'st-cancelled':'Đã huỷ', 'st-expired':'Hết hạn, chưa trả', invalidBank:'Kiểm tra ngân hàng: mã BIN 6 số, số tài khoản, tên chủ tài khoản viết hoa.', invalidPackages:'Không lưu được. Kiểm tra các trường và đảm bảo mỗi mã gói là duy nhất.', commerceUnavailable:'Không tải được danh sách Gói máy chủ.', paid:'Đã xác minh thanh toán thử', review:'Có hoàn tiền hoặc tranh chấp, cần kiểm tra',
     orderStatus:'Trạng thái', allOrders:'Mọi trạng thái', orderFrom:'Từ ngày (giờ Sydney)', orderTo:'Đến ngày (giờ Sydney)',
@@ -167,6 +167,8 @@ const T = {
 // Words instead of codes (owner, 24 Dec 2026).
 Object.assign(T.en, { boxWho:'Who runs it', boxPlan:'Plan', boxServer:'Server', boxWeek:'This week', playersShort:'players', lastReportShort:'report', factCrashes:'{n} crashes', factModified:'files modified', factOver:'too many players', factAsked:'asks for a plan', factDisabled:'account disabled', countryIp:'Place', seasonsRun:'Seasons', giveHere:'Give this server a plan', featureBox:'Features: {n} of {t} on', featureFree:'The feature switch is off, so every server has every feature which you haven\u2019t blocked, with or without a licence.', featureOn:'on', featureOff:'off', featureBlocked:'blocked by you', featureLicensed:'in the licence', grantSummary:'Open to choose servers and a plan', grantSummaryN:'{n} servers chosen', grantSummaryOne:'chosen: {name}', grantButtonOne:'Give to this host', grantAskOne:'Give this licence to {name}?', factCrash:'1 crash', askedFor:'asks for {n} players', requestOf:'Server', licenceFor:'Server', otherId:'Computer id', licenceProblems:{ expired:'The licence is over', withdrawn:'The licence was withdrawn', broken:'The licence file is damaged', signature:'The licence is not genuine' }, sources:{ fb:'Facebook', yt:'YouTube', google:'Google', friend:'A friend', other:'Other', unknown:'Not known' }, statPeak:'most players', statSilent:'no news' });
 Object.assign(T.vi, { boxWho:'Ai quản lý', boxPlan:'Gói', boxServer:'Máy chủ', boxWeek:'Tuần này', playersShort:'người chơi', lastReportShort:'báo cáo', factCrashes:'sập {n} lần', factModified:'file bị sửa', factOver:'quá số người', factAsked:'đang xin gói', factDisabled:'tài khoản bị khoá', countryIp:'Nơi đặt máy', seasonsRun:'Season', giveHere:'Cấp gói cho máy này', featureBox:'Tính năng: đang bật {n} / {t}', featureFree:'Công tắc tính năng đang tắt, nên mọi máy chủ đều có mọi tính năng anh chưa chặn, có giấy phép hay không cũng vậy.', featureOn:'đang bật', featureOff:'đang tắt', featureBlocked:'anh đang chặn', featureLicensed:'có trong giấy phép', grantSummary:'Bấm để chọn máy chủ và gói', grantSummaryN:'đã chọn {n} máy chủ', grantSummaryOne:'đã chọn: {name}', grantButtonOne:'Cấp cho host này', grantAskOne:'Cấp gói này cho {name}?', factCrash:'sập 1 lần', askedFor:'xin {n} người', requestOf:'Máy chủ', licenceFor:'Máy chủ', otherId:'Mã máy', licenceProblems:{ expired:'Giấy phép đã hết hạn', withdrawn:'Giấy phép đã bị thu hồi', broken:'File giấy phép bị hỏng', signature:'Giấy phép không thật' }, sources:{ fb:'Facebook', yt:'YouTube', google:'Google', friend:'Bạn bè', other:'Khác', unknown:'Chưa rõ' }, statPeak:'đông nhất', statSilent:'im lặng' });
+Object.assign(T.en, { killMore:'Only a part of a feature (for experts)', foldBox:'Open or close this box', grantLessPlayers:'players', grantLessEnds:'end', grantLessFolders:'server folders', grantLessSeasons:'Seasons', grantLessFeatures:'features', grantNever:'never', grantKeepNow:'Take the numbers of the plan it has now', grantFind:'Name, e-mail, town or computer id', grantFeaturesN:'{n} extra features', grantFoldersN:'{n} server folders', grantAllSeasons:'all Seasons' });
+Object.assign(T.vi, { killMore:'Chỉ tắt một phần của tính năng (nâng cao)', foldBox:'Mở hoặc gập ô này', grantLessPlayers:'số người', grantLessEnds:'ngày hết hạn', grantLessFolders:'số folder', grantLessSeasons:'season', grantLessFeatures:'tính năng', grantNever:'không hết hạn', grantKeepNow:'Lấy đúng số của gói đang có', grantFind:'Tên, email, nơi ở hoặc mã máy', grantFeaturesN:'{n} tính năng thêm', grantFoldersN:'{n} folder', grantAllSeasons:'đủ season' });
 let lang = (() => { try { return localStorage.getItem('hnmo-console-lang') === 'en' ? 'en' : 'vi'; } catch { return 'vi'; } })();
 // A host's new computer (/account?confirm=computer).
 Object.assign(T.en, { homeComputers:'New computers to approve: {n}', pcTitle:'New computers to approve', pcOld:'Computer until now', pcNew:'New computer', pcSame:'the same computer, installed again', pcAsked:'Asked', pcLast:'Last confirmed alone', pcNever:'never', pcApprove:'Approve', pcRefuse:'Refuse', pcApproveAsk:'Move this licence to {name}? The old computer then goes back to the free plan.', pcRefuseAsk:'Refuse {name}? The licence stays on the old computer.', pcGone:'This request no longer applies: the licence changed or it was answered already.', pcFailed:'That didn\u2019t work. Try again.', pcSettings:'When a host changes computers', pcSelf:'hosts confirm alone, once in 90 days', pcAlways:'you approve every one', pcHint:'After a new installation or a new part, the host confirms the new computer on hnmo.au. They can do it alone once in 90 days for each licence. Another time in that period, or going back to a computer the licence left in that period, needs your approval.', pcSwitch:'Every new computer needs my approval', pcHistory:'Lately', pcLog:{ confirmed:'host confirmed alone', asked:'host asked you', approved:'you approved', refused:'you refused' }, pcLogSwitchOn:'you approve every new computer from now on', pcLogSwitchOff:'hosts may confirm alone again' });
@@ -257,10 +259,10 @@ function fold(key, head, attrs, ...body) {
 // Lists that grow over time (owner, 14 Dec 2026): show the first few, a search box once the list is long, and
 // "Show more". What was typed and how far it was opened survive a re-render of the tab.
 const growMem = {};
-function grow(key, items, render, text, size = 20) {
+function grow(key, items, render, text, size = 20, hint = 'searchList') {
   const mem = growMem[key] || (growMem[key] = { q:'', n:size });
   const box = el('div', { class:'grow' }), list = el('div'), more = el('button', { type:'button', class:'more' });
-  const search = text && items.length > size ? el('input', { type:'search', placeholder:t('searchList'), 'aria-label':t('searchList') }) : null;
+  const search = text && items.length > size ? el('input', { type:'search', placeholder:t(hint), 'aria-label':t(hint) }) : null;
   if (!search) mem.q = '';
   const draw = () => {
     const q = mem.q.trim().toLowerCase();
@@ -323,6 +325,24 @@ const menu = document.getElementById('menu');
 const tabs = document.getElementById('tabs');
 const viewTitle = document.getElementById('view-title');
 const view = document.getElementById('view');
+/**
+ * Every box with a heading can be closed (owner, 26 Dec 2026). The button stands inside the heading, so a screen reader
+ * still finds the heading; a box which draws itself again gets its button back and stays as it was.
+ */
+function foldCards() {
+  for (const card of view.querySelectorAll('.card')) {
+    const head = card.firstElementChild;
+    if (!head || !/^H[23]$/.test(head.tagName) || head.querySelector('.fold-btn') || card.classList.contains('season-dialog')) continue;
+    const key = 'card-' + tab + '-' + [...head.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join('').trim();
+    const mark = el('button', { type:'button', class:'fold-btn', 'aria-expanded': String(!foldMem[key]), title: t('foldBox') });
+    mark.append(...head.childNodes);
+    head.append(mark);
+    card.classList.toggle('folded', !!foldMem[key]);
+    mark.addEventListener('click', () => { foldMem[key] = !foldMem[key]; card.classList.toggle('folded', foldMem[key]); mark.setAttribute('aria-expanded', String(!foldMem[key])); });
+  }
+}
+const foldMem = {};
+if (typeof MutationObserver === 'function') new MutationObserver(foldCards).observe(view, { childList:true, subtree:true });
 function goTo(id) {
   tab = id;
   editing = false;
@@ -800,16 +820,19 @@ const VIEWS = {
           try { drawLimits(await api('limits-enforce', { enforce:!state.enforce }).then(() => api('limits'))); } catch { limitsBox.append(el('p', { class:'bad', text:t('invalidPackages') })); }
         } } });
         const flagText = flag => flag.kind === 'folders'
-          ? t('flagFolders').replace('{machine}', flag.subject).replace('{count}', (flag.capped ? '≥' : '') + flag.count).replace('{allowed}', flag.allowed)
+          ? t('flagFolders').replace('{machine}', () => serverName(flag.subject)).replace('{count}', (flag.capped ? '≥' : '') + flag.count).replace('{allowed}', flag.allowed)
           : t('flagAddress').replace('{code}', flag.subject).replace('{count}', (flag.capped ? '≥' : '') + flag.count);
         const aside = flag => el('button', { type:'button', text:t('flagAside'), on:{ click:async () => { try { await api('limits-aside', { key:flag.key, fingerprint:flag.fingerprint }); } catch {} drawLimits(await api('limits')); } } });
         const flags = state.flags.length
-          ? el('ul', { class:'list' }, ...state.flags.map(flag => el('li', {}, el('span', { text:flagText(flag) + ' · ' + when(flag.last) + ' ' }), aside(flag))))
+          ? el('ul', { class:'list' }, ...state.flags.map(flag => el('li', {}, el('strong', { text:flagText(flag) }), el('span', { class:'muted', text:' · ' + when(flag.last) + ' ' }), aside(flag),
+              ...(flag.kind === 'folders' ? [flag.subject] : flag.machines || []).map((id) => el('div', { class:'who-box' }, flag.kind === 'folders' ? null : el('strong', { text:serverName(id) }), ...whoLines(id))))))
           : el('p', { class:'muted', text:t('noFlags') });
         limitsBox.replaceChildren(el('h2', {}, t('limitsTitle') + ' ', badge(state.enforce ? t('limitsOn') : t('limitsOff'), state.enforce ? 'ok' : 'warn')), el('p', { class:'muted', text:t('limitsHint') }),
           el('p', { class:'muted', text:state.enforce ? t('limitsOnNote') : t('limitsOffNote') }), el('p', {}, toggle), el('h3', { text:t('flagsTitle') }), flags);
       };
-      api('limits').then(drawLimits).catch(() => {});
+      let lastLimits = null;
+      api('limits').then((d) => { lastLimits = d; drawLimits(d); }).catch(() => {});
+      withOwners(() => { if (lastLimits && limitsBox.isConnected) api('limits').then(drawLimits).catch(() => {}); });
 
       const featuresBox = el('div', { class:'card' }, el('h2', { text:t('featuresTitle') }), el('p', { class:'muted', text:t('featuresHint') }), el('p', { class:'muted', text:'…' }));
       const drawFeatures = (fp) => {
@@ -821,7 +844,7 @@ const VIEWS = {
           if (!fp.enforceFeatureGates && !confirm(t('featuresOnAsk'))) return;
           try { drawFeatures(await api('features-policy', { enforceFeatureGates: !fp.enforceFeatureGates })); } catch {}
         } } });
-        const killChecks = catalog.map(item => check((item.name[lang] || item.name.en) + ' (' + item.id + ')', (fp.globalDisable || []).includes(item.id)));
+        const killChecks = catalog.map(item => check((item.name[lang] || item.name.en), (fp.globalDisable || []).includes(item.id)));
         const customKillInput = el('input', { maxlength:'250', value:customKilled.join(', '), placeholder:'ultimate-autoplay:boss-alerts' });
         const killStatus = el('span', { class:'muted', role:'status' });
         const killSaveBtn = el('button', { type:'button', class:'danger', text:t('killSave'), on:{ click:async () => {
@@ -842,7 +865,7 @@ const VIEWS = {
           el('h3', { text:t('killSwitchTitle') }),
           el('p', { class:'muted', text:t('killSwitchHint') }),
           el('div', { class:'grid' }, ...killChecks.map(c => c.node)),
-          field(t('killCustomLabel'), customKillInput),
+          el('details', { class:'picker', ...(customKilled.length ? { open:'' } : {}) }, el('summary', { text:t('killMore') }), field(t('killCustomLabel'), customKillInput)),
           el('div', { class:'row', style:'margin-top:8px' }, killSaveBtn, killStatus)
         );
         cards.forEach(c => c.refresh());
@@ -2674,6 +2697,35 @@ function newComputersSettings() {
     data.audit.length ? el('section', { class:'host-group' }, el('strong', { text:t('pcHistory') }), ...data.audit.map(line)) : null);
 }
 const grantMem = { picked: new Set(), hideTest: true, plan: null, values: null, results: null };
+/** The Google or e-mail account of a server, once the list of the servers has been read. */
+const ownerOf = (machine) => { const more = ((state.hostsEnrichment || {}).byMachine || {})[machine]; return (more && more.owner) || {}; };
+/** The e-mail addresses come with the list of the servers: read it once, then draw again. */
+const withOwners = (draw) => { if (!state.hostsEnrichment) api('hosts').then((d) => { if (d && d.summary) { state.hostsEnrichment = d; draw(); } }).catch(() => {}); };
+/** Who is who, wherever the owner decides about a server (owner, 26 Dec 2026): host, e-mail, place; licence; version, last report, id. */
+const whoLines = (id) => {
+  const m = machineOf(id), line = (text) => el('span', { class:'muted who', text });
+  if (!m) return [line(t('otherId') + ' ' + id)];
+  const place = placeOf(m), latest = (m.host && m.host.latest) || m.setup || {};
+  return [line('👤 ' + ([...new Set([hostOf(m), ownerOf(m.machine).email])].filter(Boolean).join(' · ') || t('offlineNoName')) + (place.place || place.ip ? ' · 📍 ' + [place.place, place.ip].filter(Boolean).join(' · ') : '')),
+    line(t('grantNow') + ': ' + licenceLine(licenceOf(m.machine))),
+    line([latest.version, m.host ? t('lastReportShort') + ' ' + short(m.host.lastSeen) : t('noReport'), t('otherId') + ' ' + m.machine].filter(Boolean).join(' · '))];
+};
+/** A part of the form which is open at first and can be closed. */
+const openPart = (key, title, ...kids) => { if (!(key in openMem)) openMem[key] = true; return fold(key, [el('strong', { class:'grp-title', text: title })], { class:'item gap' }, ...kids); };
+/** The whole licence in one line. */
+const licenceLine = (l) => l ? [planText(l), t('grantFoldersN').replace('{n}', String(l.folders || 1)), l.seasons ? seasonNames(l.seasons) : t('grantAllSeasons'), (l.features || []).length ? t('grantFeaturesN').replace('{n}', String(l.features.length)) : ''].filter(Boolean).join(' · ') : planText(l);
+/** What exactly would be less: each thing with the old and the new value (the same rule as grantsLess of the shop). */
+const lessLine = (now, grant) => {
+  const all = ['s6', 's9', 'arena', 'classic'], out = [];
+  if (grant.maxPlayers < now.maxPlayers) out.push(t('grantLessPlayers') + ' ' + now.maxPlayers + ' → ' + grant.maxPlayers);
+  if (grant.expires && (!now.expires || grant.expires < now.expires)) out.push(t('grantLessEnds') + ' ' + (now.expires || t('grantNever')) + ' → ' + grant.expires);
+  if (grant.folders < (now.folders || 1)) out.push(t('grantLessFolders') + ' ' + now.folders + ' → ' + grant.folders);
+  const seasons = (now.seasons || all).filter((x) => !grant.seasons.includes(x));
+  if (seasons.length) out.push(t('grantLessSeasons') + ' -' + seasonNames(seasons));
+  const lost = (now.features || []).filter((x) => !grant.features.includes(x));
+  if (lost.length) out.push(t('grantLessFeatures') + ' -' + lost.map(featureName).join(', -'));
+  return out.join('; ') || planText(now);
+};
 /** One licence for one host or for many at once (owner, 24 Dec 2026). */
 function grantForm() {
   const plans = state.plans || [];
@@ -2681,6 +2733,7 @@ function grantForm() {
   const hosts = allMachines();
   for (const r of (state.requests || [])) if (r.status === 'open' && !hosts.some((h) => h.machine === r.machine)) hosts.push({ machine:r.machine, host:null, setup:{ game:{ name:r.name } }, test:false, at:r.at });
   hosts.sort((a, b) => asking.has(b.machine) - asking.has(a.machine));
+  const findText = (h) => [hostName(h), gameNameOf(h), hostOf(h), ownerOf(h.machine).email, placeOf(h).place, h.machine].filter(Boolean).join(' ');
   const known = new Set(hosts.map((h) => h.machine));
   for (const m of [...grantMem.picked]) if (!known.has(m)) grantMem.picked.delete(m);
   // The chosen ones first, so a server chosen elsewhere is always in sight.
@@ -2691,7 +2744,8 @@ function grantForm() {
   const button = el('button', { class:'primary', type:'submit' });
   const status = el('span', { class:'muted', role:'status' });
   const chosen = el('span', { class:'muted facts' });
-  const count = () => { const n = grantMem.picked.size; button.disabled = !n; button.textContent = n === 1 ? t('grantButtonOne') : n ? t('grantButton').replace('{n}', String(n)) : t('grantPick'); chosen.textContent = n === 1 ? t('grantSummaryOne').replace('{name}', () => nameOf([...grantMem.picked][0])) : n ? t('grantSummaryN').replace('{n}', String(n)) : t('grantSummary'); };
+  const keepNow = el('button', { type:'button', text: t('grantKeepNow'), on:{ click: () => { const l = licenceOf([...grantMem.picked][0]); if (!l) return; planSelect.value = ''; fill({ ...l, seasons: l.seasons || ['s6', 's9', 'arena', 'classic'] }); features.set(l.features || []); keep(); } } });
+  const count = () => { const n = grantMem.picked.size; button.disabled = !n; button.textContent = n === 1 ? t('grantButtonOne') : n ? t('grantButton').replace('{n}', String(n)) : t('grantPick'); keepNow.hidden = !(n === 1 && licenceOf([...grantMem.picked][0])); chosen.textContent = n === 1 ? t('grantSummaryOne').replace('{name}', () => nameOf([...grantMem.picked][0])) : n ? t('grantSummaryN').replace('{n}', String(n)) : t('grantSummary'); };
   const shown = () => hosts.filter((h) => !grantMem.hideTest || !h.test || asking.has(h.machine) || grantMem.picked.has(h.machine));
   const drawHosts = () => {
     const rows = shown();
@@ -2700,8 +2754,9 @@ function grantForm() {
       box.checked = grantMem.picked.has(h.machine);
       box.addEventListener('change', () => { if (box.checked) grantMem.picked.add(h.machine); else grantMem.picked.delete(h.machine); count(); });
       return el('label', { class:'pick-row' }, box, el('span', {}, el('strong', { text: hostName(h) }), asking.has(h.machine) ? el('span', { class:'badge warn', text: t('grantAsked') }) : null,
-        el('span', { class:'muted', text: t('grantNow') + ': ' + planText(licenceOf(h.machine)) + ' · ' + t('otherId') + ' ' + h.machine })));
-    }, (h) => hostName(h) + ' ' + h.machine, 10) : el('p', { class:'muted', text: t('none') }));
+        h.test ? el('span', { class:'badge', text: t('hostsFilterTest') }) : null,
+        ...whoLines(h.machine)));
+    }, findText, 5, 'grantFind') : el('p', { class:'muted', text: t('none') }));
     count();
   };
   const hide = el('input', { type:'checkbox' });
@@ -2709,7 +2764,8 @@ function grantForm() {
   hide.addEventListener('change', () => { grantMem.hideTest = hide.checked; drawHosts(); });
   const all = el('button', { type:'button', text: t('grantAllShown'), on:{ click: () => {
     const q = ((growMem['grant-hosts'] || {}).q || '').trim().toLowerCase();
-    for (const h of shown()) if (!q || (hostName(h) + ' ' + h.machine).toLowerCase().includes(q)) grantMem.picked.add(h.machine);
+    // Only what is on the screen: a server further down the list is never chosen unseen.
+    for (const h of shown().filter((x) => !q || findText(x).toLowerCase().includes(q)).slice(0, (growMem['grant-hosts'] || {}).n || 5)) grantMem.picked.add(h.machine);
     drawHosts();
   } } });
   const none = el('button', { type:'button', text: t('grantNoneShown'), on:{ click: () => { grantMem.picked.clear(); drawHosts(); } } });
@@ -2737,12 +2793,12 @@ function grantForm() {
   const drawResults = () => resultBox.replaceChildren(...(grantMem.results || []).map((r) => el('div', { class:'pick-result' },
     el('span', { class:'badge ' + (r.state !== 'given' ? 'bad' : r.waiting ? 'warn' : 'ok'), text: t(r.state !== 'given' ? 'grantBad' : r.waiting ? 'grantWaiting' : 'grantGiven') }), el('span', { text: nameOf(r.machine) + (r.error === 'licence-changed' ? ': ' + t('grantChanged') : r.error ? ' (' + r.error + ')' : '') }))));
   const f = el('form', { class:'grant' }, el('p', { class:'muted', text: t('grantHint') }),
-    el('h3', { text: t('grantHosts') }), el('div', { class:'row' }, all, none, el('label', { class:'check' }, hide, el('span', { text: t('grantRealOnly') }))), listBox,
-    el('h3', { text: t('grantPackage') }),
+    openPart('grant-part-hosts', t('grantHosts'), el('div', { class:'row' }, all, none, el('label', { class:'check' }, hide, el('span', { text: t('grantRealOnly') }))), listBox),
+    openPart('grant-part-plan', t('grantPackage'), el('div', { class:'row' }, keepNow),
     el('div', { class:'grid' }, el('label', {}, el('span', { class:'muted', text: t('grantPackage').replace(/^2. /, '') }), planSelect), el('label', {}, el('span', { class:'muted', text: t('maxPlayers') }), players), el('label', {}, el('span', { class:'muted', text: t('expires') }), expires), el('label', {}, el('span', { class:'muted', text: t('grantFolders') }), folders)),
     el('div', { class:'pick-field' }, el('span', { class:'muted', text: t('grantSeasons') }), el('div', { class:'row' }, ...seasonBoxes.map((x) => x.node))),
     pickerField('issueFeatures', features),
-    state.featurePolicy && !state.featurePolicy.enforceFeatureGates ? el('p', { class:'muted', text: t('pickOff') }) : null,
+    state.featurePolicy && !state.featurePolicy.enforceFeatureGates ? el('p', { class:'muted', text: t('pickOff') }) : null),
     el('div', { class:'row' }, button, status), resultBox);
   f.addEventListener('change', keep);
   f.addEventListener('submit', async (e) => {
@@ -2755,7 +2811,7 @@ function grantForm() {
     try {
       const look = await api('grant-licences', { machines, grant, preview:true });
       const less = look.results.filter((r) => r.less);
-      const ask = (machines.length === 1 ? t('grantAskOne').replace('{name}', () => nameOf(machines[0]) + ' (' + machines[0] + ')') : t('grantAsk').replace('{n}', String(machines.length))) + (less.length ? '\\n\\n' + t('grantLess') + '\\n' + less.map((r) => nameOf(r.machine) + ': ' + planText(r.now)).join('\\n') : '')
+      const ask = (machines.length === 1 ? t('grantAskOne').replace('{name}', () => nameOf(machines[0]) + ' (' + machines[0] + ')') : t('grantAsk').replace('{n}', String(machines.length))) + (less.length ? '\\n\\n' + t('grantLess') + '\\n' + less.map((r) => nameOf(r.machine) + ': ' + lessLine(r.now, grant)).join('\\n') : '')
         + '\\n\\n' + t('grantAccounts') + '\\n' + look.results.slice(0, 15).map((r) => nameOf(r.machine) + ': ' + (r.account ? r.account.email || r.account.id : t(r.otherAccount ? 'grantOtherAccount' : 'grantNoAccount'))).join('\\n') + (look.results.length > 15 ? '\\n+' + (look.results.length - 15) : '');
       if (!confirm(ask)) { count(); return; }
       // Ten hosts at a time, with what was shown for each: a host that bought something meanwhile stays as it is.
@@ -2775,6 +2831,7 @@ function grantForm() {
   });
   drawHosts();
   drawResults();
+  withOwners(drawHosts);
   if (grantMem.results) openMem.grant = true;
   return fold('grant', [el('strong', { class:'grp-title', text: t('grantTitle') }), chosen], { class:'item gap', id:'grant-box' }, f);
 }
