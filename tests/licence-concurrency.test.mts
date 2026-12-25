@@ -34,6 +34,7 @@ process.env.LICENCE_KEY_SECRET ??= 'k'.repeat(40);
 process.env.CONSOLE_SLUG ??= 'a1b2c3d4e5f6a7b8';
 process.env.CONSOLE_TOTP_SECRET ??= 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
 process.env.CONSOLE_PASSWORD_HASH ??= hashPassword('correct horse battery');
+process.env.HNMO_ALLOW_TEST_PAYMENTS ??= '1';
 process.env.LICENCE_STRIPE_TEST_KEY ??= 'sk_test_concurrency12345';
 process.env.LICENCE_STRIPE_WEBHOOK_SECRET ??= 'whsec_testconcurrency12345';
 process.env.HUB_URL ??= 'https://hnmo.au';

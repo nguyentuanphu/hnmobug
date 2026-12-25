@@ -132,6 +132,10 @@ export interface ShopLicenceRecord extends LicenceRecord {
   shopRev?: number;
   /** Computers this licence was moved away from by a confirmation, with the account that confirmed it. Payments made for one of them follow. */
   confirmedFrom?: { machine: string; accountId: string }[];
+  /** The licence which took this one's place on another computer (the paid move). */
+  movedTo?: string;
+  /** Players and seasons come from an upgrade, which is bought for the time already paid: the next renewal gives what its plan has. */
+  upgraded?: boolean;
 }
 
 const CURRENCIES: Currency[] = ['vnd', 'aud', 'usd'];
@@ -381,10 +385,14 @@ export function forSale(
 export interface StripeSettings { apiKey: string; webhookKey: string; live: boolean }
 export interface PayosSettings { clientId: string; apiKey: string; checksumKey: string }
 
-/** Live keys (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET) first, else the test keys the hub already had. */
+/**
+ * Live keys (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET) first. The test keys count only where HNMO_ALLOW_TEST_PAYMENTS is 1:
+ * a test payment costs nothing and still gives a real licence, so the public site must never have that setting.
+ */
 export function stripeSettings(env: NodeJS.ProcessEnv = process.env): StripeSettings | null {
   const live = { apiKey: env.STRIPE_SECRET_KEY ?? '', webhookKey: env.STRIPE_WEBHOOK_SECRET ?? '' };
   if (/^(sk|rk)_live_[A-Za-z0-9]+$/.test(live.apiKey) && /^whsec_[A-Za-z0-9]+$/.test(live.webhookKey)) return { ...live, live: true };
+  if (env.HNMO_ALLOW_TEST_PAYMENTS !== '1') return null;
   const test = { apiKey: env.LICENCE_STRIPE_TEST_KEY ?? '', webhookKey: env.LICENCE_STRIPE_WEBHOOK_SECRET ?? '' };
   if (/^(sk|rk)_test_[A-Za-z0-9]+$/.test(test.apiKey) && /^whsec_[A-Za-z0-9]+$/.test(test.webhookKey)) return { ...test, live: false };
   return null;
@@ -590,7 +598,7 @@ export interface Hold {
 interface Effect {
   rev: number; at: string;
   /** What a move needs of the licence it withdrew. */
-  snapshot?: { licensee: string; maxPlayers: number; seasons: Season[]; expires: string | null; package: string; bonusPlayers: number; bonusFolders: number; bonusFeatures?: string[]; lifetimePlan?: boolean; featureAddonOnly?: boolean; accountId?: string };
+  snapshot?: { licensee: string; maxPlayers: number; seasons: Season[]; expires: string | null; package: string; bonusPlayers: number; bonusFolders: number; bonusFeatures?: string[]; lifetimePlan?: boolean; featureAddonOnly?: boolean; upgraded?: boolean; accountId?: string };
 }
 /**
  * The one authoritative record of a licence's shop changes: its entitlement (until it is copied to licences/<id>), the
@@ -663,11 +671,12 @@ type Fields = Omit<LicenceBody, 'issued' | 'folders' | 'revision' | 'features' |
   bonusFeatures?: string[];
   lifetimePlan?: boolean;
   featureAddonOnly?: boolean;
+  upgraded?: boolean;
   parentLicenceId?: string | null;
 };
 
 function buildRecord(fields: Fields, requestId: string | null, previous: ShopLicenceRecord | null, now: Date, rev: number, pem: string): ShopLicenceRecord {
-  const { seasons, package: packageId, bonusPlayers, bonusFolders, bonusFeatures, lifetimePlan, featureAddonOnly, parentLicenceId, ...body } = fields;
+  const { seasons, package: packageId, bonusPlayers, bonusFolders, bonusFeatures, lifetimePlan, featureAddonOnly, upgraded, parentLicenceId, ...body } = fields;
   const folders = bonusFolders ? clampFolders(1 + bonusFolders) : undefined;
   const features = mergeFeatureIds(bonusFeatures);
   // Newly issued licences always sign `legacyAllowed: false`; renewals/upgrades preserve pre-cutover `previous?.legacyAllowed`.
@@ -696,6 +705,7 @@ function buildRecord(fields: Fields, requestId: string | null, previous: ShopLic
     ...(features.length > 0 ? { bonusFeatures: features } : {}),
     ...(lifetimePlan !== undefined ? { lifetimePlan } : {}),
     ...(featureAddonOnly !== undefined ? { featureAddonOnly } : {}),
+    ...(upgraded ? { upgraded: true } : {}),
     ...(linkedParent ? { parentLicenceId: linkedParent } : {}),
     ...(allowedConcurrentBoots !== undefined ? { allowedConcurrentBoots } : {}),
     ...(previous?.legacyRetired !== undefined ? { legacyRetired: previous.legacyRetired } : {}),
@@ -1217,6 +1227,10 @@ export async function startCheckout(store: Store, input: CheckoutInput, send: ty
   if (!current && (input.strictMachine === false || !EXACT_MACHINE_RE.test(input.machine))) throw new ShopError('machine', 400);
   if (item.kind === 'addon' && item.addon !== 'feature' && (!current || (item.addon !== 'move' && !hasPlayerPlan))) throw new ShopError('no licence', 409);
   if ((item.addon === 'move' || item.addon === 'second-machine') && (!input.toMachine || !EXACT_MACHINE_RE.test(input.toMachine) || input.toMachine === input.machine)) throw new ShopError('to machine', 400);
+  // Checked before anything is paid: a plan for a time adds nothing to one for life; the upgrade is the way to a bigger one.
+  if (current && item.kind === 'plan' && item.durationDays !== null && (current.lifetimePlan === true || (current.lifetimePlan === undefined && current.expires === null))) {
+    throw new ShopError('lifetime-plan', 409);
+  }
   // The folder limit is checked before anything exists: no order, no reference, no provider call, no QR code.
   let folders = 0;
   if (item.addon === 'folders') {
@@ -1537,20 +1551,25 @@ async function orderOutcome(ctx: EffectContext, base: ShopLicenceRecord | null, 
     package: base.package ?? item.id,
     lifetimePlan: hadLifetimePlan,
     featureAddonOnly: isFeatureOnlyBase,
+    ...(base.upgraded ? { upgraded: true } : {}),
     ...(bonusFeatures.length ? { bonusFeatures } : {}),
   };
   const make = (fields: Fields): ShopLicenceRecord => hasMoved
     ? { ...buildRecord(fields, null, base, now, rev, pem), requestId: deliver?.request ?? null } : buildRecord(fields, order.request, base, now, rev, pem);
   if (item.kind === 'plan' || item.kind === 'trial') {
     // A plan bought again (or its renewal invoice) extends from the current end; standalone feature-only grants never escalate timed plans to lifetime.
+    // A plan for a time never becomes one for life: money which came anyway is for the owner to decide.
+    if (hadLifetimePlan && item.durationDays !== null && !renewal) return { review: 'licence-changed' };
     const from = base.expires && base.expires >= today ? base.expires : today;
     const lifetime = item.durationDays === null || hadLifetimePlan;
+    const keepsSize = renewal && (hadLifetimePlan || !base.upgraded);
     return { deliver, record: make({
       ...same,
-      maxPlayers: (renewal ? (base.maxPlayers - bonus) : item.maxPlayers ?? 1) + bonus,
+      maxPlayers: (keepsSize ? (base.maxPlayers - bonus) : item.maxPlayers ?? 1) + bonus,
       expires: lifetime ? null : addDays(from, item.durationDays!),
-      seasons: renewal ? seasons : item.seasons,
+      seasons: keepsSize ? seasons : item.seasons,
       package: item.id,
+      upgraded: hadLifetimePlan && base.upgraded === true,
       bonusPlayers: bonus,
       bonusFolders,
       lifetimePlan: lifetime && item.kind === 'plan',
@@ -1574,7 +1593,7 @@ async function orderOutcome(ctx: EffectContext, base: ShopLicenceRecord | null, 
   if (item.addon === 'upgrade') {
     if (isFeatureOnlyBase) return { review: 'licence-changed' };
     const target = (await readCatalogue(ctx.store)).find(p => p.id === item.upgradeTo);
-    return { deliver, record: make({ ...same, maxPlayers: Math.max(basePlayers, target?.maxPlayers ?? basePlayers) + bonus, seasons: target?.seasons ?? seasons, package: target?.id ?? same.package, bonusPlayers: bonus, bonusFolders }) };
+    return { deliver, record: make({ ...same, maxPlayers: Math.max(basePlayers, target?.maxPlayers ?? basePlayers) + bonus, seasons: target?.seasons ?? seasons, package: target?.id ?? same.package, upgraded: true, bonusPlayers: bonus, bonusFolders }) };
   }
   if (item.addon === 'feature') {
     const added = normalizeFeatureIds(item.features);
@@ -1620,6 +1639,7 @@ async function runEffect(store: Store, order: ShopOrder, key: string, renewal: b
             bonusFolders: snapshot.bonusFolders,
             ...(snapshot.lifetimePlan !== undefined ? { lifetimePlan: snapshot.lifetimePlan } : {}),
             ...(snapshot.featureAddonOnly !== undefined ? { featureAddonOnly: snapshot.featureAddonOnly } : {}),
+            ...(snapshot.upgraded ? { upgraded: true } : {}),
             ...(snapshot.bonusFeatures?.length ? { bonusFeatures: snapshot.bonusFeatures } : {}),
           }
         : { licensee: snapshot.licensee, id: order.newLicence!, machine: toMachine, maxPlayers: item.maxPlayers ?? 20, expires: snapshot.expires, seasons: snapshot.seasons, package: item.id, lifetimePlan: snapshot.lifetimePlan, featureAddonOnly: false, parentLicenceId: target };
@@ -1647,10 +1667,11 @@ async function runEffect(store: Store, order: ShopOrder, key: string, renewal: b
             bonusFolders: foldersOf(base) - 1,
             lifetimePlan: hadLifetimePlan,
             featureAddonOnly: base.featureAddonOnly === true,
+            ...(base.upgraded ? { upgraded: true } : {}),
             ...(movedFeatures.length ? { bonusFeatures: movedFeatures } : {}),
             ...(base.accountId ? { accountId: base.accountId } : {}),
           },
-          record: { ...base, revoked: now.toISOString(), revokedReason: `moved to ${toMachine}` },
+          record: { ...base, revoked: now.toISOString(), revokedReason: `moved to ${toMachine}`, movedTo: order.newLicence! },
         };
       });
       if (left.state === 'review') return { review: left.reason };
@@ -1754,10 +1775,32 @@ async function settleInvoice(store: Store, orderId: string, invoiceId: string, n
   }
 }
 
+/** The licence which took this one's place on another computer, if any. Moves made before it was written down are found by their order. */
+async function movedTo(store: Store, id: string): Promise<string | undefined> {
+  const licence = await readLicence(store, id) as ShopLicenceRecord | null;
+  if (!licence) return undefined;
+  if (licence.movedTo) return licence.movedTo;
+  if (!licence.revokedReason?.startsWith('moved to ')) return undefined;
+  const move = (await listOrders(store)).find(o => o.package.addon === 'move' && o.targetLicence === id && o.newLicence && o.newLicence !== id && o.status === 'issued');
+  return move?.newLicence;
+}
+
+/** Ends a subscription at Stripe, so nobody goes on paying for a licence which was withdrawn. One that is gone already is fine. */
+async function endSubscription(id: string, settings: StripeSettings, send: typeof fetch): Promise<void> {
+  if (!/^sub_[A-Za-z0-9]+$/.test(id)) return;
+  const answer = await send(`https://api.stripe.com/v1/subscriptions/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${settings.apiKey}` }, signal: AbortSignal.timeout(8000) });
+  if (!answer.ok && answer.status !== 404) throw new Error(`stripe ${answer.status}`);
+}
+
 /** The licence the order's package withdrew (a refund or a dispute): once; the open decision is what that does to a base licence. */
 async function withdraw(store: Store, order: ShopOrder, reason: string, now: Date): Promise<void> {
   // The withdrawal first: if this stops half-way, the repeated event finishes it.
-  await revokeLicence(store, order.licenceId, reason, `revoke:${order.id}`, now);
+  // A licence which moved to another computer since then is followed there.
+  const seen = new Set<string>();
+  for (let id = order.licenceId; id && !seen.has(id); id = await movedTo(store, id)) {
+    seen.add(id);
+    await revokeLicence(store, id, reason, `revoke:${order.id}`, now);
+  }
   await releaseHold(store, order.heldFolders ? order.targetLicence : undefined, order.id);
   await updateOrder(store, order.id, o => o.status === 'refunded' ? null : { ...o, status: 'refunded', refundedAt: now.toISOString(), note: reason });
   await store.setJSON(`audit/shop-${now.toISOString()}-${order.id}`, {
@@ -1791,7 +1834,7 @@ async function guarded<T extends string>(work: () => Promise<T>): Promise<T | 'r
  * The receipt is saved before 'applied' is returned; 'retry' (storage problem, or the purchase not applied yet) is answered
  * with an error so Stripe sends the event again.
  */
-export async function applyStripeEvent(store: Store, event: unknown, settings: StripeSettings, now = new Date()): Promise<'applied' | 'ignored' | 'retry'> {
+export async function applyStripeEvent(store: Store, event: unknown, settings: StripeSettings, now = new Date(), send: typeof fetch = fetch): Promise<'applied' | 'ignored' | 'retry'> {
   if (!event || typeof event !== 'object') return 'ignored';
   const e = event as { id?: string; type?: string; livemode?: boolean; data?: { object?: StripeObject } };
   if (typeof e.id !== 'string' || !/^evt_[A-Za-z0-9]+$/.test(e.id) || e.livemode !== settings.live) return 'ignored';
@@ -1833,7 +1876,23 @@ export async function applyStripeEvent(store: Store, event: unknown, settings: S
   }
 
   if (e.type === 'invoice.paid') {
-    if (typeof object.subscription !== 'string' || object.billing_reason === 'subscription_create') return 'ignored';
+    if (typeof object.subscription !== 'string') return 'ignored';
+    if (object.billing_reason === 'subscription_create') {
+      // The checkout already counts this payment, but only its invoice names it: a refund of it has to find the order.
+      const intent = object.payment_intent;
+      if (typeof intent !== 'string') return 'ignored';
+      return guarded(async () => {
+        const order = await orderByRef(store, 'subscription', object.subscription as string);
+        if (!order || order.provider !== 'stripe') return 'retry';
+        await updateOrder(store, order.id, o => o.paymentIntent === intent ? null : { ...o, paymentIntent: intent });
+        await store.set(refKey('intent', intent), order.id);
+        if (await store.get(refundSeen(intent))) {
+          await withdraw(store, order, 'refunded', now);
+          await endSubscription(object.subscription as string, settings, send);
+        }
+        return 'applied';
+      });
+    }
     const invoice = typeof object.id === 'string' && /^in_[A-Za-z0-9_]+$/.test(object.id) ? object.id : null;
     return guarded(async () => {
       const order = await orderByRef(store, 'subscription', object.subscription as string);
@@ -1863,6 +1922,7 @@ export async function applyStripeEvent(store: Store, event: unknown, settings: S
         return 'ignored';
       }
       await withdraw(store, order, e.type === 'charge.refunded' ? 'refunded' : 'payment disputed', now);
+      if (order.subscriptionId) await endSubscription(order.subscriptionId, settings, send);
       return 'applied';
     });
   }

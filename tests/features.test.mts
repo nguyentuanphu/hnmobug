@@ -70,7 +70,7 @@ function setupEnv(t: { after(fn: () => void): void }) {
   const store = memoryStore();
   useStoreForTests(store);
   const saved = { ...process.env };
-  Object.assign(process.env, { LICENCE_STRIPE_TEST_KEY: STRIPE_KEY, LICENCE_STRIPE_WEBHOOK_SECRET: STRIPE_HOOK });
+  Object.assign(process.env, { HNMO_ALLOW_TEST_PAYMENTS: '1', LICENCE_STRIPE_TEST_KEY: STRIPE_KEY, LICENCE_STRIPE_WEBHOOK_SECRET: STRIPE_HOOK });
   const purged: string[][] = [];
   usePurgerForTests(async (tags) => { purged.push(tags); });
 

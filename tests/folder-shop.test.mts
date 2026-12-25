@@ -42,7 +42,7 @@ function setup(t: { after(fn: () => void): void }): Ctx {
   const store = memoryStore();
   useStoreForTests(store);
   const saved = { ...process.env };
-  Object.assign(process.env, { LICENCE_STRIPE_TEST_KEY: STRIPE.apiKey, LICENCE_STRIPE_WEBHOOK_SECRET: STRIPE.webhookKey, ...PAYOS });
+  Object.assign(process.env, { HNMO_ALLOW_TEST_PAYMENTS: '1', LICENCE_STRIPE_TEST_KEY: STRIPE.apiKey, LICENCE_STRIPE_WEBHOOK_SECRET: STRIPE.webhookKey, ...PAYOS });
   usePurgerForTests(async () => undefined);
   const calls: Ctx['calls'] = [];
   const fail = { stripe: 0, payos: 0 };
@@ -219,12 +219,12 @@ test('the same intent again gets the same order, hold and link; a provider timeo
 
   // PayOS (plans): the code is saved before the call; after a timeout the payment request is looked up by it.
   c.fail.payos = 1;
-  const slow = await checkout(auth, 'starter-month', 'payos');
+  const slow = await checkout(auth, 'pro-lifetime', 'payos');
   assert.equal(slow.status, 502);
   const [pending] = (await orders(c)).filter(o => o.provider === 'payos');
   assert.ok(pending.orderCode);
   assert.equal(await c.store.get(`shop-refs/payos/${pending.orderCode}`), pending.id);
-  const again = await checkout(auth, 'starter-month', 'payos');
+  const again = await checkout(auth, 'pro-lifetime', 'payos');
   assert.equal(again.status, 200);
   assert.match(((await again.json()) as { url: string }).url, /^https:\/\/pay\.payos\.vn\/web\//);
   assert.equal(c.calls.filter(x => x.url === 'https://api-merchant.payos.vn/v2/payment-requests').length, 1, 'the second try looked the request up instead of making another');

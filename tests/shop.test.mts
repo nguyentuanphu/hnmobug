@@ -10,7 +10,7 @@ import { usePurgerForTests } from '../netlify/lib/cdn.mts';
 import { sign as signSession } from '../netlify/lib/auth.mts';
 import { issueAccountClaimToken, upsertVerifiedAccount } from '../netlify/lib/accounts.mts';
 import {
-  DEFAULT_CATALOGUE, authenticPayos, forSale, listOrders, markTransferPaid, parseCatalogue, payosSignature, readCatalogue,
+  DEFAULT_CATALOGUE, authenticPayos, forSale, listOrders, stripeSettings, markTransferPaid, parseCatalogue, payosSignature, readCatalogue,
   payosFor, paymentStatus, providers, savePayos, saveCatalogue, TRANSFER_DAYS, type Package, type ShopOrder,
   licenceForLinkedHost,
 } from '../netlify/lib/shop.mts';
@@ -51,7 +51,7 @@ function setup(t: { after(fn: () => void): void }, env: Record<string, string> =
   const store = memoryStore();
   useStoreForTests(store);
   const saved = { ...process.env };
-  Object.assign(process.env, { LICENCE_STRIPE_TEST_KEY: STRIPE_KEY, LICENCE_STRIPE_WEBHOOK_SECRET: STRIPE_HOOK, ...PAYOS, ...env });
+  Object.assign(process.env, { HNMO_ALLOW_TEST_PAYMENTS: '1', LICENCE_STRIPE_TEST_KEY: STRIPE_KEY, LICENCE_STRIPE_WEBHOOK_SECRET: STRIPE_HOOK, ...PAYOS, ...env });
   const purged: string[][] = [];
   usePurgerForTests(async tags => { purged.push(tags); });
   const calls: { url: string; body: string }[] = [];
@@ -68,6 +68,7 @@ function setup(t: { after(fn: () => void): void }, env: Record<string, string> =
       const sent = JSON.parse(body) as { orderCode: number; amount: number };
       return Response.json({ code: '00', desc: 'success', data: { checkoutUrl: 'https://pay.payos.vn/web/fixture', orderCode: sent.orderCode, amount: sent.amount } });
     }
+    if (url.startsWith('https://api.stripe.com/v1/subscriptions/') && init?.method === 'DELETE') return Response.json({ status: 'canceled' });
     return new Response('no network in tests', { status: 599 });
   }) as typeof fetch;
   t.after(() => {
@@ -243,6 +244,42 @@ test('a linked server gets its paid licence and each renewal by itself; one sold
   assert.equal((await fetchFor('acc-buyer', second)).state, 'other-account');
   await renew('evt_two');
   assert.equal((await fetchFor('acc-buyer', second)).state, 'new');
+});
+
+test('an upgrade counts for the time already paid: the next renewal gives what its plan has, bought players stay', async t => {
+  const { store } = setup(t);
+  await saveCatalogue(store, priced());
+  await store.setJSON('config/bank', { bin: '970436', account: '0123456789', accountName: 'NGUYEN VAN FIXTURE', notePrefix: 'HNMO' });
+  const auth = await ask();
+  const { order } = await (await shopFn(post('/api/licence-checkout', { machine: MACHINE, ...auth, packageId: 'starter-year', currency: 'aud', provider: 'stripe' }))).json() as { order: string };
+  const session = { id: 'cs_test_' + order.replaceAll('-', ''), object: 'checkout.session', metadata: { hnmo_order: order }, currency: 'aud', amount_total: 3000, payment_status: 'paid', payment_intent: null, subscription: 'sub_fixture' };
+  await stripeHook({ id: 'evt_paid', type: 'checkout.session.completed', livemode: false, data: { object: session } });
+  const renew = (id: string) => stripeHook({ id, type: 'invoice.paid', livemode: false, data: { object: { id: 'in_' + id, object: 'invoice', subscription: 'sub_fixture', billing_reason: 'subscription_cycle', payment_intent: 'pi_' + id, currency: 'aud', amount_paid: 3000 } } });
+  const buy = async (packageId: string) => {
+    const bought = await (await shopFn(post('/api/licence-checkout', { machine: MACHINE, ...auth, packageId, currency: 'vnd', provider: 'bank' }))).json() as { order: string };
+    await markTransferPaid(store, bought.order);
+  };
+  const licence = async () => {
+    const checked = checkLicence((await poll(MACHINE, auth)).licence, today(), await licenceKeys(store));
+    assert.ok(checked.valid);
+    return checked;
+  };
+  const starter = await licence();
+  await buy('players-100');
+  await buy('upgrade-to-pro');
+  const pro = await licence();
+  assert.ok(pro.maxPlayers > starter.maxPlayers + 100 && pro.expires === starter.expires);
+  // An add-on in between doesn't make the upgrade a plan.
+  await buy('folders-1');
+  assert.equal((await licence()).maxPlayers, pro.maxPlayers);
+
+  await renew('evt_one');
+  const renewed = await licence();
+  assert.equal(renewed.maxPlayers, starter.maxPlayers + 100);
+  assert.deepEqual(renewed.seasons, starter.seasons);
+  assert.equal(renewed.expires, plus(366 * 2));
+  await renew('evt_two');
+  assert.equal((await licence()).maxPlayers, starter.maxPlayers + 100);
 });
 
 test('PayOS: the payment link for a VND order; only a webhook with the right signature and amount issues', async t => {
@@ -473,4 +510,74 @@ test('i086 policy: trial once per hub account, renewal near expiry stacks, PayOS
   await store.setJSON('config/payos-addons', { enabled: true });
   const payosOn = await shopFn(post('/api/licence-checkout', { machine: thirdMachine, ...thirdReq, packageId: 'players-100', currency: 'vnd', provider: 'payos' }));
   assert.equal(payosOn.status, 200);
+});
+
+test('a plan for a time never joins one for life: refused before payment, and money that came anyway waits for the owner', async t => {
+  const { store } = setup(t);
+  await saveCatalogue(store, priced());
+  await store.setJSON('config/bank', { bin: '970436', account: '0123456789', accountName: 'NGUYEN VAN FIXTURE', notePrefix: 'HNMO' });
+  const auth = await ask();
+  const buy = (packageId: string) => shopFn(post('/api/licence-checkout', { machine: MACHINE, ...auth, packageId, currency: 'vnd', provider: 'bank' }));
+  // Ordered while there was no licence yet, paid after the plan for life.
+  const { order: late } = await (await buy('pro-month')).json() as { order: string };
+  const { order: forLife } = await (await buy('starter-lifetime')).json() as { order: string };
+  await markTransferPaid(store, forLife);
+  const before = checkLicence((await poll(MACHINE, auth)).licence, today(), await licenceKeys(store));
+  assert.ok(before.valid && before.expires === null && before.maxPlayers === 50);
+  assert.equal((await buy('pro-month')).status, 409);
+  await markTransferPaid(store, late).catch(() => undefined);
+  const after = checkLicence((await poll(MACHINE, auth)).licence, today(), await licenceKeys(store));
+  assert.ok(after.valid && after.expires === null && after.maxPlayers === 50, 'the plan for life stays as it was');
+  assert.notEqual((await listOrders(store)).find(o => o.id === late)?.status, 'issued');
+  assert.equal((await buy('pro-lifetime')).status, 200, 'another plan for life can be bought');
+});
+
+for (const early of [false, true]) {
+  test(`a refund of a subscription's first payment withdraws the licence and ends the subscription (refund ${early ? 'before' : 'after'} its invoice)`, async t => {
+    const { store, calls } = setup(t);
+    await saveCatalogue(store, priced());
+    const auth = await ask();
+    const { order } = await (await shopFn(post('/api/licence-checkout', { machine: MACHINE, ...auth, packageId: 'starter-month', currency: 'aud', provider: 'stripe' }))).json() as { order: string };
+    const invoice = { id: 'evt_first', type: 'invoice.paid', livemode: false, data: { object: { id: 'in_first', object: 'invoice', subscription: 'sub_fixture', billing_reason: 'subscription_create', payment_intent: 'pi_first', currency: 'aud', amount_paid: 3000 } } };
+    const refund = { id: 'evt_back', type: 'charge.refunded', livemode: false, data: { object: { id: 'ch_first', payment_intent: 'pi_first' } } };
+    // Stripe sends its events in any order: before the checkout is known, the invoice has to come again.
+    assert.notEqual((await stripeHook(invoice)).status, 200);
+    await stripeHook({ id: 'evt_done', type: 'checkout.session.completed', livemode: false, data: { object: { id: 'cs_test_' + order.replaceAll('-', ''), object: 'checkout.session', metadata: { hnmo_order: order }, currency: 'aud', amount_total: 3000, payment_status: 'paid', payment_intent: null, subscription: 'sub_fixture' } } });
+    assert.ok(checkLicence((await poll(MACHINE, auth)).licence, today(), await licenceKeys(store)).valid);
+    for (const event of early ? [refund, invoice] : [invoice, refund]) assert.equal((await stripeHook(event)).status, 200);
+    const saved = (await listOrders(store)).find(o => o.id === order)!;
+    assert.equal(saved.status, 'refunded');
+    assert.ok((await store.get(`licences/${saved.licenceId}`, { type: 'json' }) as { revoked: string | null }).revoked);
+    assert.equal(calls.filter(c => c.url === 'https://api.stripe.com/v1/subscriptions/sub_fixture').length, 1);
+  });
+}
+
+for (const written of [true, false]) {
+  test(`a refund follows a licence which moved to another computer (${written ? 'new' : 'older'} records)`, async t => {
+    const { store } = setup(t);
+    await saveCatalogue(store, priced());
+    await store.setJSON('config/bank', { bin: '970436', account: '0123456789', accountName: 'NGUYEN VAN FIXTURE', notePrefix: 'HNMO' });
+    const auth = await ask();
+    const { order } = await (await shopFn(post('/api/licence-checkout', { machine: MACHINE, ...auth, packageId: 'starter-lifetime', currency: 'aud', provider: 'stripe' }))).json() as { order: string };
+    await stripeHook({ id: 'evt_done', type: 'checkout.session.completed', livemode: false, data: { object: { id: 'cs_test_' + order.replaceAll('-', ''), object: 'checkout.session', metadata: { hnmo_order: order }, currency: 'aud', amount_total: 3000, payment_status: 'paid', payment_intent: 'pi_moved', subscription: null } } });
+    const { order: move } = await (await shopFn(post('/api/licence-checkout', { machine: MACHINE, ...auth, packageId: 'move', toMachine: OTHER, currency: 'vnd', provider: 'bank' }))).json() as { order: string };
+    await markTransferPaid(store, move);
+    const orders = await listOrders(store);
+    const [oldId, newId] = [orders.find(o => o.id === order)!.licenceId!, orders.find(o => o.id === move)!.newLicence!];
+    const revoked = async (id: string) => (await store.get(`licences/${id}`, { type: 'json' }) as { revoked: string | null }).revoked;
+    assert.equal(await revoked(newId), null);
+    if (!written) {
+      const { movedTo: _gone, ...older } = await store.get(`licences/${oldId}`, { type: 'json' }) as Record<string, unknown>;
+      await store.setJSON(`licences/${oldId}`, older);
+    }
+    assert.equal((await stripeHook({ id: 'evt_back', type: 'charge.refunded', livemode: false, data: { object: { id: 'ch_moved', payment_intent: 'pi_moved' } } })).status, 200);
+    assert.ok(await revoked(newId), 'the licence on the new computer is withdrawn, too');
+  });
+}
+
+test('test payments give no licence unless the site allows them', () => {
+  const env = { LICENCE_STRIPE_TEST_KEY: 'sk_test_abc123', LICENCE_STRIPE_WEBHOOK_SECRET: 'whsec_abc123' } as NodeJS.ProcessEnv;
+  assert.equal(stripeSettings(env), null);
+  assert.equal(stripeSettings({ ...env, HNMO_ALLOW_TEST_PAYMENTS: '1' })?.live, false);
+  assert.equal(stripeSettings({ ...env, STRIPE_SECRET_KEY: 'sk_live_abc123', STRIPE_WEBHOOK_SECRET: 'whsec_abc123' })?.live, true);
 });
