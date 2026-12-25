@@ -259,7 +259,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const answer = await licenceForLinkedHost(store, { machine, accountId: auth.account.id }, have, now);
     // The server keeps the new token, so its sign-in never ends while it asks at least every second week.
     const accountToken = await renewSession(store, auth, machine, now);
-    // The console's switches come with it, so that they take effect within minutes too; the licence never waits for them.
+    // The console's switches come with it, so that one question brings both; the licence never waits for them.
     const featurePolicy = await hostPolicy(store, machine, cleanMachine(body.legacyMachine), now).catch(() => null);
     return json({ ok: true, ...answer, ...(accountToken ? { accountToken } : {}), ...(featurePolicy ? { featurePolicy } : {}), retryAfterSeconds: HOST_POLICY_SECONDS });
   }

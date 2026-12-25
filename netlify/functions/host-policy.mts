@@ -1,14 +1,14 @@
 // POST /api/host-policy: the switches of the console for one server (folder limit, functions, seasons), signed for its
-// computer. A server asks every ten minutes, so that a switch takes effect without waiting for the weekly report.
+// computer. A server asks when its mark moved (/api/host-mark, from the CDN) and else once a day.
 // A linked server gets the same with its licence (/api/account/host-licence) and asks here only without that answer.
 import { activeMachineLicenceFeatures, buildSignedFeaturePolicy } from '../lib/features.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { clientIp, countOnce, hub, ipHash, json } from '../lib/hub.mts';
 import { cleanMachine } from '../lib/report.mts';
 
-/** Room for many servers behind one address at 144 questions a day each. */
-const PER_ADDRESS_AND_DAY = 3000;
-export const HOST_POLICY_SECONDS = 600;
+const PER_ADDRESS_AND_DAY = 300;
+/** Without a moved mark a server asks once a day: as few function calls as possible. */
+export const HOST_POLICY_SECONDS = 86_400;
 
 /** The signed switches of a computer; what its own licence adds comes from the licence the Hub knows for it. */
 export async function hostPolicy(store: ReturnType<typeof hub>, machine: string, legacyMachine: string | null, now: Date) {

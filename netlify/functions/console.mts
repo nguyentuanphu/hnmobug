@@ -35,6 +35,7 @@ import {
 import { consolePage, notFoundPage } from '../lib/console-page.mts';
 import { makeReleaseKey, publicReleaseKey, releaseKey, signNotes } from '../lib/release-sign.mts';
 import { purge } from '../lib/cdn.mts';
+import { changesServers, markServers } from '../lib/host-mark.mts';
 import { DOWNLOAD_POLICY_FIELDS, purgeDownloadPolicy, readDownloadPolicyAuditSafe, readDownloadPolicySafe, readLatestSafe, resolveDownloadStatus, saveDownloadPolicyWithAudit, type DownloadPolicy, type DownloadPolicyAuditEntry, type DownloadPolicyPatch } from '../lib/download-policy.mts';
 import { releaseTestToEveryone } from '../lib/publish-release.mts';
 import { heldForTest, readTestRelease, setTester, testReleaseView, withdrawTestRelease } from '../lib/test-release.mts';
@@ -149,7 +150,26 @@ async function consoleDownloadPolicy(
   };
 }
 
+/** After a change that concerns servers their mark moves, so that they fetch it without asking all day. */
 export default async (req: Request, context: { ip?: string }) => {
+  const parts = new URL(req.url).pathname.split('/').filter(Boolean);
+  const marks = req.method === 'POST' && parts[2] === 'api' && changesServers(parts[3] ?? '');
+  const copy = marks ? req.clone() : null;
+  const answer = await handle(req, context);
+  if (!copy || !answer.ok) return answer;
+  try {
+    const body = (await copy.json().catch(() => null)) as { machine?: unknown; machines?: unknown; preview?: unknown } | null;
+    if (body?.preview === true) return answer;
+    const named = [body?.machine, ...(Array.isArray(body?.machines) ? body.machines : [])];
+    await markServers(hub(), named.map((m) => cleanMachine(m)).filter((m): m is string => !!m));
+  } catch (err) {
+    // The change is saved; the servers learn it with their daily question.
+    console.error('host-mark', err);
+  }
+  return answer;
+};
+
+async function handle(req: Request, context: { ip?: string }): Promise<Response> {
   const url = new URL(req.url);
   const slug = process.env.CONSOLE_SLUG || '';
   const parts = url.pathname.split('/').filter(Boolean); // c, slug, …
@@ -1300,6 +1320,6 @@ self.addEventListener('notificationclick', (event) => {
   }
 
   return json({ error: 'unknown' }, 404);
-};
+}
 
 export const config = { path: '/c/*' };

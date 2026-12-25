@@ -308,7 +308,7 @@ test('a server asks for a licence with its account only; the owner reads the add
   assert.deepEqual((await call('grant-licences', { machines: [B], grant: GRANT, preview: true })).body.results.map((r) => (r as unknown as Look[0]).otherAccount), [false]);
 });
 
-test('a switch of the console reaches a server within minutes, linked or not', async (t) => {
+test('a switch of the console comes with the licence, or alone for a server without an account', async (t) => {
   const { store, call } = await setup(t);
   const { default: portalFn } = await import('../netlify/functions/account-portal.mts');
   const { default: policyFn } = await import('../netlify/functions/host-policy.mts');
@@ -327,9 +327,44 @@ test('a switch of the console reaches a server within minutes, linked or not', a
   for (const enforce of [true, false]) {
     assert.equal((await call('limits-enforce', { enforce })).status, 200);
     for (const [answer, machine] of [[await linked(), A], [await offline(), B]] as const) {
-      assert.deepEqual([answer.featurePolicy.machine, answer.featurePolicy.folderLimitEnforced, answer.retryAfterSeconds], [machine, enforce, 600]);
+      assert.deepEqual([answer.featurePolicy.machine, answer.featurePolicy.folderLimitEnforced, answer.retryAfterSeconds], [machine, enforce, 86_400]);
       assert.ok(answer.featurePolicy.signature);
     }
   }
   assert.equal((await policyFn(post('/api/host-policy', null), CTX)).status, 400);
+});
+
+test('servers learn from one cached answer that something changed for them', async (t) => {
+  const { store, call } = await setup(t);
+  const { default: markFn } = await import('../netlify/functions/host-mark.mts');
+  const { machineMark } = await import('../netlify/lib/host-mark.mts');
+  const { usePurgerForTests } = await import('../netlify/lib/cdn.mts');
+  const purged: string[] = [];
+  usePurgerForTests(async (tags) => { purged.push(...tags); });
+  t.after(() => usePurgerForTests(null));
+  const read = async () => (await (await markFn(new Request('https://hnmo.au/api/host-mark'))).json()) as { all: number; machines: Record<string, number> };
+
+  const answer = await markFn(new Request('https://hnmo.au/api/host-mark'));
+  assert.match(answer.headers.get('Netlify-CDN-Cache-Control') ?? '', /durable, max-age=3600/, 'no function runs for a look');
+  assert.deepEqual(await read(), { all: 0, machines: {} });
+
+  // Reading, a preview and a refused change move nothing.
+  await call('grant-licences', { machines: [A], preview: true });
+  await call('grant-licences', { machines: [A] });
+  assert.deepEqual([await read(), purged], [{ all: 0, machines: {} }, []]);
+
+  assert.equal((await call('limits-enforce', { enforce: false })).status, 200);
+  const first = (await read()).all;
+  assert.ok(first > 0);
+  assert.deepEqual(purged, ['host-mark']);
+
+  // A change for one computer moves only its mark, and the answer names no computer.
+  const { markServers } = await import('../netlify/lib/host-mark.mts');
+  await markServers(store as never, [A]);
+  const second = await read();
+  assert.equal(second.all, first);
+  assert.deepEqual(Object.keys(second.machines), [machineMark(A)]);
+  assert.ok(!JSON.stringify(second).includes(A));
+  assert.equal((await call('limits-enforce', { enforce: true })).status, 200);
+  assert.ok((await read()).all > first);
 });
