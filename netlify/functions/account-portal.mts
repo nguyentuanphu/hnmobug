@@ -1,6 +1,7 @@
 // Netlify Function: Hub Host Account Portal & Claim Linking (tracker i122).
 // Serves: GET /account, GET /account/claim, GET /api/account/me, POST /api/account/link-server,
 // GET /account?confirm=computer with GET/POST /api/account/confirm-computer, POST /api/account/trial-claim, GET /api/account/licence/:id, DELETE /api/account/me.
+import { HOST_POLICY_SECONDS, hostPolicy } from './host-policy.mts';
 import {
   RECENT_AUTH_WINDOW_MS,
   accountCookie,
@@ -258,7 +259,9 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const answer = await licenceForLinkedHost(store, { machine, accountId: auth.account.id }, have, now);
     // The server keeps the new token, so its sign-in never ends while it asks at least every second week.
     const accountToken = await renewSession(store, auth, machine, now);
-    return json({ ok: true, ...answer, ...(accountToken ? { accountToken } : {}), retryAfterSeconds: 600 });
+    // The console's switches come with it, so that they take effect within minutes too; the licence never waits for them.
+    const featurePolicy = await hostPolicy(store, machine, cleanMachine(body.legacyMachine), now).catch(() => null);
+    return json({ ok: true, ...answer, ...(accountToken ? { accountToken } : {}), ...(featurePolicy ? { featurePolicy } : {}), retryAfterSeconds: HOST_POLICY_SECONDS });
   }
 
   // A linked server hands in the evidence that its host accepted the host agreement (1.0.9).

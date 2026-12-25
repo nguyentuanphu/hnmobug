@@ -307,3 +307,29 @@ test('a server asks for a licence with its account only; the owner reads the add
   await call('grant-licences', { machines: [B], grant: GRANT, batch: 'batch-0001' });
   assert.deepEqual((await call('grant-licences', { machines: [B], grant: GRANT, preview: true })).body.results.map((r) => (r as unknown as Look[0]).otherAccount), [false]);
 });
+
+test('a switch of the console reaches a server within minutes, linked or not', async (t) => {
+  const { store, call } = await setup(t);
+  const { default: portalFn } = await import('../netlify/functions/account-portal.mts');
+  const { default: policyFn } = await import('../netlify/functions/host-policy.mts');
+  const { createSession } = await import('../netlify/lib/accounts.mts');
+  const { recordMachineAccountLink } = await import('../netlify/lib/host-links.mts');
+  const post = (path: string, body: unknown, headers = {}) => new Request('https://hnmo.au' + path, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  type Answer = { featurePolicy: { machine: string; folderLimitEnforced: boolean; signature?: string }; retryAfterSeconds: number };
+
+  await store.setJSON('accounts/acc-1', { id: 'acc-1' });
+  await recordMachineAccountLink(store, { machine: A, accountId: 'acc-1', method: 'google', purpose: 'account' }, new Date(Date.now() - 86_400_000));
+  const { bearerToken } = await createSession(store, 'acc-1', 'desktop', '198.51.100.7');
+  const linked = async () => (await (await portalFn(post('/api/account/host-licence', { machine: A }, { 'X-HNMO-Account': '1', Authorization: `Bearer ${bearerToken}` }), CTX)).json()) as Answer;
+  const offline = async () => (await (await policyFn(post('/api/host-policy', { machine: B }), CTX)).json()) as Answer;
+
+  for (const enforce of [true, false]) {
+    assert.equal((await call('limits-enforce', { enforce })).status, 200);
+    for (const [answer, machine] of [[await linked(), A], [await offline(), B]] as const) {
+      assert.deepEqual([answer.featurePolicy.machine, answer.featurePolicy.folderLimitEnforced, answer.retryAfterSeconds], [machine, enforce, 600]);
+      assert.ok(answer.featurePolicy.signature);
+    }
+  }
+  assert.equal((await policyFn(post('/api/host-policy', null), CTX)).status, 400);
+});
