@@ -360,6 +360,8 @@ export function renderHvrConsentPage(input: {
       <p lang="vi"><strong>Lưu ý bảo mật:</strong> Máy chủ này chưa được đăng ký trước với HNMO Hub. Chỉ nhấn đồng ý nếu bạn vừa bắt đầu đăng nhập trên đúng địa chỉ <strong>${safeOrigin}</strong> và tin tưởng nó. Tuyệt đối không đồng ý với máy chủ lạ.</p>
     </div>
     <div class="privacy">
+      <p>This host receives your name, your e-mail address, and the names, computer ids, versions and seasons of the HNMO servers linked to your account.</p>
+      <p lang="vi">Máy chủ này nhận tên, email của bạn, cùng tên, mã máy, phiên bản và season của các máy chủ HNMO đã liên kết với tài khoản của bạn.</p>
       <p>Your Hub account sign-in history records the VPS / server IP address used to exchange the one-time sign-in code.</p>
       <p lang="vi">Lịch sử đăng nhập trên tài khoản Hub của bạn sẽ ghi nhận địa chỉ IP của VPS / máy chủ dùng để đổi mã đăng nhập một lần này.</p>
     </div>

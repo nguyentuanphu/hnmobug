@@ -514,6 +514,20 @@ test('2. Full HVR Hub Relay happy path (dktx #506 contract): public-key, GET sta
   assert.equal(location.searchParams.get('state'), flow.state);
   const relayCode = location.searchParams.get('code')!;
   assert.ok(relayCode.length >= 16);
+  assert.match(confirmHtml, /the HNMO servers linked to your account/);
+  assert.match(confirmHtml, /các máy chủ HNMO đã liên kết với tài khoản/);
+
+  // Four computers: a linked one, one whose link was ended, one of somebody else, and one which only names the account.
+  const owner = await upsertVerifiedAccount(store, { email: 'hvr.operator+ops@gmail.com', displayName: null, method: 'google', googleSub: 'google-hvr-sub-001', ip: '192.0.2.9' }, new Date());
+  const link = (machine: string, accountId: string, active: boolean) => store.setJSON(`host-links/${machine}`, { machine, accountId, active, rev: 1, purpose: 'account' });
+  await link('own-server', owner.id, true);
+  await link('ended-server', owner.id, false);
+  await link('foreign-server', 'somebody-else', true);
+  await store.setJSON(`account-host-links/${owner.id}`, { machines: ['own-server', 'ended-server', 'foreign-server', 'gone-server'] });
+  for (const machine of ['own-server', 'ended-server', 'foreign-server', 'gone-server']) {
+    await store.setJSON(`setups/${machine}`, { machine, at: '2026-12-20T00:00:00Z', version: '1.0.7', ip: '203.0.113.77', country: 'AU', city: 'Parramatta', game: { name: `First ${machine}`, seasons: ['S6', 'Arena'], publicAddress: 'play.example.org' }, host: { name: 'Owner', contact: '0400 000 000' } });
+    await store.setJSON(`hosts/${machine}`, { machine, lastSeen: '2026-12-24T00:00:00Z', lastIp: '203.0.113.77', licenceId: 'L-1', latest: { version: '1.0.8', game: { name: `Game ${machine}` } } });
+  }
 
   // Exchange -> { ok: true, keyId, payloadB64, signatureB64 } (base64url, zero hostLink)
   const exRes = await hvrAuthFn(postJson('/api/hvr-auth/exchange', {
@@ -527,6 +541,10 @@ test('2. Full HVR Hub Relay happy path (dktx #506 contract): public-key, GET sta
   const exJson = (await exRes.json()) as { ok: boolean; keyId: string; payloadB64: string; signatureB64: string; hostLink?: unknown };
   assert.equal(exJson.ok, true);
   assert.equal(exJson.keyId, pubJson.keyId);
+  assert.deepEqual((exJson as { servers?: unknown }).servers, [
+    { machine: 'own-server', name: 'Game own-server', version: '1.0.8', seasons: ['S6', 'Arena'], lastReport: '2026-12-24T00:00:00Z' },
+  ], 'only servers linked now, without address, place, contact or licence');
+  for (const machine of ['own-server', 'ended-server', 'foreign-server']) await store.delete(`host-links/${machine}`);
   assert.equal(exJson.hostLink, undefined, 'HVR relay must NEVER emit hostLink receipts');
   assert.equal(JSON.stringify(exJson).includes(CTX.ip), false, 'exchange JSON must not echo raw IP');
   assert.match(exJson.payloadB64, /^[A-Za-z0-9_-]+$/);

@@ -927,6 +927,37 @@ async function collectOwnedMachines(store: Store, accountId: string): Promise<Se
   return machines;
 }
 
+/** One server of an account, as its owner may see it in another HNMO program: no address, contact or licence. */
+export interface OwnServer {
+  machine: string;
+  name: string;
+  version: string;
+  seasons: string[];
+  lastReport: string | null;
+}
+
+/** The servers which are linked to this account now, the newest report first; at most 50. */
+export async function ownServers(store: Store, accountId: string): Promise<OwnServer[]> {
+  const servers = await Promise.all([...await collectOwnedMachines(store, accountId)].map(async (machine): Promise<OwnServer | null> => {
+    const [link, host, setup] = await Promise.all([
+      store.get(`${HOST_LINK_PREFIX}${machine}`, { type: 'json' }) as Promise<HostLinkRecord | null>,
+      store.get(`hosts/${machine}`, { type: 'json' }) as Promise<HostRecord | null>,
+      store.get(`setups/${machine}`, { type: 'json' }) as Promise<SetupRecord | null>,
+    ]);
+    if (!link || link.accountId !== accountId || !link.active || link.disabled || link.deleted) return null;
+    return {
+      machine,
+      name: host?.latest?.game?.name || setup?.game?.name || '',
+      version: host?.latest?.version || setup?.version || '',
+      seasons: setup?.game?.seasons ?? [],
+      lastReport: host?.lastSeen ?? setup?.at ?? null,
+    };
+  }));
+  return servers.filter((server) => server !== null)
+    .sort((a, b) => (b.lastReport ?? '').localeCompare(a.lastReport ?? ''))
+    .slice(0, 50);
+}
+
 export async function revokeLinksForAccount(store: Store, accountId: string, nowIso: string, markDeleted: boolean): Promise<number> {
   const machines = await collectOwnedMachines(store, accountId);
   let revokedCount = 0;
