@@ -18,6 +18,7 @@ import {
   type SetupRecord,
   type Store,
 } from './hub.mts';
+import { forgetTester } from './test-release.mts';
 
 const DAY = 24 * 3600 * 1000;
 export const ACTIVE_DAYS = 14;
@@ -442,6 +443,7 @@ export async function deleteMachine(store: Store, machineId: string): Promise<bo
   }
 
   await scrubLinkedAccountSignInIps(store, accountIds, erasedIps);
+  await forgetTester(store, machine);
   return true;
 }
 

@@ -38,6 +38,11 @@ What HNMO servers send (never player accounts, e-mails or passwords; an IP only 
   `409 held` (the owner went back or unpublished in the console and has not resumed), `409 not-uploaded` with a generic
   `reason` (`archive-missing`, `manifest-missing`, `invalid-manifest`, `version-mismatch`, `files-missing`), `502 storage`
   (the storage failed or did not answer: retry), `503 busy` (6 lost races: retry, `Retry-After`).
+- The same request with `test: true`, signed over `publish-test-release\n<tag>\n<unix seconds>` (and the two optional
+  lines), stores a test release for the picked testers only. A public request for that version then answers 409
+  `waiting`: the console's "Release to everyone" offers it to everyone, "Withdraw" stops it.
+- `POST /api/update-check` also takes `hostLink` (the receipt of the host's link) and `version`. A tester's answer names
+  the test release and adds `testVersion: true` and `testClient` (where that version's desktop client is).
 - `config/latest` is one record: `tag` (what servers and `/download` get; empty when unpublished), `url`, `notes`,
   `published`, `highWaterTag`, `revision`, `frozen`, `manifestSha256` (the checked manifest, which the update check
   verifies before it uses or caches one). The first format (tag, url, notes, published) is still read. The console's

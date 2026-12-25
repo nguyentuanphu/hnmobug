@@ -10,6 +10,7 @@ import { readLimits } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { clientIp, countOnce, hub, ipHash, json, licenceKeys, signUpdateToken, type LicenceRecord, type UpdateCheckRecord } from '../lib/hub.mts';
+import { testClientLinks, testReleaseFor } from '../lib/test-release.mts';
 import { cleanOsTarget, releaseStorage, resolveManifest } from '../lib/updates.mts';
 import type { LatestRelease } from './latest.mts';
 
@@ -135,15 +136,20 @@ export default async (req: Request, context: { ip?: string }) => {
     return json({ available: false, limits, featurePolicy });
   }
   const latest = normalizeLatest(await store.get('config/latest', { type: 'json' }));
-  if (!latest?.tag) {
+  // A tester (lib/test-release.mts) gets the release that waits for "Release to everyone"; a macOS one only once its files are there.
+  const { tester, test: waiting } = await testReleaseFor(store, machineId, body.hostLink, body.version, latest, now);
+  const test = waiting && (target !== 'macos' || waiting.hasMacos) ? waiting : null;
+  if (!latest?.tag && !test) {
     return json({ error: 'none', limits, featurePolicy }, 404);
   }
 
-  let offerTag = latest.tag;
-  let offerNotes = latest.notes;
-  let pinnedManifestSha: string | null | undefined = latest.manifestSha256;
-  let targetPinnedManifestSha: string | null | undefined = target ? latest.targetManifestSha256?.[target] : undefined;
-  if (target === 'macos') {
+  let offerTag = test?.tag ?? latest!.tag;
+  let offerNotes = test ? '' : latest!.notes;
+  let pinnedManifestSha: string | null | undefined = (test ?? latest!).manifestSha256;
+  let targetPinnedManifestSha: string | null | undefined = target ? (test ?? latest!).targetManifestSha256?.[target] : undefined;
+  if (test) {
+    if (target === 'macos') targetPinnedManifestSha = test.macosManifestSha256 ?? targetPinnedManifestSha;
+  } else if (latest && target === 'macos') {
     const macMeta = effectiveMacosMetadata(latest);
     if (!macMeta.tag) {
       return json({ error: 'none', limits, featurePolicy }, 404);
@@ -169,11 +175,18 @@ export default async (req: Request, context: { ip?: string }) => {
     buildStamp,
     ...(target ? { target } : {}),
     version: offerTag,
+    ...(test ? { test: true } : {}),
     exp: now.getTime() + 15 * 60_000,
   });
 
+  const testClient = test && policy.client ? testClientLinks(test.tag) : null;
   return json({
     manifestVersion: offerTag,
+    // A tester's HNMO looks for a new version more often.
+    ...(tester ? { tester: true } : {}),
+    // Only for a tester: HNMO shows the words "test version", and its website offers the desktop client of the same version.
+    ...(test ? { testVersion: true } : {}),
+    ...(testClient ? { testClient } : {}),
     notes: offerNotes,
     files: manifest.files.map((f) => ({
       path: f.path,

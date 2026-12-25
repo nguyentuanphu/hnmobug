@@ -36,7 +36,9 @@ import { consolePage, notFoundPage } from '../lib/console-page.mts';
 import { makeReleaseKey, publicReleaseKey, releaseKey, signNotes } from '../lib/release-sign.mts';
 import { purge } from '../lib/cdn.mts';
 import { DOWNLOAD_POLICY_FIELDS, purgeDownloadPolicy, readDownloadPolicyAuditSafe, readDownloadPolicySafe, readLatestSafe, resolveDownloadStatus, saveDownloadPolicyWithAudit, type DownloadPolicy, type DownloadPolicyAuditEntry, type DownloadPolicyPatch } from '../lib/download-policy.mts';
-import { compareTags, computeNextMacosState, executePurgesWithPending, normalizeLatest, purgeLatest, shouldPurgeDownloadPolicy, updateLatest } from '../lib/latest-state.mts';
+import { releaseTestToEveryone } from '../lib/publish-release.mts';
+import { heldForTest, readTestRelease, setTester, testReleaseView, withdrawTestRelease } from '../lib/test-release.mts';
+import { compareTags, computeNextMacosState, executePurgesWithPending, normalizeLatest, purgeLatest, readLatest, shouldPurgeDownloadPolicy, TAG, updateLatest } from '../lib/latest-state.mts';
 import { resolveLegacyPriorMacos, verifyRelease } from '../lib/release-check.mts';
 import { publicHvrReleaseKey, purgeHvrLatest, readHvrLatest, resolveHvrSigningKey, updateHvrLatest, verifyHvrRelease, type HvrManifestDoc } from '../lib/hvr-latest.mts';
 import { retireHnmoHmacKey } from '../lib/github-oidc.mts';
@@ -60,7 +62,7 @@ import {
   listHostAccountAuditSafe,
 } from '../lib/host-links.mts';
 import { hostAgreementsCsv } from '../lib/host-agreement.mts';
-import { hvrStorage, releaseStorage, type LatestRelease } from '../lib/updates.mts';
+import { hvrStorage, offeredVersion, releaseStorage, type LatestRelease } from '../lib/updates.mts';
 import { deleteLicence, deleteMachine, listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
 import { cleanShortCode, type DirectoryEntry } from '../lib/directory.mts';
 import {
@@ -579,6 +581,7 @@ self.addEventListener('notificationclick', (event) => {
       pendingBugs: blobs.length,
       issuesUrl: process.env.ISSUES_URL || '',
       latest: latestRaw ?? null,
+      testRelease: await testReleaseView(store, normalizeLatest(latestRaw)),
       downloadPolicy,
       hvrLatest: await readHvrLatest(store),
       hvrReleaseKey: hvrKey ? publicHvrReleaseKey(hvrKey) : null,
@@ -594,6 +597,14 @@ self.addEventListener('notificationclick', (event) => {
       ipAudit: ipAudit.slice(0, 20),
       plans: (await readCatalogue(store)).filter((p) => p.kind !== 'addon').sort((a, b) => a.order - b.order),
     }, 200, renewal);
+  }
+
+  // After "Release to everyone" a job is started by hand (owner, 23 Dec 2026): the console says so until it has run.
+  if (action === 'release-step' && req.method === 'GET') {
+    const released = (await readLatest(store))?.tag ?? '';
+    if (!released) return json({ state: 'none', released: '', offered: '' });
+    const offered = await offeredVersion();
+    return json({ state: offered === null ? 'unknown' : offered === released ? 'done' : offered && compareTags(offered, released) > 0 ? 'newer' : 'left', released, offered: offered ?? '' });
   }
 
   if (req.method !== 'POST') return json({ error: 'unknown' }, 404);
@@ -832,6 +843,25 @@ self.addEventListener('notificationclick', (event) => {
   }
 
   // Owner-only Host Accounts actions: disable (revokes link receipts/host-links), enable, or delete (same PII cleanup as /api/account/me).
+  // Testers for a new release (i366): "Release to everyone", "Withdraw", and which linked hosts get it first.
+  if (action === 'test-release') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const tag = cleanText(body.tag, 40);
+    if (!TAG.test(tag)) return json({ error: 'tag' }, 400);
+    if (body.action === 'release') return releaseTestToEveryone(store, tag, trusted);
+    if (body.action !== 'withdraw') return json({ error: 'action' }, 400);
+    return await withdrawTestRelease(store, tag, await readLatest(store), trusted) ? json({ ok: true, tag }) : json({ error: 'not-waiting' }, 409);
+  }
+
+  if (action === 'tester') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const machine = cleanText(body.machine, 80).toLowerCase();
+    if (!/^[0-9a-f]{8,32}$/.test(machine) || typeof body.on !== 'boolean') return json({ error: 'machine' }, 400);
+    return await setTester(store, machine, body.on, trusted) === 'ok' ? json({ ok: true, machine, on: body.on }) : json({ error: 'not-linked' }, 409);
+  }
+
   if (action === 'host-account-action') {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
@@ -1002,6 +1032,9 @@ self.addEventListener('notificationclick', (event) => {
     const url = cleanText(body.url, 500);
     if (url && !/^https:\/\/[^\s]+$/.test(url)) return json({ error: 'The link starts with https://.' }, 400);
     if (tag && !/^\d+\.\d+\.\d+$/.test(tag)) return json({ error: 'The version is like 1.0.0.' }, 400);
+    if (tag && heldForTest(await readTestRelease(store), tag, (await readLatestSafe(store)).latest)) {
+      return json({ error: `HNMO ${tag} is a test version. Use "Release to everyone" in "Test a new release first"; a withdrawn version is not released.` }, 409);
+    }
     let manifestSha256: string | undefined;
     let hasMacos: boolean | undefined;
     let macosManifestSha256: string | undefined;

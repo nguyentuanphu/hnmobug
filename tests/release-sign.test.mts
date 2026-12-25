@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, createHmac, verify } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { useStoreForTests } from '../netlify/lib/hub.mts';
 import { usePurgerForTests } from '../netlify/lib/cdn.mts';
 import { sign as signCookie } from '../netlify/lib/auth.mts';
@@ -80,6 +81,29 @@ test('the single-file packages of Windows and Linux are signed, as integrity lis
     assert.equal((await send(signed('1.0.8', 'manifest', Buffer.from(JSON.stringify(doc)), ++stamp))).status, 200);
   }
 });
+
+// The real files of each package (package-files.txt): the first signing of the single-system packages failed only in the
+// release itself, because the made-up lists of these tests had the layout the hub asked for.
+const PACKAGES = ['portable', 'win-x64', 'linux-x64', 'linux-arm64'];
+const PACKAGE_FILES = readFileSync(new URL('./package-files.txt', import.meta.url), 'utf8').split(/\r?\n/).filter((l) => l && !l.startsWith('#'))
+  .map((l) => ({ marks: l.slice(0, PACKAGES.length), path: l.slice(PACKAGES.length + 1) }));
+for (const [column, name] of PACKAGES.entries()) {
+  test(`the real file lists of the ${name} package are signed`, async (t) => {
+    const { store } = setup(t);
+    await makeReleaseKey(store, false);
+    const listed = PACKAGE_FILES.filter((f) => f.marks[column] !== '-');
+    const integrityList = listed.filter((f) => f.marks[column] === 'i').map((f) => f.path);
+    // The signing adds the integrity list and its signature to the update manifest.
+    const manifestList = [...listed.map((f) => f.path), 'server/HNMO.integrity.json', 'server/HNMO.integrity.sig'];
+    assert.ok(integrityList.length > 50 && manifestList.length > 900, `${integrityList.length} and ${manifestList.length} files`);
+    const integrityDoc = { projectId: 'x', buildStamp: 'x', created: 'x', algorithm: 'SHA-256', files: entries(integrityList) };
+    const manifestDoc = { version: '1.0.8', channel: 'official', files: entries(manifestList).map((e) => ({ ...e, size: 1 })) };
+    const integrityAnswer = await send(signed('1.0.8', 'integrity', Buffer.from(JSON.stringify(integrityDoc))));
+    assert.equal(integrityAnswer.status, 200, await integrityAnswer.text());
+    const manifestAnswer = await send(signed('1.0.8', 'manifest', Buffer.from(JSON.stringify(manifestDoc)), NOW + 1));
+    assert.equal(manifestAnswer.status, 200, await manifestAnswer.text());
+  });
+}
 
 test('a good request returns an Ed25519 signature over the exact bytes that verifies against the public key, and is noted', async (t) => {
   const { store } = setup(t);
