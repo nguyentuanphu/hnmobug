@@ -2,6 +2,8 @@
 // Vietnamese pages are at /demo/<page>, English ones at /demo/en/<page>; both use <base href="/demo/">.
 // What works without a server: the menu button on small screens, opening and closing the menu groups, the page's tabs,
 // the EN/VI switch and moving between the pages of the demo. Everything else shows a notice.
+// Moving to another page changes only the main part, so the menu stays where it is and nothing is loaded again;
+// the next page is already fetched while the pointer rests on its link.
 (() => {
   const PAGES = new Set(__PAGES__);
   const lang = location.pathname.startsWith('/demo/en/') || location.pathname === '/demo/en' ? 'en' : 'vi';
@@ -32,7 +34,8 @@
     return u.pathname.slice(6).replace(/^en(\/|$)/, '').replace(/\/index\.html$/, '').replace(/\/+$/, '');
   };
   const pageUrl = (r, language) => `/demo/${language === 'en' ? 'en/' : ''}${r ? r + '/' : ''}`;
-  const here = location.pathname.slice(6).replace(/^en(\/|$)/, '').replace(/\/index\.html$/, '').replace(/\/+$/, '');
+  const routeHere = () => location.pathname.slice(6).replace(/^en(\/|$)/, '').replace(/\/index\.html$/, '').replace(/\/+$/, '');
+  let here = routeHere();
 
   // Menu groups: open or close one; at first only the group of this page is open, so every group's name shows.
   const groups = [...document.querySelectorAll('.hn-nav-group')];
@@ -46,11 +49,70 @@
     const items = itemsOf(group);
     if (items) items.hidden = !open;
   };
-  for (const group of groups) {
-    const items = itemsOf(group);
-    const current = items && [...items.querySelectorAll('a[href]')].some((a) => route(a) === here);
-    setOpen(group, !!current);
-  }
+  const holdsPage = (group) => { const items = itemsOf(group); return !!items && [...items.querySelectorAll('a[href]')].some((a) => route(a) === here); };
+  for (const group of groups) setOpen(group, holdsPage(group));
+
+  // The pages which were fetched, by address; a failed one is forgotten, so the next click tries again.
+  const fetched = new Map();
+  const load = (url) => {
+    let page = fetched.get(url);
+    if (!page) {
+      page = fetch(url).then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))));
+      page.catch(() => fetched.delete(url));
+      fetched.set(url, page);
+    }
+    return page;
+  };
+
+  const markMenu = () => {
+    for (const a of document.querySelectorAll('.hn-sidebar a.nav-link, .hn-sidebar a.hn-brand')) {
+      const on = route(a) === here;
+      a.classList.toggle('active', on);
+      if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    }
+    for (const group of groups) if (holdsPage(group)) setOpen(group, true);
+  };
+
+  let visit = 0;
+  const show = async (url, isBack) => {
+    const mine = ++visit;
+    document.documentElement.classList.add('hnmo-demo-loading');
+    try {
+      const next = new DOMParser().parseFromString(await load(url), 'text/html');
+      if (mine !== visit) return; // another link was clicked meanwhile
+      const main = next.querySelector('main');
+      if (!main) throw new Error('no main part');
+      if (!isBack) history.pushState(null, '', url);
+      here = routeHere();
+      const change = () => {
+        document.title = next.title;
+        document.querySelector('main').replaceWith(document.adoptNode(main));
+        for (const old of document.querySelectorAll('body > template.hnmo-demo-tab')) old.remove();
+        for (const tab of next.querySelectorAll('template.hnmo-demo-tab')) document.body.appendChild(document.adoptNode(tab));
+        markMenu();
+        const list = document.querySelector('.nav-scrollable');
+        if (list && document.querySelector('.navbar-toggler')?.offsetParent) list.classList.add('collapse');
+        if (!isBack) scrollTo(0, 0);
+        const title = document.querySelector('main h1');
+        if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
+      };
+      if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(change);
+      else change();
+    } catch {
+      if (mine === visit) location.href = url;
+    } finally {
+      if (mine === visit) document.documentElement.classList.remove('hnmo-demo-loading');
+    }
+  };
+  addEventListener('popstate', () => show(pageUrl(routeHere(), lang), true));
+  const fetchAhead = (e) => {
+    const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
+    if (!a || a.closest('.hnmo-demo-banner')) return;
+    const r = route(a);
+    if (r !== null && r !== here && PAGES.has(r)) load(pageUrl(r, lang)).catch(() => {});
+  };
+  document.addEventListener('pointerover', fetchAhead);
+  document.addEventListener('focusin', fetchAhead);
 
   // The page's tabs (the snapshot holds each tab's panel in a <template class="hnmo-demo-tab">).
   const showTab = (tab) => {
@@ -68,6 +130,7 @@
   };
 
   document.addEventListener('click', (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
     const target = e.target instanceof Element ? e.target : null;
     if (!target) return;
     const a = target.closest('a[href]');
@@ -76,7 +139,7 @@
       if (r === null) return;
       e.preventDefault();
       if (!PAGES.has(r)) { say(T.missing); return; }
-      location.href = pageUrl(r, lang);
+      if (r !== here) show(pageUrl(r, lang), false);
       return;
     }
     const menu = target.closest('.navbar-toggler');
