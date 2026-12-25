@@ -487,20 +487,20 @@ export async function deleteLicence(store: Store, licenceId: string): Promise<bo
     await mutate<HostRecord | null, void>(store, `hosts/${host.machine}`, async (cur) => {
       if (!cur || (cur.licenceId !== licenceId && (!record.machine || cur.machine !== record.machine))) return { keep: undefined };
       if (!cur.lastIp) return { keep: undefined };
-      const { lastIp: _droppedIp, ...rest } = cur;
+      const { lastIp: _droppedIp, lastCountry: _droppedCountry, lastCity: _droppedCity, ...rest } = cur;
       return { next: rest, result: undefined };
     });
     await mutate<SetupRecord | null, void>(store, `setups/${host.machine}`, async (cur) => {
       if (!cur || !cur.ip) return { keep: undefined };
       erasedIps.add(cur.ip);
-      return { next: { ...cur, ip: '' }, result: undefined };
+      return { next: { ...cur, ip: '', city: '' }, result: undefined };
     });
   }
   if (record.machine) {
     await mutate<SetupRecord | null, void>(store, `setups/${record.machine}`, async (cur) => {
       if (!cur || !cur.ip) return { keep: undefined };
       erasedIps.add(cur.ip);
-      return { next: { ...cur, ip: '' }, result: undefined };
+      return { next: { ...cur, ip: '', city: '' }, result: undefined };
     });
   }
 
@@ -577,12 +577,12 @@ export async function wipeAccountHostIps(store: Store, accountId: string): Promi
   for (const machine of machines) {
     await mutate<HostRecord | null, void>(store, `hosts/${machine}`, async (cur) => {
       if (!cur || !cur.lastIp) return { keep: undefined };
-      const { lastIp: _droppedIp, ...rest } = cur;
+      const { lastIp: _droppedIp, lastCountry: _droppedCountry, lastCity: _droppedCity, ...rest } = cur;
       return { next: rest, result: undefined };
     });
     await mutate<SetupRecord | null, void>(store, `setups/${machine}`, async (cur) => {
       if (!cur || !cur.ip) return { keep: undefined };
-      return { next: { ...cur, ip: '' }, result: undefined };
+      return { next: { ...cur, ip: '', city: '' }, result: undefined };
     });
     await wipeMachineIps(store, machine);
     await scrubMachineFromClones(store, machine, wipedIps);

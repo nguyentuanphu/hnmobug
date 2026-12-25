@@ -38,6 +38,9 @@ export interface HostRecord {
   firstSeen: string;
   lastSeen: string;
   lastIp?: string;
+  /** Country and nearest town of `lastIp`; erased with it. */
+  lastCountry?: string;
+  lastCity?: string;
   accountId?: string | null;
   licensee: string | null;
   licenceId: string | null;
@@ -118,6 +121,8 @@ export interface SetupRecord {
   licensee: string | null;
   ip: string;
   country: string;
+  /** The nearest town of `ip`; erased with it. */
+  city?: string;
   system: Setup['system'];
   game: Setup['game'];
   host: Setup['host'];

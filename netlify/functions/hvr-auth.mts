@@ -12,7 +12,8 @@
 //                                    stores pending consent record, 303 to /api/hvr-auth/confirm
 //   GET  /api/hvr-auth/confirm    -> renders zero-JS EN/VI confirmation page naming receiving host origin + VPS IP notice
 //   POST /api/hvr-auth/confirm    -> single-use CSRF + cookie check; approve mints relay code, cancel/disabled -> signin_refused
-//   POST /api/hvr-auth/exchange   -> single-use server-to-server check { code, callback, nonce, verifier }, returns Ed25519 assertion
+//   POST /api/hvr-auth/exchange   -> single-use server-to-server check { code, callback, nonce, verifier }, returns Ed25519 assertion and,
+//                                    next to it, the account's own linked servers (names and versions, never an address)
 import { createHash, randomBytes, randomUUID, sign as edSign } from 'node:crypto';
 import {
   accountHash,
@@ -59,6 +60,7 @@ import {
   type HvrOAuthStateRecord,
   type HvrRelayCodeRecord,
 } from '../lib/hvr-auth.mts';
+import { ownServers, type OwnServer } from '../lib/host-links.mts';
 import { mutate } from '../lib/ledger.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 
@@ -661,6 +663,12 @@ export async function handleHvrAuth(
       return json({ ok: false, error: HVR_GENERIC_REFUSAL_ERROR }, 403, NO_STORE_HEADERS);
     }
 
+    // A help for the first setup only: the sign-in works without it.
+    const servers: OwnServer[] = await ownServers(store, account.id).catch((error: unknown) => {
+      console.warn(`[hvr-auth] the list of servers failed: ${error instanceof Error ? error.name : 'unknown'}`);
+      return [];
+    });
+
     const iat = Math.floor(now.getTime() / 1000);
     const payloadObj: HvrAuthAssertionClaims = {
       schemaVersion: HVR_SCHEMA_VERSION,
@@ -689,6 +697,7 @@ export async function handleHvrAuth(
       keyId: signingKey.keyId,
       payloadB64: payloadBytes.toString('base64url'),
       signatureB64: signature.toString('base64url'),
+      servers,
     }, 200, NO_STORE_HEADERS);
   }
 
