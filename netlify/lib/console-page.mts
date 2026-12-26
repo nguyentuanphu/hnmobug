@@ -1061,7 +1061,7 @@ const VIEWS = {
     return wrap;
   },
   bugs() {
-    const pending = el('div', { class:'card' }, el('p', { text: state.pendingBugs + ' ' + t('pending') }), state.issuesUrl ? el('a', { href: state.issuesUrl, target:'_blank', rel:'noopener', text: t('openIssues') }) : null);
+    const pending = el('div', { class:'card' }, el('h2', { text: t('bugs') }), el('p', { text: state.pendingBugs + ' ' + t('pending') }), state.issuesUrl ? el('a', { href: state.issuesUrl, target:'_blank', rel:'noopener', text: t('openIssues') }) : null);
     // How often servers send (owner, 10 Dec 2026): the developer sets the numbers here.
     const inputs = { bugHours: el('input', { type:'number', min:'1', max:'168', step:'1' }), bugsPerDay: el('input', { type:'number', min:'1', max:'200', step:'1' }), weeklyMinDays: el('input', { type:'number', min:'1', max:'30', step:'1' }) };
     const result = el('span', { class:'muted', role:'status' });

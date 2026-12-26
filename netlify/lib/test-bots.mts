@@ -1,6 +1,7 @@
 // Test bot run reports (POST /api/test-bots): 1 request per finished run, never while running.
 // Stores totals/findings only (no player names or IPs), deduplicated by (machine, runId),
 // in a single prepared list `test-bots/recent` for O(1) console reads.
+import { cleanFolder } from './limits.mts';
 import { cleanMachine } from './report.mts';
 import { type Store } from './hub.mts';
 import { mutate } from './ledger.mts';
@@ -18,6 +19,7 @@ export interface BotFinding {
 
 export interface TestBotRunInput {
   machine: string;
+  folder: string;
   runId: string;
   season: SeasonKey;
   mode: string;
@@ -32,6 +34,7 @@ export interface TestBotRunInput {
 
 export interface StoredTestBotRun {
   machine: string;
+  folder: string;
   runId: string;
   season: SeasonKey;
   mode: string;
@@ -44,6 +47,7 @@ export interface StoredTestBotRun {
 
 const ALLOWED_TOP_KEYS = new Set([
   'machine',
+  'folder',
   'runId',
   'season',
   'mode',
@@ -96,6 +100,13 @@ export function parseTestBotRunPayload(rawText: string): ParseBotRunResult {
 
   const machine = cleanMachine(obj.machine);
   if (!machine) return { ok: false, status: 400, error: 'invalid_machine' };
+
+  let folder = '';
+  if (obj.folder !== undefined && obj.folder !== null && obj.folder !== '') {
+    if (typeof obj.folder !== 'string') return { ok: false, status: 400, error: 'invalid_folder' };
+    folder = cleanFolder(obj.folder);
+    if (!folder) return { ok: false, status: 400, error: 'invalid_folder' };
+  }
 
   if (typeof obj.runId !== 'string' || !RUN_ID_RE.test(obj.runId.trim())) {
     return { ok: false, status: 400, error: 'invalid_runId' };
@@ -157,6 +168,7 @@ export function parseTestBotRunPayload(rawText: string): ParseBotRunResult {
     ok: true,
     run: {
       machine,
+      folder,
       runId,
       season,
       mode: mode || 'levelling',
@@ -180,11 +192,12 @@ export async function recordTestBotRun(
     'test-bots/recent',
     async (existing) => {
       const list = Array.isArray(existing) ? existing : [];
-      if (list.some((r) => r.machine === run.machine && r.runId === run.runId)) {
+      if (list.some((r) => r.machine === run.machine && (r.folder || '') === run.folder && r.runId === run.runId)) {
         return { keep: { duplicate: true } };
       }
       const entry: StoredTestBotRun = {
         machine: run.machine,
+        folder: run.folder,
         runId: run.runId,
         season: run.season,
         mode: run.mode,
