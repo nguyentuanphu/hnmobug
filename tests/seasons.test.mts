@@ -1594,7 +1594,7 @@ test('console Seasons UI handles pending-audit warning, stale initial GET race, 
   (moreBtn.listeners.click ?? [])[0]?.({});
   const detailsAfter = enView.findAll((n) => n.tagName === 'DETAILS' && /^\s*What was changed/.test(n.textTree()))[0];
   assert.equal(detailsAfter.open, true, 'audit <details> must remain open after Show more');
-  assert.equal(detailsAfter.findAll((n) => n.tagName === 'TR').length, 16, 'header + 15 audit rows');
+  assert.equal(detailsAfter.findAll((n) => n.tagName === 'TR').length, 11, 'header + 10 audit rows');
 
   // Escape is blocked & focus stays trapped inside dialog while emergency-stop save is in flight
   const cCard = enView.findAll((n) => n.attrs['data-season'] === 'classic')[0];

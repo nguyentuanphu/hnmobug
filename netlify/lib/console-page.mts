@@ -8,7 +8,7 @@ export function notFoundPage(): string {
 }
 
 /** Changes with public/console.css, so a browser never draws the new page with the style sheet it kept (a test compares it). */
-export const CONSOLE_CSS = '598819345c78';
+export const CONSOLE_CSS = 'ef45f1f50969';
 
 export function consolePage(base: string, configured?: boolean): string {
   return `<!doctype html>
@@ -429,7 +429,7 @@ function orderResults(initial) {
   const previous = el('button', { type:'button', text:t('previousOrders'), on:{ click:() => loadOrders(page - 1, applied) } });
   const next = el('button', { type:'button', text:t('nextOrders'), on:{ click:() => loadOrders(page + 1, applied) } });
   const pagination = el('div', { class:'row' }, previous, next);
-  const list = el('ul');
+  const list = el('div');
   let page = 1, applied = '';
   let pending = false;
   const field = (label, input) => el('label', {}, t(label), input);
@@ -450,13 +450,13 @@ function orderResults(initial) {
   function display(data, number, query) {
     page = number;
     applied = query;
-    list.replaceChildren();
-    for (const order of data.orders) {
+    const renderOrder = (order) => {
       const { currency, unitAmount, name } = order.package;
       const amount = new Intl.NumberFormat(lang, { style:'currency', currency }).format(currency === 'vnd' ? unitAmount : unitAmount / 100);
       const labels = [when(order.at), name, amount, order.id, t(order.paid ? 'paid' : 'pendingOrder'), order.flagged ? t('review') : ''];
-      list.append(el('li', { text:labels.filter(Boolean).join(' · ') }));
-    }
+      return el('div', { class:'line-row', text:labels.filter(Boolean).join(' · ') });
+    };
+    list.replaceChildren(data.orders.length ? grow('orders-page-' + number, data.orders, renderOrder, null, 5) : el('span'));
     previous.disabled = page === 1;
     next.disabled = !data.hasMore;
     pagination.hidden = page === 1 && !data.hasMore;
@@ -530,7 +530,7 @@ const VIEWS = {
     wrap.append(el('div', { class:'card' }, el('h2', { text: t('homeNumbers') }), el('div', { class:'stats' }, stat('homeServers', String(real.length)), stat('homeActive', String(real.filter((m) => m.host && Date.parse(m.host.lastSeen) > week).length)),
       stat('homePlayers', String(peak)), stat('homeLicences', String(inUse.length)), el('div', {}, el('span', { class:'k', text: t('homeOwners') }), owners), stat('homeTests', String(machines(true).length)))));
     if (problems.length) wrap.append(fold('home-problems', [el('strong', { class:'grp-title', text: t('homeProblemList') }), el('span', { class:'badge bad', text: String(problems.length) })], { class:'item gap', id:'home-problems' },
-      grow('home-problems', problems, ({ m, flags }) => el('div', { class:'line-row' }, el('div', {}, el('strong', { text: hostName(m) }), el('div', { class:'chips' }, ...flags.map(([cls, text]) => el('span', { class:'badge ' + cls, text })))), el('button', { type:'button', text: t('open'), on:{ click: () => openServer(m.machine) } })), ({ m }) => hostName(m), 10)));
+      grow('home-problems', problems, ({ m, flags }) => el('div', { class:'line-row' }, el('div', {}, el('strong', { text: hostName(m) }), el('div', { class:'chips' }, ...flags.map(([cls, text]) => el('span', { class:'badge ' + cls, text })))), el('button', { type:'button', text: t('open'), on:{ click: () => openServer(m.machine) } })), ({ m }) => hostName(m), 5)));
     return wrap;
   },
   owners() {
@@ -555,10 +555,10 @@ const VIEWS = {
         return fold('owner-' + g.id, [el('strong', { class:'grp-title', text: nameOf(g) }), o.disabledAt ? el('span', { class:'badge bad', text: t('factDisabled') }) : null, el('span', { class:'muted facts', text: facts })], { class:'item gap' },
           g.id ? el('div', { class:'stats' }, stat('ownerSince', short(o.createdAt) || '–'), stat('ownerHow', ownerDisplayText(o))) : null,
           section('ownerListServers', [grow('owner-servers-' + g.id, g.list, (m) => el('div', { class:'line-row' }, el('div', {}, el('strong', { text: hostName(m) }), m.test ? el('span', { class:'badge warn', text: t('hostsFilterTest') }) : null, el('div', { class:'muted', text: [planText(licenceOf(m.machine)), m.host ? t('lastReportShort') + ' ' + short(m.host.lastSeen) : t('noReport')].join(' · ') })),
-            el('button', { type:'button', text: t('open'), on:{ click: () => openServer(m.machine) } })), (m) => hostName(m) + ' ' + m.machine, 10)]),
-          section('ownerListLicences', licences.length ? licences.map((l) => el('div', { text: serverName(l.machine) + ': ' + planText(l) })) : [el('p', { class:'muted', text: t('ownerNoLicence') })]),
+            el('button', { type:'button', text: t('open'), on:{ click: () => openServer(m.machine) } })), (m) => hostName(m) + ' ' + m.machine, 5)]),
+          section('ownerListLicences', [licences.length ? grow('owner-licences-' + g.id, licences, (l) => el('div', { text: serverName(l.machine) + ': ' + planText(l) }), null, 5) : el('p', { class:'muted', text: t('ownerNoLicence') })]),
           g.id && (o.signInHistory || []).length ? section('ownerListSigns', [grow('owner-signs-' + g.id, o.signInHistory, (x) => el('div', { class:'muted', text: when(x.at) + ' · ' + x.method + ' · IP ' + (x.ip || '–') }), null, 5)]) : null);
-      }, (g) => JSON.stringify([g.owner, g.list.map(hostName)]), 20) : el('p', { class:'muted', text: t('ownersEmpty') }));
+      }, (g) => JSON.stringify([g.owner, g.list.map(hostName)]), 5) : el('p', { class:'muted', text: t('ownersEmpty') }));
     };
     if (state.hostsEnrichment) draw(state.hostsEnrichment); else box.append(el('p', { class:'muted', text:'…' }));
     api('hosts').then((d) => { if (d && d.summary) { state.hostsEnrichment = d; if (!box.querySelector || !box.querySelector('details[open]')) draw(d); } }).catch(() => { if (!state.hostsEnrichment) box.replaceChildren(el('p', { class:'bad', text: t('ownersFailed') })); });
@@ -581,7 +581,7 @@ const VIEWS = {
       const card = fold('request-' + r.id, [el('strong', { class:'grp-title', text:r.name }), el('span', { class:'badge ' + status, text:t(r.status) }),
         el('span', { class:'muted facts', text:[r.players ? t('askedFor').replace('{n}', String(r.players)) : '', when(r.at)].filter(Boolean).join(' · ') })], { class:'item' }, ...parts);
       return swipeable(card, t('askRequest'), () => forget('request', r.id));
-    }, (r) => JSON.stringify(r), 10));
+    }, (r) => JSON.stringify(r), 5));
     return wrap;
   },
   commerce() {
@@ -744,15 +744,27 @@ const VIEWS = {
             extras.length ? el('h3', { text:t('previewExtras') }) : null, extras.length ? el('ul', { class:'list' }, ...extras.map(row)) : null) : el('p', { class:'warn', text:t('previewNone') }));
         bar.textContent = editing ? t('unsaved') : '';
       };
+      const groupLimit = Object.fromEntries(GROUPS.map((g) => [g, 5]));
+      const syncGroupLimits = () => {
+        for (const g of GROUPS) {
+          const box = groupBox[g].list;
+          const pkgNodes = [...box.children].filter((n) => n.classList && n.classList.contains('pkg-card'));
+          for (const oldBtn of [...box.children].filter((n) => n.classList && n.classList.contains('more'))) oldBtn.remove();
+          pkgNodes.forEach((n, idx) => { n.hidden = idx >= groupLimit[g]; });
+          if (pkgNodes.length > groupLimit[g]) {
+            box.append(el('button', { type:'button', class:'more', text: t('more').replace('{n}', String(pkgNodes.length - groupLimit[g])), on:{ click: () => { groupLimit[g] += 5; syncGroupLimits(); } } }));
+          }
+        }
+      };
       const addCard = (p, open) => {
-        const c = packageCard(p, planIds, () => { cards.splice(cards.indexOf(c), 1); c.node.remove(); editing = true; changed(); },
+        const c = packageCard(p, planIds, () => { cards.splice(cards.indexOf(c), 1); c.node.remove(); editing = true; changed(); syncGroupLimits(); },
           () => { const copy = { ...c.read(), id:'', name:{ vi:c.read().name.vi + ' (2)', en:c.read().name.en + ' (2)' }, order:c.read().order + 1 }; const n = addCard(copy, true); c.node.after(n.node); editing = true; changed(); },
           () => { if (editing) bar.textContent = t('unsaved'); changed(); });
-        cards.push(c); const g = groupOf(c.read()); groupBox[g].list.append(c.node); if (open) { c.node.open = true; groupBox[g].box.open = true; } return c;
+        cards.push(c); const g = groupOf(c.read()); groupBox[g].list.append(c.node); if (open) { c.node.open = true; groupBox[g].box.open = true; groupLimit[g] = Math.max(groupLimit[g], groupBox[g].list.children.length); } syncGroupLimits(); return c;
       };
       packages.forEach(p => addCard(p, false));
       changed();
-      for (const g of GROUPS) groupBox[g].box.open = cards.some(c => { const o = c.read(); return groupOf(o) === g && o.kind !== 'trial' && o.active && priced(o); });
+      syncGroupLimits();
 
       const template = choice(Object.keys(TEMPLATES).map(k => [k, t('tpl-' + k)]), 'month');
       const create = el('button', { type:'button', class:'primary', text:t('createFromTemplate'), on:{ click:() => {
@@ -851,8 +863,8 @@ const VIEWS = {
           : t('flagAddress').replace('{code}', flag.subject).replace('{count}', (flag.capped ? '≥' : '') + flag.count);
         const aside = flag => el('button', { type:'button', text:t('flagAside'), on:{ click:async () => { try { await api('limits-aside', { key:flag.key, fingerprint:flag.fingerprint }); } catch {} const next = await api('limits'); lastLimits = next; drawLimits(next); } } });
         const flags = state.flags.length
-          ? el('ul', { class:'list' }, ...state.flags.map(flag => el('li', {}, el('strong', { text:flagText(flag) }), el('span', { class:'muted', text:' · ' + when(flag.last) + ' ' }), aside(flag),
-              ...(flag.kind === 'folders' ? [flag.subject] : flag.machines || []).map((id) => el('div', { class:'who-box' }, flag.kind === 'folders' ? null : el('strong', { text:serverName(id) }), ...whoLines(id))))))
+          ? grow('commerce-flags', state.flags, flag => el('div', { class:'line-row' }, el('div', {}, el('strong', { text:flagText(flag) }), el('span', { class:'muted', text:' · ' + when(flag.last) + ' ' }),
+              ...(flag.kind === 'folders' ? [flag.subject] : flag.machines || []).map((id) => el('div', { class:'who-box' }, el('strong', { text:serverName(id) }), ...whoLines(id)))), aside(flag)), null, 5)
           : el('p', { class:'muted', text:t('noFlags') });
         limitsBox.replaceChildren(el('h2', {}, t('limitsTitle') + ' ', badge(state.enforce ? t('limitsOn') : t('limitsOff'), state.enforce ? 'ok' : 'warn')), el('p', { class:'muted', text:t('limitsHint') }),
           el('p', { class:'muted', text:state.enforce ? t('limitsOnNote') : t('limitsOffNote') }), el('p', {}, toggle), el('h3', { text:t('flagsTitle') }), flags);
@@ -894,7 +906,7 @@ const VIEWS = {
           el('h3', { text:t('killSwitchTitle') }),
           el('p', { class:'muted', text:t('killSwitchHint') }),
           el('div', { class:'grid' }, ...killChecks.map(c => c.node)),
-          el('details', { class:'picker', ...(customKilled.length ? { open:'' } : {}) }, el('summary', { text:t('killMore') }), field(t('killCustomLabel'), customKillInput)),
+          el('details', { class:'picker' }, el('summary', { text:t('killMore') }), field(t('killCustomLabel'), customKillInput)),
           el('div', { class:'row', style:'margin-top:8px' }, killSaveBtn, killStatus)
         );
         cards.forEach(c => c.refresh());
@@ -1020,13 +1032,14 @@ const VIEWS = {
         await load();
       } catch { cutoverStatus.textContent = t('legacyCutoverBad'); }
     });
-    const wrap = el('div', {}, newComputersBox(), (open ? openPart : (key, title, ...kids) => part(key, title, null, ...kids))('sec-requests', t('requests') + ' (' + open + ')', VIEWS.requests()), newComputersSettings(),
+    const wrap = el('div', {}, newComputersBox(), part('sec-requests', t('requests') + ' (' + open + ')', open ? ['warn', String(open)] : null, VIEWS.requests()), newComputersSettings(),
       grantForm(), fold('grant-manual', [el('strong', { class:'grp-title', text: t('grantManual') })], { class:'item gap' }, issueForm({})),
       fold('legacy-cutover', [el('strong', { class:'grp-title', text: t('legacyCutoverTitle') })], { class:'item gap' }, cutoverCard));
     const auto = state.licences.filter(isAutoWithdrawn);
     if (auto.length) wrap.append(fold('auto-withdrawn', [el('strong', { class:'grp-title', text: t('autoTitle') + ' (' + auto.length + ')' })], { class:'item gap' },
-      el('p', { class:'muted', text: t('autoHint') }), ...auto.map((l) => el('div', { class:'line-row' }, el('div', {}, el('strong', { text: l.licensee }), el('div', { class:'muted', text: [l.machine ? serverName(l.machine) : t('unbound'), planText(l), when(l.revoked)].join(' · ') })),
-        el('button', { type:'button', text: t('undo'), on:{ click: async () => { if (!confirm(t('undoAsk').replace('{host}', () => l.licensee).replace('{server}', () => l.machine ? serverName(l.machine) : t('unbound')))) return; await api('revoke', { licence:l.id, undo:true }); await load(); } } })))));
+      el('p', { class:'muted', text: t('autoHint') }),
+      grow('auto-withdrawn', auto, (l) => el('div', { class:'line-row' }, el('div', {}, el('strong', { text: l.licensee }), el('div', { class:'muted', text: [l.machine ? serverName(l.machine) : t('unbound'), planText(l), when(l.revoked)].join(' · ') })),
+        el('button', { type:'button', text: t('undo'), on:{ click: async () => { if (!confirm(t('undoAsk').replace('{host}', () => l.licensee).replace('{server}', () => l.machine ? serverName(l.machine) : t('unbound')))) return; await api('revoke', { licence:l.id, undo:true }); await load(); } } })), (l) => l.licensee + ' ' + serverName(l.machine || ''), 5)));
     wrap.append(part('sec-licences', t('licences') + ' (' + state.licences.length + ')', null, grow('licences', state.licences, (l) => {
       const copy = el('button', { type:'button', text: t('copy'), on:{ click: async () => { await navigator.clipboard.writeText(l.file); copy.textContent = t('copied'); } } });
       const expired = l.expires && l.expires < state.today;
@@ -1113,7 +1126,7 @@ const VIEWS = {
       const box = el('details', { class:'grp' }, el('summary', { class:'grp-head' }, el('strong', { text: t('relSigns') + ' (' + signs.length + ')' }), el('span', { class:'muted', text: t('signsNewest') + ': ' + shortAt(signs[0].at) + ' · ' + signs[0].tag })));
       const list = el('div', { style:'padding:0 1rem .6rem' });
       list.append(grow('signs', groups, (g) => el('details', {}, el('summary', { text: shortAt(g.at) + ' · ' + g.tag + ' · ' + kindText(g.kinds) }),
-        el('div', { class:'muted', text: g.ip }), ...g.items.map((n) => el('div', { class:'muted', text: n.kind + ' · ' + n.sha256.slice(0, 16) + '…' }))), (g) => g.tag + ' ' + g.ip + ' ' + Object.keys(g.kinds).join(' '), 15));
+        el('div', { class:'muted', text: g.ip }), ...g.items.map((n) => el('div', { class:'muted', text: n.kind + ' · ' + n.sha256.slice(0, 16) + '…' }))), (g) => g.tag + ' ' + g.ip + ' ' + Object.keys(g.kinds).join(' '), 5));
       box.append(list);
       relCard.append(el('div', { style:'margin-top:12px' }, box));
     }
@@ -1124,7 +1137,7 @@ const VIEWS = {
     devList.append(grow('devices', devs, (d) => el('div', { class:'row device' },
       el('details', { style:'flex:1;min-width:0' }, el('summary', { text: uaName(d.name) + ' · ' + t('lastSeenAt') + ' ' + shortAt(d.lastSeen) + (d.current ? ' (' + t('thisDevice') + ')' : '') }),
         el('div', { class:'muted', text: when(d.added) + ' → ' + when(d.lastSeen) }), el('div', { class:'muted', style:'word-break:break-word', text: d.name })),
-      el('button', { type:'button', class:'danger', text: t('forget'), on:{ click: async (e) => { if (!confirm(t('forgetDeviceAsk').replace('{name}', () => uaName(d.name)))) return; await api('forget-device', { device: d.id }); state.devices = state.devices.filter((x) => x.id !== d.id); devs.splice(devs.indexOf(d), 1); e.target.closest('.device').remove(); devSum.textContent = t('devices') + ' (' + state.devices.length + ')'; } } })), (d) => d.name, 10));
+      el('button', { type:'button', class:'danger', text: t('forget'), on:{ click: async (e) => { if (!confirm(t('forgetDeviceAsk').replace('{name}', () => uaName(d.name)))) return; await api('forget-device', { device: d.id }); state.devices = state.devices.filter((x) => x.id !== d.id); devs.splice(devs.indexOf(d), 1); e.target.closest('.device').remove(); devSum.textContent = t('devices') + ' (' + state.devices.length + ')'; } } })), (d) => d.name, 5));
     const devices = fold('sec-devices', [devSum], { class:'item gap' }, devList);
     const latest = state.latest || {};
     const tagInput = el('input', { value: latest.tag || '' });
@@ -1173,7 +1186,7 @@ const VIEWS = {
         } } });
         const subList = el('div');
         if (!ps.subscriptions?.length) subList.append(el('p', { class:'muted', text: t('pushNone') }));
-        else subList.append(grow('push', ps.subscriptions, (s) => el('div', { class:'row' }, el('span', { text: s.label + ' · ' + when(s.addedAt) }), el('button', { type:'button', text: t('forget'), on:{ click: async () => { if (!confirm(t('pushForgetAsk').replace('{name}', () => s.label))) return; await api('push-unsubscribe', { id: s.id }); await loadPush(true); } } })), (s) => s.label, 10));
+        else subList.append(grow('push', ps.subscriptions, (s) => el('div', { class:'row' }, el('span', { text: s.label + ' · ' + when(s.addedAt) }), el('button', { type:'button', text: t('forget'), on:{ click: async () => { if (!confirm(t('pushForgetAsk').replace('{name}', () => s.label))) return; await api('push-unsubscribe', { id: s.id }); await loadPush(true); } } })), (s) => s.label, 5));
         pushBody.replaceChildren(
           el('p', { class: ps.configured ? 'ok' : 'warn', text: ps.configured ? t('pushReady') : t('pushOff') }),
           el('div', { class:'row', style:'margin-bottom:8px' }, enableBtn, testBtn, msg),
@@ -1191,15 +1204,12 @@ const VIEWS = {
         const res = await cachedApi('directory', 'directory');
         const entries = res.entries || [];
         if (!entries.length) { dirBox.replaceChildren(el('p', { class:'muted', text:t('directoryEmpty') })); return; }
-        dirBox.replaceChildren(...entries.map(e => {
-          const row = el('div', { class:'row', style:'justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)' },
-            el('span', { text: e.code + ' · ' + e.name + ' (' + e.region + ') · ' + e.connectUrl + (e.blocked ? ' [' + t('directoryBlocked') + ']' : '') }),
-            el('div', { class:'row' },
-              el('button', { type:'button', text: t(e.blocked ? 'directoryUnblock' : 'directoryBlock'), on:{ click: async () => { if (!e.blocked && !confirm(t('directoryBlockAsk').replace('{name}', () => e.name))) return; await api('directory-manage', { code: e.code, blocked: !e.blocked }); await loadDir(true); } } }),
-              el('button', { type:'button', class:'danger', text: t('directoryRemove'), on:{ click: async () => { if (!confirm(t('directoryRemoveAsk').replace('{name}', () => e.name))) return; await api('directory-manage', { code: e.code, remove: true }); await loadDir(true); } } })
-            ));
-          return row;
-        }));
+        dirBox.replaceChildren(grow('sec-directory', entries, (e) => el('div', { class:'row', style:'justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)' },
+          el('span', { text: e.code + ' · ' + e.name + ' (' + e.region + ') · ' + e.connectUrl + (e.blocked ? ' [' + t('directoryBlocked') + ']' : '') }),
+          el('div', { class:'row' },
+            el('button', { type:'button', text: t(e.blocked ? 'directoryUnblock' : 'directoryBlock'), on:{ click: async () => { if (!e.blocked && !confirm(t('directoryBlockAsk').replace('{name}', () => e.name))) return; await api('directory-manage', { code: e.code, blocked: !e.blocked }); await loadDir(true); } } }),
+            el('button', { type:'button', class:'danger', text: t('directoryRemove'), on:{ click: async () => { if (!confirm(t('directoryRemoveAsk').replace('{name}', () => e.name))) return; await api('directory-manage', { code: e.code, remove: true }); await loadDir(true); } } })
+          )), (e) => e.name + ' ' + e.code + ' ' + e.region, 5));
       } catch {}
     };
     loadDir(false);
@@ -1321,7 +1331,6 @@ const VIEWS = {
       return el('div', { class:'chart-block' }, ...kids);
     };
 
-    if (!('stats-part-summary' in openMem)) openMem['stats-part-summary'] = true;
     let subView = 'servers';
     let seasonFilter = 'all';
     let rangeFilter = '24h';
@@ -1575,7 +1584,7 @@ const VIEWS = {
               }).join(' · ')
             : t('downloadsAuditNoDiff');
           return el('div', { class:'line-row' }, el('div', {}, el('div', { text: diffText }), el('div', { class:'muted', text: (entry.timestamp ? when(entry.timestamp) : '') + ' · ' + t('downloadsAuditDevice') + ': ' + deviceName(entry.deviceId) })));
-        }, null, 10));
+        }, null, 5));
       }
       auditBox.replaceChildren(part('downloads-audit', t('downloadsAuditTitle'), null, ...kids));
     };
@@ -1641,7 +1650,7 @@ const VIEWS = {
     const cardsBox = el('div');
     const auditBox = el('div', { class:'card' });
     let auditOpen = false;
-    let auditShown = 10;
+    let auditShown = 5;
     let seasonWriteSeq = 0;
     const dirtySeasons = new Set();
     const cardEls = new Map();
@@ -1848,7 +1857,7 @@ const VIEWS = {
           tbody
         )));
         if (rows.length > auditShown) {
-          inner.append(el('button', { type:'button', class:'more', text: t('hostsAuditMore').replace('{n}', String(Math.min(10, rows.length - auditShown))), on:{ click: () => { auditOpen = true; auditShown += 10; drawAudit(); } } }));
+          inner.append(el('button', { type:'button', class:'more', text: t('hostsAuditMore').replace('{n}', String(Math.min(5, rows.length - auditShown))), on:{ click: () => { auditOpen = true; auditShown += 5; drawAudit(); } } }));
         }
       }
       const hasAuditWarn = Boolean(seasonData.auditPending || seasonData.auditError || (Array.isArray(seasonData.warnings) && seasonData.warnings.includes('audit-pending')));
@@ -1911,6 +1920,7 @@ const VIEWS = {
         return out;
       };
 
+      let pickerLimit = 5;
       const drawPicker = () => {
         const q = searchInput.value.trim().toLowerCase();
         const items = candidateList().filter((item) => {
@@ -1922,7 +1932,7 @@ const VIEWS = {
           listBox.replaceChildren(el('p', { class:'muted', text: t('seasonsPickEmpty') }));
           return;
         }
-        listBox.replaceChildren(...items.map((item) => {
+        const nodes = items.slice(0, pickerLimit).map((item) => {
           const cb = el('input', { type:'checkbox' });
           cb.checked = selected.has(item.machine);
           cb.addEventListener('change', () => {
@@ -1934,10 +1944,14 @@ const VIEWS = {
           const title = item.offline ? t('seasonsUnknownHost') + ' · …' + item.machine.slice(-4) : serverNameId(item.machine);
           const meta = [item.hostName, item.version ? ('v' + item.version) : '', item.seasons.length ? seasonNames(item.seasons) : '', item.offline ? t('seasonsOfflineTag') : ''].filter(Boolean).join(' · ');
           return el('label', { class:'host-picker-item' }, cb, el('div', {}, el('div', { text: title }), meta ? el('div', { class:'muted', text: meta }) : null));
-        }));
+        });
+        if (items.length > pickerLimit) {
+          nodes.push(el('button', { type:'button', class:'more', text: t('more').replace('{n}', String(items.length - pickerLimit)), on:{ click: () => { pickerLimit += 5; drawPicker(); } } }));
+        }
+        listBox.replaceChildren(...nodes);
       };
       const clearBtn = el('button', { type:'button', text: t('seasonsPickClear'), on:{ click: () => { markDirty(); selected.clear(); drawPicker(); } } });
-      searchInput.addEventListener('input', drawPicker);
+      searchInput.addEventListener('input', () => { pickerLimit = 5; drawPicker(); });
       scopeSelect.addEventListener('change', () => {
         markDirty();
         currentScope = scopeSelect.value === 'hosts' ? 'hosts' : 'global';
@@ -2335,7 +2349,7 @@ function keyAuditList(key, rows, actionText) {
   const names = { hvr:'managedKeyPurposeHvr', 'admin-auth':'managedKeyPurposeAdminAuth', 'hvr-auth':'managedKeyPurposeHvrAuth', 'hub-link':'managedKeyPurposeHubLink', 'keys-secrets':'keysTitle' };
   if (!Array.isArray(rows) || !rows.length) return el('p', { class:'muted', text: t('managedKeyAuditEmpty') });
   return grow(key, rows, (a) => el('div', { class:'line-row' }, el('div', {}, el('div', { text: (names[a.purpose] ? t(names[a.purpose]) : a.purpose) + ': ' + actionText(a.action) }),
-    el('div', { class:'muted', text: when(a.timestamp) + ' · ' + t('managedKeyAuditDevice') + ': ' + deviceName(a.deviceId) + (a.keyId ? ' · ' + t('managedKeyKeyId') + ' ' + a.keyId : '') }))), null, 10);
+    el('div', { class:'muted', text: when(a.timestamp) + ' · ' + t('managedKeyAuditDevice') + ': ' + deviceName(a.deviceId) + (a.keyId ? ' · ' + t('managedKeyKeyId') + ' ' + a.keyId : '') }))), null, 5);
 }
 function stat(key, value, cls) { return el('div', {}, el('span', { class:'k', text: t(key) }), el('span', { class: cls || '', text: value })); }
 function swipeable(card, ask, run) {
@@ -2791,7 +2805,7 @@ function testReleaseCard() {
   }
   const actions = { stored:'testLogStored', released:'testReleased', withdrawn:'testWithdrawn', 'tester-on':'testLogOn', 'tester-off':'testLogOff' };
   if (view.log.length) card.append(el('details', {}, el('summary', { text: t('testLog') + ' (' + view.log.length + ')' }),
-    ...view.log.map((x) => el('div', { class:'muted', text: when(x.timestamp) + ' · ' + (x.tag ? 'HNMO ' + x.tag : nameOf(x.machine)) + ' · ' + t(actions[x.action] || x.action) }))));
+    grow('test-log', view.log, (x) => el('div', { class:'muted', text: when(x.timestamp) + ' · ' + (x.tag ? 'HNMO ' + x.tag : nameOf(x.machine)) + ' · ' + t(actions[x.action] || x.action) }), null, 5)));
   return card;
 }
 function unifiedHostsView() {
@@ -2804,9 +2818,9 @@ function unifiedHostsView() {
 
   let enriched = state.hostsEnrichment || null;
 
-  // Collapsed by default (owner, 19 Dec): one summary line; open it for a compact table, 10 rows at a time.
+  // Collapsed by default (owner, 19 Dec): one summary line; open it for a compact table, 5 rows at a time.
   let auditOpen = false;
-  let auditShown = 10;
+  let auditShown = 5;
   const accountName = (id) => { for (const x of Object.values((enriched && enriched.byMachine) || {})) if (x.owner && x.owner.accountId === id) return x.owner.email || x.owner.displayName || id; return id; };
   const drawAudit = (entries) => {
     const rows = Array.isArray(entries) ? entries : [];
@@ -2830,7 +2844,7 @@ function unifiedHostsView() {
       const body = el('tbody');
       for (const a of rows.slice(0, auditShown)) {
         const dev = String(a.deviceId || '');
-        body.append(el('tr', { style:'border-top:1px solid rgba(255,255,255,.08)' },
+        body.append(el('tr', { style:'border-top:1px solid var(--line)' },
           el('td', { style:'padding:4px 8px;vertical-align:top;white-space:nowrap' }, when(a.timestamp)),
           el('td', { style:'padding:4px 8px;vertical-align:top' }, actionText(a)),
           el('td', { title: dev, class:'muted', style:'padding:4px 8px;vertical-align:top;font-family:monospace' }, dev.slice(0, 8))));
@@ -2838,8 +2852,8 @@ function unifiedHostsView() {
       table.append(body);
       box.append(el('div', { style:'overflow-x:auto' }, table));
       if (rows.length > auditShown) {
-        const more = el('button', { class:'more', type:'button', style:'margin-top:8px' }, t('hostsAuditMore').replace('{n}', String(Math.min(10, rows.length - auditShown))));
-        more.addEventListener('click', () => { auditShown += 10; drawAudit(rows); });
+        const more = el('button', { class:'more', type:'button', style:'margin-top:8px' }, t('hostsAuditMore').replace('{n}', String(Math.min(5, rows.length - auditShown))));
+        more.addEventListener('click', () => { auditShown += 5; drawAudit(rows); });
         box.append(more);
       }
     }
@@ -2965,10 +2979,15 @@ const planText = (l) => l ? t('grantPlayersN').replace('{n}', String(l.maxPlayer
 /** The machine with this id. Its own id counts first; an old id only when the Hub has proof of it, never when a server just claims it. */
 const machineOf = (id) => { const all = allMachines(); return all.find((x) => x.machine === id) || all.find((x) => provenOldId(x) === id) || null; };
 const provenOldId = (m) => (m.setup && m.setup.legacyMachine && m.setup.legacyMachineVerified === true ? m.setup.legacyMachine : null);
-const namedMachine = (machine) => { const name = serverName(machine); return name === machine ? machine : name + ' (' + machine + ')'; };
-const serverName = (machine) => { const m = machineOf(machine); return m ? hostName(m) : machine; };
+const serverName = (machine) => {
+  const m = machineOf(machine);
+  if (m) return hostName(m);
+  const id = String(machine || '');
+  return id ? (t('seasonsUnknownHost') + ' · …' + id.slice(-4)) : t('grantUnnamed');
+};
+const namedMachine = (machine) => { const name = serverName(machine); return machine ? name + ' (' + machine + ')' : name; };
 /** Name and the end of the id, where two servers with the same name must not be mixed up. */
-const serverNameId = (machine) => { const name = serverName(machine), end = '…' + machine.slice(-4); return name === machine || name.endsWith(end) ? name : name + ' · ' + end; };
+const serverNameId = (machine) => { const name = serverName(machine), end = '…' + String(machine || '').slice(-4); return name.endsWith(end) ? name : name + ' · ' + end; };
 /** The name every new server starts with; a server which still has it is told apart by its host, its town and its id. */
 const DEFAULT_GAME_NAME = 'HenryN Mu Online';
 const gameNameOf = (m) => (m.host && m.host.latest && m.host.latest.game && m.host.latest.game.name) || (m.setup && m.setup.game && m.setup.game.name) || '';
@@ -3048,7 +3067,7 @@ function newComputersSettings() {
   };
   return fold('new-computers', [el('strong', { class:'grp-title', text:t('pcSettings') }), el('span', { class:'muted facts', text:t(data.ownerOnly ? 'pcAlways' : 'pcSelf') })], { class:'item gap' },
     el('p', { class:'muted', text:t('pcHint') }), el('label', { class:'check' }, box, el('span', { text:t('pcSwitch') })), status,
-    data.audit.length ? el('section', { class:'host-group' }, el('strong', { text:t('pcHistory') }), ...data.audit.map(line)) : null);
+    data.audit.length ? el('section', { class:'host-group' }, el('strong', { text:t('pcHistory') }), grow('new-computers-audit', data.audit, line, null, 5)) : null);
 }
 const grantMem = { picked: new Set(), hideTest: true, plan: null, values: null, results: null };
 /** The Google or e-mail account of a server, once the list of the servers has been read. */
@@ -3092,7 +3111,7 @@ function grantForm() {
   for (const m of [...grantMem.picked]) if (!known.has(m)) grantMem.picked.delete(m);
   // The chosen ones first, so a server chosen elsewhere is always in sight.
   hosts.sort((a, b) => grantMem.picked.has(b.machine) - grantMem.picked.has(a.machine));
-  const nameOf = (machine) => { const h = hosts.find((x) => x.machine === machine); return h ? hostName(h) : machine; };
+  const nameOf = (machine) => { const h = hosts.find((x) => x.machine === machine); return h ? hostName(h) : serverName(machine); };
 
   const listBox = el('div');
   const button = el('button', { class:'primary', type:'submit' });
@@ -3147,8 +3166,8 @@ function grantForm() {
   const drawResults = () => resultBox.replaceChildren(...(grantMem.results || []).map((r) => el('div', { class:'pick-result' },
     el('span', { class:'badge ' + (r.state !== 'given' ? 'bad' : r.waiting ? 'warn' : 'ok'), text: t(r.state !== 'given' ? 'grantBad' : r.waiting ? 'grantWaiting' : 'grantGiven') }), el('span', { text: nameOf(r.machine) + (r.error === 'licence-changed' ? ': ' + t('grantChanged') : r.error ? ' (' + r.error + ')' : '') }))));
   const f = el('form', { class:'grant' }, el('p', { class:'muted', text: t('grantHint') }),
-    openPart('grant-part-hosts', t('grantHosts'), el('div', { class:'row' }, all, none, el('label', { class:'check' }, hide, el('span', { text: t('grantRealOnly') }))), listBox),
-    openPart('grant-part-plan', t('grantPackage'), el('div', { class:'row' }, keepNow),
+    part('grant-part-hosts', t('grantHosts'), null, el('div', { class:'row' }, all, none, el('label', { class:'check' }, hide, el('span', { text: t('grantRealOnly') }))), listBox),
+    part('grant-part-plan', t('grantPackage'), null, el('div', { class:'row' }, keepNow),
     el('div', { class:'grid' }, el('label', {}, el('span', { class:'muted', text: t('grantPackage').replace(/^2. /, '') }), planSelect), el('label', {}, el('span', { class:'muted', text: t('maxPlayers') }), players), el('label', {}, el('span', { class:'muted', text: t('expires') }), expires), el('label', {}, el('span', { class:'muted', text: t('grantFolders') }), folders)),
     el('div', { class:'pick-field' }, el('span', { class:'muted', text: t('grantSeasons') }), el('div', { class:'row' }, ...seasonBoxes.map((x) => x.node))),
     pickerField('issueFeatures', features),
