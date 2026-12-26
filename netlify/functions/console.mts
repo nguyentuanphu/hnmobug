@@ -573,7 +573,7 @@ self.addEventListener('notificationclick', (event) => {
       licenceKey: key ? { publicPem: key.publicPem, made: key.made } : null,
       releaseKey: relKey ? publicReleaseKey(relKey) : null,
       releaseSigns,
-      hosts: hosts.sort((a, b) => b.lastSeen.localeCompare(a.lastSeen)).map((h) => ({ ...h, test: isTestMachine(h.latest.test, markOf(h.machine)), marked: !!markOf(h.machine) })),
+      hosts: hosts.sort((a, b) => b.lastSeen.localeCompare(a.lastSeen)).map((h) => ({ ...h, test: isTestMachine(h.latest.test, markOf(h.machine)), marked: !!markOf(h.machine), developer: markOf(h.machine)?.developer === true })),
       requests: requests.map(({ tokenHash: _hidden, ...r }) => ({ ...r, ...(r.accountId ? { accountEmail: askers.get(r.accountId) } : {}) })).sort((a, b) => b.at.localeCompare(a.at)),
       licences: licences.sort((a, b) => b.issued.localeCompare(a.issued)).map(({ file, clientPubKeySpki, ...l }) => {
         const allowedConcurrentBoots = countAllowedConcurrentBootsFromList(l.id, licences, today);
@@ -596,6 +596,7 @@ self.addEventListener('notificationclick', (event) => {
         ...s,
         test: isTestMachine(s.test, markOf(s.machine)),
         marked: !!markOf(s.machine),
+        developer: markOf(s.machine)?.developer === true,
       })),
       devices: devices.map((d) => ({ ...d, current: d.id === session.d })),
       pendingBugs: blobs.length,
@@ -1042,8 +1043,21 @@ self.addEventListener('notificationclick', (event) => {
     const machines = list.map((m) => cleanText(m, 32).toLowerCase()).filter((m) => /^[0-9a-f]{8,32}$/.test(m)).slice(0, 500);
     if (!machines.length || typeof body.test !== 'boolean') return json({ error: 'machine and test' }, 400);
     const at = new Date().toISOString();
-    for (const machine of machines) await store.setJSON(`marks/${machine}`, { machine, test: body.test, at } satisfies MachineMark);
+    for (const machine of machines) {
+      const developer = ((await store.get(`marks/${machine}`, { type: 'json' })) as MachineMark | null)?.developer === true;
+      await store.setJSON(`marks/${machine}`, { machine, test: body.test, at, ...(developer ? { developer } : {}) } satisfies MachineMark);
+    }
     return json({ ok: true, marked: machines.length });
+  }
+
+  // One of the developer's own computers: as many HNMO folders at once as he likes. It also counts as a test machine.
+  if (action === 'developer-machine') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const machine = cleanText(body.machine, 32).toLowerCase();
+    if (!EXACT_MACHINE_RE.test(machine) || typeof body.on !== 'boolean') return json({ error: 'machine' }, 400);
+    await store.setJSON(`marks/${machine}`, { machine, test: true, at: new Date().toISOString(), ...(body.on ? { developer: true } : {}) } satisfies MachineMark);
+    return json({ ok: true, machine, on: body.on });
   }
 
   // The newest HNMO release: what servers' update check and their website's download link get (/api/latest).

@@ -413,3 +413,23 @@ test('after "Release to everyone" the console says that one step is left, until 
   await consoleCall(s, 'latest', { tag: '', url: '', notes: '' });
   assert.equal((await step() as { state: string }).state, 'none');
 });
+
+test('only a trusted browser marks a computer as the developer\'s own, and the other mark keeps it', async (t) => {
+  const s = await released(t);
+  const mark = async () => await s.store.get(`marks/${TESTER}`, { type: 'json' }) as { test: boolean; developer?: boolean } | null;
+  assert.equal((await consoleCall(s, 'developer-machine', { machine: TESTER, on: true }, false)).status, 403);
+  assert.equal((await consoleCall(s, 'developer-machine', { machine: 'nope', on: true })).status, 400);
+  assert.equal(await mark(), null);
+
+  assert.equal((await consoleCall(s, 'developer-machine', { machine: TESTER, on: true })).status, 200);
+  assert.deepEqual([(await mark())?.test, (await mark())?.developer], [true, true]);
+  assert.equal((await consoleCall(s, 'mark', { machine: TESTER, test: false })).status, 200);
+  assert.deepEqual([(await mark())?.test, (await mark())?.developer], [false, true]);
+
+  // Anybody signed in without a trusted browser can still sort computers, but gives nobody this right.
+  assert.equal((await consoleCall(s, 'mark', { machine: OTHER, test: true, developer: true })).status, 200);
+  assert.equal((await s.store.get(`marks/${OTHER}`, { type: 'json' }) as { developer?: boolean }).developer, undefined);
+
+  assert.equal((await consoleCall(s, 'developer-machine', { machine: TESTER, on: false })).status, 200);
+  assert.equal((await mark())?.developer, undefined);
+});

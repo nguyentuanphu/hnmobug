@@ -181,7 +181,13 @@ export async function withdrawIfShared(store: Store, licence: LicenceRecord, com
 }
 
 /** The developer's mark on a computer (console): one of the developer's test machines, or a real host. */
-export interface MachineMark { machine: string; test: boolean; at: string }
+export interface MachineMark {
+  machine: string;
+  test: boolean;
+  at: string;
+  /** The developer's own computer: its signed policy lifts the folder limit there (owner, 2026-12-21). Set only on a trusted device. */
+  developer?: boolean;
+}
 
 /** Whether a computer is a test machine: the developer's mark first, else what the server said (HNMO_TEST_HOST). */
 export const isTestMachine = (said: boolean | undefined, mark: MachineMark | undefined): boolean => mark ? mark.test : said === true;

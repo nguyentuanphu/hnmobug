@@ -1425,3 +1425,24 @@ test('the "One folder per computer" switch is signed into the policy, off and on
   await saveLimits(store, false);
   assert.equal((await claimsOf()).folderLimitEnforced, false);
 });
+
+test('the developer\'s own computer has no folder limit, signed and only for that computer', async (t) => {
+  const { store, makeKey } = setupEnv(t);
+  await store.setJSON('keys/licence', makeKey);
+  await saveLimits(store, true);
+  const policyOf = async (machine: string) => {
+    const policy = await buildSignedFeaturePolicy(store, machine);
+    assert.ok(verifySignedFeaturePolicy(policy, (await licenceKeys(store))));
+    const claims = JSON.parse(Buffer.from(policy.payload!, 'base64').toString('utf8')) as Record<string, unknown>;
+    return { policy, seat: [claims.machine, claims.folderLimitEnforced, claims.developerMachine] };
+  };
+  const other = 'b'.repeat(16);
+  await store.setJSON(`marks/${MACHINE_A}`, { machine: MACHINE_A, test: true, at: '2026-12-26T00:00:00.000Z' });
+  assert.deepEqual((await policyOf(MACHINE_A)).seat, [MACHINE_A, true, undefined], 'a test machine alone keeps the limit');
+
+  await store.setJSON(`marks/${MACHINE_A}`, { machine: MACHINE_A, test: true, at: '2026-12-26T00:00:00.000Z', developer: true });
+  const { policy, seat } = await policyOf(MACHINE_A);
+  assert.deepEqual(seat, [MACHINE_A, false, true]);
+  assert.equal(verifySignedFeaturePolicy({ ...policy, developerMachine: undefined }, (await licenceKeys(store))), false);
+  assert.deepEqual((await policyOf(other)).seat, [other, true, undefined]);
+});

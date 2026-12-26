@@ -15,7 +15,7 @@ export interface HostMark { all: number; machines: Record<string, number> }
 /** What the console does that changes a server's licence or switches. */
 const CHANGING_ACTIONS = new Set([
   'limits-enforce', 'limits-aside', 'features-policy', 'host-features', 'host-rules', 'seasons', 'host-account-action', 'legacy-cutover',
-  'issue', 'grant-licences', 'revoke', 'confirm-computer', 'shop-order-paid', 'delete-licence', 'delete-machine', 'forget',
+  'issue', 'grant-licences', 'revoke', 'confirm-computer', 'shop-order-paid', 'delete-licence', 'delete-machine', 'forget', 'developer-machine',
 ]);
 
 export const changesServers = (action: string): boolean => CHANGING_ACTIONS.has(action);
