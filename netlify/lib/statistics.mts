@@ -1,8 +1,9 @@
 // Server statistics ingestion (POST /api/statistics) and storage helpers.
 // Stores totals only: never accepts, reads, or stores player names or player IPs.
-// Keeps 12 weeks (84 days) of per-server daily/hourly detail and permanent system totals.
+// Keeps 12 weeks (84 days) of per-server daily/hourly detail per season,
+// permanent weekly & cumulative system totals, and a prepared summary for O(1) console reads.
 import { cleanMachine } from './report.mts';
-import { type Store } from './hub.mts';
+import { listJson, type Store } from './hub.mts';
 import { mutate } from './ledger.mts';
 
 export const STATS_INTERVAL_HOURS = 48;
@@ -11,6 +12,7 @@ export const MAX_DAYS_PER_REPORT = 14;
 export const DETAIL_RETENTION_DAYS = 84; // 12 weeks
 
 export type SeasonKey = 's6' | 's9' | 'arena' | 'classic';
+export const VALID_SEASON_KEYS: readonly SeasonKey[] = ['s6', 's9', 'arena', 'classic'];
 
 export interface DayStats {
   hours: (number | null)[];
@@ -21,21 +23,23 @@ export interface DayStats {
 
 export interface StatisticsReport {
   machine: string;
-  season: SeasonKey;
   version: string;
   os: string;
   at: string;
   uptimeSeconds: number;
+  /** Crashes since the previous statistics report (not cumulative). */
   crashes: number;
+  /** Restarts since the previous statistics report (not cumulative). */
   restarts: number;
   backupOk: boolean;
   backupAt: string | null;
-  days: Record<string, DayStats>;
+  seasons: Partial<Record<SeasonKey, { days: Record<string, DayStats> }>>;
+  autoErrorKey?: unknown;
+  receipt?: unknown;
 }
 
 export interface StoredServerStats {
   machine: string;
-  season: SeasonKey;
   seasons: SeasonKey[];
   version: string;
   os: string;
@@ -46,7 +50,15 @@ export interface StoredServerStats {
   restarts: number;
   backupOk: boolean;
   backupAt: string | null;
-  days: Record<string, DayStats>;
+  seasonsData: Partial<Record<SeasonKey, { days: Record<string, DayStats> }>>;
+}
+
+export interface WeeklySystemLine {
+  activeServers: number;
+  peak: number;
+  logins: number;
+  newCharacters: number;
+  downloads: number;
 }
 
 export interface StoredSystemTotals {
@@ -56,12 +68,50 @@ export interface StoredSystemTotals {
   totalCrashes: number;
   totalRestarts: number;
   bySeason: Record<SeasonKey, { reports: number; logins: number; newCharacters: number }>;
+  /** Permanent weekly lines for the whole system, never pruned after 12 weeks. */
+  weekly: Record<string, WeeklySystemLine>;
   updatedAt: string;
+}
+
+export interface PreparedStatsSummary {
+  updatedAt: string;
+  lastReportAt: string | null;
+  playersAtLastReport: number;
+  highestPeak: number;
+  totalUptimeHours: number;
+  bySeason: Record<SeasonKey, { hosts: number; players: number }>;
+  series24h: { label: string; players: number }[];
+  series7d: { day: string; peak: number; avg: number; logins: number; newCharacters: number }[];
+  series30d: { day: string; peak: number; avg: number }[];
+  heatmap7x24: { dayIndex: number; hours: number[] }[];
+  health: {
+    totalCrashes: number;
+    totalRestarts: number;
+    backupOkCount: number;
+    backupTotalCount: number;
+  };
+  servers: {
+    machine: string;
+    seasons: SeasonKey[];
+    version: string;
+    os: string;
+    firstAt: string;
+    lastAt: string;
+    uptimeHours: number;
+    lastPlayers: number;
+    peakPlayers: number;
+    crashes: number;
+    restarts: number;
+    backupOk: boolean;
+    backupAt: string | null;
+    uptimeDays14: ('ok' | 'warn' | 'off')[];
+    logins7d: number;
+    newChars7d: number;
+  }[];
 }
 
 const ALLOWED_TOP_KEYS = new Set([
   'machine',
-  'season',
   'version',
   'os',
   'at',
@@ -70,8 +120,12 @@ const ALLOWED_TOP_KEYS = new Set([
   'restarts',
   'backupOk',
   'backupAt',
-  'days',
+  'seasons',
+  'autoErrorKey',
+  'receipt',
 ]);
+
+const ALLOWED_SEASON_OBJ_KEYS = new Set(['days']);
 
 const ALLOWED_DAY_KEYS = new Set([
   'hours',
@@ -81,15 +135,14 @@ const ALLOWED_DAY_KEYS = new Set([
 ]);
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const VERSION_RE = /^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/;
+const KNOWN_OS_RE = /^(Windows|Linux|macOS|Darwin|FreeBSD)(\s+[A-Za-z0-9._-]+)*$/i;
 const DAY_MS = 24 * 3600 * 1000;
 
 export function normalizeSeason(raw: unknown): SeasonKey | null {
   if (typeof raw !== 'string') return null;
   const s = raw.trim().toLowerCase();
-  if (s === 's6' || s === 'season6' || s === 'season 6' || s === 'season 6.3' || s === 's6.3') return 's6';
-  if (s === 's9' || s === 'season9' || s === 'season 9') return 's9';
-  if (s === 'arena') return 'arena';
-  if (s === 'classic' || s === '0.97d' || s === 'classic 0.97d') return 'classic';
+  if (s === 's6' || s === 's9' || s === 'arena' || s === 'classic') return s;
   return null;
 }
 
@@ -105,11 +158,25 @@ function asIso(v: unknown): string | null {
   return new Date(ms).toISOString();
 }
 
+export function utcDayKey(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+export function utcWeekKey(iso: string): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return 'unknown';
+  const d = new Date(ms);
+  const day = d.getUTCDay();
+  const diff = (day + 6) % 7; // Monday start
+  d.setUTCDate(d.getUTCDate() - diff);
+  return d.toISOString().slice(0, 10);
+}
+
 export type ParseResult =
   | { ok: true; report: StatisticsReport }
   | { ok: false; status: number; error: string; field?: string };
 
-export function parseStatisticsPayload(rawText: string): ParseResult {
+export function parseStatisticsPayload(rawText: string, now = new Date()): ParseResult {
   if (Buffer.byteLength(rawText, 'utf8') > MAX_STATISTICS_BYTES) {
     return { ok: false, status: 413, error: 'payload_too_large' };
   }
@@ -132,18 +199,15 @@ export function parseStatisticsPayload(rawText: string): ParseResult {
   const machine = cleanMachine(obj.machine);
   if (!machine) return { ok: false, status: 400, error: 'invalid_machine' };
 
-  const season = normalizeSeason(obj.season);
-  if (!season) return { ok: false, status: 400, error: 'invalid_season' };
-
-  if (typeof obj.version !== 'string' || !obj.version.trim() || obj.version.length > 40) {
+  if (typeof obj.version !== 'string' || !VERSION_RE.test(obj.version.trim()) || obj.version.length > 40) {
     return { ok: false, status: 400, error: 'invalid_version' };
   }
-  const version = obj.version.trim().slice(0, 40);
+  const version = obj.version.trim();
 
-  if (typeof obj.os !== 'string' || !obj.os.trim() || obj.os.length > 80) {
+  if (typeof obj.os !== 'string' || !KNOWN_OS_RE.test(obj.os.trim()) || obj.os.length > 40) {
     return { ok: false, status: 400, error: 'invalid_os' };
   }
-  const os = obj.os.trim().slice(0, 80);
+  const os = obj.os.trim();
 
   const at = asIso(obj.at);
   if (!at) return { ok: false, status: 400, error: 'invalid_at' };
@@ -168,55 +232,85 @@ export function parseStatisticsPayload(rawText: string): ParseResult {
     if (!backupAt) return { ok: false, status: 400, error: 'invalid_backupAt' };
   }
 
-  if (!obj.days || typeof obj.days !== 'object' || Array.isArray(obj.days)) {
-    return { ok: false, status: 400, error: 'invalid_days' };
+  if (!obj.seasons || typeof obj.seasons !== 'object' || Array.isArray(obj.seasons)) {
+    return { ok: false, status: 400, error: 'invalid_seasons' };
   }
-  const dayEntries = Object.entries(obj.days as Record<string, unknown>);
-  if (dayEntries.length > MAX_DAYS_PER_REPORT) {
-    return { ok: false, status: 400, error: 'too_many_days' };
+  const seasonEntries = Object.entries(obj.seasons as Record<string, unknown>);
+  if (seasonEntries.length === 0) {
+    return { ok: false, status: 400, error: 'empty_seasons' };
   }
 
-  const days: Record<string, DayStats> = {};
-  for (const [dayKey, dayVal] of dayEntries) {
-    if (!DAY_RE.test(dayKey) || Number.isNaN(Date.parse(dayKey + 'T00:00:00Z'))) {
-      return { ok: false, status: 400, error: 'invalid_day_key', field: dayKey };
+  const todayKey = utcDayKey(now.getTime());
+  const minDayKey = utcDayKey(now.getTime() - MAX_DAYS_PER_REPORT * DAY_MS);
+  const seasons: Partial<Record<SeasonKey, { days: Record<string, DayStats> }>> = {};
+
+  for (const [sKeyRaw, sVal] of seasonEntries) {
+    if (!(VALID_SEASON_KEYS as readonly string[]).includes(sKeyRaw)) {
+      return { ok: false, status: 400, error: 'invalid_season', field: sKeyRaw };
     }
-    if (!dayVal || typeof dayVal !== 'object' || Array.isArray(dayVal)) {
-      return { ok: false, status: 400, error: 'invalid_day_value', field: dayKey };
+    const sKey = sKeyRaw as SeasonKey;
+    if (!sVal || typeof sVal !== 'object' || Array.isArray(sVal)) {
+      return { ok: false, status: 400, error: 'invalid_season_value', field: sKey };
     }
-    const dObj = dayVal as Record<string, unknown>;
-    for (const k of Object.keys(dObj)) {
-      if (!ALLOWED_DAY_KEYS.has(k)) {
-        return { ok: false, status: 400, error: 'unknown_field', field: `${dayKey}.${k}` };
+    const sObj = sVal as Record<string, unknown>;
+    for (const k of Object.keys(sObj)) {
+      if (!ALLOWED_SEASON_OBJ_KEYS.has(k)) {
+        return { ok: false, status: 400, error: 'unknown_field', field: `${sKey}.${k}` };
       }
     }
-    if (!Array.isArray(dObj.hours) || dObj.hours.length !== 24) {
-      return { ok: false, status: 400, error: 'invalid_hours', field: dayKey };
+    if (!sObj.days || typeof sObj.days !== 'object' || Array.isArray(sObj.days)) {
+      return { ok: false, status: 400, error: 'invalid_days', field: sKey };
     }
-    const hours: (number | null)[] = [];
-    for (const h of dObj.hours) {
-      if (h === null) {
-        hours.push(null);
-      } else {
-        const n = asNonNegInt(h, 100_000);
-        if (n === null) return { ok: false, status: 400, error: 'invalid_hour_value', field: dayKey };
-        hours.push(n);
+    const dayEntries = Object.entries(sObj.days as Record<string, unknown>);
+    if (dayEntries.length > MAX_DAYS_PER_REPORT) {
+      return { ok: false, status: 400, error: 'too_many_days', field: sKey };
+    }
+
+    const days: Record<string, DayStats> = {};
+    for (const [dayKey, dayVal] of dayEntries) {
+      if (!DAY_RE.test(dayKey) || Number.isNaN(Date.parse(dayKey + 'T00:00:00Z'))) {
+        return { ok: false, status: 400, error: 'invalid_day_key', field: `${sKey}.${dayKey}` };
       }
+      if (dayKey > todayKey || dayKey < minDayKey) {
+        return { ok: false, status: 400, error: 'day_out_of_range', field: `${sKey}.${dayKey}` };
+      }
+      if (!dayVal || typeof dayVal !== 'object' || Array.isArray(dayVal)) {
+        return { ok: false, status: 400, error: 'invalid_day_value', field: `${sKey}.${dayKey}` };
+      }
+      const dObj = dayVal as Record<string, unknown>;
+      for (const k of Object.keys(dObj)) {
+        if (!ALLOWED_DAY_KEYS.has(k)) {
+          return { ok: false, status: 400, error: 'unknown_field', field: `${sKey}.${dayKey}.${k}` };
+        }
+      }
+      if (!Array.isArray(dObj.hours) || dObj.hours.length !== 24) {
+        return { ok: false, status: 400, error: 'invalid_hours', field: `${sKey}.${dayKey}` };
+      }
+      const hours: (number | null)[] = [];
+      for (const h of dObj.hours) {
+        if (h === null) {
+          hours.push(null);
+        } else {
+          const n = asNonNegInt(h, 100_000);
+          if (n === null) return { ok: false, status: 400, error: 'invalid_hour_value', field: `${sKey}.${dayKey}` };
+          hours.push(n);
+        }
+      }
+      const logins = asNonNegInt(dObj.logins, 10_000_000);
+      const newCharacters = asNonNegInt(dObj.newCharacters, 10_000_000);
+      const folderPeak = asNonNegInt(dObj.folderPeak, 100_000);
+      if (logins === null || newCharacters === null || folderPeak === null) {
+        return { ok: false, status: 400, error: 'invalid_day_counts', field: `${sKey}.${dayKey}` };
+      }
+      days[dayKey] = { hours, logins, newCharacters, folderPeak };
     }
-    const logins = asNonNegInt(dObj.logins, 10_000_000);
-    const newCharacters = asNonNegInt(dObj.newCharacters, 10_000_000);
-    const folderPeak = asNonNegInt(dObj.folderPeak, 100_000);
-    if (logins === null || newCharacters === null || folderPeak === null) {
-      return { ok: false, status: 400, error: 'invalid_day_counts', field: dayKey };
-    }
-    days[dayKey] = { hours, logins, newCharacters, folderPeak };
+    seasons[sKey] = { days };
   }
 
   return {
     ok: true,
     report: {
       machine,
-      season,
       version,
       os,
       at,
@@ -225,7 +319,9 @@ export function parseStatisticsPayload(rawText: string): ParseResult {
       restarts,
       backupOk,
       backupAt,
-      days,
+      seasons,
+      autoErrorKey: obj.autoErrorKey,
+      receipt: obj.receipt,
     },
   };
 }
@@ -243,50 +339,291 @@ export function emptySystemTotals(nowIso: string): StoredSystemTotals {
       arena: { reports: 0, logins: 0, newCharacters: 0 },
       classic: { reports: 0, logins: 0, newCharacters: 0 },
     },
+    weekly: {},
     updatedAt: nowIso,
   };
+}
+
+function serverLastAndPeak(srv: StoredServerStats): { lastPlayers: number; peakPlayers: number } {
+  let peakPlayers = 0;
+  let latestDayKey = '';
+  let lastPlayers = 0;
+  for (const sKey of VALID_SEASON_KEYS) {
+    const sData = srv.seasonsData[sKey];
+    if (!sData) continue;
+    for (const [dk, d] of Object.entries(sData.days)) {
+      if (d.folderPeak > peakPlayers) peakPlayers = d.folderPeak;
+      if (dk >= latestDayKey) {
+        let dayLast = d.folderPeak;
+        for (let h = 23; h >= 0; h--) {
+          const v = d.hours[h];
+          if (typeof v === 'number') {
+            dayLast = v;
+            break;
+          }
+        }
+        if (dk > latestDayKey) {
+          latestDayKey = dk;
+          lastPlayers = dayLast;
+        } else {
+          lastPlayers += dayLast;
+        }
+      }
+    }
+  }
+  return { lastPlayers, peakPlayers };
+}
+
+export async function rebuildPreparedSummary(store: Store, now = new Date()): Promise<PreparedStatsSummary> {
+  const servers = await listJson<StoredServerStats>(store, 'stats-servers/');
+  const nowMs = now.getTime();
+  const todayKey = utcDayKey(nowMs);
+  const yesterdayKey = utcDayKey(nowMs - DAY_MS);
+
+  const last14Keys: string[] = [];
+  for (let i = 13; i >= 0; i--) last14Keys.push(utcDayKey(nowMs - i * DAY_MS));
+  const last7Keys = last14Keys.slice(7);
+  const last30Keys: string[] = [];
+  for (let i = 29; i >= 0; i--) last30Keys.push(utcDayKey(nowMs - i * DAY_MS));
+
+  const dayAgg = new Map<string, { peakSum: number; hourSum: number[]; hourCount: number[]; logins: number; newChars: number }>();
+  const ensureDayAgg = (day: string) => {
+    let cur = dayAgg.get(day);
+    if (!cur) {
+      cur = { peakSum: 0, hourSum: Array(24).fill(0), hourCount: Array(24).fill(0), logins: 0, newChars: 0 };
+      dayAgg.set(day, cur);
+    }
+    return cur;
+  };
+
+  const heatSum: number[][] = Array.from({ length: 7 }, () => Array(24).fill(0));
+  const heatCount: number[][] = Array.from({ length: 7 }, () => Array(24).fill(0));
+  const series24Sum: number[] = Array(24).fill(0);
+
+  const bySeason: Record<SeasonKey, { hosts: number; players: number }> = {
+    s6: { hosts: 0, players: 0 },
+    s9: { hosts: 0, players: 0 },
+    arena: { hosts: 0, players: 0 },
+    classic: { hosts: 0, players: 0 },
+  };
+
+  let lastReportAt: string | null = null;
+  let playersAtLastReport = 0;
+  let highestPeak = 0;
+  let totalUptimeHours = 0;
+  let totalCrashes = 0;
+  let totalRestarts = 0;
+  let backupOkCount = 0;
+  let backupTotalCount = 0;
+
+  const summaryServers: PreparedStatsSummary['servers'] = [];
+
+  for (const srv of servers) {
+    if (!lastReportAt || srv.lastAt > lastReportAt) lastReportAt = srv.lastAt;
+    const { lastPlayers, peakPlayers } = serverLastAndPeak(srv);
+    const uptimeHours = Math.round(srv.uptimeSeconds / 3600);
+    totalUptimeHours += uptimeHours;
+    if (peakPlayers > highestPeak) highestPeak = peakPlayers;
+    playersAtLastReport += lastPlayers;
+    totalCrashes += srv.crashes;
+    totalRestarts += srv.restarts;
+    backupTotalCount += 1;
+    if (srv.backupOk) backupOkCount += 1;
+
+    const activeDaySet = new Set<string>();
+    const hasHourDaySet = new Set<string>();
+    let logins7d = 0;
+    let newChars7d = 0;
+
+    for (const sKey of VALID_SEASON_KEYS) {
+      const sData = srv.seasonsData[sKey];
+      if (!sData) continue;
+      bySeason[sKey].hosts += 1;
+      const dayKeys = Object.keys(sData.days).sort();
+      if (dayKeys.length) {
+        const latestD = sData.days[dayKeys[dayKeys.length - 1]];
+        let sLast = latestD.folderPeak;
+        for (let h = 23; h >= 0; h--) {
+          if (typeof latestD.hours[h] === 'number') { sLast = latestD.hours[h] as number; break; }
+        }
+        bySeason[sKey].players += sLast;
+      }
+      for (const [dk, d] of Object.entries(sData.days)) {
+        activeDaySet.add(dk);
+        if (d.hours.some((v) => typeof v === 'number')) hasHourDaySet.add(dk);
+        if (last7Keys.includes(dk)) {
+          logins7d += d.logins;
+          newChars7d += d.newCharacters;
+        }
+        const agg = ensureDayAgg(dk);
+        agg.peakSum += d.folderPeak;
+        agg.logins += d.logins;
+        agg.newChars += d.newCharacters;
+
+        const dt = new Date(dk + 'T00:00:00Z');
+        const monIdx = (dt.getUTCDay() + 6) % 7;
+        for (let h = 0; h < 24; h++) {
+          const val = d.hours[h];
+          if (typeof val === 'number') {
+            agg.hourSum[h] += val;
+            agg.hourCount[h] += 1;
+            heatSum[monIdx][h] += val;
+            heatCount[monIdx][h] += 1;
+            if (dk === todayKey || (dk === yesterdayKey && !sData.days[todayKey])) {
+              series24Sum[h] += val;
+            }
+          }
+        }
+      }
+    }
+
+    const uptimeDays14: ('ok' | 'warn' | 'off')[] = last14Keys.map((dk) => {
+      if (!activeDaySet.has(dk)) return 'off';
+      return hasHourDaySet.has(dk) ? 'ok' : 'warn';
+    });
+
+    summaryServers.push({
+      machine: srv.machine,
+      seasons: srv.seasons,
+      version: srv.version,
+      os: srv.os,
+      firstAt: srv.firstAt,
+      lastAt: srv.lastAt,
+      uptimeHours,
+      lastPlayers,
+      peakPlayers,
+      crashes: srv.crashes,
+      restarts: srv.restarts,
+      backupOk: srv.backupOk,
+      backupAt: srv.backupAt,
+      uptimeDays14,
+      logins7d,
+      newChars7d,
+    });
+  }
+
+  const series24h = series24Sum.map((players, h) => ({
+    label: `${String(h).padStart(2, '0')}:00`,
+    players,
+  }));
+
+  const series7d = last7Keys.map((day) => {
+    const agg = dayAgg.get(day);
+    if (!agg) return { day, peak: 0, avg: 0, logins: 0, newCharacters: 0 };
+    let hSum = 0;
+    let hCnt = 0;
+    for (let h = 0; h < 24; h++) { hSum += agg.hourSum[h]; hCnt += agg.hourCount[h]; }
+    return {
+      day,
+      peak: agg.peakSum,
+      avg: hCnt > 0 ? Math.round(hSum / hCnt) : 0,
+      logins: agg.logins,
+      newCharacters: agg.newChars,
+    };
+  });
+
+  const series30d = last30Keys.map((day) => {
+    const agg = dayAgg.get(day);
+    if (!agg) return { day, peak: 0, avg: 0 };
+    let hSum = 0;
+    let hCnt = 0;
+    for (let h = 0; h < 24; h++) { hSum += agg.hourSum[h]; hCnt += agg.hourCount[h]; }
+    return {
+      day,
+      peak: agg.peakSum,
+      avg: hCnt > 0 ? Math.round(hSum / hCnt) : 0,
+    };
+  });
+
+  const heatmap7x24 = heatSum.map((row, dayIndex) => ({
+    dayIndex,
+    hours: row.map((sum, h) => (heatCount[dayIndex][h] > 0 ? Math.round(sum / heatCount[dayIndex][h]) : 0)),
+  }));
+
+  const prepared: PreparedStatsSummary = {
+    updatedAt: now.toISOString(),
+    lastReportAt,
+    playersAtLastReport,
+    highestPeak,
+    totalUptimeHours,
+    bySeason,
+    series24h,
+    series7d,
+    series30d,
+    heatmap7x24,
+    health: { totalCrashes, totalRestarts, backupOkCount, backupTotalCount },
+    servers: summaryServers,
+  };
+  await store.setJSON('stats-prepared/summary', prepared);
+  return prepared;
 }
 
 export async function recordStatisticsReport(
   store: Store,
   report: StatisticsReport,
   now = new Date(),
-): Promise<{ accepted: string[]; nextUtc: string; statsHours: number }> {
+): Promise<{ accepted: string[]; nextUtc: string; statsHours: number; duplicate?: boolean }> {
+  const nextUtc = new Date(now.getTime() + STATS_INTERVAL_HOURS * 3600 * 1000).toISOString();
   const serverKey = `stats-servers/${report.machine}`;
-  const cutoffMs = now.getTime() - DETAIL_RETENTION_DAYS * DAY_MS;
-  const accepted = Object.keys(report.days).sort();
-
   const existing = await store.get(serverKey, { type: 'json' }) as StoredServerStats | null;
-  const mergedDays: Record<string, DayStats> = { ...(existing?.days ?? {}) };
+
+  // Idempotency guard: if a report with the same or older `at` arrives again, do not double-count crashes/restarts.
+  if (existing && Date.parse(report.at) <= Date.parse(existing.lastAt)) {
+    return { accepted: [], nextUtc, statsHours: STATS_INTERVAL_HOURS, duplicate: true };
+  }
+
+  const cutoffMs = now.getTime() - DETAIL_RETENTION_DAYS * DAY_MS;
+  const acceptedSet = new Set<string>();
+  const seasonsData: StoredServerStats['seasonsData'] = { ...(existing?.seasonsData ?? {}) };
+  const seasonsSet = new Set<SeasonKey>(existing?.seasons ?? []);
 
   let addedLogins = 0;
   let addedNewChars = 0;
-  for (const dayKey of accepted) {
-    const incoming = report.days[dayKey];
-    const prev = mergedDays[dayKey];
-    if (prev) {
-      addedLogins += Math.max(0, incoming.logins - prev.logins);
-      addedNewChars += Math.max(0, incoming.newCharacters - prev.newCharacters);
-    } else {
-      addedLogins += incoming.logins;
-      addedNewChars += incoming.newCharacters;
-    }
-    mergedDays[dayKey] = incoming;
-  }
+  const weekDelta: Record<string, { logins: number; newChars: number; peak: number }> = {};
+  const seasonDeltas: Partial<Record<SeasonKey, { reports: number; logins: number; newCharacters: number }>> = {};
 
-  for (const dayKey of Object.keys(mergedDays)) {
-    const ms = Date.parse(dayKey + 'T00:00:00Z');
-    if (Number.isFinite(ms) && ms < cutoffMs) {
-      delete mergedDays[dayKey];
-    }
-  }
+  for (const sKey of VALID_SEASON_KEYS) {
+    const incomingSeason = report.seasons[sKey];
+    if (!incomingSeason) continue;
+    seasonsSet.add(sKey);
+    const prevSeasonDays = seasonsData[sKey]?.days ?? {};
+    const mergedDays: Record<string, DayStats> = { ...prevSeasonDays };
+    let sAddedLogins = 0;
+    let sAddedNewChars = 0;
 
-  const seasonsSet = new Set<SeasonKey>(existing?.seasons ?? []);
-  seasonsSet.add(report.season);
+    for (const dayKey of Object.keys(incomingSeason.days).sort()) {
+      acceptedSet.add(`${sKey}:${dayKey}`);
+      const incoming = incomingSeason.days[dayKey];
+      const prev = mergedDays[dayKey];
+      // Same day twice (same season): newer report replaces the day, never added.
+      // Note: if a sudden smaller number arrives for the same day, delta clamps at 0 (rare; avoids subtracting totals).
+      const dLogins = prev ? Math.max(0, incoming.logins - prev.logins) : incoming.logins;
+      const dChars = prev ? Math.max(0, incoming.newCharacters - prev.newCharacters) : incoming.newCharacters;
+      sAddedLogins += dLogins;
+      sAddedNewChars += dChars;
+      addedLogins += dLogins;
+      addedNewChars += dChars;
+      mergedDays[dayKey] = incoming;
+
+      const wk = utcWeekKey(dayKey + 'T00:00:00Z');
+      const wd = weekDelta[wk] ?? (weekDelta[wk] = { logins: 0, newChars: 0, peak: 0 });
+      wd.logins += dLogins;
+      wd.newChars += dChars;
+      if (incoming.folderPeak > wd.peak) wd.peak = incoming.folderPeak;
+    }
+
+    for (const dk of Object.keys(mergedDays)) {
+      const ms = Date.parse(dk + 'T00:00:00Z');
+      if (Number.isFinite(ms) && ms < cutoffMs) {
+        delete mergedDays[dk];
+      }
+    }
+    seasonsData[sKey] = { days: mergedDays };
+    seasonDeltas[sKey] = { reports: 1, logins: sAddedLogins, newCharacters: sAddedNewChars };
+  }
 
   const nextServer: StoredServerStats = {
     machine: report.machine,
-    season: report.season,
     seasons: [...seasonsSet],
     version: report.version,
     os: report.os,
@@ -297,9 +634,13 @@ export async function recordStatisticsReport(
     restarts: report.restarts,
     backupOk: report.backupOk,
     backupAt: report.backupAt,
-    days: mergedDays,
+    seasonsData,
   };
   await store.setJSON(serverKey, nextServer);
+
+  const prepared = await rebuildPreparedSummary(store, now);
+  const reportWeek = utcWeekKey(report.at);
+  const activeServersCount = prepared.servers.length;
 
   const nowIso = now.toISOString();
   await mutate<StoredSystemTotals, void>(
@@ -315,21 +656,34 @@ export async function recordStatisticsReport(
           arena: { ...cur.bySeason.arena },
           classic: { ...cur.bySeason.classic },
         },
+        weekly: { ...(cur.weekly ?? {}) },
       };
       next.totalReports += 1;
       next.totalLogins += addedLogins;
       next.totalNewCharacters += addedNewChars;
       next.totalCrashes += report.crashes;
       next.totalRestarts += report.restarts;
-      const sb = next.bySeason[report.season];
-      sb.reports += 1;
-      sb.logins += addedLogins;
-      sb.newCharacters += addedNewChars;
+      for (const sKey of VALID_SEASON_KEYS) {
+        const sd = seasonDeltas[sKey];
+        if (!sd) continue;
+        next.bySeason[sKey].reports += sd.reports;
+        next.bySeason[sKey].logins += sd.logins;
+        next.bySeason[sKey].newCharacters += sd.newCharacters;
+      }
+      for (const [wk, wd] of Object.entries(weekDelta)) {
+        const prevW = next.weekly[wk] ?? { activeServers: 0, peak: 0, logins: 0, newCharacters: 0, downloads: 0 };
+        next.weekly[wk] = {
+          activeServers: wk === reportWeek ? Math.max(prevW.activeServers, activeServersCount) : prevW.activeServers,
+          peak: Math.max(prevW.peak, wd.peak),
+          logins: prevW.logins + wd.logins,
+          newCharacters: prevW.newCharacters + wd.newChars,
+          downloads: prevW.downloads,
+        };
+      }
       next.updatedAt = nowIso;
       return { next, result: undefined };
     },
   );
 
-  const nextUtc = new Date(now.getTime() + STATS_INTERVAL_HOURS * 3600 * 1000).toISOString();
-  return { accepted, nextUtc, statsHours: STATS_INTERVAL_HOURS };
+  return { accepted: [...acceptedSet].sort(), nextUtc, statsHours: STATS_INTERVAL_HOURS };
 }

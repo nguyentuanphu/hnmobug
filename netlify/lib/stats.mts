@@ -1,8 +1,17 @@
 // Hub statistics aggregation for the console Statistics view and the daily digest.
+// Reads the precomputed `stats-prepared/summary` (written on report arrival) and `stats-totals/system`
+// rather than scanning every server's statistics file on each console open.
 import { isTestMachine, listJson, type HostRecord, type MachineMark, type SetupRecord, type Store } from './hub.mts';
 import { readGatedDownloadStats, type GatedDownloadStatsSummary } from './gated-downloads.mts';
 import { ALLOWED_SOURCES, readDownloadStats, type DownloadCounts, type SourceTag } from './source.mts';
-import { normalizeSeason, STATS_INTERVAL_HOURS, type SeasonKey, type StoredServerStats, type StoredSystemTotals } from './statistics.mts';
+import {
+  normalizeSeason,
+  STATS_INTERVAL_HOURS,
+  utcDayKey,
+  type PreparedStatsSummary,
+  type SeasonKey,
+  type StoredSystemTotals,
+} from './statistics.mts';
 
 const DAY_MS = 24 * 3600 * 1000;
 export const SILENT_DAYS = 14;
@@ -97,7 +106,7 @@ export interface HubStats {
     newLastWeek: number;
     totalDownloads: number;
     activeRate: number;
-    weekly: { week: string; newHosts: number; downloads: number }[];
+    weekly: { week: string; newHosts: number; downloads: number; activeServers?: number; peak?: number; logins?: number }[];
     funnel: { total: number; active: number; silent: number; abandoned: number };
   };
   systemTotals: StoredSystemTotals | null;
@@ -106,10 +115,6 @@ export interface HubStats {
 function inc(map: Record<string, number>, key: string): void {
   const k = key.trim() || 'unknown';
   map[k] = (map[k] ?? 0) + 1;
-}
-
-function utcDayKey(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 10);
 }
 
 function sydneyWeekKey(iso: string): string {
@@ -129,37 +134,45 @@ function sumDownloads(c: DownloadCounts): number {
   return (c.fb || 0) + (c.yt || 0) + (c.google || 0) + (c.friend || 0) + (c.other || 0);
 }
 
-function lastNonNullHour(srv: StoredServerStats): { players: number; peak: number } {
-  const dayKeys = Object.keys(srv.days).sort();
-  if (!dayKeys.length) return { players: 0, peak: 0 };
-  let peak = 0;
-  for (const dk of dayKeys) {
-    const d = srv.days[dk];
-    if (d.folderPeak > peak) peak = d.folderPeak;
-  }
-  const latestDay = srv.days[dayKeys[dayKeys.length - 1]];
-  let lastPlayers = latestDay.folderPeak;
-  for (let h = 23; h >= 0; h--) {
-    const v = latestDay.hours[h];
-    if (typeof v === 'number') {
-      lastPlayers = v;
-      break;
-    }
-  }
-  return { players: lastPlayers, peak };
+function emptyPrepared(now: Date): PreparedStatsSummary {
+  const nowMs = now.getTime();
+  const last7Keys: string[] = [];
+  for (let i = 6; i >= 0; i--) last7Keys.push(utcDayKey(nowMs - i * DAY_MS));
+  const last30Keys: string[] = [];
+  for (let i = 29; i >= 0; i--) last30Keys.push(utcDayKey(nowMs - i * DAY_MS));
+  return {
+    updatedAt: now.toISOString(),
+    lastReportAt: null,
+    playersAtLastReport: 0,
+    highestPeak: 0,
+    totalUptimeHours: 0,
+    bySeason: {
+      s6: { hosts: 0, players: 0 },
+      s9: { hosts: 0, players: 0 },
+      arena: { hosts: 0, players: 0 },
+      classic: { hosts: 0, players: 0 },
+    },
+    series24h: Array.from({ length: 24 }, (_, h) => ({ label: `${String(h).padStart(2, '0')}:00`, players: 0 })),
+    series7d: last7Keys.map((day) => ({ day, peak: 0, avg: 0, logins: 0, newCharacters: 0 })),
+    series30d: last30Keys.map((day) => ({ day, peak: 0, avg: 0 })),
+    heatmap7x24: Array.from({ length: 7 }, (_, dayIndex) => ({ dayIndex, hours: Array(24).fill(0) })),
+    health: { totalCrashes: 0, totalRestarts: 0, backupOkCount: 0, backupTotalCount: 0 },
+    servers: [],
+  };
 }
 
 export async function computeHubStats(store: Store, now = new Date()): Promise<HubStats> {
-  const [hosts, setups, marks, downloads, gatedDownloads, statServers, systemTotals] = await Promise.all([
+  const [hosts, setups, marks, downloads, gatedDownloads, preparedRaw, systemTotals] = await Promise.all([
     listJson<HostRecord>(store, 'hosts/'),
     listJson<SetupRecord>(store, 'setups/'),
     listJson<MachineMark>(store, 'marks/'),
     readDownloadStats(store),
     readGatedDownloadStats(store),
-    listJson<StoredServerStats>(store, 'stats-servers/'),
+    store.get('stats-prepared/summary', { type: 'json' }) as Promise<PreparedStatsSummary | null>,
     store.get('stats-totals/system', { type: 'json' }) as Promise<StoredSystemTotals | null>,
   ]);
 
+  const prepared = preparedRaw ?? emptyPrepared(now);
   const markOf = (machine: string) => marks.find((m) => m.machine === machine);
   const setupByMachine = new Map<string, SetupRecord>();
   for (const s of setups) setupByMachine.set(s.machine, s);
@@ -167,25 +180,19 @@ export async function computeHubStats(store: Store, now = new Date()): Promise<H
   const hostByMachine = new Map<string, HostRecord>();
   for (const h of hosts) hostByMachine.set(h.machine, h);
 
-  const statByMachine = new Map<string, StoredServerStats>();
-  for (const st of statServers) statByMachine.set(st.machine, st);
+  const prepByMachine = new Map<string, PreparedStatsSummary['servers'][number]>();
+  for (const ps of prepared.servers) prepByMachine.set(ps.machine, ps);
 
   const allMachines = new Set<string>([
     ...setupByMachine.keys(),
     ...hostByMachine.keys(),
-    ...statByMachine.keys(),
+    ...prepByMachine.keys(),
   ]);
 
   const byCountry: Record<string, number> = {};
   const byOs: Record<string, number> = {};
   const byVersion: Record<string, number> = {};
   const bySource: Record<string, number> = { fb: 0, yt: 0, google: 0, friend: 0, other: 0, unknown: 0 };
-  const bySeason: Record<SeasonKey, { hosts: number; players: number }> = {
-    s6: { hosts: 0, players: 0 },
-    s9: { hosts: 0, players: 0 },
-    arena: { hosts: 0, players: 0 },
-    classic: { hosts: 0, players: 0 },
-  };
   const weekCounts: Record<string, number> = {};
   const hostSummaries: HostRunSummary[] = [];
   const serverRows: ServerStatRow[] = [];
@@ -199,49 +206,19 @@ export async function computeHubStats(store: Store, now = new Date()): Promise<H
   let totalUptimeHours = 0;
   let highestPeak = 0;
   let playersAtLastReport = 0;
-  let lastReportAt: string | null = null;
-  let totalCrashes = 0;
-  let totalRestarts = 0;
-  let backupOkCount = 0;
-  let backupTotalCount = 0;
 
   const nowMs = now.getTime();
-  const last14Keys: string[] = [];
-  for (let i = 13; i >= 0; i--) last14Keys.push(utcDayKey(nowMs - i * DAY_MS));
-  const last7Keys = last14Keys.slice(7);
-  const last30Keys: string[] = [];
-  for (let i = 29; i >= 0; i--) last30Keys.push(utcDayKey(nowMs - i * DAY_MS));
-
-  // Aggregates for time-series and 7x24 heatmap across non-test servers
-  const dayAgg = new Map<string, { peakSum: number; hourSum: number[]; hourCount: number[]; logins: number; newChars: number }>();
-  const ensureDayAgg = (day: string) => {
-    let cur = dayAgg.get(day);
-    if (!cur) {
-      cur = { peakSum: 0, hourSum: Array(24).fill(0), hourCount: Array(24).fill(0), logins: 0, newChars: 0 };
-      dayAgg.set(day, cur);
-    }
-    return cur;
-  };
-
-  const heatSum: number[][] = Array.from({ length: 7 }, () => Array(24).fill(0));
-  const heatCount: number[][] = Array.from({ length: 7 }, () => Array(24).fill(0));
-  const series24Sum: number[] = Array(24).fill(0);
-  const todayKey = utcDayKey(nowMs);
-  const yesterdayKey = utcDayKey(nowMs - DAY_MS);
 
   for (const machine of allMachines) {
     const setup = setupByMachine.get(machine);
     const host = hostByMachine.get(machine);
-    const stat = statByMachine.get(machine);
+    const prep = prepByMachine.get(machine);
     const mark = markOf(machine);
     const isTest = host ? isTestMachine(host.latest.test, mark) : isTestMachine(setup?.test, mark);
     if (isTest) continue;
 
-    const firstSeen = host?.firstSeen ?? stat?.firstAt ?? setup?.firstAt ?? setup?.at ?? now.toISOString();
-    const lastSeen = stat?.lastAt ?? host?.lastSeen ?? setup?.at ?? firstSeen;
-    if (stat?.lastAt && (!lastReportAt || stat.lastAt > lastReportAt)) {
-      lastReportAt = stat.lastAt;
-    }
+    const firstSeen = host?.firstSeen ?? prep?.firstAt ?? setup?.firstAt ?? setup?.at ?? now.toISOString();
+    const lastSeen = prep?.lastAt ?? host?.lastSeen ?? setup?.at ?? firstSeen;
 
     const firstMs = Date.parse(firstSeen);
     const lastMs = Date.parse(lastSeen);
@@ -261,47 +238,33 @@ export async function computeHubStats(store: Store, now = new Date()): Promise<H
 
     const country = host?.lastCountry || setup?.country || 'unknown';
     const city = host?.lastCity || setup?.city || '';
-    const os = stat?.os || host?.latest.os || setup?.system.os || 'unknown';
-    const version = stat?.version || host?.latest.version || setup?.version || 'unknown';
+    const os = prep?.os || host?.latest.os || setup?.system.os || 'unknown';
+    const version = prep?.version || host?.latest.version || setup?.version || 'unknown';
     const source: SourceTag | 'unknown' = setup?.heardFrom && (ALLOWED_SOURCES as readonly string[]).includes(setup.heardFrom)
       ? setup.heardFrom
       : 'unknown';
     const gameName = host?.latest.game.name || setup?.game.name || '(unnamed)';
 
-    const statHours = stat ? Math.round(stat.uptimeSeconds / 3600) : 0;
-    const uptimeHours = Math.max(host?.totalUptimeHours ?? host?.latest.uptimeHours ?? 0, statHours);
-    const statPeakInfo = stat ? lastNonNullHour(stat) : { players: 0, peak: 0 };
-    const peakPlayers = Math.max(host?.latest.players.peak ?? 0, statPeakInfo.peak);
-    const lastPlayers = stat ? statPeakInfo.players : (host?.latest.players.peak ?? 0);
+    const uptimeHours = Math.max(host?.totalUptimeHours ?? host?.latest.uptimeHours ?? 0, prep?.uptimeHours ?? 0);
+    const peakPlayers = Math.max(host?.latest.players.peak ?? 0, prep?.peakPlayers ?? 0);
+    const lastPlayers = prep ? prep.lastPlayers : (host?.latest.players.peak ?? 0);
 
-    const seasons: SeasonKey[] = stat?.seasons?.length
-      ? stat.seasons
+    const seasons: SeasonKey[] = prep?.seasons?.length
+      ? prep.seasons
       : (() => {
           const maybe = normalizeSeason((host?.latest as { season?: unknown } | undefined)?.season);
           return maybe ? [maybe] : ['s6'];
         })();
 
-    if (status === 'active') {
-      playersAtLastReport += lastPlayers;
-    }
-    for (const sk of seasons) {
-      bySeason[sk].hosts += 1;
-      if (status === 'active') bySeason[sk].players += lastPlayers;
-    }
+    if (status === 'active') playersAtLastReport += lastPlayers;
 
-    const crashes = stat?.crashes ?? host?.latest.health?.crashes ?? 0;
-    const restarts = stat?.restarts ?? 0;
-    totalCrashes += crashes;
-    totalRestarts += restarts;
-    if (stat) {
-      backupTotalCount += 1;
-      if (stat.backupOk) backupOkCount += 1;
-    }
+    const crashes = prep?.crashes ?? host?.latest.health?.crashes ?? 0;
+    const restarts = prep?.restarts ?? 0;
 
     if (crashes >= 3) {
       warnings.push({ machine, gameName, country, city, kind: 'crashes', value: crashes });
     }
-    if (stat && !stat.backupOk) {
+    if (prep && !prep.backupOk) {
       warnings.push({ machine, gameName, country, city, kind: 'backup', value: 1 });
     }
     if (status === 'silent') {
@@ -318,46 +281,6 @@ export async function computeHubStats(store: Store, now = new Date()): Promise<H
     const runDays = Number.isFinite(firstMs) && Number.isFinite(lastMs)
       ? Math.max(0, Math.round((lastMs - firstMs) / DAY_MS))
       : 0;
-
-    let logins7d = 0;
-    let newChars7d = 0;
-    const uptimeDays14: ('ok' | 'warn' | 'off')[] = last14Keys.map((dk) => {
-      const d = stat?.days[dk];
-      if (!d) return 'off';
-      const hasData = d.hours.some((v) => typeof v === 'number');
-      return hasData ? 'ok' : 'warn';
-    });
-
-    if (stat) {
-      for (const dk of last7Keys) {
-        const d = stat.days[dk];
-        if (d) {
-          logins7d += d.logins;
-          newChars7d += d.newCharacters;
-        }
-      }
-      for (const [dk, d] of Object.entries(stat.days)) {
-        const agg = ensureDayAgg(dk);
-        agg.peakSum += d.folderPeak;
-        agg.logins += d.logins;
-        agg.newChars += d.newCharacters;
-
-        const dt = new Date(dk + 'T00:00:00Z');
-        const monIdx = (dt.getUTCDay() + 6) % 7; // Mon=0..Sun=6
-        for (let h = 0; h < 24; h++) {
-          const val = d.hours[h];
-          if (typeof val === 'number') {
-            agg.hourSum[h] += val;
-            agg.hourCount[h] += 1;
-            heatSum[monIdx][h] += val;
-            heatCount[monIdx][h] += 1;
-            if (dk === todayKey || (dk === yesterdayKey && !stat.days[todayKey])) {
-              series24Sum[h] += val;
-            }
-          }
-        }
-      }
-    }
 
     hostSummaries.push({
       machine,
@@ -384,7 +307,7 @@ export async function computeHubStats(store: Store, now = new Date()): Promise<H
       os,
       firstSeen,
       lastSeen,
-      lastReportAt: stat?.lastAt ?? null,
+      lastReportAt: prep?.lastAt ?? null,
       status,
       runDays,
       uptimeHours,
@@ -392,11 +315,11 @@ export async function computeHubStats(store: Store, now = new Date()): Promise<H
       peakPlayers,
       crashes,
       restarts,
-      backupOk: stat ? stat.backupOk : null,
-      backupAt: stat?.backupAt ?? null,
-      uptimeDays14,
-      logins7d,
-      newChars7d,
+      backupOk: prep ? prep.backupOk : null,
+      backupAt: prep?.backupAt ?? null,
+      uptimeDays14: prep?.uptimeDays14 ?? Array(14).fill('off'),
+      logins7d: prep?.logins7d ?? 0,
+      newChars7d: prep?.newChars7d ?? 0,
     });
   }
 
@@ -414,63 +337,26 @@ export async function computeHubStats(store: Store, now = new Date()): Promise<H
     const wk = sydneyWeekKey(d.day + 'T00:00:00Z');
     dlByWeek[wk] = (dlByWeek[wk] ?? 0) + sumDownloads(d.counts);
   }
+  const sysWeekly = systemTotals?.weekly ?? {};
   const allWeeks = new Set<string>([
     ...newPerWeek.map((w) => w.week),
     ...Object.keys(dlByWeek),
+    ...Object.keys(sysWeekly),
   ]);
   const weeklyGrowth = [...allWeeks]
     .filter((w) => w !== 'unknown')
     .sort((a, b) => a.localeCompare(b))
-    .slice(-12)
-    .map((week) => ({
-      week,
-      newHosts: weekCounts[week] ?? 0,
-      downloads: dlByWeek[week] ?? 0,
-    }));
-
-  const series24h = series24Sum.map((players, h) => ({
-    label: `${String(h).padStart(2, '0')}:00`,
-    players,
-  }));
-
-  const series7d = last7Keys.map((day) => {
-    const agg = dayAgg.get(day);
-    if (!agg) return { day, peak: 0, avg: 0, logins: 0, newCharacters: 0 };
-    let hSum = 0;
-    let hCnt = 0;
-    for (let h = 0; h < 24; h++) {
-      hSum += agg.hourSum[h];
-      hCnt += agg.hourCount[h];
-    }
-    return {
-      day,
-      peak: agg.peakSum,
-      avg: hCnt > 0 ? Math.round(hSum / hCnt) : 0,
-      logins: agg.logins,
-      newCharacters: agg.newChars,
-    };
-  });
-
-  const series30d = last30Keys.map((day) => {
-    const agg = dayAgg.get(day);
-    if (!agg) return { day, peak: 0, avg: 0 };
-    let hSum = 0;
-    let hCnt = 0;
-    for (let h = 0; h < 24; h++) {
-      hSum += agg.hourSum[h];
-      hCnt += agg.hourCount[h];
-    }
-    return {
-      day,
-      peak: agg.peakSum,
-      avg: hCnt > 0 ? Math.round(hSum / hCnt) : 0,
-    };
-  });
-
-  const heatmap7x24 = heatSum.map((row, dayIndex) => ({
-    dayIndex,
-    hours: row.map((sum, h) => (heatCount[dayIndex][h] > 0 ? Math.round(sum / heatCount[dayIndex][h]) : 0)),
-  }));
+    .map((week) => {
+      const sw = sysWeekly[week];
+      return {
+        week,
+        newHosts: weekCounts[week] ?? 0,
+        downloads: (dlByWeek[week] ?? 0) + (sw?.downloads ?? 0),
+        activeServers: sw?.activeServers,
+        peak: sw?.peak,
+        logins: sw?.logins,
+      };
+    });
 
   const totalHosts = serverRows.length;
   const totalDownloads = sumDownloads(downloads.total) + (gatedDownloads?.total || 0);
@@ -487,27 +373,27 @@ export async function computeHubStats(store: Store, now = new Date()): Promise<H
     totalUptimeHours,
     highestPeak,
     playersAtLastReport,
-    lastReportAt,
+    lastReportAt: prepared.lastReportAt,
     statsHours: STATS_INTERVAL_HOURS,
     byCountry,
     byOs,
     byVersion,
     bySource,
-    bySeason,
+    bySeason: prepared.bySeason,
     newPerWeek,
     downloads,
     gatedDownloads,
     hosts: hostSummaries,
     servers: serverRows,
-    series24h,
-    series7d,
-    series30d,
-    heatmap7x24,
+    series24h: prepared.series24h,
+    series7d: prepared.series7d,
+    series30d: prepared.series30d,
+    heatmap7x24: prepared.heatmap7x24,
     health: {
-      totalCrashes,
-      totalRestarts,
-      backupOkCount,
-      backupTotalCount,
+      totalCrashes: prepared.health.totalCrashes,
+      totalRestarts: prepared.health.totalRestarts,
+      backupOkCount: prepared.health.backupOkCount,
+      backupTotalCount: prepared.health.backupTotalCount,
       warnings,
     },
     growth: {
