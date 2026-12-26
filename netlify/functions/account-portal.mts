@@ -3,8 +3,13 @@
 // GET /account?confirm=computer with GET/POST /api/account/confirm-computer, POST /api/account/trial-claim, GET /api/account/licence/:id, DELETE /api/account/me.
 import { HOST_POLICY_SECONDS, hostPolicy } from './host-policy.mts';
 import {
+  ACCOUNT_COOKIE,
+  ACCOUNT_SESSION_DAYS,
+  ACCOUNT_SIGNED_IN_COOKIE,
   RECENT_AUTH_WINDOW_MS,
   accountCookie,
+  accountSignedInHintCookie,
+  appendAccountCookies,
   hubSiteOrigin,
   issueAccountClaimToken,
   maskEmail,
@@ -16,8 +21,9 @@ import {
   type AccountSession,
   type AuthenticatedAccount,
 } from '../lib/accounts.mts';
+import { cookies } from '../lib/auth.mts';
 import { sydneyDay } from '../lib/day.mts';
-import { accountPortalPage, claimServerPage, confirmComputerPage } from '../lib/account-pages.mts';
+import { accountPortalPage, claimServerPage, confirmComputerPage, type InitialPortalAccount } from '../lib/account-pages.mts';
 import { confirmComputer, confirmViews } from '../lib/computer-confirm.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { mutate, TransientError } from '../lib/ledger.mts';
@@ -38,7 +44,7 @@ import { claimMachine, endedSessionAccount, isForOtherServer, renewSession } fro
 import { licenceForLinkedHost } from '../lib/shop.mts';
 import { turnstileSiteKey, verifyTurnstile } from '../lib/turnstile.mts';
 
-const html = (body: string, status = 200) =>
+const html = (body: string, status = 200, extraHeaders?: Record<string, string>) =>
   new Response(body, {
     status,
     headers: {
@@ -46,6 +52,7 @@ const html = (body: string, status = 200) =>
       'Cache-Control': 'no-store',
       'X-Robots-Tag': 'noindex',
       'Referrer-Policy': 'no-referrer',
+      ...(extraHeaders ?? {}),
     },
   });
 
@@ -100,12 +107,32 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     // The admin panel sends a host here when the server's computer changed (a new installation, a new part).
     if (url.searchParams.get('confirm') === 'computer') {
       const auth = await readAuthenticatedAccount(req, store, now);
-      if (!auth) return html(accountPortalPage({ turnstileSiteKey: turnstileSiteKey(), googleEnabled, nextPath: CONFIRM_COMPUTER_PATH }));
+      if (!auth) return html(accountPortalPage({ turnstileSiteKey: turnstileSiteKey(), googleEnabled, nextPath: CONFIRM_COMPUTER_PATH, initialAccount: { signedIn: false, account: null } }));
       const email = auth.account.emailSealed ? openAccountText(auth.account.emailSealed) : '';
       return html(confirmComputerPage({ maskedEmail: email ? maskEmail(email) : '' }));
     }
     const nextPath = sanitizeNextPath(url.searchParams.get('next')) ?? undefined;
-    return html(accountPortalPage({ turnstileSiteKey: turnstileSiteKey(), googleEnabled, nextPath }));
+    const reqCookies = cookies(req);
+    const hasSessionCookie = Boolean(reqCookies[ACCOUNT_COOKIE]);
+    const hasHint = reqCookies[ACCOUNT_SIGNED_IN_COOKIE] === '1';
+    const auth = hasSessionCookie ? await readAuthenticatedAccount(req, store, now) : null;
+    const initialAccount: InitialPortalAccount = auth
+      ? {
+          signedIn: true,
+          account: {
+            id: auth.account.id,
+            maskedEmail: (() => {
+              const emailText = auth.account.emailSealed ? openAccountText(auth.account.emailSealed) : '';
+              return emailText ? maskEmail(emailText) : '***';
+            })(),
+            authMethods: auth.account.verifiedMethods,
+          },
+        }
+      : { signedIn: false, account: null };
+    const extraHeaders: Record<string, string> = {};
+    if (auth && !hasHint) extraHeaders['Set-Cookie'] = accountSignedInHintCookie(true, ACCOUNT_SESSION_DAYS * 86400, origin);
+    else if (!auth && hasHint) extraHeaders['Set-Cookie'] = accountSignedInHintCookie(false, 0, origin);
+    return html(accountPortalPage({ turnstileSiteKey: turnstileSiteKey(), googleEnabled, nextPath, initialAccount }), 200, extraHeaders);
   }
 
   if (path === '/account/claim' && req.method === 'GET') {
@@ -434,9 +461,9 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       if (s?.accountId === account.id) await store.delete(blob.key);
     }
     await revokeLinksForAccount(store, account.id, deletedAt, true);
-    return json({ ok: true, deletedAt: deleted.deletedAt }, 200, {
-      'Set-Cookie': accountCookie('', 0, origin),
-    });
+    const headers = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    appendAccountCookies(headers, '', 0, origin);
+    return new Response(JSON.stringify({ ok: true, deletedAt: deleted.deletedAt }), { status: 200, headers });
   }
 
   return json({ error: 'not-found' }, 404);
