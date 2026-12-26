@@ -46,3 +46,5 @@ export default async (req: Request) => {
   const result = await recordTestBotRun(store, run);
   return json({ ok: true, ...result });
 };
+
+export const config = { path: '/api/test-bots' };

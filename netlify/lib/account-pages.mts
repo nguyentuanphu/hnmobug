@@ -85,12 +85,18 @@ const authCardHtml = (opts: { turnstileSiteKey: string; clientPollId?: string; c
     <p id="auth-status" role="status" style="margin:.85rem 0 0;color:var(--gold)"></p>
   </div>`;
 
-const authClientScript = (opts: { mode: 'portal' | 'client'; pollId?: string; clientState?: string; challenge?: string; nextPath?: string }) => `
+export interface InitialPortalAccount {
+  signedIn: boolean;
+  account: { id: string; maskedEmail: string; authMethods: string[] } | null;
+}
+
+const authClientScript = (opts: { mode: 'portal' | 'client'; pollId?: string; clientState?: string; challenge?: string; nextPath?: string; initialAccount?: InitialPortalAccount }) => `
 <script>
 (() => {
   const MODE = ${JSON.stringify(opts.mode)};
   const CLIENT_META = ${JSON.stringify({ pollId: opts.pollId || '', state: opts.clientState || '', challenge: opts.challenge || '' })};
   const NEXT_PATH = ${JSON.stringify(opts.nextPath || '')};
+  const INITIAL_ACCOUNT = ${opts.initialAccount ? JSON.stringify(opts.initialAccount).replace(/</g, '\\u003c') : 'null'};
   const S = {
     en: {
       needTurnstile: 'Complete the security check first.',
@@ -261,9 +267,12 @@ const authClientScript = (opts: { mode: 'portal' | 'client'; pollId?: string; cl
       const signedInEl = document.getElementById('portal-signed-in');
       const authWrap = document.getElementById('portal-signed-out');
       if (!signedInEl || !authWrap) return;
-      const res = await fetch('/api/account/me');
-      if (!res.ok) return;
-      const data = await res.json();
+      let data = INITIAL_ACCOUNT;
+      if (!data) {
+        const res = await fetch('/api/account/me');
+        if (!res.ok) return;
+        data = await res.json();
+      }
       if (!data.signedIn) {
         authWrap.hidden = false;
         signedInEl.hidden = true;
@@ -297,7 +306,7 @@ export function escapeHtml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-export function accountPortalPage(opts: { turnstileSiteKey: string; googleEnabled: boolean; nextPath?: string }): string {
+export function accountPortalPage(opts: { turnstileSiteKey: string; googleEnabled: boolean; nextPath?: string; initialAccount?: InitialPortalAccount }): string {
   const nextBanner = opts.nextPath
     ? (opts.nextPath.startsWith('/download')
       ? `<p class="player-note" id="auth-next-banner" data-vi="Đăng nhập bằng Google để tiếp tục tải HNMO.">Sign in with Google to continue to your HNMO download.</p>`
@@ -346,7 +355,7 @@ ${headerHtml(true)}
     </div>
   </main>
 ${footerHtml()}
-${authClientScript({ mode: 'portal', nextPath: opts.nextPath })}
+${authClientScript({ mode: 'portal', nextPath: opts.nextPath, initialAccount: opts.initialAccount })}
 </body>
 </html>`;
 }

@@ -225,9 +225,8 @@ self.addEventListener('notificationclick', (event) => {
     });
   }
   const action = parts[2] === 'api' ? parts[3] ?? '' : '';
-  if (!action) return html(consolePage(base));
-
   const store = hub();
+  if (!action) return html(consolePage(base, (await consoleCredentials(store)) !== null));
   if (req.method === 'POST' && req.headers.get('x-console') !== '1') return json({ error: 'header' }, 403);
 
   const who = ipHash(clientIp(req, context) || 'unknown');
@@ -835,7 +834,11 @@ self.addEventListener('notificationclick', (event) => {
       const out = await rotateManagedEd25519Key(store, purpose, trusted);
       const [keys, purged] = await Promise.all([
         listManagedKeysStatus(store),
-        purpose === 'hvr' ? purgeHvrLatest() : Promise.resolve(true),
+        purpose === 'hvr'
+          ? Promise.all([purgeHvrLatest(), purge('hvr-release-key')]).then(([a, b]) => a && b)
+          : purpose === 'hub-link'
+            ? purge('hub-link-key')
+            : Promise.resolve(true),
       ]);
       return json({
         ok: true,
