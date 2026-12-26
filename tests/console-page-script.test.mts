@@ -428,13 +428,13 @@ test('the console page script parses and keeps valid regex escapes and feature U
       vm.runInContext(`state.setups = [{ machine:'ff99', legacyMachine:'dd44', legacyMachineVerified:${proof}, at:'2099-01-01T00:00:00Z', firstAt:'2099-01-01T00:00:00Z', test:false, game:{ name:'Claimer', seasons:['s6'] }, host:{ name:'X' } }]; state.hosts = [mk('ee11', 'MU Two', null)];`, ctx);
       return vm.runInContext(`serverName('dd44')`, ctx);
     };
-    assert.equal(claim(false), 'dd44');
+    assert.equal(claim(false), '(unnamed server) · …dd44');
     assert.doesNotMatch((vm.runInContext(`VIEWS.owners()`, ctx) as FakeEl).textTree(), /1 licence/);
     assert.equal(claim(true), 'Claimer');
     assert.match((vm.runInContext(`VIEWS.owners()`, ctx) as FakeEl).textTree(), /1 licence/);
     vm.runInContext(`state.hosts.push(mk('dd44', 'MU One', null));`, ctx);
     assert.equal(vm.runInContext(`serverName('dd44')`, ctx), 'MU One', 'its own id counts first');
-    assert.equal(vm.runInContext(`serverNameId('a1b2c3d4dd44')`, ctx), 'a1b2c3d4dd44');
+    assert.equal(vm.runInContext(`serverNameId('a1b2c3d4dd44')`, ctx), '(unnamed server) · …dd44');
     vm.runInContext(`state.licences[0].expires = '2026-12-01';`, ctx);
     assert.doesNotMatch((vm.runInContext(`VIEWS.owners()`, ctx) as FakeEl).textTree(), /1 licence/, 'an expired licence does not count');
     vm.runInContext(`state.setups = [];`, ctx);
