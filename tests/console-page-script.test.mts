@@ -495,7 +495,7 @@ test('the console page script parses and keeps valid regex escapes and feature U
     const hostsViView = vm.runInContext(`VIEWS.hosts()`, ctx) as FakeEl;
     await new Promise((r) => setImmediate(r));
     const hostsViText = hostsViView.textTree();
-    assert.match(hostsViText, /3 máy chủ: 1 Google, 1 mã email, 1 offline/);
+    assert.match(hostsViText, /3 server: 1 Google, 1 mã email, 1 offline/);
     assert.match(hostsViText, /Miễn phí, tất cả season \(đã liên kết\)/);
     assert.match(hostsViText, /Vô hiệu hóa tài khoản/);
     assert.match(hostsViText, /Xóa tài khoản/);

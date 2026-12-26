@@ -22,7 +22,7 @@ export const MAX_SEASON_REASON_LENGTH = 300;
 export const MAX_SEASON_MACHINE_IDS = 500;
 export const SIGNED_SEASON_ACTOR = 'owner';
 export const GENERIC_RESTRICTED_REASON_EN = 'This realm is temporarily unavailable.';
-export const GENERIC_RESTRICTED_REASON_VI = 'Realm này tạm thời không khả dụng.';
+export const GENERIC_RESTRICTED_REASON_VI = 'Season này tạm thời không khả dụng.';
 const FEATURES_CONFIG_KEY = 'config/features';
 const DAY_MS = 24 * 3600 * 1000;
 const VALID_SEASON_SET = new Set<string>(VALID_SEASONS);
@@ -116,7 +116,7 @@ export const FEATURE_CATALOG: readonly FeatureMeta[] = [
   {
     id: 'whitelabel-classic',
     name: { en: 'White-Label Clients & Classic 0.97d', vi: 'Client riêng & Classic 0.97d' },
-    summary: { en: 'Branded PC/Android/iOS apps, Auto-Tunnel, standalone Classic 0.97d realm', vi: 'App Android/iOS/PC thương hiệu riêng, Auto-Tunnel, máy chủ Classic 0.97d' },
+    summary: { en: 'Branded PC/Android/iOS apps, Auto-Tunnel, standalone Classic 0.97d realm', vi: 'App Android/iOS/PC thương hiệu riêng, Auto-Tunnel, server Classic 0.97d' },
   },
   {
     id: 'directory',

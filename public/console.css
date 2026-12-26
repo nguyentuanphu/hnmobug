@@ -86,6 +86,7 @@ input[type="date"], input[type="datetime-local"] { -webkit-appearance: none; app
 #tabs button { text-align: start; background: transparent; border-color: transparent; }
 #tabs button:hover { background: var(--surface); }
 #tabs button[aria-pressed="true"] { background: var(--surface); border-color: var(--accent-border); color: var(--accent); font-weight: 700; }
+.tabs-logout { display: none; color: var(--muted); }
 #view { min-width: 0; }
 .overview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; margin-bottom: 1.4rem; }
 .overview button { display: grid; gap: .3rem; min-width: 0; text-align: start; align-content: start; padding: .75rem; background: var(--panel); }
@@ -114,6 +115,8 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); bor
   .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 47rem) {
+  .topbar #logout { display: none; }
+  #tabs .tabs-logout { display: block; border-top: 1px solid var(--line); margin-top: .25rem; padding-top: .65rem; }
   #app { grid-template-columns: minmax(0, 1fr); }
   #navigation { position: static; }
   #menu { display: block; width: 100%; text-align: start; }

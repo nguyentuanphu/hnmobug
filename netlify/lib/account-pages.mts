@@ -1,5 +1,5 @@
 // SSR HTML templates for /account, /account/claim, /auth/client, and /auth/mobile-return (tracker i122).
-// Zero third-party wording, zero GitHub links, zero secret env names; enforces Server plan / Gói máy chủ wording.
+// Zero third-party wording, zero GitHub links, zero secret env names; enforces Server plan / Gói server wording.
 
 const headerHtml = (activeAccount = true) => `
   <a class="skip" href="#main" data-vi="Đến nội dung chính">Skip to content</a>
@@ -321,7 +321,7 @@ export function accountPortalPage(opts: { turnstileSiteKey: string; googleEnable
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Sign in to your HNMO host account to download HNMO server packages and manage your Hub account." data-vi-content="Đăng nhập tài khoản chủ server HNMO để tải phần mềm máy chủ HNMO và quản lý tài khoản Hub của bạn.">
+  <meta name="description" content="Sign in to your HNMO host account to download HNMO server packages and manage your Hub account." data-vi-content="Đăng nhập tài khoản chủ server HNMO để tải phần mềm server HNMO và quản lý tài khoản Hub của bạn.">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#111411">
   <title data-vi="Tài khoản chủ server — HNMO">My account — HNMO</title>
@@ -336,7 +336,7 @@ ${headerHtml(true)}
     <h1 data-vi="Tài khoản chủ server HNMO.">Your HNMO host account.</h1>
     <div id="portal-signed-out">
       ${nextBanner}
-      <p class="section-lead" data-vi="Đăng nhập bằng Google để tải phần mềm máy chủ HNMO và quản lý tài khoản của bạn.">Sign in with Google to download HNMO server packages and manage your account.</p>
+      <p class="section-lead" data-vi="Đăng nhập bằng Google để tải phần mềm server HNMO và quản lý tài khoản của bạn.">Sign in with Google to download HNMO server packages and manage your account.</p>
       ${authCardHtml(opts)}
       ${privacyNoticeHtml()}
     </div>
@@ -370,7 +370,7 @@ export function confirmComputerPage(opts: { maskedEmail: string }): string {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Confirm your server's computer after a new installation or a new part." data-vi-content="Xác nhận máy của máy chủ sau khi cài lại hoặc thay linh kiện.">
+  <meta name="description" content="Confirm your server's computer after a new installation or a new part." data-vi-content="Xác nhận máy của server sau khi cài lại hoặc thay linh kiện.">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#111411">
   <title data-vi="Xác nhận máy — HNMO">Confirm your computer — HNMO</title>
@@ -423,16 +423,16 @@ ${footerHtml()}
     vi: {
       loading: 'Đang tải…', failed: 'Chưa làm được. Hãy kiểm tra kết nối mạng rồi thử lại.', busy: 'Bạn đã thử quá nhiều lần. Hãy đợi một lúc rồi thử lại.', retry: 'Thử lại',
       licence: 'Giấy phép: ', until: 'Dùng đến ', forever: 'Không có ngày hết hạn', before: 'Máy trước đây', after: 'Máy mới', now: 'Máy đang dùng',
-      again: 'Vẫn máy cũ, vừa cài lại', noName: 'Máy chủ chưa đặt tên', seen: 'Thấy lần cuối: ', never: 'chưa rõ',
+      again: 'Vẫn máy cũ, vừa cài lại', noName: 'Server chưa đặt tên', seen: 'Thấy lần cuối: ', never: 'chưa rõ',
       back: 'Máy từng dùng trước đây', button: 'Đây là máy của tôi', goBack: 'Dùng lại máy này', sending: 'Đợi một chút…',
       alone: 'Sau đó giấy phép chỉ dùng được trên máy mới. Bạn tự làm được một lần trong 90 ngày.',
       asks: 'Sau đó đội ngũ HNMO sẽ xem yêu cầu của bạn trước. Trong lúc chờ, giấy phép vẫn giữ nguyên.',
-      done: 'Xong. Đây là máy của bạn. Máy chủ sẽ tự nhận, thường trong vòng một giờ. Bạn không cần làm gì thêm.',
-      owner: 'Đã gửi yêu cầu. Đội ngũ HNMO sẽ trả lời và máy chủ của bạn sẽ tự nhận kết quả.',
+      done: 'Xong. Đây là máy của bạn. Server sẽ tự nhận, thường trong vòng một giờ. Bạn không cần làm gì thêm.',
+      owner: 'Đã gửi yêu cầu. Đội ngũ HNMO sẽ trả lời và server của bạn sẽ tự nhận kết quả.',
       refused: 'Đội ngũ HNMO không chấp nhận máy này. Nếu bạn thấy có nhầm lẫn, hãy nhắn cho chúng tôi:',
       changed: 'Vừa có thay đổi. Đây là tình trạng hiện tại.',
-      nothing: 'Không có máy mới nào đang chờ. Hãy bật máy chủ và giữ kết nối mạng. Máy mới sẽ hiện ở đây trong khoảng một giờ.',
-      none: 'Tài khoản này không có giấy phép cho máy chủ nào. Hãy đăng nhập bằng tài khoản đã liên kết với giấy phép. Cần giúp?', support: 'Hỗ trợ',
+      nothing: 'Không có máy mới nào đang chờ. Hãy bật server và giữ kết nối mạng. Máy mới sẽ hiện ở đây trong khoảng một giờ.',
+      none: 'Tài khoản này không có giấy phép cho server nào. Hãy đăng nhập bằng tài khoản đã liên kết với giấy phép. Cần giúp?', support: 'Hỗ trợ',
     },
   };
   const list = document.getElementById('confirm-list');
@@ -542,10 +542,10 @@ export function clientAuthPage(opts: { turnstileSiteKey: string; googleEnabled: 
 <body>
 ${headerHtml(false)}
   <main id="main" class="shell section">
-    <p class="eyebrow" data-vi="Liên kết máy chủ &amp; tài khoản">Link server &amp; account sign-in</p>
+    <p class="eyebrow" data-vi="Liên kết server &amp; tài khoản">Link server &amp; account sign-in</p>
     <h1 data-vi="Tiếp tục với tài khoản HNMO.">Sign in with your HNMO account.</h1>
-    <p class="section-lead" data-vi="Đăng nhập bằng Google để liên kết máy chủ HNMO này với tài khoản Hub của bạn, mở khóa miễn phí toàn bộ Season, rồi quay lại HNMO.">Sign in with Google to link this HNMO server to your Hub account for free unlimited seasons, then return to HNMO.</p>
-    <p style="color:var(--muted);margin:-.5rem 0 1.25rem;max-width:44rem" data-vi="Máy chủ của bạn nhận biên nhận liên kết đã ký từ Hub để mở khóa Season 6, Season 9, Classic 0.97d và Arena miễn phí không cần nâng cấp trả phí.">Your server receives a signed Hub link receipt unlocking Season 6, Season 9, Classic 0.97d, and Arena free without a paid upgrade.</p>
+    <p class="section-lead" data-vi="Đăng nhập bằng Google để liên kết server HNMO này với tài khoản Hub của bạn, mở khóa miễn phí toàn bộ Season, rồi quay lại HNMO.">Sign in with Google to link this HNMO server to your Hub account for free unlimited seasons, then return to HNMO.</p>
+    <p style="color:var(--muted);margin:-.5rem 0 1.25rem;max-width:44rem" data-vi="Server của bạn nhận biên nhận liên kết đã ký từ Hub để mở khóa Season 6, Season 9, Classic 0.97d và Arena miễn phí không cần nâng cấp trả phí.">Your server receives a signed Hub link receipt unlocking Season 6, Season 9, Classic 0.97d, and Arena free without a paid upgrade.</p>
     ${authCardHtml(opts)}
     ${privacyNoticeHtml()}
   </main>
@@ -598,9 +598,9 @@ export function claimServerPage(opts: { machine: string; folder: string; request
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Link your HNMO host folder to your account." data-vi-content="Liên kết máy chủ HNMO với tài khoản của bạn.">
+  <meta name="description" content="Link your HNMO host folder to your account." data-vi-content="Liên kết server HNMO với tài khoản của bạn.">
   <meta name="robots" content="noindex">
-  <title data-vi="Liên kết máy chủ — HNMO">Link server — HNMO</title>
+  <title data-vi="Liên kết server — HNMO">Link server — HNMO</title>
   <link rel="stylesheet" href="/showcase.css">
   <script src="/showcase.js" defer></script>
 </head>
@@ -608,7 +608,7 @@ export function claimServerPage(opts: { machine: string; folder: string; request
 ${headerHtml(true)}
   <main id="main" class="shell section">
     <p class="eyebrow" data-vi="Tài khoản chủ server">Host account</p>
-    <h1 data-vi="Liên kết máy chủ với tài khoản.">Link server to your account.</h1>
+    <h1 data-vi="Liên kết server với tài khoản.">Link server to your account.</h1>
     ${opts.signedIn ? `
       <div class="card" style="background:var(--panel);border:1px solid var(--line);border-radius:.65rem;padding:1.5rem;max-width:34rem">
         <p><span data-vi="Tài khoản: ">Account: </span><strong>${escapeHtml(opts.maskedEmail || '')}</strong></p>

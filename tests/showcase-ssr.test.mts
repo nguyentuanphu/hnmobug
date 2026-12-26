@@ -344,7 +344,7 @@ test('all SSR pages include meta[name="description"] and toggle EN/VI cleanly wi
   const pages: Array<[string, string, string]> = [
     ['accountPortalPage', accountPortalPage({ turnstileSiteKey: '', googleEnabled: true }), 'Tài khoản chủ server HNMO.'],
     ['clientAuthPage', clientAuthPage({ turnstileSiteKey: '', googleEnabled: true, pollId: 'p1', clientState: 's1', challenge: 'c1' }), 'Tiếp tục với tài khoản HNMO.'],
-    ['claimServerPage', claimServerPage({ machine: '1234', folder: 'abcd', requestId: 'r1', signedIn: false }), 'Liên kết máy chủ với tài khoản.'],
+    ['claimServerPage', claimServerPage({ machine: '1234', folder: 'abcd', requestId: 'r1', signedIn: false }), 'Liên kết server với tài khoản.'],
     ['mobileReturnPage', mobileHtml, 'Hoàn tất đăng nhập'],
     ['joinPreviewPage', previewHtml, 'Chơi trên trình duyệt'],
   ];
@@ -579,9 +579,9 @@ test('every public page footer (static + SSR) includes unobtrusive /login link i
   const privacyTextVi = privacyEnv.document.querySelectorAll('li, p, h2').map(n => n.textContent).join(' ');
   assert.match(privacyTextVi, /Địa chỉ email của bạn \(được mã hóa khi lưu trữ\)/);
   assert.match(privacyTextVi, /địa chỉ IP thật của các lần đăng nhập tài khoản Hub/);
-  assert.match(privacyTextVi, /Báo cáo máy chủ, cập nhật và thư mục công khai/);
+  assert.match(privacyTextVi, /Báo cáo server, cập nhật và thư mục công khai/);
   assert.match(privacyTextVi, /Chỉ bảng điều khiển riêng của chủ sở hữu/);
-  assert.match(privacyTextVi, /Địa chỉ IP đã lưu của máy chủ được giữ cho đến khi máy đó bị xóa khỏi bảng điều khiển/);
+  assert.match(privacyTextVi, /Địa chỉ IP đã lưu của server được giữ cho đến khi máy đó bị xóa khỏi bảng điều khiển/);
   assert.match(privacyTextVi, /Các mã đơn hàng kế toán đối với các đơn hàng đã tồn tại/);
   assert.match(privacyTextVi, /xóa tài khoản Hub/);
   assert.doesNotMatch(privacyTextVi, /mã băm IP|băm IP/i);

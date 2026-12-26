@@ -345,25 +345,25 @@ export function renderHvrConsentPage(input: {
   <main class="card">
     <div class="brand">HNMO Hub</div>
     <h1>Confirm sign-in to HVR host</h1>
-    <p class="subhead" lang="vi">Xác nhận đăng nhập vào máy chủ HVR</p>
+    <p class="subhead" lang="vi">Xác nhận đăng nhập vào server HVR</p>
     <div class="box">
       <span class="label">Google account / Tài khoản Google</span>
       <strong>${safeEmail}</strong>
     </div>
     <div class="box origin-box">
-      <span class="label">Receiving host / Máy chủ nhận xác thực</span>
+      <span class="label">Receiving host / Server nhận xác thực</span>
       <div class="origin">${safeOrigin}</div>
       <p class="meta">${safeCallback}</p>
     </div>
     <div class="notice">
       <p><strong>Security notice:</strong> This host is not pre-registered with HNMO Hub. Only approve if you just started signing in on <strong>${safeOrigin}</strong> and trust it. Never approve an unexpected host.</p>
-      <p lang="vi"><strong>Lưu ý bảo mật:</strong> Máy chủ này chưa được đăng ký trước với HNMO Hub. Chỉ nhấn đồng ý nếu bạn vừa bắt đầu đăng nhập trên đúng địa chỉ <strong>${safeOrigin}</strong> và tin tưởng nó. Tuyệt đối không đồng ý với máy chủ lạ.</p>
+      <p lang="vi"><strong>Lưu ý bảo mật:</strong> Server này chưa được đăng ký trước với HNMO Hub. Chỉ nhấn đồng ý nếu bạn vừa bắt đầu đăng nhập trên đúng địa chỉ <strong>${safeOrigin}</strong> và tin tưởng nó. Tuyệt đối không đồng ý với server lạ.</p>
     </div>
     <div class="privacy">
       <p>This host receives your name, your e-mail address, and the names, computer ids, versions and seasons of the HNMO servers linked to your account.</p>
-      <p lang="vi">Máy chủ này nhận tên, email của bạn, cùng tên, mã máy, phiên bản và season của các máy chủ HNMO đã liên kết với tài khoản của bạn.</p>
+      <p lang="vi">Server này nhận tên, email của bạn, cùng tên, mã máy, phiên bản và season của các server HNMO đã liên kết với tài khoản của bạn.</p>
       <p>Your Hub account sign-in history records the VPS / server IP address used to exchange the one-time sign-in code.</p>
-      <p lang="vi">Lịch sử đăng nhập trên tài khoản Hub của bạn sẽ ghi nhận địa chỉ IP của VPS / máy chủ dùng để đổi mã đăng nhập một lần này.</p>
+      <p lang="vi">Lịch sử đăng nhập trên tài khoản Hub của bạn sẽ ghi nhận địa chỉ IP của VPS / server dùng để đổi mã đăng nhập một lần này.</p>
     </div>
     <form method="post" action="/api/hvr-auth/confirm">
       <input type="hidden" name="csrf" value="${safeCsrf}">
