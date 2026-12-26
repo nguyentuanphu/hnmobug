@@ -1,6 +1,7 @@
 /* Main content area and the top row bar, including its responsive behavior on small screens. */
 .main {
   flex: 1;
+  min-width: 0;
 }
 
 .main .top-row {

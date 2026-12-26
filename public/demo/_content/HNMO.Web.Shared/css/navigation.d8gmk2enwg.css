@@ -31,6 +31,9 @@
   letter-spacing: 0.02em;
   text-decoration: none;
   margin: 0;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
 }
 
 .sidebar .hn-brand:hover {
@@ -41,6 +44,7 @@
 .hn-brand__mark {
   display: inline-grid;
   place-items: center;
+  flex-shrink: 0;
   width: 2rem;
   height: 2rem;
   border-radius: 8px;
@@ -51,9 +55,16 @@
   box-shadow: 0 2px 8px rgba(227, 162, 26, 0.35);
 }
 
+.hn-brand__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+
 .hn-brand__text small {
-  display: inline-block;
-  margin-left: 0.25rem;
+  display: block;
+  margin-left: 0;
+  margin-top: 0.1rem;
   font-size: 0.7rem;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -148,7 +159,11 @@
   flex: 1;
 }
 
-.sidebar .hn-nav-title,
+.sidebar .hn-nav-title {
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
 .sidebar .hn-nav-desc {
   overflow: hidden;
   white-space: nowrap;
@@ -254,6 +269,12 @@
     flex-direction: column;
     max-height: calc(100vh - var(--hn-header-height));
     overflow-y: auto;
+  }
+
+  .sidebar .nav-link,
+  .sidebar .hn-nav-group__toggle,
+  .hn-profile__button {
+    min-height: 40px;
   }
 }
 
@@ -404,7 +425,7 @@
 }
 
 .hn-host-clock__zone {
-  color: var(--hn-text-faint);
+  color: var(--hn-text-muted);
 }
 
 .hn-profile {
@@ -513,12 +534,14 @@
 .hn-scope-badge--s6 { background: #f8ebcc; color: #5c4210; }
 .hn-scope-badge--s9 { background: #d3f0f5; color: #0f4b56; }
 .hn-scope-badge--arena { background: #fbe1d2; color: #6a2f10; }
+.hn-scope-badge--classic { background: #ebe5ff; color: #3c2273; }
 
 [data-bs-theme=dark] .hn-scope-badge--shared { background: #1d2d4a; color: #a9c9ff; }
 [data-bs-theme=dark] .hn-scope-badge--season { background: #1e3324; color: #a9e0b4; }
 [data-bs-theme=dark] .hn-scope-badge--s6 { background: #3a2e14; color: #f3cf86; }
 [data-bs-theme=dark] .hn-scope-badge--s9 { background: #163a42; color: #a7e6f2; }
 [data-bs-theme=dark] .hn-scope-badge--arena { background: #3d2516; color: #f2b996; }
+[data-bs-theme=dark] .hn-scope-badge--classic { background: #29204a; color: #cec0ff; }
 
 .sidebar .hn-scope-legend {
   list-style: none;
@@ -540,4 +563,40 @@
 
 .sidebar .hn-scope-legend .hn-scope-dot {
   margin: 0;
+}
+
+@media (max-width: 767.98px) {
+  .hn-season-switch {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .hn-season-switch__option {
+    min-width: 0;
+    min-height: 40px;
+    padding: 0.15rem 0.2rem;
+    font-size: 0.64rem;
+    line-height: 1.1;
+    white-space: normal;
+    text-align: center;
+    justify-content: center;
+  }
+
+  .hn-lang-switch__option {
+    min-height: 40px;
+    min-width: 40px;
+    justify-content: center;
+  }
+
+  .hn-host-clock {
+    padding: 0.2rem 0.4rem;
+    font-size: 0.72rem;
+    min-height: 40px;
+  }
+
+  .hn-host-clock__zone {
+    display: none;
+  }
 }

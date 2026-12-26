@@ -1,0 +1,56 @@
+/* Dark-mode contrast overrides for Bootstrap light-surface utilities (.table-light, .text-bg-light,
+   .bg-light, .btn-outline-dark). Loaded after theme.css so QR containers (.bg-white) and
+   intentional dark-ink badges (.bg-warning.text-dark, .bg-info.text-dark) keep their light-mode look. */
+[data-bs-theme=dark] .table-light {
+  --bs-table-color: var(--hn-text);
+  --bs-table-bg: var(--hn-surface-2);
+  --bs-table-border-color: var(--hn-border);
+  --bs-table-striped-bg: var(--hn-surface-2);
+  --bs-table-striped-color: var(--hn-text);
+  --bs-table-active-bg: var(--hn-surface-hover);
+  --bs-table-active-color: var(--hn-text);
+  --bs-table-hover-bg: var(--hn-surface-hover);
+  --bs-table-hover-color: var(--hn-text);
+  color: var(--hn-text);
+  background-color: var(--hn-surface-2);
+  border-color: var(--hn-border);
+}
+
+[data-bs-theme=dark] .table-light > th,
+[data-bs-theme=dark] .table-light > td,
+[data-bs-theme=dark] .table-light > tr > th,
+[data-bs-theme=dark] .table-light > tr > td {
+  color: var(--hn-text);
+  background-color: var(--hn-surface-2);
+  border-color: var(--hn-border);
+}
+
+[data-bs-theme=dark] .text-bg-light,
+[data-bs-theme=dark] .text-bg-light.text-dark {
+  color: var(--hn-text) !important;
+  background-color: var(--hn-surface-hover) !important;
+  border-color: var(--hn-border-strong) !important;
+}
+
+[data-bs-theme=dark] .bg-light:not(.bg-white) {
+  background-color: var(--hn-surface-2) !important;
+  color: var(--hn-text);
+}
+
+[data-bs-theme=dark] #ed-trend-svg text {
+  fill: var(--hn-text-muted);
+}
+
+[data-bs-theme=dark] .btn-outline-dark {
+  --bs-btn-color: var(--hn-text);
+  --bs-btn-border-color: rgba(228, 232, 240, 0.45);
+  --bs-btn-hover-color: #ffffff;
+  --bs-btn-hover-bg: rgba(228, 232, 240, 0.14);
+  --bs-btn-hover-border-color: rgba(228, 232, 240, 0.65);
+  --bs-btn-active-color: #ffffff;
+  --bs-btn-active-bg: rgba(228, 232, 240, 0.2);
+  --bs-btn-active-border-color: rgba(228, 232, 240, 0.75);
+  --bs-btn-disabled-color: var(--hn-text-faint);
+  --bs-btn-disabled-bg: transparent;
+  --bs-btn-disabled-border-color: var(--hn-border);
+}

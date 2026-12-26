@@ -28,6 +28,7 @@ for (const route of PAGES.filter((r) => !process.env.ONLY || r === process.env.O
   if (tabs.length) { try { await p.click('[role="tab"][aria-controls]', { timeout: 2000 }); await p.waitForTimeout(1200); } catch {} }
   const data = await p.evaluate((tabs) => {
     document.querySelectorAll('script, template').forEach(s => s.remove());
+    document.querySelectorAll('a[href="server-plan"]').forEach(a => { const li = a.closest('li'); if (li) li.remove(); else a.remove(); });
     document.querySelectorAll('input').forEach(i => {
       if (i.type === 'checkbox' || i.type === 'radio') { if (i.checked) i.setAttribute('checked', ''); else i.removeAttribute('checked'); }
       else if (i.type !== 'password' && i.type !== 'file') i.setAttribute('value', i.value);
