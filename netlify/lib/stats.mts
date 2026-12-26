@@ -1,13 +1,13 @@
 // Hub statistics aggregation for the console Statistics view and the daily digest.
 // Reads the precomputed `stats-prepared/summary` (written on report arrival) and `stats-totals/system`
 // rather than scanning every server's statistics file on each console open.
+import { sydneyDay } from './day.mts';
 import { isTestMachine, listJson, type HostRecord, type MachineMark, type SetupRecord, type Store } from './hub.mts';
 import { readGatedDownloadStats, type GatedDownloadStatsSummary } from './gated-downloads.mts';
 import { ALLOWED_SOURCES, readDownloadStats, type DownloadCounts, type SourceTag } from './source.mts';
 import {
   normalizeSeason,
   STATS_INTERVAL_HOURS,
-  utcDayKey,
   type PreparedStatsSummary,
   type SeasonKey,
   type StoredSystemTotals,
@@ -37,6 +37,7 @@ export interface HostRunSummary {
 
 export interface ServerStatRow {
   machine: string;
+  folder: string;
   gameName: string;
   country: string;
   city: string;
@@ -145,9 +146,9 @@ function sumDownloads(c: DownloadCounts): number {
 function emptyPrepared(now: Date): PreparedStatsSummary {
   const nowMs = now.getTime();
   const last7Keys: string[] = [];
-  for (let i = 6; i >= 0; i--) last7Keys.push(utcDayKey(nowMs - i * DAY_MS));
+  for (let i = 6; i >= 0; i--) last7Keys.push(sydneyDay(new Date(nowMs - i * DAY_MS)));
   const last30Keys: string[] = [];
-  for (let i = 29; i >= 0; i--) last30Keys.push(utcDayKey(nowMs - i * DAY_MS));
+  for (let i = 29; i >= 0; i--) last30Keys.push(sydneyDay(new Date(nowMs - i * DAY_MS)));
   return {
     updatedAt: now.toISOString(),
     lastReportAt: null,
@@ -189,8 +190,12 @@ export async function computeHubStats(store: Store, now = new Date()): Promise<H
   const hostByMachine = new Map<string, HostRecord>();
   for (const h of hosts) hostByMachine.set(h.machine, h);
 
-  const prepByMachine = new Map<string, PreparedStatsSummary['servers'][number]>();
-  for (const ps of prepared.servers) prepByMachine.set(ps.machine, ps);
+  const prepByMachine = new Map<string, PreparedStatsSummary['servers'][number][]>();
+  for (const ps of prepared.servers) {
+    const arr = prepByMachine.get(ps.machine) ?? [];
+    arr.push(ps);
+    prepByMachine.set(ps.machine, arr);
+  }
 
   const allMachines = new Set<string>([
     ...setupByMachine.keys(),
@@ -221,115 +226,117 @@ export async function computeHubStats(store: Store, now = new Date()): Promise<H
   for (const machine of allMachines) {
     const setup = setupByMachine.get(machine);
     const host = hostByMachine.get(machine);
-    const prep = prepByMachine.get(machine);
+    const preps = prepByMachine.get(machine) ?? [undefined];
     const mark = markOf(machine);
     const isTest = host ? isTestMachine(host.latest.test, mark) : isTestMachine(setup?.test, mark);
     if (isTest) continue;
 
-    const firstSeen = host?.firstSeen ?? prep?.firstAt ?? setup?.firstAt ?? setup?.at ?? now.toISOString();
-    const lastSeen = prep?.lastAt ?? host?.lastSeen ?? setup?.at ?? firstSeen;
+    for (const prep of preps) {
+      const firstSeen = host?.firstSeen ?? prep?.firstAt ?? setup?.firstAt ?? setup?.at ?? now.toISOString();
+      const lastSeen = prep?.lastAt ?? host?.lastSeen ?? setup?.at ?? firstSeen;
 
-    const firstMs = Date.parse(firstSeen);
-    const lastMs = Date.parse(lastSeen);
-    const ageDays = Number.isFinite(lastMs) ? (nowMs - lastMs) / DAY_MS : 0;
-    const status: HostStatus = ageDays >= ABANDONED_DAYS ? 'abandoned' : ageDays >= SILENT_DAYS ? 'silent' : 'active';
-    const silent = status !== 'active';
+      const firstMs = Date.parse(firstSeen);
+      const lastMs = Date.parse(lastSeen);
+      const ageDays = Number.isFinite(lastMs) ? (nowMs - lastMs) / DAY_MS : 0;
+      const status: HostStatus = ageDays >= ABANDONED_DAYS ? 'abandoned' : ageDays >= SILENT_DAYS ? 'silent' : 'active';
+      const silent = status !== 'active';
 
-    if (status === 'active') activeHosts++;
-    else if (status === 'silent') silentHosts++;
-    else abandonedHosts++;
+      if (prep === preps[0]) {
+        if (status === 'active') activeHosts++;
+        else if (status === 'silent') silentHosts++;
+        else abandonedHosts++;
 
-    if (Number.isFinite(firstMs)) {
-      if (nowMs - firstMs <= 7 * DAY_MS) newLast7Days++;
-      if (nowMs - firstMs <= DAY_MS) newLast24Hours++;
-      inc(weekCounts, sydneyWeekKey(firstSeen));
+        if (Number.isFinite(firstMs)) {
+          if (nowMs - firstMs <= 7 * DAY_MS) newLast7Days++;
+          if (nowMs - firstMs <= DAY_MS) newLast24Hours++;
+          inc(weekCounts, sydneyWeekKey(firstSeen));
+        }
+      }
+
+      const country = host?.lastCountry || setup?.country || 'unknown';
+      const city = host?.lastCity || setup?.city || '';
+      const os = prep?.os || host?.latest.os || setup?.system.os || 'unknown';
+      const version = prep?.version || host?.latest.version || setup?.version || 'unknown';
+      const source: SourceTag | 'unknown' = setup?.heardFrom && (ALLOWED_SOURCES as readonly string[]).includes(setup.heardFrom)
+        ? setup.heardFrom
+        : 'unknown';
+      const gameName = host?.latest.game.name || setup?.game.name || '(unnamed)';
+
+      const uptimeHours = Math.max(host?.totalUptimeHours ?? host?.latest.uptimeHours ?? 0, prep?.uptimeHours ?? 0);
+      const peakPlayers = Math.max(host?.latest.players.peak ?? 0, prep?.peakPlayers ?? 0);
+      const lastPlayers = prep ? prep.lastPlayers : (host?.latest.players.peak ?? 0);
+
+      const seasons: SeasonKey[] = prep?.seasons?.length
+        ? prep.seasons
+        : (() => {
+            const maybe = normalizeSeason((host?.latest as { season?: unknown } | undefined)?.season);
+            return maybe ? [maybe] : ['s6'];
+          })();
+
+      if (status === 'active') playersAtLastReport += lastPlayers;
+
+      const crashes = prep?.crashes ?? host?.latest.health?.crashes ?? 0;
+      const restarts = prep?.restarts ?? 0;
+
+      if (prep === preps[0]) {
+        if (crashes >= 3) warnings.push({ machine, gameName, country, city, kind: 'crashes', value: crashes });
+        if (prep && !prep.backupOk) warnings.push({ machine, gameName, country, city, kind: 'backup', value: 1 });
+        if (status === 'silent') warnings.push({ machine, gameName, country, city, kind: 'silent', value: Math.round(ageDays) });
+        inc(byCountry, country);
+        inc(byOs, os);
+        inc(byVersion, version);
+        inc(bySource, source);
+      }
+      totalUptimeHours += uptimeHours;
+      if (peakPlayers > highestPeak) highestPeak = peakPlayers;
+
+      const runDays = Number.isFinite(firstMs) && Number.isFinite(lastMs)
+        ? Math.max(0, Math.round((lastMs - firstMs) / DAY_MS))
+        : 0;
+
+      if (prep === preps[0]) {
+        hostSummaries.push({
+          machine,
+          gameName,
+          country,
+          os,
+          version,
+          source,
+          firstSeen,
+          lastSeen,
+          runDays,
+          uptimeHours,
+          peakPlayers,
+          silent,
+        });
+      }
+
+      serverRows.push({
+        machine,
+        folder: prep?.folder ?? '',
+        gameName,
+        country,
+        city,
+        seasons,
+        version,
+        os,
+        firstSeen,
+        lastSeen,
+        lastReportAt: prep?.lastAt ?? null,
+        status,
+        runDays,
+        uptimeHours,
+        lastPlayers,
+        peakPlayers,
+        crashes,
+        restarts,
+        backupOk: prep ? prep.backupOk : null,
+        backupAt: prep?.backupAt ?? null,
+        uptimeDays14: prep?.uptimeDays14 ?? Array(14).fill('off'),
+        logins7d: prep?.logins7d ?? 0,
+        newChars7d: prep?.newChars7d ?? 0,
+      });
     }
-
-    const country = host?.lastCountry || setup?.country || 'unknown';
-    const city = host?.lastCity || setup?.city || '';
-    const os = prep?.os || host?.latest.os || setup?.system.os || 'unknown';
-    const version = prep?.version || host?.latest.version || setup?.version || 'unknown';
-    const source: SourceTag | 'unknown' = setup?.heardFrom && (ALLOWED_SOURCES as readonly string[]).includes(setup.heardFrom)
-      ? setup.heardFrom
-      : 'unknown';
-    const gameName = host?.latest.game.name || setup?.game.name || '(unnamed)';
-
-    const uptimeHours = Math.max(host?.totalUptimeHours ?? host?.latest.uptimeHours ?? 0, prep?.uptimeHours ?? 0);
-    const peakPlayers = Math.max(host?.latest.players.peak ?? 0, prep?.peakPlayers ?? 0);
-    const lastPlayers = prep ? prep.lastPlayers : (host?.latest.players.peak ?? 0);
-
-    const seasons: SeasonKey[] = prep?.seasons?.length
-      ? prep.seasons
-      : (() => {
-          const maybe = normalizeSeason((host?.latest as { season?: unknown } | undefined)?.season);
-          return maybe ? [maybe] : ['s6'];
-        })();
-
-    if (status === 'active') playersAtLastReport += lastPlayers;
-
-    const crashes = prep?.crashes ?? host?.latest.health?.crashes ?? 0;
-    const restarts = prep?.restarts ?? 0;
-
-    if (crashes >= 3) {
-      warnings.push({ machine, gameName, country, city, kind: 'crashes', value: crashes });
-    }
-    if (prep && !prep.backupOk) {
-      warnings.push({ machine, gameName, country, city, kind: 'backup', value: 1 });
-    }
-    if (status === 'silent') {
-      warnings.push({ machine, gameName, country, city, kind: 'silent', value: Math.round(ageDays) });
-    }
-
-    inc(byCountry, country);
-    inc(byOs, os);
-    inc(byVersion, version);
-    inc(bySource, source);
-    totalUptimeHours += uptimeHours;
-    if (peakPlayers > highestPeak) highestPeak = peakPlayers;
-
-    const runDays = Number.isFinite(firstMs) && Number.isFinite(lastMs)
-      ? Math.max(0, Math.round((lastMs - firstMs) / DAY_MS))
-      : 0;
-
-    hostSummaries.push({
-      machine,
-      gameName,
-      country,
-      os,
-      version,
-      source,
-      firstSeen,
-      lastSeen,
-      runDays,
-      uptimeHours,
-      peakPlayers,
-      silent,
-    });
-
-    serverRows.push({
-      machine,
-      gameName,
-      country,
-      city,
-      seasons,
-      version,
-      os,
-      firstSeen,
-      lastSeen,
-      lastReportAt: prep?.lastAt ?? null,
-      status,
-      runDays,
-      uptimeHours,
-      lastPlayers,
-      peakPlayers,
-      crashes,
-      restarts,
-      backupOk: prep ? prep.backupOk : null,
-      backupAt: prep?.backupAt ?? null,
-      uptimeDays14: prep?.uptimeDays14 ?? Array(14).fill('off'),
-      logins7d: prep?.logins7d ?? 0,
-      newChars7d: prep?.newChars7d ?? 0,
-    });
   }
 
   hostSummaries.sort((a, b) => b.lastSeen.localeCompare(a.lastSeen));

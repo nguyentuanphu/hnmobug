@@ -244,18 +244,19 @@ details.grp > .fold-body { display: grid; gap: .9rem; padding: .9rem 1rem 1rem; 
 
 /* Hub statistics charts, heatmap, and 14-day activity strip */
 .stats-subtabs { margin-bottom: .9rem; }
+.season-pills { margin-bottom: .65rem; }
 .chart-block { display: grid; gap: .65rem; }
 .chart-readout { margin: 0; font-variant-numeric: tabular-nums; }
-.stat-bars { display: flex; align-items: flex-end; gap: 3px; height: 9.5rem; padding: .5rem .35rem .25rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--bg); overflow-x: auto; }
-.stat-bar-btn { flex: 1 0 1.25rem; min-width: 1.25rem; min-height: 0; height: 100%; padding: 0; border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: .2rem; }
+.stat-bars { display: flex; align-items: flex-end; gap: 2px; height: 9.5rem; padding: .5rem .25rem .25rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--bg); }
+.stat-bar-btn { flex: 1 1 0; min-width: 0; min-height: 0; height: 100%; padding: 0; border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: .2rem; }
 .stat-bar-btn:hover, .stat-bar-btn:focus-visible { background: rgba(240, 200, 130, .08); border-radius: .25rem; }
 .stat-bar-track { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; }
-.stat-bar-fill { width: 70%; min-height: 2px; border-radius: .2rem .2rem 0 0; background: var(--accent); transition: height .15s; }
-.stat-bar-lbl { font-size: .7rem; color: var(--muted); line-height: 1; }
-.heatmap-grid { display: grid; gap: 3px; overflow-x: auto; padding: .4rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--bg); }
-.heatmap-row { display: grid; grid-template-columns: 2rem repeat(24, minmax(12px, 1fr)); gap: 3px; align-items: center; }
-.heatmap-day { font-size: .75rem; color: var(--muted); }
-.heat-cell { min-height: 1.15rem; height: 1.15rem; padding: 0; border-radius: .2rem; border: 1px solid var(--line); background: var(--surface); }
+.stat-bar-fill { width: 72%; min-height: 2px; border-radius: .2rem .2rem 0 0; background: var(--accent); transition: height .15s; }
+.stat-bar-lbl { font-size: .68rem; color: var(--muted); line-height: 1; white-space: nowrap; }
+.heatmap-grid { display: grid; gap: 2px; padding: .35rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--bg); }
+.heatmap-row { display: grid; grid-template-columns: 1.5rem repeat(24, minmax(0, 1fr)); gap: 2px; align-items: center; }
+.heatmap-day { font-size: .72rem; color: var(--muted); }
+.heat-cell { min-height: 1.1rem; height: 1.1rem; min-width: 0; padding: 0; border-radius: .15rem; border: 1px solid var(--line); background: var(--surface); }
 .heat-cell.lvl-1 { background: #264d47; border-color: #264d47; }
 .heat-cell.lvl-2 { background: #2a786e; border-color: #2a786e; }
 .heat-cell.lvl-3 { background: #2bb3a3; border-color: #2bb3a3; }

@@ -138,6 +138,27 @@ test('Idempotent duplicate report, permanent weekly system lines, prepared summa
   assert.equal(totals.weekly['2026-12-21'].logins, 30);
   assert.equal(totals.weekly['2026-12-21'].peak, 15);
 
+  // Two folders of one machine reporting the same Sydney day: both stay and totals add up
+  const f1 = parseStatisticsPayload(JSON.stringify(makeValidPayload({
+    machine: '5555666677778888',
+    folder: 'aaaa1111bbbb2222',
+    at: '2026-12-25T10:00:00Z',
+    seasons: { s6: { days: { '2026-12-25': { hours: Array(24).fill(5), logins: 12, newCharacters: 2, folderPeak: 8 } } } },
+  })), now);
+  const f2 = parseStatisticsPayload(JSON.stringify(makeValidPayload({
+    machine: '5555666677778888',
+    folder: 'cccc3333dddd4444',
+    at: '2026-12-25T11:00:00Z',
+    seasons: { s6: { days: { '2026-12-25': { hours: Array(24).fill(7), logins: 18, newCharacters: 3, folderPeak: 11 } } } },
+  })), now);
+  assert.equal(f1.ok && f2.ok, true);
+  if (f1.ok && f2.ok) {
+    await recordStatisticsReport(store, f1.report, now);
+    await recordStatisticsReport(store, f2.report, now);
+  }
+  const totalsAfterFolders = await store.get('stats-totals/system', { type: 'json' }) as { totalLogins: number };
+  assert.equal(totalsAfterFolders.totalLogins, 60);
+
   // Silent (20d ago) & Abandoned (65d ago)
   const pSilent = parseStatisticsPayload(JSON.stringify(makeValidPayload({
     machine: 'aaaa1111bbbb2222',
@@ -162,7 +183,7 @@ test('Idempotent duplicate report, permanent weekly system lines, prepared summa
   assert.ok(prepared);
 
   const stats = await computeHubStats(store, now);
-  assert.equal(stats.activeHosts, 1);
+  assert.equal(stats.activeHosts, 2);
   assert.equal(stats.silentHosts, 1);
   assert.equal(stats.abandonedHosts, 1);
   assert.ok(stats.health.warnings.some((w) => w.kind === 'crashes'));

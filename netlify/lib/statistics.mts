@@ -2,6 +2,8 @@
 // Stores totals only: never accepts, reads, or stores player names or player IPs.
 // Keeps 12 weeks (84 days) of per-server daily/hourly detail per season,
 // permanent weekly & cumulative system totals, and a prepared summary for O(1) console reads.
+import { sydneyDay } from './day.mts';
+import { cleanFolder } from './limits.mts';
 import { cleanMachine } from './report.mts';
 import { listJson, type Store } from './hub.mts';
 import { mutate } from './ledger.mts';
@@ -23,6 +25,7 @@ export interface DayStats {
 
 export interface StatisticsReport {
   machine: string;
+  folder: string;
   version: string;
   os: string;
   at: string;
@@ -40,6 +43,7 @@ export interface StatisticsReport {
 
 export interface StoredServerStats {
   machine: string;
+  folder: string;
   seasons: SeasonKey[];
   version: string;
   os: string;
@@ -92,6 +96,7 @@ export interface PreparedStatsSummary {
   };
   servers: {
     machine: string;
+    folder: string;
     seasons: SeasonKey[];
     version: string;
     os: string;
@@ -112,6 +117,7 @@ export interface PreparedStatsSummary {
 
 const ALLOWED_TOP_KEYS = new Set([
   'machine',
+  'folder',
   'version',
   'os',
   'at',
@@ -199,6 +205,13 @@ export function parseStatisticsPayload(rawText: string, now = new Date()): Parse
   const machine = cleanMachine(obj.machine);
   if (!machine) return { ok: false, status: 400, error: 'invalid_machine' };
 
+  let folder = '';
+  if (obj.folder !== undefined && obj.folder !== null && obj.folder !== '') {
+    if (typeof obj.folder !== 'string') return { ok: false, status: 400, error: 'invalid_folder' };
+    folder = cleanFolder(obj.folder);
+    if (!folder) return { ok: false, status: 400, error: 'invalid_folder' };
+  }
+
   if (typeof obj.version !== 'string' || !VERSION_RE.test(obj.version.trim()) || obj.version.length > 40) {
     return { ok: false, status: 400, error: 'invalid_version' };
   }
@@ -240,8 +253,8 @@ export function parseStatisticsPayload(rawText: string, now = new Date()): Parse
     return { ok: false, status: 400, error: 'empty_seasons' };
   }
 
-  const todayKey = utcDayKey(now.getTime());
-  const minDayKey = utcDayKey(now.getTime() - MAX_DAYS_PER_REPORT * DAY_MS);
+  const todayKey = sydneyDay(now);
+  const minDayKey = sydneyDay(new Date(now.getTime() - MAX_DAYS_PER_REPORT * DAY_MS));
   const seasons: Partial<Record<SeasonKey, { days: Record<string, DayStats> }>> = {};
 
   for (const [sKeyRaw, sVal] of seasonEntries) {
@@ -311,6 +324,7 @@ export function parseStatisticsPayload(rawText: string, now = new Date()): Parse
     ok: true,
     report: {
       machine,
+      folder,
       version,
       os,
       at,
@@ -377,14 +391,14 @@ function serverLastAndPeak(srv: StoredServerStats): { lastPlayers: number; peakP
 export async function rebuildPreparedSummary(store: Store, now = new Date()): Promise<PreparedStatsSummary> {
   const servers = await listJson<StoredServerStats>(store, 'stats-servers/');
   const nowMs = now.getTime();
-  const todayKey = utcDayKey(nowMs);
-  const yesterdayKey = utcDayKey(nowMs - DAY_MS);
+  const todayKey = sydneyDay(now);
+  const yesterdayKey = sydneyDay(new Date(nowMs - DAY_MS));
 
   const last14Keys: string[] = [];
-  for (let i = 13; i >= 0; i--) last14Keys.push(utcDayKey(nowMs - i * DAY_MS));
+  for (let i = 13; i >= 0; i--) last14Keys.push(sydneyDay(new Date(nowMs - i * DAY_MS)));
   const last7Keys = last14Keys.slice(7);
   const last30Keys: string[] = [];
-  for (let i = 29; i >= 0; i--) last30Keys.push(utcDayKey(nowMs - i * DAY_MS));
+  for (let i = 29; i >= 0; i--) last30Keys.push(sydneyDay(new Date(nowMs - i * DAY_MS)));
 
   const dayAgg = new Map<string, { peakSum: number; hourSum: number[]; hourCount: number[]; logins: number; newChars: number }>();
   const ensureDayAgg = (day: string) => {
@@ -484,6 +498,7 @@ export async function rebuildPreparedSummary(store: Store, now = new Date()): Pr
 
     summaryServers.push({
       machine: srv.machine,
+      folder: srv.folder || '',
       seasons: srv.seasons,
       version: srv.version,
       os: srv.os,
@@ -564,7 +579,7 @@ export async function recordStatisticsReport(
   now = new Date(),
 ): Promise<{ accepted: string[]; nextUtc: string; statsHours: number; duplicate?: boolean }> {
   const nextUtc = new Date(now.getTime() + STATS_INTERVAL_HOURS * 3600 * 1000).toISOString();
-  const serverKey = `stats-servers/${report.machine}`;
+  const serverKey = report.folder ? `stats-servers/${report.machine}__${report.folder}` : `stats-servers/${report.machine}`;
   const existing = await store.get(serverKey, { type: 'json' }) as StoredServerStats | null;
 
   // Idempotency guard: if a report with the same or older `at` arrives again, do not double-count crashes/restarts.
@@ -624,6 +639,7 @@ export async function recordStatisticsReport(
 
   const nextServer: StoredServerStats = {
     machine: report.machine,
+    folder: report.folder,
     seasons: [...seasonsSet],
     version: report.version,
     os: report.os,
