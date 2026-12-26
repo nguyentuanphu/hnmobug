@@ -8,7 +8,7 @@ export function notFoundPage(): string {
 }
 
 /** Changes with public/console.css, so a browser never draws the new page with the style sheet it kept (a test compares it). */
-export const CONSOLE_CSS = '598819345c78';
+export const CONSOLE_CSS = 'ef45f1f50969';
 
 export function consolePage(base: string, configured?: boolean): string {
   return `<!doctype html>

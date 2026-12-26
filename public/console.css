@@ -43,8 +43,8 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.5 syst
 a { color: var(--accent); text-underline-offset: .2em; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .topbar { border-bottom: 1px solid var(--line); background: var(--panel); }
-.topbar-inner { display: flex; align-items: center; gap: .625rem; min-height: 4.25rem; max-width: 88rem; margin: auto; padding: .5rem clamp(1rem, 4vw, 2rem); }
-.brand { margin: 0 auto 0 0; display: flex; align-items: center; gap: .65rem; font-size: 1rem; font-weight: 700; }
+.topbar-inner { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .625rem; min-height: 4.25rem; max-width: 88rem; margin: auto; padding: .5rem clamp(1rem, 4vw, 2rem); }
+.brand { margin: 0 auto 0 0; min-width: 0; display: flex; align-items: center; gap: .65rem; font-size: 1rem; font-weight: 700; }
 .topbar button { white-space: nowrap; }
 .monogram { display: grid; place-items: center; width: 2rem; aspect-ratio: 1; border: 1px solid var(--accent-border); border-radius: .25rem; color: var(--accent); font: 700 1.25rem Georgia, serif; }
 main { max-width: 88rem; margin-inline: auto; padding: clamp(1rem, 4vw, 2rem); }
