@@ -185,7 +185,7 @@ export interface MachineMark {
   machine: string;
   test: boolean;
   at: string;
-  /** The developer's own computer: its signed policy lifts the folder limit there (owner, 2026-12-21). Set only on a trusted device. */
+  /** The developer's own computer: its signed policy lifts the folder limit and opens every function there (owner, 2026-12-21 and 26). Set only on a trusted device. */
   developer?: boolean;
 }
 

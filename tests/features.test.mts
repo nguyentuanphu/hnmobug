@@ -18,6 +18,7 @@ import {
 } from '../netlify/lib/features.mts';
 import { licenceKeys, useStoreForTests } from '../netlify/lib/hub.mts';
 import { makeLicenceKey } from '../netlify/lib/keys.mts';
+import { TEST_BOTS_FEATURE_ID } from '../netlify/lib/host-rules.mts';
 import { saveLimits } from '../netlify/lib/limits.mts';
 import { checkLicence } from '../netlify/lib/license.mts';
 import { DEFAULT_CATALOGUE, forSale, issueOrder, payosSignature, readCatalogue, readOrder, saveCatalogue, savePayos, type Package, type ShopOrder } from '../netlify/lib/shop.mts';
@@ -1443,6 +1444,11 @@ test('the developer\'s own computer has no folder limit, signed and only for tha
   await store.setJSON(`marks/${MACHINE_A}`, { machine: MACHINE_A, test: true, at: '2026-12-26T00:00:00.000Z', developer: true });
   const { policy, seat } = await policyOf(MACHINE_A);
   assert.deepEqual(seat, [MACHINE_A, false, true]);
+  assert.deepEqual(Object.entries(policy.hostRules!.host!.features).filter(([, on]) => !on), [], 'every function is open');
+  assert.ok(policy.hostRules!.host!.features['cash-shop'] && policy.hostRules!.host!.features['live-view']);
+  assert.ok(policy.enabledFeatures.includes(TEST_BOTS_FEATURE_ID));
+  assert.ok(policy.hostRules!.host!.players! > 1000 && policy.hostRules!.host!.bots! > 1000, 'only the licence limits players');
   assert.equal(verifySignedFeaturePolicy({ ...policy, developerMachine: undefined }, (await licenceKeys(store))), false);
   assert.deepEqual((await policyOf(other)).seat, [other, true, undefined]);
+  assert.equal((await policyOf(other)).policy.hostRules, undefined);
 });

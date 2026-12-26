@@ -4,7 +4,7 @@
 //     (`addon: 'feature'`) tied to them are hidden/rejected so nobody pays for free features.
 //   - Independent Emergency Kill-Switch (`globalDisable`) & per-host overrides (`hostOverrides[machine]`) ALWAYS apply
 //     even while `enforceFeatureGates` is OFF; killing a feature globally also hides any shop add-on tied to it.
-import { hostRulesFor, isEmptySwitches, normalizeHostRules, TEST_BOTS_FEATURE_ID, type HostKind, type HostRulesConfig, type HostSwitches, type SignedHostRules } from './host-rules.mts';
+import { developerRules, hostRulesFor, isEmptySwitches, normalizeHostRules, TEST_BOTS_FEATURE_ID, type HostKind, type HostRulesConfig, type HostSwitches, type SignedHostRules } from './host-rules.mts';
 import { ensureLicenceKey, type MachineMark, type Store } from './hub.mts';
 import { mergeFeatureIds, normalizeFeatureIds, privatePem, signPayload, VALID_SEASONS, type Season } from './keys.mts';
 import { mutate } from './ledger.mts';
@@ -892,14 +892,15 @@ export async function buildSignedFeaturePolicy(
   const cleanM = cleanMachine(machine) ?? '0'.repeat(16);
   const evaluated = evaluateHostFeatures(config, cleanM, licenceFeatures, legacy);
   const seasonSwitches = evaluateSeasonSwitches(config, cleanM, now, legacy);
-  const hostRules = hostRulesFor(config.hostRules, cleanM, legacy);
+  // Only the mark set in the console counts, never what a server says about itself.
+  const mark = (await store.get(`marks/${cleanM}`, { type: 'json' })) as MachineMark | null;
+  const developerMachine = mark?.developer === true;
+  const switched = hostRulesFor(config.hostRules, cleanM, legacy);
+  const hostRules = developerMachine ? developerRules(switched) : switched;
   // The test bots open only when the policy names them, also while the switch for sold features is off.
   const enabledFeatures = hostRules?.host?.features['test-bots'] === true && !isFeatureDisabledInSet(TEST_BOTS_FEATURE_ID, new Set(evaluated.disabledFeatures))
     ? mergeFeatureIds(evaluated.enabledFeatures, [TEST_BOTS_FEATURE_ID])
     : evaluated.enabledFeatures;
-  // Only the mark set in the console counts, never what a server says about itself.
-  const mark = (await store.get(`marks/${cleanM}`, { type: 'json' })) as MachineMark | null;
-  const developerMachine = mark?.developer === true;
   const issuedAt = now.toISOString();
   const expiresAt = new Date(now.getTime() + FEATURE_POLICY_TTL_DAYS * DAY_MS).toISOString();
   const claims = {
