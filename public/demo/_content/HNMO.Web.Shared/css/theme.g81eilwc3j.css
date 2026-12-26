@@ -12,9 +12,9 @@
   --hn-radius: 8px;
   --hn-radius-lg: 12px;
 
-  --hn-brand: #4f63e6;
-  --hn-brand-rgb: 79, 99, 230;
-  --hn-brand-hover: #3e50cc;
+  --hn-brand: #3f52d4;
+  --hn-brand-rgb: 63, 82, 212;
+  --hn-brand-hover: #3243b8;
   --hn-brand-soft: #eef0fd;
   --hn-brand-contrast: #ffffff;
   --hn-accent: #e3a21a;
@@ -29,13 +29,13 @@
   --hn-text-muted: #5d6676;
   --hn-text-faint: #8a93a3;
 
-  --hn-success: #1f9d55;
+  --hn-success: #146c3a;
   --hn-success-soft: #e5f6ec;
-  --hn-warning: #b7791f;
+  --hn-warning: #804f00;
   --hn-warning-soft: #fdf3dc;
-  --hn-danger: #d64545;
+  --hn-danger: #b52424;
   --hn-danger-soft: #fdeaea;
-  --hn-info: #2b7bb9;
+  --hn-info: #135b91;
 
   --hn-shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
   --hn-shadow: 0 1px 3px rgba(16, 24, 40, 0.08), 0 1px 2px rgba(16, 24, 40, 0.04);
@@ -46,12 +46,15 @@
   --hn-sidebar-border: #1f2738;
   --hn-sidebar-text: #b9c0ce;
   --hn-sidebar-text-strong: #ffffff;
-  --hn-sidebar-section: #6f7a8f;
+  --hn-sidebar-section: #8d98ad;
   --hn-sidebar-hover: rgba(255, 255, 255, 0.06);
   --hn-sidebar-active: rgba(var(--hn-brand-rgb), 0.22);
   --hn-sidebar-active-bar: #8293ff;
   --hn-sidebar-width: 248px;
   --hn-header-height: 3.5rem;
+  --hn-item-frame-bg: radial-gradient(circle at 50% 42%, #f4f7fc 0%, #e1e7f2 100%);
+  --hn-item-frame-border: #c5cedf;
+  --hn-item-frame-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 1px 2px rgba(16, 24, 40, 0.06);
 }
 
 [data-bs-theme=dark] {
@@ -76,7 +79,7 @@
   --hn-success-soft: rgba(60, 207, 126, 0.14);
   --hn-warning: #f0b429;
   --hn-warning-soft: rgba(240, 180, 41, 0.14);
-  --hn-danger: #f06a6a;
+  --hn-danger: #f78c8c;
   --hn-danger-soft: rgba(240, 106, 106, 0.14);
   --hn-info: #5aa9e6;
 
@@ -86,6 +89,9 @@
 
   --hn-sidebar-bg: #0a0e16;
   --hn-sidebar-border: #182031;
+  --hn-item-frame-bg: radial-gradient(circle at 50% 42%, #2c3750 0%, #1d2536 100%);
+  --hn-item-frame-border: #435375;
+  --hn-item-frame-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 2px 6px rgba(0, 0, 0, 0.4);
 }
 
 /* Bootstrap and legacy tokens, mapped onto the HNMO tokens. */
@@ -256,8 +262,9 @@ mark, .mark {
   box-shadow: var(--hn-shadow-sm);
 }
 
-.btn-outline-primary {
+.btn.btn-outline-primary {
   --bs-btn-color: var(--hn-brand);
+  color: var(--hn-brand);
   --bs-btn-border-color: rgba(var(--hn-brand-rgb), 0.45);
   --bs-btn-hover-color: var(--hn-brand-contrast);
   --bs-btn-hover-bg: var(--hn-brand);
@@ -314,6 +321,19 @@ mark, .mark {
   --bs-btn-disabled-color: var(--hn-success);
   --bs-btn-disabled-bg: var(--hn-success-soft);
   --bs-btn-disabled-border-color: transparent;
+}
+
+.btn.btn-info,
+.btn.btn-outline-info {
+  --bs-btn-color: var(--hn-info);
+  color: var(--hn-info);
+  --bs-btn-border-color: rgba(43, 123, 185, 0.45);
+  --bs-btn-hover-color: var(--hn-brand-contrast);
+  --bs-btn-hover-bg: var(--hn-info);
+  --bs-btn-hover-border-color: var(--hn-info);
+  --bs-btn-active-color: var(--hn-brand-contrast);
+  --bs-btn-active-bg: var(--hn-info);
+  --bs-btn-active-border-color: var(--hn-info);
 }
 
 .btn-link {
@@ -522,6 +542,18 @@ label {
   background-color: var(--hn-surface-hover) !important;
 }
 
+.text-danger {
+  color: var(--hn-danger) !important;
+}
+
+.text-success {
+  color: var(--hn-success) !important;
+}
+
+.bg-primary {
+  color: var(--hn-brand-contrast) !important;
+}
+
 .alert {
   --bs-alert-border-radius: var(--hn-radius-lg);
   border-width: 1px;
@@ -644,6 +676,11 @@ label {
   filter: invert(1);
 }
 
+[data-bs-theme=dark] .season-s6 .season-button-name { color: #e6bf67; }
+[data-bs-theme=dark] .season-s9 .season-button-name { color: #6ec4ea; }
+[data-bs-theme=dark] .season-classic .season-button-name { color: #eb9d56; }
+[data-bs-theme=dark] .season-arena .season-button-name { color: #f08a8a; }
+
 /* Small screens: a bit tighter, and tables scroll sideways inside the content. */
 @media (max-width: 767.98px) {
   html, body, .page, main {
@@ -659,5 +696,22 @@ label {
     display: block;
     max-width: 100%;
     overflow-x: auto;
+  }
+
+  .btn,
+  .wizard-step-btn,
+  input[type="button"],
+  input[type="submit"],
+  .nav-tabs .nav-link,
+  .nav-pills .nav-link,
+  .quickgrid .col-title {
+    min-height: 40px;
+    min-width: 40px;
+  }
+
+  .btn-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 }
