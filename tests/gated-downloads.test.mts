@@ -42,6 +42,7 @@ const ENV_DEFAULTS = {
   GOOGLE_CLIENT_SECRET: 'client-secret-gated',
   TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
   TURNSTILE_SECRET_KEY: 'turnstile-secret-gated',
+  EMAIL_SIGN_IN: 'on',
   EMAIL_API_KEY: 'email-key-gated',
   EMAIL_API_URL: 'https://email.example.test/send',
   UPDATES_URL: 'https://cdn.example/hnmo',

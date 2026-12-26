@@ -89,6 +89,7 @@ function setupEnv(t: { after(fn: () => void): void }) {
     GOOGLE_CLIENT_SECRET: 'client-secret-hostlink',
     TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
     TURNSTILE_SECRET_KEY: 'turnstile-secret-hostlink',
+    EMAIL_SIGN_IN: 'on',
     EMAIL_API_KEY: 'email-key-hostlink',
     EMAIL_API_URL: 'https://email.example.test/send',
     HUB_LINK_SIGNING_PRIVATE_KEY_PEM: linkPair.privatePem,

@@ -44,21 +44,31 @@ const footerHtml = () => `
 const privacyNoticeHtml = () => `
   <section class="player-note" id="auth-privacy-notice" style="margin-top:1.5rem">
     <strong data-vi="HNMO lưu những gì khi bạn đăng nhập">What HNMO collects when you sign in</strong>
-    <p style="margin:.5rem 0" data-vi="Khi bạn đăng nhập bằng Google hoặc mã xác nhận email 6 chữ số, HNMO lưu email của bạn ở dạng mã hóa. HNMO không lưu mật khẩu Google và không thu thập tài khoản người chơi.">When you sign in with Google or a 6-digit email code, HNMO stores your encrypted email. HNMO never stores Google passwords or player accounts.</p>
+    <p style="margin:.5rem 0" data-vi="Khi bạn đăng nhập bằng Google, HNMO lưu email của bạn ở dạng mã hóa. HNMO không lưu mật khẩu Google và không thu thập tài khoản người chơi.">When you sign in with Google, HNMO stores your encrypted email. HNMO never stores Google passwords or player accounts.</p>
     <p style="margin:.5rem 0 0"><span data-vi="Xem chi tiết tại ">Details: </span><a href="/privacy/" data-vi="Quyền riêng tư">Privacy Policy</a><span data-vi=" và "> &amp; </span><a href="/terms/" data-vi="Điều khoản">Terms</a>.</p>
   </section>`;
+
+/**
+ * Whether the site offers the 6-digit code by e-mail. It needs a mail account with a verified sender, so the owner
+ * switches it on (EMAIL_SIGN_IN=on) after a test mail has arrived; until then only Google is shown.
+ */
+export const emailSignInEnabled = (env: NodeJS.ProcessEnv = process.env): boolean =>
+  (env.EMAIL_SIGN_IN || '').trim() === 'on' && (env.EMAIL_API_KEY || '').trim() !== '';
+
+const turnstileHtml = (siteKey: string): string =>
+  siteKey ? `<div id="turnstile-widget" class="cf-turnstile" data-sitekey="${escapeAttr(siteKey)}" data-action="hub_auth"></div>` : '';
 
 const authCardHtml = (opts: { turnstileSiteKey: string; clientPollId?: string; clientState?: string; googleEnabled: boolean }) => `
   <div class="card" style="background:var(--panel);border:1px solid var(--line);border-radius:.65rem;padding:1.5rem;max-width:30rem" id="auth-card">
     <button type="button" id="google-btn" class="button primary" style="width:100%;cursor:pointer"${opts.googleEnabled ? '' : ' disabled'} data-vi="Tiếp tục với Google">Continue with Google</button>
     <p style="text-align:center;color:var(--muted);margin:.55rem 0 0;font-size:.82rem"><a href="/privacy/" data-vi="Chính sách quyền riêng tư">Privacy Policy</a></p>
-    <p style="text-align:center;color:var(--muted);margin:1rem 0;font-size:.9rem" data-vi="hoặc dùng email của bạn">or use your email</p>
+    ${emailSignInEnabled() ? `<p style="text-align:center;color:var(--muted);margin:1rem 0;font-size:.9rem" data-vi="hoặc dùng email của bạn">or use your email</p>
     <form id="email-request-form" style="display:grid;gap:.75rem">
       <label style="display:grid;gap:.35rem">
         <span data-vi="Địa chỉ email">Email address</span>
         <input id="auth-email" type="email" autocomplete="email" required maxlength="254" placeholder="host@example.com" style="min-height:2.75rem;padding:.55rem .75rem;border:1px solid var(--line);border-radius:.35rem;background:var(--background);color:var(--text);font:inherit">
       </label>
-      ${opts.turnstileSiteKey ? `<div id="turnstile-widget" class="cf-turnstile" data-sitekey="${escapeAttr(opts.turnstileSiteKey)}" data-action="hub_auth"></div>` : ''}
+      ${turnstileHtml(opts.turnstileSiteKey)}
       <button type="submit" id="send-code-btn" class="button secondary" style="width:100%;cursor:pointer" data-vi="Gửi mã 6 chữ số">Send 6-digit code</button>
     </form>
     <form id="email-verify-form" hidden style="display:grid;gap:.75rem;margin-top:1rem">
@@ -71,7 +81,7 @@ const authCardHtml = (opts: { turnstileSiteKey: string; clientPollId?: string; c
         <button type="submit" id="verify-code-btn" class="button primary" style="cursor:pointer" data-vi="Xác nhận và tiếp tục">Verify and continue</button>
         <button type="button" id="resend-code-btn" class="button secondary" style="cursor:pointer" data-vi="Gửi lại mã">Resend code</button>
       </div>
-    </form>
+    </form>` : `<div style="margin-top:1rem">${turnstileHtml(opts.turnstileSiteKey)}</div>`}
     <p id="auth-status" role="status" style="margin:.85rem 0 0;color:var(--gold)"></p>
   </div>`;
 
@@ -91,6 +101,14 @@ const authClientScript = (opts: { mode: 'portal' | 'client'; pollId?: string; cl
       badCode: 'Enter a valid 6-digit code.',
       errPrefix: 'Sign-in error: ',
       signedOut: 'Signed out.',
+      errors: {
+        'email-unavailable': 'The code could not be sent. Please use “Continue with Google”.',
+        limit: 'Too many tries. Please wait a while and try again.',
+        cooldown: 'A code was just sent. Please wait a minute before the next one.',
+        'bot-check-failed': 'Please complete the security check and try again.',
+        'invalid-email': 'This email address does not look right.',
+        network: 'No connection. Please check your network and try again.',
+      },
     },
     vi: {
       needTurnstile: 'Vui lòng hoàn tất bước kiểm tra bảo mật trước.',
@@ -101,9 +119,18 @@ const authClientScript = (opts: { mode: 'portal' | 'client'; pollId?: string; cl
       badCode: 'Nhập đúng 6 chữ số.',
       errPrefix: 'Lỗi đăng nhập: ',
       signedOut: 'Đã đăng xuất.',
+      errors: {
+        'email-unavailable': 'Chưa gửi được mã. Vui lòng bấm “Tiếp tục với Google”.',
+        limit: 'Bạn thử quá nhiều lần. Vui lòng chờ một lúc rồi thử lại.',
+        cooldown: 'Mã vừa được gửi. Vui lòng chờ một phút rồi xin mã mới.',
+        'bot-check-failed': 'Vui lòng hoàn tất bước kiểm tra bảo mật rồi thử lại.',
+        'invalid-email': 'Địa chỉ email chưa đúng.',
+        network: 'Mất kết nối. Vui lòng kiểm tra mạng rồi thử lại.',
+      },
     },
   };
   const lang = () => (document.documentElement.lang === 'vi' ? 'vi' : 'en');
+  const errorText = (code) => S[lang()].errors[code] || S[lang()].errPrefix + code;
   const statusEl = document.getElementById('auth-status');
   const setStatus = (msg, isError) => {
     if (!statusEl) return;
@@ -137,13 +164,13 @@ const authClientScript = (opts: { mode: 'portal' | 'client'; pollId?: string; cl
       const data = await res.json();
       if (!res.ok || !data.url) {
         resetTurnstile();
-        setStatus(S[lang()].errPrefix + (data.error || res.status), true);
+        setStatus(errorText(data.error || res.status), true);
         return;
       }
       location.href = data.url;
     } catch {
       resetTurnstile();
-      setStatus(S[lang()].errPrefix + 'network', true);
+      setStatus(errorText('network'), true);
     }
   });
 
@@ -182,7 +209,7 @@ const authClientScript = (opts: { mode: 'portal' | 'client'; pollId?: string; cl
     const data = await res.json();
     resetTurnstile();
     if (!res.ok) {
-      setStatus(S[lang()].errPrefix + (data.error || res.status), true);
+      setStatus(errorText(data.error || res.status), true);
       return;
     }
     challengeId = data.challengeId;
@@ -219,7 +246,7 @@ const authClientScript = (opts: { mode: 'portal' | 'client'; pollId?: string; cl
     });
     const data = await res.json();
     if (!res.ok) {
-      setStatus(S[lang()].errPrefix + (data.error || res.status), true);
+      setStatus(errorText(data.error || res.status), true);
       return;
     }
     if (data.redirectUrl) {
@@ -273,11 +300,11 @@ export function escapeHtml(text: string): string {
 export function accountPortalPage(opts: { turnstileSiteKey: string; googleEnabled: boolean; nextPath?: string }): string {
   const nextBanner = opts.nextPath
     ? (opts.nextPath.startsWith('/download')
-      ? `<p class="player-note" id="auth-next-banner" data-vi="Đăng nhập bằng Google hoặc mã email 6 chữ số để tiếp tục tải HNMO.">Sign in with Google or a 6-digit email code to continue to your HNMO download.</p>`
+      ? `<p class="player-note" id="auth-next-banner" data-vi="Đăng nhập bằng Google để tiếp tục tải HNMO.">Sign in with Google to continue to your HNMO download.</p>`
       : opts.nextPath.startsWith('/account?confirm=')
       ? `<p class="player-note" id="auth-next-banner" data-vi="Hãy đăng nhập bằng tài khoản đã liên kết với giấy phép để xác nhận máy của bạn.">Sign in with the account linked to your licence to confirm your computer.</p>`
       : opts.nextPath.startsWith('/demo')
-        ? `<p class="player-note" id="auth-next-banner" data-vi="Đăng nhập bằng Google hoặc mã email 6 chữ số để xem bản demo bảng quản trị.">Sign in with Google or a 6-digit email code to see the admin panel demo.</p>`
+        ? `<p class="player-note" id="auth-next-banner" data-vi="Đăng nhập bằng Google để xem bản demo bảng quản trị.">Sign in with Google to see the admin panel demo.</p>`
         : `<p class="player-note" id="auth-next-banner" data-vi="Đăng nhập để tiếp tục.">Sign in to continue.</p>`)
     : '';
   return `<!doctype html>
@@ -300,7 +327,7 @@ ${headerHtml(true)}
     <h1 data-vi="Tài khoản chủ server HNMO.">Your HNMO host account.</h1>
     <div id="portal-signed-out">
       ${nextBanner}
-      <p class="section-lead" data-vi="Đăng nhập bằng Google hoặc mã email 6 chữ số để tải phần mềm máy chủ HNMO và quản lý tài khoản của bạn.">Sign in with Google or a 6-digit email code to download HNMO server packages and manage your account.</p>
+      <p class="section-lead" data-vi="Đăng nhập bằng Google để tải phần mềm máy chủ HNMO và quản lý tài khoản của bạn.">Sign in with Google to download HNMO server packages and manage your account.</p>
       ${authCardHtml(opts)}
       ${privacyNoticeHtml()}
     </div>
@@ -508,7 +535,7 @@ ${headerHtml(false)}
   <main id="main" class="shell section">
     <p class="eyebrow" data-vi="Liên kết máy chủ &amp; tài khoản">Link server &amp; account sign-in</p>
     <h1 data-vi="Tiếp tục với tài khoản HNMO.">Sign in with your HNMO account.</h1>
-    <p class="section-lead" data-vi="Đăng nhập bằng Google hoặc email để liên kết máy chủ HNMO này với tài khoản Hub của bạn, mở khóa miễn phí toàn bộ Season, rồi quay lại HNMO.">Sign in with Google or email to link this HNMO server to your Hub account for free unlimited seasons, then return to HNMO.</p>
+    <p class="section-lead" data-vi="Đăng nhập bằng Google để liên kết máy chủ HNMO này với tài khoản Hub của bạn, mở khóa miễn phí toàn bộ Season, rồi quay lại HNMO.">Sign in with Google to link this HNMO server to your Hub account for free unlimited seasons, then return to HNMO.</p>
     <p style="color:var(--muted);margin:-.5rem 0 1.25rem;max-width:44rem" data-vi="Máy chủ của bạn nhận biên nhận liên kết đã ký từ Hub để mở khóa Season 6, Season 9, Classic 0.97d và Arena miễn phí không cần nâng cấp trả phí.">Your server receives a signed Hub link receipt unlocking Season 6, Season 9, Classic 0.97d, and Arena free without a paid upgrade.</p>
     ${authCardHtml(opts)}
     ${privacyNoticeHtml()}
