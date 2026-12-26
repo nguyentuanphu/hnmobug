@@ -346,7 +346,7 @@ test('4. EN and VI copy across /privacy/, /downloads/, /, and /terms/ reflects h
   // /privacy/ drops old "Free downloads with no account" & explains stored download record + deletion in EN & VI
   assert.doesNotMatch(privacyHtml, /Free downloads with no account|Tải miễn phí không cần tài khoản/i);
   assert.match(privacyHtml, /Host server download records linked to your account/i);
-  assert.match(privacyHtml, /Bản ghi lượt tải máy chủ gắn với tài khoản của bạn/i);
+  assert.match(privacyHtml, /Bản ghi lượt tải server gắn với tài khoản của bạn/i);
   assert.match(privacyHtml, /To delete your Hub account and its stored IP addresses and download records, contact us via Support/i);
   assert.match(privacyHtml, /Để xóa tài khoản Hub cùng các địa chỉ IP và bản ghi lượt tải đã lưu, hãy liên hệ qua trang Hỗ trợ/i);
 

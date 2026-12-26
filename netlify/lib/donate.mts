@@ -66,7 +66,7 @@ export const DEFAULT_DONATE_SETTINGS: DonateSettings = {
   methods: { qr: true, transfer: true, other: true },
   amounts: [50_000, 100_000, 200_000, 500_000],
   stripTitle: { en: 'Support HNMO', vi: 'Ủng hộ phát triển HNMO' },
-  stripMessage: { en: 'Enjoying HNMO? Help keep updates coming.', vi: 'HNMO hữu ích cho máy chủ của bạn? Chung tay ủng hộ cập nhật.' },
+  stripMessage: { en: 'Enjoying HNMO? Help keep updates coming.', vi: 'HNMO hữu ích cho server của bạn? Chung tay ủng hộ cập nhật.' },
   buttonLabel: { en: 'Donate', vi: 'Ủng hộ' },
   thankYou: {
     en: 'Thank you for supporting HNMO! If you completed the payment step, we deeply appreciate it.',

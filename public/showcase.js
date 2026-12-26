@@ -192,7 +192,7 @@ if (downloadAuthBanner) {
         const vi = language === 'vi';
         if (noteEl) {
           noteEl.textContent = vi
-            ? ` — Đã đăng nhập (${masked}). Bạn có thể tải gói cài đặt máy chủ ngay bên dưới.`
+            ? ` — Đã đăng nhập (${masked}). Bạn có thể tải gói cài đặt server ngay bên dưới.`
             : ` — Signed in (${masked}). You can download the host server packages below.`;
         }
         if (signInLink) {

@@ -196,7 +196,7 @@ export async function buildKeysAndSecretsInventory(
         : { en: 'Hub store (HKDF-wrapped Blob)', vi: 'Hub store (Blob bọc HKDF)' },
       purpose: {
         en: 'Signs Host-link unlimited-season receipts (HNMO-HOST-LINK-V1) published at /api/hub-link/key.',
-        vi: 'Ký biên nhận liên kết máy chủ mở toàn bộ season (HNMO-HOST-LINK-V1), công khai tại /api/hub-link/key.',
+        vi: 'Ký biên nhận liên kết server mở toàn bộ season (HNMO-HOST-LINK-V1), công khai tại /api/hub-link/key.',
       },
       dateKind: hubLinkInfo.blobMade ? 'rotated' : 'presence-only',
       timestamp: hubLinkInfo.made ?? hubLinkInfo.blobMade ?? null,
@@ -481,14 +481,14 @@ export async function buildKeysAndSecretsInventory(
       where: payosStored && !payosFromEnv ? 'hub-store' : 'netlify',
       purpose: {
         en: `Automated Server plan checkout: Stripe (${stripe ? (stripe.live ? 'live' : 'test') : 'not set'}) and PayOS (${payosFromEnv ? 'Netlify env' : payosStored ? 'Console encrypted' : 'not set'}).`,
-        vi: `Thanh toán Gói máy chủ: Stripe (${stripe ? (stripe.live ? 'chế độ thật' : 'chế độ thử') : 'chưa đặt'}) và PayOS (${payosFromEnv ? 'biến Netlify' : payosStored ? 'mã hoá trong Console' : 'chưa đặt'}).`,
+        vi: `Thanh toán Gói server: Stripe (${stripe ? (stripe.live ? 'chế độ thật' : 'chế độ thử') : 'chưa đặt'}) và PayOS (${payosFromEnv ? 'biến Netlify' : payosStored ? 'mã hoá trong Console' : 'chưa đặt'}).`,
       },
       dateKind: 'presence-only',
       timestamp: null,
       status: stripe || payosFromEnv || payosStored ? 'ok' : 'missing',
       leakSteps: {
         en: 'Roll Stripe restricted/webhook keys in Stripe Dashboard or regenerate PayOS API/Checksum keys in PayOS Portal & save updated values.',
-        vi: 'Tạo lại khoá API/webhook trong Stripe Dashboard hoặc PayOS Portal rồi cập nhật lại trên Netlify / mục Gói máy chủ.',
+        vi: 'Tạo lại khoá API/webhook trong Stripe Dashboard hoặc PayOS Portal rồi cập nhật lại trên Netlify / mục Gói server.',
       },
     },
     {

@@ -122,7 +122,7 @@ async function sendOtpEmail(
     ? `${code} là mã xác nhận HNMO của bạn`
     : `${code} is your HNMO verification code`;
   const text = lang === 'vi'
-    ? `Mã xác nhận tài khoản HNMO của bạn là: ${code}\n\nMã có hiệu lực trong 10 phút để đăng nhập quản lý Gói máy chủ tại hnmo.au. Nếu bạn không yêu cầu, hãy bỏ qua thư này.`
+    ? `Mã xác nhận tài khoản HNMO của bạn là: ${code}\n\nMã có hiệu lực trong 10 phút để đăng nhập quản lý Gói server tại hnmo.au. Nếu bạn không yêu cầu, hãy bỏ qua thư này.`
     : `Your HNMO verification code is: ${code}\n\nThis code expires in 10 minutes and signs you in to manage your Server plans on hnmo.au. If you did not request it, ignore this email.`;
   const res = await fetch(endpoint, {
     method: 'POST',

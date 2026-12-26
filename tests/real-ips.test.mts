@@ -778,7 +778,7 @@ test('privacy page and account auth notices state real IP storage, retention unt
   assert.match(html, /kept until that account is deleted/i);
   assert.match(html, /lưu cho đến khi tài khoản đó bị xóa/i);
   assert.match(html, /Stored host IP addresses are kept until that machine is erased in the console/i);
-  assert.match(html, /Địa chỉ IP đã lưu của máy chủ được giữ cho đến khi máy đó bị xóa khỏi bảng điều khiển/i);
+  assert.match(html, /Địa chỉ IP đã lưu của server được giữ cho đến khi máy đó bị xóa khỏi bảng điều khiển/i);
   assert.match(html, /\/account/);
   assert.match(html, /\/support\//);
 
