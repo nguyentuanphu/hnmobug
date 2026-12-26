@@ -12,6 +12,7 @@ import {
   OTP_TTL_MS,
   accountCookie,
   accountHash,
+  appendAccountCookies,
   canonicalEmail,
   createSession,
   generateSixDigitCode,
@@ -350,14 +351,12 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
     const nextTarget = sanitizeNextPath(state.nextPath) || '/account';
     const { cookieValue } = await createSession(store, account.id, 'web', ip, now);
-    return new Response(null, {
-      status: 302,
-      headers: {
-        Location: `${origin}${nextTarget}`,
-        'Set-Cookie': accountCookie(cookieValue, ACCOUNT_SESSION_DAYS * 86400, origin),
-        'Cache-Control': 'no-store',
-      },
+    const headers = new Headers({
+      Location: `${origin}${nextTarget}`,
+      'Cache-Control': 'no-store',
     });
+    appendAccountCookies(headers, cookieValue, ACCOUNT_SESSION_DAYS * 86400, origin);
+    return new Response(null, { status: 302, headers });
   }
 
   // 5. Email 6-Digit OTP Request
@@ -503,11 +502,9 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
     const nextTarget = sanitizeNextPath(outcome.record.nextPath) || sanitizeNextPath(body.next) || '/account';
     const { cookieValue } = await createSession(store, account.id, 'web', ip, now);
-    return json(
-      { ok: true, redirectUrl: nextTarget },
-      200,
-      { 'Set-Cookie': accountCookie(cookieValue, ACCOUNT_SESSION_DAYS * 86400, origin) },
-    );
+    const headers = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    appendAccountCookies(headers, cookieValue, ACCOUNT_SESSION_DAYS * 86400, origin);
+    return new Response(JSON.stringify({ ok: true, redirectUrl: nextTarget }), { status: 200, headers });
   }
 
   // 7. Native Client Poll (1 per 5s, max 60 per 5m)
@@ -658,7 +655,9 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     if (!passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
     const auth = await readAuthenticatedAccount(req, store, now);
     if (auth) await store.delete(`account-sessions/${auth.session.id}`);
-    return json({ ok: true }, 200, { 'Set-Cookie': accountCookie('', 0, origin) });
+    const headers = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    appendAccountCookies(headers, '', 0, origin);
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
   }
 
   return json({ error: 'not-found' }, 404);

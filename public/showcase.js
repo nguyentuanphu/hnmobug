@@ -70,7 +70,7 @@ if (rawFrom && rawFrom.trim()) {
   const from = ['fb', 'yt', 'google', 'friend', 'other'].includes(rawFrom.trim().toLowerCase())
     ? rawFrom.trim().toLowerCase()
     : 'other';
-  for (const link of document.querySelectorAll('a[href^="/download"]')) {
+  for (const link of [...document.querySelectorAll('a[href^="/download"]')].filter(a => { const h = a.getAttribute('href') || ''; return h === '/download' || h.startsWith('/download?'); })) {
     const target = new URL(link.getAttribute('href'), location.origin);
     if (!target.searchParams.has('from')) target.searchParams.set('from', from);
     link.setAttribute('href', target.pathname + target.search);
@@ -98,7 +98,7 @@ if (releaseNotes.length) {
   }).catch(() => {});
 }
 
-const downloadLinks = [...document.querySelectorAll('a[href^="/download"]')];
+const downloadLinks = [...document.querySelectorAll('a[href^="/download"]')].filter(a => { const h = a.getAttribute('href') || ''; return h === '/download' || h.startsWith('/download?'); });
 const downloadNotices = [...document.querySelectorAll('[data-download-notice]')];
 if (downloadLinks.length || downloadNotices.length) {
   const downloadBucketFor = href => {
@@ -181,26 +181,29 @@ if (downloadAuthBanner) {
       : 'other';
     signInLink.setAttribute('href', `/account?next=${encodeURIComponent(`/downloads/?from=${cleanFrom}`)}`);
   }
-  fetch('/api/account/me').then(async response => {
-    if (!response.ok) return;
-    const data = await response.json();
-    if (!data?.signedIn || !data.account) return;
-    const masked = String(data.account.maskedEmail || '');
-    const renderSignedIn = () => {
-      const vi = language === 'vi';
-      if (noteEl) {
-        noteEl.textContent = vi
-          ? ` — Đã đăng nhập (${masked}). Bạn có thể tải gói cài đặt máy chủ ngay bên dưới.`
-          : ` — Signed in (${masked}). You can download the host server packages below.`;
-      }
-      if (signInLink) {
-        signInLink.setAttribute('href', '/account');
-        signInLink.textContent = vi ? 'Tài khoản' : 'My account';
-      }
-    };
-    renderSignedIn();
-    languageButton?.addEventListener('click', renderSignedIn);
-  }).catch(() => {});
+  const hasSignedInHint = typeof document.cookie !== 'string' || /(?:^|;\s*)hnmo_signed_in=1(?:;|$)/.test(document.cookie);
+  if (hasSignedInHint) {
+    fetch('/api/account/me').then(async response => {
+      if (!response.ok) return;
+      const data = await response.json();
+      if (!data?.signedIn || !data.account) return;
+      const masked = String(data.account.maskedEmail || '');
+      const renderSignedIn = () => {
+        const vi = language === 'vi';
+        if (noteEl) {
+          noteEl.textContent = vi
+            ? ` — Đã đăng nhập (${masked}). Bạn có thể tải gói cài đặt máy chủ ngay bên dưới.`
+            : ` — Signed in (${masked}). You can download the host server packages below.`;
+        }
+        if (signInLink) {
+          signInLink.setAttribute('href', '/account');
+          signInLink.textContent = vi ? 'Tài khoản' : 'My account';
+        }
+      };
+      renderSignedIn();
+      languageButton?.addEventListener('click', renderSignedIn);
+    }).catch(() => {});
+  }
 }
 
 const donationBanner = document.querySelector('[data-donation-banner]');
