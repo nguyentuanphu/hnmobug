@@ -12,6 +12,7 @@ import {
   type SeasonKey,
   type StoredSystemTotals,
 } from './statistics.mts';
+import { type StoredTestBotRun } from './test-bots.mts';
 
 const DAY_MS = 24 * 3600 * 1000;
 export const SILENT_DAYS = 14;
@@ -68,6 +69,12 @@ export interface StatsWarning {
   value: number;
 }
 
+export interface TestBotRunRow extends StoredTestBotRun {
+  gameName: string;
+  country: string;
+  city: string;
+}
+
 export interface HubStats {
   totalHosts: number;
   activeHosts: number;
@@ -110,6 +117,7 @@ export interface HubStats {
     funnel: { total: number; active: number; silent: number; abandoned: number };
   };
   systemTotals: StoredSystemTotals | null;
+  testBots: TestBotRunRow[];
 }
 
 function inc(map: Record<string, number>, key: string): void {
@@ -162,7 +170,7 @@ function emptyPrepared(now: Date): PreparedStatsSummary {
 }
 
 export async function computeHubStats(store: Store, now = new Date()): Promise<HubStats> {
-  const [hosts, setups, marks, downloads, gatedDownloads, preparedRaw, systemTotals] = await Promise.all([
+  const [hosts, setups, marks, downloads, gatedDownloads, preparedRaw, systemTotals, rawTestBots] = await Promise.all([
     listJson<HostRecord>(store, 'hosts/'),
     listJson<SetupRecord>(store, 'setups/'),
     listJson<MachineMark>(store, 'marks/'),
@@ -170,6 +178,7 @@ export async function computeHubStats(store: Store, now = new Date()): Promise<H
     readGatedDownloadStats(store),
     store.get('stats-prepared/summary', { type: 'json' }) as Promise<PreparedStatsSummary | null>,
     store.get('stats-totals/system', { type: 'json' }) as Promise<StoredSystemTotals | null>,
+    store.get('test-bots/recent', { type: 'json' }) as Promise<StoredTestBotRun[] | null>,
   ]);
 
   const prepared = preparedRaw ?? emptyPrepared(now);
@@ -348,7 +357,18 @@ export async function computeHubStats(store: Store, now = new Date()): Promise<H
     .sort((a, b) => a.localeCompare(b))
     .map((week) => {
       const sw = sysWeekly[week];
-      return {
+      const testBots: TestBotRunRow[] = (Array.isArray(rawTestBots) ? rawTestBots : []).map((r) => {
+    const setup = setupByMachine.get(r.machine);
+    const host = hostByMachine.get(r.machine);
+    return {
+      ...r,
+      gameName: host?.latest.game.name || setup?.game.name || '(unnamed)',
+      country: host?.lastCountry || setup?.country || 'unknown',
+      city: host?.lastCity || setup?.city || '',
+    };
+  });
+
+  return {
         week,
         newHosts: weekCounts[week] ?? 0,
         downloads: (dlByWeek[week] ?? 0) + (sw?.downloads ?? 0),
@@ -362,6 +382,17 @@ export async function computeHubStats(store: Store, now = new Date()): Promise<H
   const totalDownloads = sumDownloads(downloads.total) + (gatedDownloads?.total || 0);
   const thisWeekKey = sydneyWeekKey(now.toISOString());
   const lastWeekKey = sydneyWeekKey(new Date(nowMs - 7 * DAY_MS).toISOString());
+
+  const testBots: TestBotRunRow[] = (Array.isArray(rawTestBots) ? rawTestBots : []).map((r) => {
+    const setup = setupByMachine.get(r.machine);
+    const host = hostByMachine.get(r.machine);
+    return {
+      ...r,
+      gameName: host?.latest.game.name || setup?.game.name || '(unnamed)',
+      country: host?.lastCountry || setup?.country || 'unknown',
+      city: host?.lastCity || setup?.city || '',
+    };
+  });
 
   return {
     totalHosts,
@@ -410,5 +441,6 @@ export async function computeHubStats(store: Store, now = new Date()): Promise<H
       },
     },
     systemTotals: systemTotals ?? null,
+    testBots,
   };
 }
