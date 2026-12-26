@@ -241,3 +241,27 @@ details.grp > .fold-body { display: grid; gap: .9rem; padding: .9rem 1rem 1rem; 
 /* Who a server belongs to. */
 .who { display: block; font-size: .875rem; }
 .who-box { margin: .4rem 0; padding-inline-start: .75rem; border-inline-start: 2px solid var(--line); }
+
+/* Hub statistics charts, heatmap, and 14-day activity strip */
+.stats-subtabs { margin-bottom: .9rem; }
+.chart-block { display: grid; gap: .65rem; }
+.chart-readout { margin: 0; font-variant-numeric: tabular-nums; }
+.stat-bars { display: flex; align-items: flex-end; gap: 3px; height: 9.5rem; padding: .5rem .35rem .25rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--bg); overflow-x: auto; }
+.stat-bar-btn { flex: 1 0 1.25rem; min-width: 1.25rem; min-height: 0; height: 100%; padding: 0; border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: .2rem; }
+.stat-bar-btn:hover, .stat-bar-btn:focus-visible { background: rgba(240, 200, 130, .08); border-radius: .25rem; }
+.stat-bar-track { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; }
+.stat-bar-fill { width: 70%; min-height: 2px; border-radius: .2rem .2rem 0 0; background: var(--accent); transition: height .15s; }
+.stat-bar-lbl { font-size: .7rem; color: var(--muted); line-height: 1; }
+.heatmap-grid { display: grid; gap: 3px; overflow-x: auto; padding: .4rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--bg); }
+.heatmap-row { display: grid; grid-template-columns: 2rem repeat(24, minmax(12px, 1fr)); gap: 3px; align-items: center; }
+.heatmap-day { font-size: .75rem; color: var(--muted); }
+.heat-cell { min-height: 1.15rem; height: 1.15rem; padding: 0; border-radius: .2rem; border: 1px solid var(--line); background: var(--surface); }
+.heat-cell.lvl-1 { background: #264d47; border-color: #264d47; }
+.heat-cell.lvl-2 { background: #2a786e; border-color: #2a786e; }
+.heat-cell.lvl-3 { background: #2bb3a3; border-color: #2bb3a3; }
+.heat-cell.lvl-4 { background: #f0c882; border-color: #f0c882; }
+.uptime-strip { display: inline-flex; gap: 2px; margin-top: .3rem; flex-wrap: wrap; }
+.uptime-dot { width: .65rem; height: .45rem; border-radius: 2px; background: var(--line); display: inline-block; }
+.uptime-dot.ok { background: var(--ok); }
+.uptime-dot.warn { background: var(--warn); }
+.uptime-dot.off { background: var(--line); }

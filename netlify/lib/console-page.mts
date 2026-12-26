@@ -8,7 +8,7 @@ export function notFoundPage(): string {
 }
 
 /** Changes with public/console.css, so a browser never draws the new page with the style sheet it kept (a test compares it). */
-export const CONSOLE_CSS = '0ba4a0b8648b';
+export const CONSOLE_CSS = 'd920b3c25967';
 
 export function consolePage(base: string): string {
   return `<!doctype html>
@@ -95,7 +95,15 @@ const T = {
     legacyCutoverTitle:'Legacy machine ID cutover (UTC)', legacyCutoverUnset:'Not set yet (recorded on first heartbeat or save below)', legacyCutoverHint:'Only licences issued before this UTC timestamp (and not yet retired) may migrate once from an old computer-name ID. All newly issued licences require an exact 16-hex machine ID.', legacyCutoverSave:'Save cutover', legacyCutoverBad:'Enter a valid ISO UTC timestamp, e.g. 2026-12-20T00:00:00Z.', concurrentBootsFlag:'concurrent boot IDs', activeBoots:'Active boots (2.5h)', allowedBoots:'Boots (active/allowed)', sharedFlagged:'shared-computer flag (review only)', legacyRetiredLabel:'legacy ID retired', parentLicence:'Parent licence', revokeExtras:'Withdraw paid extras (keep Free 10)', withdrawnExtras:'extras withdrawn (Free 10)', resetClientKey:'Reset beat key', resetClientKeyAsk:'Clear the pinned heartbeat key for machine {machine} on this licence? The next heartbeat from that machine will pin a new key.',
     testTitle:'Test a new release first', testHint:'A new release goes to your testers first. Everyone else and the download page stay on the old release until you press "Release to everyone", also when you have no tester. Pick testers under Hosts (only linked hosts).', testNone:'No release is waiting.', stepLeft:'One step is left: HNMO {v} is released here, but the update check of the hosts still names {o}. The job "HNMO release to everyone" is started by hand: ask Main to start it.', stepNewer:'HNMO {v} is released here, but the update check of the hosts still names the newer {o}. Going back there is done by hand: ask Main to take {o} back.', stepNothing:'no version', stepDone:'Done: the update check of the hosts names HNMO {v}.', stepUnknown:'HNMO {v} is released here. Whether the update check of the hosts names it could not be checked just now.', stepAgain:'Check again', testWaits:'Waiting for you:', testStored:'stored', testOnTest:'{n} of {total} testers run it', testNoTesters:'No testers picked', testTesters:'Testers', testNotLinked:'link ended: gets the public release', testNotSeen:'not seen yet', testRelease:'Release to everyone', testWithdraw:'Withdraw', testReleaseAsk:'Release HNMO {v} to everyone now? Every host gets it.', testWithdrawAsk:'Withdraw HNMO {v}? Testers are no longer offered it, and this version can not be tested or released with this button again.', testReleased:'released to everyone', testWithdrawn:'withdrawn', testLog:'Log', testLogStored:'stored as a test', testLogOn:'tester added', testLogOff:'tester removed', testerOn:'Make this host a tester', testerOff:'Stop testing on this host', testerBadge:'Tester', testNoMac:'without macOS files so far', testErrHeld:'The release is held after you went back or unpublished. Press "Resume automatic publishing" below first.', testErrFiles:'The files on the storage are not the tested ones, or some are missing. Nothing was released.', testErrBusy:'The storage did not answer. Nothing was released; try again in a minute.', testErrGone:'This release is not waiting any more.', testErrLink:'Only a host that is linked to a Hub account can be a tester.',
     noMuName:'(unnamed server)', noHost:'host not filled in', markTest:'It is a test machine', markReal:'It is a real host', allTest:'Mark every real host here as a test machine', allTestAsk:'Mark all these as your test machines?', details:'Details', firstSetup:'First setup', noReport:'no weekly report yet', latestTitle:'Newest HNMO release', latestHint:'The version HNMO servers are offered (their admin panel shows it with an Update button). Build it first: the package workflow uploads each version to the update storage. Empty version: none offered. The download link may stay empty (the version’s HNMO.zip on the update storage).', latestTag:'Version (1.0.0)', latestHeld:'Held by you: the package workflow cannot publish a release until you resume it. The highest version offered so far is ', latestResume:'Resume automatic publishing', latestResumed:'Resumed.', latestHeldSaved:'Saved. Automatic publishing is held until you resume it.', latestUrl:'Download link of the whole folder (optional)', latestNotes:'Notes', save:'Save', machineId:'Machine id', plugins:'plug-ins', reportsSent:'bug reports', none2:'No test machines.',
-    stats:'Statistics', notifications:'Notifications', turnOnPush:'Turn on notifications', sendTestPush:'Send test notification', pushOff:'Push keys (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) are not set on the site.', pushReady:'Push notifications ready.', pushNeedHttps:'Push requires HTTPS and a supported browser.', pushIosHint:'iPhone / iPad: requires iOS 16.4+ and adding this console to your Home Screen from Safari.', pushDevices:'Notification devices', pushNone:'No notification devices yet.', crashThreshold:'Crash spike alert threshold (weekly crashes)', statsActive:'Active hosts', statsSilent:'Silent (14+ days)', statsPeak:'Highest player peak', statsUptime:'Total uptime (hours)', statsCountries:'By country', statsOs:'By OS', statsVersions:'By version', statsSources:'Host sources', statsNewWeek:'New hosts per week', statsDownloads:'Downloads by source', statsGatedDownloads:'Signed-in host downloads (per day)', statsGatedTotal:'Total signed-in downloads', statsHosts:'Host runtimes', statsRunDays:'days',
+    stats:'Statistics', notifications:'Notifications', turnOnPush:'Turn on notifications', sendTestPush:'Send test notification', pushOff:'Push keys (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) are not set on the site.', pushReady:'Push notifications ready.', pushNeedHttps:'Push requires HTTPS and a supported browser.', pushIosHint:'iPhone / iPad: requires iOS 16.4+ and adding this console to your Home Screen from Safari.', pushDevices:'Notification devices', pushNone:'No notification devices yet.', crashThreshold:'Crash spike alert threshold (weekly crashes)', statsActive:'Active hosts', statsSilent:'Silent (14+ days)', statsAbandoned:'Abandoned (60+ days)', statsPeak:'Highest player peak', statsUptime:'Total uptime (hours)', statsCountries:'By country', statsOs:'By OS', statsVersions:'By version', statsSources:'Host sources', statsNewWeek:'New hosts per week', statsDownloads:'Downloads by source', statsGatedDownloads:'Signed-in host downloads (per day)', statsGatedTotal:'Total signed-in downloads', statsHosts:'Host runtimes', statsRunDays:'days',
+    statsViewServers:'Servers', statsViewGrowth:'System growth', statsCallNote:'Each server sends 1 report every 48h (~15 calls/month). This page makes 1 call on open.', statsAtLastReport:'Players at last report', statsLastReportTime:'Last report', statsNoReportYet:'No report yet',
+    statsPartSummary:'Summary & hosts', statsPartCharts:'Player & login charts', statsPartHealth:'Health & warnings', statsPartDist:'Downloads & distributions',
+    statsAllSeasons:'All seasons', statsStatusActive:'Active', statsStatusSilent:'Silent 14+d', statsStatusAbandoned:'Abandoned 60+d', statsUptime14:'14-day activity',
+    statsTrendTitle:'Player trend', stats24h:'24h', stats7d:'7d', stats30d:'30d', statsHeatmapTitle:'Weekly 7×24 heatmap', statsSeasonSplit:'Season split', statsLogins7d:'Logins & new characters (7 days)',
+    statsCrashes:'Crashes', statsRestarts:'Restarts', statsBackupsOk:'Backups OK', statsNoWarnings:'No warnings.', statsWarnCrashes:'{n} crashes', statsWarnBackup:'Backup failed', statsWarnSilent:'Silent for {n} days',
+    statsGrowthNewWeek:'New this week', statsGrowthDownloads:'Total downloads', statsGrowthActiveRate:'Active rate', statsGrowth12w:'12-week new hosts & downloads', statsFunnel:'Host lifecycle funnel',
+    statsColTime:'Time / Day', statsColPlayers:'Players', statsColPeak:'Peak', statsColAvg:'Average', statsColLogins:'Logins', statsColNewChars:'New chars', statsColDay:'Day', statsColNewHosts:'New hosts', statsColDownloads:'Downloads', statsColStage:'Stage', statsColCount:'Count', statsColSeason:'Season', statsColHosts:'Hosts',
+    statsChartHint:'Use Tab / Enter on bars or cells to read exact values.', statsDaysMon:'Mon', statsDaysTue:'Tue', statsDaysWed:'Wed', statsDaysThu:'Thu', statsDaysFri:'Fri', statsDaysSat:'Sat', statsDaysSun:'Sun',
     downloads:'Downloads', downloadsTitle:'Public Downloads & Auto-Updates', downloadsHint:'Control what visitors and HNMO servers can download or update from hnmo.au.', downloadsCacheNote:'Links copied before turning a switch OFF may still work until cached/expired.', downloadsEdgeNote:'Every change purges Netlify CDN tags (latest, download-policy); public metadata caches expire within 60s. Client manifests and signatures stay enabled.', downloadsOn:'ON', downloadsOff:'OFF', downloadsMasterOff:'OFF (master OFF)', downloadsMacosComingSoon:'OFF · macOS version coming soon', downloadsMacosComingSoonHint:'macOS version coming soon — macOS assets are not yet published for this release; /download?os=macos returns 503 and macOS auto-updates stay on the previous macOS version until macOS files exist.', downloadsTurnOn:'Turn ON', downloadsTurnOff:'Turn OFF', downloadsUpdatedAt:'Last changed', downloadsAuditTitle:'Recent switch changes', downloadsAuditEmpty:'No switch changes recorded yet.', downloadsAuditDevice:'Device', downloadsAuditNoDiff:'No switch values changed', downloadsClientTitle:'Client download (HNMO-client.zip)', downloadsClientHint:'Controls /download?os=client and client_url in /api/latest. Never blocks client-manifest or client-signature.', downloadsServerTitle:'Server & portable packages (HNMO.zip / master)', downloadsServerHint:'Controls /download?os=all (HNMO.zip), html_url in /api/latest, and acts as master switch for all server OS packages below.', downloadsWindowsTitle:'Windows server package', downloadsWindowsHint:'Controls /download?os=windows and default /download.', downloadsMacosTitle:'macOS server package', downloadsMacosHint:'Controls /download?os=macos and /download?os=mac.', downloadsLinuxTitle:'Linux server packages', downloadsLinuxHint:'Controls /download?os=linux, deb, linux-tar, linux-arm64, and linux-arm64-tar.', downloadsAutoUpdatesTitle:'Auto-Updates (/api/update-check & /api/update-file)', downloadsAutoUpdatesHint:'When OFF, POST /api/update-check returns HTTP 200 { available: false, limits, featurePolicy } so servers cleanly clear offers instead of triggering 404 refused, and /api/update-file is blocked.', downloadsStatusUrl:'Public status endpoint', downloadsError:'Could not update download switch.',
     hvr:'HVR', hvrTitle:'HNMO VPS Remote (HVR) — Package Downloads & Auto-Update', hvrHint:'Download HVR builds directly from your dedicated hnmo-hvr Cloudflare R2 bucket and manage automatic updates pushed to connected HVR installations.', hvrCurrent:'Current HVR release', hvrNone:'No HVR release has been published yet. GitHub OIDC (dktx, environment hvr-release) auto-signs with your HVR key, or enter an uploaded tag below.', hvrDownloadExe:'Download HVR.exe (Windows single-file app)', hvrDownloadZip:'Download HVR-Windows-x64.zip (Full bundle: HVR.exe + Control Plane)', hvrDownloadLinux:'Download HVR-linux-control-plane.tar.gz (Linux VPS bundle)', hvrDownloadsTitle:'Packages on Cloudflare R2', hvrEndpointLabel:'Auto-update feed', hvrKeyLabel:'Dedicated HVR Ed25519 signing key', hvrAuthLabel:'CI publish authentication', hvrAuthOidc:'GitHub OIDC only (nguyentuanphu/dktx, environment hvr-release)', hvrStorageLabel:'Cloudflare R2 storage (bucket hnmo-hvr via HVR_UPDATES_URL)', hvrNotConfigured:'HVR_UPDATES_URL is not configured on this site yet.', hvrNoRelKey:'Auto-created on first use when LICENCE_KEY_SECRET is set — manage or rotate in Keys & secrets.', hvrManageKeysBtn:'Open Keys & secrets', hvrManageTitle:'Manage HVR release', hvrManageHint:'CI updates this automatically via GitHub OIDC. Leave Version empty and Save to unpublish & hold automatic updates.', hvrTagLabel:'HVR Version (e.g. 0.2.0)', hvrNotesEn:'Release notes (English)', hvrNotesVi:'Release notes (Vietnamese)', hvrHeld:'Held by you: HVR auto-publish cannot move forward until you resume. Highest offered: ', hvrResume:'Resume HVR automatic publishing', hvrChecklist:'GitHub OIDC and Cloudflare R2 configuration required in the HVR repository (dktx, id-token: write):',
     managedKeysTitle:'Hub Signing Keys (Auto-Created on First Use)', managedKeysHint:'Each dedicated Ed25519 key (HVR, admin-auth, hvr-auth, hub-link) is auto-generated on first use and sealed in Blobs per purpose with HKDF-SHA256. Rotate any key anytime here or in Keys & secrets (Netlify env overrides still take precedence when set).', managedKeyRotate:'Rotate key', managedKeyRotateAsk:'Rotate this key now? Existing tokens/configs relying only on the old key must use the new one.', managedKeySourceEnv:'Env override', managedKeySourceBlob:'Console Blob', managedKeyNotCreated:'Auto-created on first use', managedKeyEnvOverrideHint:'Netlify env override is currently active for this purpose and takes precedence over any Blob key until removed.', managedKeyKeyId:'Key id', managedKeyMade:'Created in Blob', managedKeyRetired:'Retired public keys kept', managedKeyPurposeHvr:'HVR signing key', managedKeyPurposeHvrHint:'Signs HVR release manifests (/api/hvr/release-sign). Rotating keeps old HVR public keys in Blobs so older HVR releases keep verifying.', managedKeyPurposeAdminAuth:'Admin-auth assertion key', managedKeyPurposeAdminAuthHint:'Signs AdminPanel Google OIDC relay assertions (/api/admin-auth/exchange).', managedKeyPurposeHvrAuth:'HVR-auth assertion key', managedKeyPurposeHvrAuthHint:'Signs HVR Google OIDC relay assertions (/api/hvr-auth/exchange).', managedKeyPurposeHubLink:'Hub-link receipt key', managedKeyPurposeHubLinkHint:'Signs Host-link unlimited-season receipts (/api/hub-link/key).', managedKeyAuditTitle:'Keys & secrets audit log', managedKeyAuditEmpty:'No key or secrets audit events recorded yet.', managedKeyAuditActionCreate:'auto-created', managedKeyAuditActionRotate:'rotated', managedKeyAuditActionView:'viewed secrets', managedKeyAuditActionRetire:'retired HMAC', managedKeyAuditDevice:'Device', managedKeyError:'Could not update key.',
@@ -145,7 +153,15 @@ const T = {
     legacyCutoverTitle:'Mốc ngừng dùng mã máy cũ (UTC)', legacyCutoverUnset:'Chưa đặt (tự ghi UTC ở heartbeat đầu tiên hoặc lưu bên dưới)', legacyCutoverHint:'Chỉ các giấy phép cấp trước mốc UTC này (và chưa thu hồi mã cũ) mới được chuyển một lần từ mã tên máy cũ. Mọi giấy phép cấp mới bắt buộc mã máy 16 ký tự hex.', legacyCutoverSave:'Lưu mốc', legacyCutoverBad:'Nhập thời gian ISO UTC hợp lệ, vd 2026-12-20T00:00:00Z.', concurrentBootsFlag:'trùng phiên chạy (boot ID)', activeBoots:'Phiên chạy đang hoạt động (2.5h)', allowedBoots:'Phiên chạy (đang chạy/cho phép)', sharedFlagged:'cảnh báo dùng nhiều máy (chỉ gắn cờ)', legacyRetiredLabel:'đã ngừng mã cũ', parentLicence:'Giấy phép gốc', revokeExtras:'Thu hồi gói trả phí (giữ Miễn phí 10)', withdrawnExtras:'đã thu hồi gói trả phí (Miễn phí 10)', resetClientKey:'Đặt lại khoá heartbeat', resetClientKeyAsk:'Xoá khoá heartbeat đã ghim của máy {machine} trên giấy phép này? Lần heartbeat tiếp theo từ máy đó sẽ ghim khoá mới.',
     testTitle:'Thử bản mới trước', testHint:'Bản mới đến người thử trước. Mọi người khác và trang tải vẫn dùng bản cũ cho đến khi bạn bấm "Phát hành cho mọi người", kể cả khi chưa có người thử. Chọn người thử ở mục Máy chủ (chỉ host đã liên kết).', testNone:'Không có bản nào đang chờ.', stepLeft:'Còn một bước: HNMO {v} đã được phát hành ở đây, nhưng phần kiểm tra cập nhật của các host vẫn báo {o}. Công việc "HNMO release to everyone" được chạy bằng tay: hãy nhờ Main chạy.', stepNewer:'HNMO {v} đang được phát hành ở đây, nhưng phần kiểm tra cập nhật của các host vẫn báo bản mới hơn là {o}. Việc quay lại ở đó làm bằng tay: hãy nhờ Main thu hồi {o}.', stepNothing:'chưa có bản nào', stepDone:'Xong: phần kiểm tra cập nhật của các host đã báo HNMO {v}.', stepUnknown:'HNMO {v} đã được phát hành ở đây. Lúc này chưa kiểm tra được phần kiểm tra cập nhật của các host đã báo bản này chưa.', stepAgain:'Kiểm tra lại', testWaits:'Đang chờ bạn:', testStored:'lưu lúc', testOnTest:'{n} trên {total} người thử đang chạy', testNoTesters:'Chưa chọn người thử', testTesters:'Người thử', testNotLinked:'đã hết liên kết: nhận bản công khai', testNotSeen:'chưa thấy', testRelease:'Phát hành cho mọi người', testWithdraw:'Thu hồi', testReleaseAsk:'Phát hành HNMO {v} cho mọi người ngay? Mọi host sẽ nhận được.', testWithdrawAsk:'Thu hồi HNMO {v}? Người thử sẽ không được mời cập nhật nữa, và phiên bản này không thể thử hay phát hành bằng nút này lần nữa.', testReleased:'đã phát hành cho mọi người', testWithdrawn:'đã thu hồi', testLog:'Nhật ký', testLogStored:'đã lưu làm bản thử', testLogOn:'thêm người thử', testLogOff:'bỏ người thử', testerOn:'Cho host này thử bản mới', testerOff:'Ngừng thử trên host này', testerBadge:'Người thử', testNoMac:'chưa có tệp macOS', testErrHeld:'Bản phát hành đang bị giữ sau khi bạn quay lại hoặc gỡ bản. Hãy bấm "Bật lại tự đăng bản mới" bên dưới trước.', testErrFiles:'Tệp trên kho không phải tệp đã thử, hoặc bị thiếu. Chưa phát hành gì.', testErrBusy:'Kho lưu trữ không trả lời. Chưa phát hành gì; hãy thử lại sau một phút.', testErrGone:'Bản này không còn chờ nữa.', testErrLink:'Chỉ host đã liên kết với tài khoản Hub mới làm người thử được.',
     noMuName:'(server chưa có tên)', noHost:'chưa điền chủ server', markTest:'Đây là máy test', markReal:'Đây là máy thật', allTest:'Đánh dấu tất cả máy ở đây là máy test', allTestAsk:'Đánh dấu tất cả những máy này là máy test của anh?', details:'Chi tiết', firstSetup:'Cài đặt lần đầu', noReport:'chưa có báo cáo tuần', latestTitle:'Bản HNMO mới nhất', latestHint:'Phiên bản được đưa cho các server HNMO (admin panel của họ hiện kèm nút Cập nhật). Build trước: workflow đóng gói tự đưa mỗi phiên bản lên kho cập nhật. Để trống phiên bản: không đưa bản nào. Link tải có thể để trống (dùng HNMO.zip của phiên bản đó trên kho cập nhật).', latestTag:'Phiên bản (1.0.0)', latestHeld:'Đang giữ theo ý anh: workflow đóng gói không thể đưa bản mới lên cho tới khi anh bật lại. Phiên bản cao nhất từng được đưa là ', latestResume:'Bật lại tự đăng bản mới', latestResumed:'Đã bật lại.', latestHeldSaved:'Đã lưu. Tự đăng bản mới đang bị giữ cho tới khi anh bật lại.', latestUrl:'Link tải trọn bộ (không bắt buộc)', latestNotes:'Ghi chú', save:'Lưu', machineId:'Mã máy', plugins:'plug-in', reportsSent:'báo lỗi', none2:'Không có máy test.',
-    stats:'Thống kê', notifications:'Thông báo', turnOnPush:'Bật thông báo', sendTestPush:'Gửi thông báo thử', pushOff:'Chưa đặt khoá push (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) trên site.', pushReady:'Thông báo đẩy sẵn sàng.', pushNeedHttps:'Thông báo đẩy cần HTTPS và trình duyệt hỗ trợ.', pushIosHint:'iPhone / iPad: cần iOS 16.4+ và thêm trang quản lý này vào Màn hình chính từ Safari.', pushDevices:'Thiết bị nhận thông báo', pushNone:'Chưa có thiết bị nào.', crashThreshold:'Ngưỡng cảnh báo sập tuần (số lần sập)', statsActive:'Máy đang chạy', statsSilent:'Im lặng (14+ ngày)', statsPeak:'Người chơi cao nhất', statsUptime:'Tổng giờ chạy', statsCountries:'Theo quốc gia', statsOs:'Theo hệ điều hành', statsVersions:'Theo phiên bản', statsSources:'Nguồn biết đến', statsNewWeek:'Máy mới theo tuần', statsDownloads:'Lượt tải theo nguồn', statsGatedDownloads:'Lượt tải máy chủ (đã đăng nhập, theo ngày)', statsGatedTotal:'Tổng lượt tải đã đăng nhập', statsHosts:'Thời gian chạy từng máy', statsRunDays:'ngày',
+    stats:'Thống kê', notifications:'Thông báo', turnOnPush:'Bật thông báo', sendTestPush:'Gửi thông báo thử', pushOff:'Chưa đặt khoá push (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) trên site.', pushReady:'Thông báo đẩy sẵn sàng.', pushNeedHttps:'Thông báo đẩy cần HTTPS và trình duyệt hỗ trợ.', pushIosHint:'iPhone / iPad: cần iOS 16.4+ và thêm trang quản lý này vào Màn hình chính từ Safari.', pushDevices:'Thiết bị nhận thông báo', pushNone:'Chưa có thiết bị nào.', crashThreshold:'Ngưỡng cảnh báo sập tuần (số lần sập)', statsActive:'Máy đang chạy', statsSilent:'Im lặng (14+ ngày)', statsAbandoned:'Ngừng hẳn (60+ ngày)', statsPeak:'Người chơi cao nhất', statsUptime:'Tổng giờ chạy', statsCountries:'Theo quốc gia', statsOs:'Theo hệ điều hành', statsVersions:'Theo phiên bản', statsSources:'Nguồn biết đến', statsNewWeek:'Máy mới theo tuần', statsDownloads:'Lượt tải theo nguồn', statsGatedDownloads:'Lượt tải máy chủ (đã đăng nhập, theo ngày)', statsGatedTotal:'Tổng lượt tải đã đăng nhập', statsHosts:'Thời gian chạy từng máy', statsRunDays:'ngày',
+    statsViewServers:'Máy chủ', statsViewGrowth:'Tăng trưởng hệ thống', statsCallNote:'Mỗi máy chủ gửi 1 báo cáo mỗi 48 giờ (~15 lượt/tháng). Trang này chỉ gọi 1 lần khi mở.', statsAtLastReport:'Người chơi lúc báo cáo cuối', statsLastReportTime:'Báo cáo cuối', statsNoReportYet:'Chưa có báo cáo',
+    statsPartSummary:'Tổng quan & máy chủ', statsPartCharts:'Biểu đồ người chơi & đăng nhập', statsPartHealth:'Sức khoẻ & cảnh báo', statsPartDist:'Lượt tải & phân bố',
+    statsAllSeasons:'Tất cả season', statsStatusActive:'Đang chạy', statsStatusSilent:'Im lặng 14+ ngày', statsStatusAbandoned:'Ngừng hẳn 60+ ngày', statsUptime14:'Hoạt động 14 ngày',
+    statsTrendTitle:'Biểu đồ người chơi', stats24h:'24 giờ', stats7d:'7 ngày', stats30d:'30 ngày', statsHeatmapTitle:'Bản đồ nhiệt tuần 7×24', statsSeasonSplit:'Tỉ lệ theo Season', statsLogins7d:'Đăng nhập & nhân vật mới (7 ngày)',
+    statsCrashes:'Số lần sập', statsRestarts:'Khởi động lại', statsBackupsOk:'Sao lưu ổn', statsNoWarnings:'Không có cảnh báo.', statsWarnCrashes:'{n} lần sập', statsWarnBackup:'Sao lưu lỗi', statsWarnSilent:'Im lặng {n} ngày',
+    statsGrowthNewWeek:'Mới tuần này', statsGrowthDownloads:'Tổng lượt tải', statsGrowthActiveRate:'Tỉ lệ hoạt động', statsGrowth12w:'Máy mới & lượt tải 12 tuần', statsFunnel:'Vòng đời máy chủ',
+    statsColTime:'Giờ / Ngày', statsColPlayers:'Người chơi', statsColPeak:'Cao nhất', statsColAvg:'Trung bình', statsColLogins:'Đăng nhập', statsColNewChars:'Nhân vật mới', statsColDay:'Thứ', statsColNewHosts:'Máy mới', statsColDownloads:'Lượt tải', statsColStage:'Giai đoạn', statsColCount:'Số lượng', statsColSeason:'Season', statsColHosts:'Máy chủ',
+    statsChartHint:'Dùng phím Tab / Enter vào cột hoặc ô để nghe số liệu chi tiết.', statsDaysMon:'T2', statsDaysTue:'T3', statsDaysWed:'T4', statsDaysThu:'T5', statsDaysFri:'T6', statsDaysSat:'T7', statsDaysSun:'CN',
     downloads:'Tải xuống', downloadsTitle:'Quản lý Tải xuống & Tự động cập nhật', downloadsHint:'Bật hoặc tắt các gói tải công khai và kiểm tra cập nhật tự động của server trên hnmo.au.', downloadsCacheNote:'Các đường dẫn đã sao chép trước khi tắt công tắc vẫn có thể hoạt động cho đến khi hết hạn cache.', downloadsEdgeNote:'Mỗi thay đổi sẽ xóa cache Netlify CDN ngay lập tức (latest, download-policy); dữ liệu công khai tự hết hạn trong tối đa 60 giây. Manifest và chữ ký client luôn được giữ mở.', downloadsOn:'Đang BẬT', downloadsOff:'Đang TẮT', downloadsMasterOff:'Đang TẮT (công tắc chính TẮT)', downloadsMacosComingSoon:'Đang TẮT · macOS version coming soon', downloadsMacosComingSoonHint:'macOS version coming soon — Phiên bản hiện tại chưa có gói macOS; /download?os=macos trả về 503 và cập nhật tự động macOS vẫn giữ ở bản có macOS trước đó cho đến khi có tệp macOS.', downloadsTurnOn:'Bật', downloadsTurnOff:'Tắt', downloadsUpdatedAt:'Thay đổi gần nhất', downloadsAuditTitle:'Lịch sử bật/tắt gần nhất', downloadsAuditEmpty:'Chưa có thay đổi công tắc nào được ghi nhận.', downloadsAuditDevice:'Thiết bị', downloadsAuditNoDiff:'Không có công tắc nào thay đổi giá trị', downloadsClientTitle:'Tải client game (HNMO-client.zip)', downloadsClientHint:'Điều khiển /download?os=client và client_url trong /api/latest. Không bao giờ chặn client-manifest hoặc client-signature.', downloadsServerTitle:'Gói server & bản đầy đủ (HNMO.zip / công tắc chính)', downloadsServerHint:'Điều khiển /download?os=all (HNMO.zip), html_url trong /api/latest và là công tắc chính cho toàn bộ gói server theo hệ điều hành bên dưới.', downloadsWindowsTitle:'Gói server Windows', downloadsWindowsHint:'Điều khiển /download?os=windows và /download mặc định.', downloadsMacosTitle:'Gói server macOS', downloadsMacosHint:'Điều khiển /download?os=macos và /download?os=mac.', downloadsLinuxTitle:'Các gói server Linux', downloadsLinuxHint:'Điều khiển /download?os=linux, deb, linux-tar, linux-arm64 và linux-arm64-tar.', downloadsAutoUpdatesTitle:'Tự động cập nhật (/api/update-check & /api/update-file)', downloadsAutoUpdatesHint:'Khi TẮT, POST /api/update-check trả HTTP 200 { available: false, limits, featurePolicy } để server tự xoá thông báo cập nhật sạch sẽ thay vì báo lỗi 404/refused, và /api/update-file bị chặn.', downloadsStatusUrl:'Endpoint trạng thái công khai', downloadsError:'Không lưu được công tắc tải xuống.',
     hvr:'HVR', hvrTitle:'HNMO VPS Remote (HVR) — Tải gói & Tự động cập nhật', hvrHint:'Tải các gói HVR trực tiếp từ bucket Cloudflare R2 riêng (hnmo-hvr) và quản lý phiên bản tự động đẩy xuống các máy đang dùng HVR.', hvrCurrent:'Phiên bản HVR hiện tại', hvrNone:'Chưa có bản phát hành HVR nào được đăng. GitHub OIDC (dktx, environment hvr-release) sẽ tự ký bằng khoá HVR, hoặc nhập version đã upload bên dưới.', hvrDownloadExe:'Tải HVR.exe (File đơn Windows chạy ngay)', hvrDownloadZip:'Tải HVR-Windows-x64.zip (Trọn bộ Windows: HVR.exe + Server/Web)', hvrDownloadLinux:'Tải HVR-linux-control-plane.tar.gz (Gói Linux VPS)', hvrDownloadsTitle:'Gói tải trên Cloudflare R2', hvrEndpointLabel:'Link kiểm tra cập nhật tự động', hvrKeyLabel:'Khoá ký Ed25519 riêng cho HVR', hvrAuthLabel:'Xác thực phát hành CI', hvrAuthOidc:'Chỉ dùng GitHub OIDC (nguyentuanphu/dktx, environment hvr-release)', hvrStorageLabel:'Kho Cloudflare R2 (bucket hnmo-hvr qua HVR_UPDATES_URL)', hvrNotConfigured:'Site chưa cấu hình biến môi trường HVR_UPDATES_URL.', hvrNoRelKey:'Tự tạo khi dùng lần đầu nếu đã đặt LICENCE_KEY_SECRET — quản lý hoặc xoay vòng trong Khoá & bí mật.', hvrManageKeysBtn:'Mở Khoá & bí mật', hvrManageTitle:'Quản lý bản phát hành HVR', hvrManageHint:'CI tự động đẩy và công bố bản mới bằng GitHub OIDC. Để trống ô Version và bấm Lưu để gỡ & tạm giữ tự động đăng.', hvrTagLabel:'Phiên bản HVR (vd: 0.2.0)', hvrNotesEn:'Ghi chú phát hành (Tiếng Anh)', hvrNotesVi:'Ghi chú phát hành (Tiếng Việt)', hvrHeld:'Đang giữ theo ý anh: CI không tự nâng bản HVR cho tới khi anh bật lại. Phiên bản cao nhất từng phát: ', hvrResume:'Bật lại tự động phát hành HVR', hvrChecklist:'Cấu hình GitHub OIDC và Cloudflare R2 cần có trong repo HVR (dktx, quyền id-token: write):',
     managedKeysTitle:'Khoá ký của Hub (tự tạo khi dùng lần đầu)',
@@ -1238,36 +1254,241 @@ const VIEWS = {
   },
   stats() {
     const wrap = el('div', {}, el('p', { class:'muted', text: '…' }));
-    const sourceName = (k) => t('sources')[k] || k;
+    const sourceName = (k) => (t('sources') && t('sources')[k]) || k;
+    const seasonLabel = (k) => t('season-' + k) || k;
+    const statusLabel = (st) => st === 'abandoned' ? t('statsStatusAbandoned') : st === 'silent' ? t('statsStatusSilent') : t('statsStatusActive');
+    const statusBadgeClass = (st) => st === 'abandoned' ? 'bad' : st === 'silent' ? 'warn' : 'ok';
+    const placeOf = (h) => {
+      const c = h.country && h.country !== 'unknown' ? valueName(countryName(h.country)) : '';
+      return h.city ? (c ? h.city + ', ' + c : h.city) : (c || '—');
+    };
+    const hostDisplayName = (h) => {
+      if (machineOf(h.machine)) return serverName(h.machine);
+      return (!h.gameName || h.gameName === '(unnamed)') ? t('grantUnnamed') : h.gameName;
+    };
     const mapCard = (titleKey, obj, nameOf = (k) => k) => {
       const entries = Object.entries(obj || {}).sort((a, b) => b[1] - a[1]);
       return el('div', { class:'card' }, el('h3', { text: t(titleKey) }),
-        entries.length ? grow('stats-' + titleKey, entries, ([k, v]) => el('div', { class:'row' }, el('span', { text: nameOf(k) }), el('strong', { text: String(v) })), ([k]) => nameOf(k)) : el('p', { class:'muted', text: t('none') }));
+        entries.length ? grow('stats-' + titleKey, entries, ([k, v]) => el('div', { class:'line-row' }, el('div', { text: nameOf(k) }), el('strong', { text: String(v) })), ([k]) => nameOf(k), 5) : el('p', { class:'muted', text: t('none') }));
     };
+    const makeTable = (headers, rows) => {
+      const thead = el('thead', {}, el('tr', {}, ...headers.map((h) => el('th', { scope:'col', text: h }))));
+      const tbody = el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((cell) => el('td', { text: String(cell) })))));
+      return el('div', { class:'table-wrap' }, el('table', { class:'secrets-table' }, thead, tbody));
+    };
+    const makeBarChart = (items, valueOf, labelOf, ariaOf, headers, tableRows) => {
+      const maxVal = Math.max(1, ...items.map((x) => valueOf(x)));
+      const readout = el('p', { class:'muted chart-readout', 'aria-live':'polite', text: t('statsChartHint') });
+      const bars = el('div', { class:'stat-bars', role:'list' }, ...items.map((item) => {
+        const val = valueOf(item);
+        const pct = Math.max(2, Math.round((val / maxVal) * 100));
+        const desc = ariaOf(item);
+        const bar = el('button', {
+          type:'button',
+          class:'stat-bar-btn',
+          'aria-label': desc,
+          on: {
+            focus: () => { readout.textContent = desc; },
+            click: () => { readout.textContent = desc; },
+          },
+        },
+          el('span', { class:'stat-bar-track' }, el('span', { class:'stat-bar-fill', style:'height:' + pct + '%' })),
+          el('span', { class:'stat-bar-lbl', text: labelOf(item) }));
+        return bar;
+      }));
+      return el('div', { class:'chart-block' }, bars, readout, makeTable(headers, tableRows));
+    };
+
+    if (!('stats-part-summary' in openMem)) openMem['stats-part-summary'] = true;
+    let subView = 'servers';
+    let seasonFilter = 'all';
+    let rangeFilter = '24h';
+
     api('stats').then((s) => {
-      const summary = el('div', { class:'card stats' },
-        stat('statsActive', String(s.activeHosts)),
-        stat('statsSilent', String(s.silentHosts), s.silentHosts ? 'warn' : ''),
-        stat('statsPeak', String(s.highestPeak)),
-        stat('statsUptime', String(s.totalUptimeHours)));
-      const dlCard = el('div', { class:'card' }, el('h3', { text: t('statsDownloads') }),
-        el('p', { text: Object.entries(s.downloads?.total || {}).map(([k, v]) => sourceName(k) + ': ' + v).join(' · ') || t('none') }),
-        grow('stats-dl', s.downloads?.byDay || [], (d) => el('div', { class:'muted', text: d.day + ': ' + Object.entries(d.counts).filter(([, v]) => v > 0).map(([k, v]) => sourceName(k) + ' ' + v).join(', ') }), null));
-      const gd = s.gatedDownloads || { total: 0, byOs: {}, byDay: [] };
-      const gatedOsSummary = Object.entries(gd.byOs || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => valueName(k) + ': ' + v).join(' · ');
-      const gatedCard = el('div', { class:'card' }, el('h3', { text: t('statsGatedDownloads') }),
-        el('p', { text: t('statsGatedTotal') + ': ' + String(gd.total || 0) + (gatedOsSummary ? (' (' + gatedOsSummary + ')') : '') }),
-        gd.byDay?.length
-          ? grow('stats-gated-dl', gd.byDay, (d) => {
-              const osParts = Object.entries(d.byOs || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => valueName(k) + '=' + v).join(', ');
-              return el('div', { class:'muted', text: d.day + ': ' + String(d.total) + (osParts ? (' (' + osParts + ')') : '') });
-            }, null, 14)
-          : el('p', { class:'muted', text: t('none') }));
-      const weekCard = el('div', { class:'card' }, el('h3', { text: t('statsNewWeek') }),
-        s.newPerWeek?.length ? grow('stats-week', s.newPerWeek, (w) => el('div', { class:'row' }, el('span', { text: w.week }), el('strong', { text: String(w.count) })), null) : el('p', { class:'muted', text: t('none') }));
-      const hostsCard = el('div', { class:'card' }, el('h3', { text: t('statsHosts') }),
-        s.hosts?.length ? grow('stats-hosts', s.hosts, (h) => el('div', { class:'muted', text: (machineOf(h.machine) ? serverName(h.machine) : h.gameName === '(unnamed)' ? t('grantUnnamed') : h.gameName) + ' · ' + valueName(countryName(h.country)) + ' · ' + valueName(h.os) + ' · v' + valueName(h.version) + ' · ' + h.runDays + ' ' + t('statsRunDays') + ' (' + h.uptimeHours + ' h, ' + t('statPeak') + ' ' + h.peakPlayers + ')' + (h.silent ? ' · ' + t('statSilent') : '') }), (h) => JSON.stringify(h)) : el('p', { class:'muted', text: t('none') }));
-      wrap.replaceChildren(summary, mapCard('statsCountries', s.byCountry, (c) => valueName(countryName(c))), mapCard('statsOs', s.byOs, valueName), mapCard('statsVersions', s.byVersion, valueName), mapCard('statsSources', s.bySource, sourceName), weekCard, dlCard, gatedCard, hostsCard);
+      const draw = () => {
+        const subTabs = el('div', { class:'row stats-subtabs' },
+          el('button', { type:'button', class: subView === 'servers' ? 'primary' : '', 'aria-pressed': String(subView === 'servers'), on:{ click:() => { subView = 'servers'; draw(); } } }, t('statsViewServers')),
+          el('button', { type:'button', class: subView === 'growth' ? 'primary' : '', 'aria-pressed': String(subView === 'growth'), on:{ click:() => { subView = 'growth'; draw(); } } }, t('statsViewGrowth')),
+          el('span', { class:'muted', text: t('statsCallNote') }));
+
+        if (subView === 'growth') {
+          const g = s.growth || { newThisWeek: 0, newLastWeek: 0, totalDownloads: 0, activeRate: 0, weekly: [], funnel: { total: 0, active: 0, silent: 0, abandoned: 0 } };
+          const kpis = el('div', { class:'card stats' },
+            stat('statsActive', String(s.totalHosts || 0)),
+            stat('statsGrowthNewWeek', '+' + String(g.newThisWeek || 0)),
+            stat('statsGrowthDownloads', String(g.totalDownloads || 0)),
+            stat('statsGrowthActiveRate', String(g.activeRate || 0) + '%'));
+
+          const weekly = Array.isArray(g.weekly) ? g.weekly : [];
+          const growthChart = el('div', { class:'card' }, el('h3', { text: t('statsGrowth12w') }),
+            weekly.length
+              ? makeBarChart(
+                  weekly,
+                  (w) => (w.newHosts || 0) + (w.downloads || 0),
+                  (w) => w.week.slice(5),
+                  (w) => w.week + ': ' + t('statsColNewHosts') + ' ' + w.newHosts + ', ' + t('statsColDownloads') + ' ' + w.downloads,
+                  [t('statsColTime'), t('statsColNewHosts'), t('statsColDownloads')],
+                  weekly.map((w) => [w.week, w.newHosts, w.downloads]))
+              : el('p', { class:'muted', text: t('none') }));
+
+          const f = g.funnel || { total: 0, active: 0, silent: 0, abandoned: 0 };
+          const funnelRows = [
+            [t('hostsFilterAll'), f.total],
+            [t('statsStatusActive'), f.active],
+            [t('statsStatusSilent'), f.silent],
+            [t('statsStatusAbandoned'), f.abandoned],
+          ];
+          const funnelCard = el('div', { class:'card' }, el('h3', { text: t('statsFunnel') }),
+            makeTable([t('statsColStage'), t('statsColCount')], funnelRows));
+
+          const seasonRows = Object.entries(s.bySeason || {}).map(([sk, sv]) => [seasonLabel(sk), sv.hosts, sv.players]);
+          const seasonCard = el('div', { class:'card' }, el('h3', { text: t('statsSeasonSplit') }),
+            makeTable([t('statsColSeason'), t('statsColHosts'), t('statsAtLastReport')], seasonRows));
+
+          wrap.replaceChildren(subTabs, kpis, growthChart, funnelCard, seasonCard, mapCard('statsCountries', s.byCountry, (c) => valueName(countryName(c))), mapCard('statsVersions', s.byVersion, valueName));
+          return;
+        }
+
+        const servers = Array.isArray(s.servers) ? s.servers : [];
+        const filtered = seasonFilter === 'all' ? servers : servers.filter((sv) => Array.isArray(sv.seasons) && sv.seasons.includes(seasonFilter));
+        const lastReportText = s.lastReportAt ? when(s.lastReportAt) : t('statsNoReportYet');
+
+        const summaryKpis = el('div', { class:'card stats' },
+          stat('statsActive', String(s.activeHosts) + ' / ' + String(s.silentHosts) + ' / ' + String(s.abandonedHosts || 0)),
+          stat('statsAtLastReport', String(s.playersAtLastReport ?? 0) + ' (' + lastReportText + ')'),
+          stat('statsPeak', String(s.highestPeak)),
+          stat('statsUptime', String(s.totalUptimeHours)));
+
+        const seasonPills = el('div', { class:'row' },
+          ...['all', 's6', 's9', 'arena', 'classic'].map((sk) => el('button', {
+            type:'button',
+            class: seasonFilter === sk ? 'primary' : '',
+            'aria-pressed': String(seasonFilter === sk),
+            on:{ click:() => { seasonFilter = sk; draw(); } },
+          }, sk === 'all' ? t('statsAllSeasons') : seasonLabel(sk))));
+
+        const renderServerRow = (srv) => {
+          const title = hostDisplayName(srv) + ' · ' + placeOf(srv);
+          const badges = el('span', { class:'chips' },
+            el('span', { class:'badge ' + statusBadgeClass(srv.status), text: statusLabel(srv.status) }),
+            ...(srv.seasons || []).map((sk) => el('span', { class:'chip', text: seasonLabel(sk) })));
+          const daysStrip = el('span', { class:'uptime-strip', 'aria-label': t('statsUptime14') },
+            ...(srv.uptimeDays14 || []).map((st) => el('span', { class:'uptime-dot ' + st })));
+          const meta = el('div', { class:'muted', text:
+            'v' + valueName(srv.version) + ' · ' + valueName(srv.os) +
+            ' · ' + t('statsLastReportTime') + ': ' + (srv.lastReportAt ? when(srv.lastReportAt) : when(srv.lastSeen)) +
+            ' · ' + t('statsColPlayers') + ': ' + srv.lastPlayers + ' / ' + t('statsColPeak') + ' ' + srv.peakPlayers +
+            ' · ' + srv.uptimeHours + 'h' });
+          return el('div', { class:'line-row' },
+            el('div', {}, el('div', { class:'row' }, el('strong', { text: title }), badges), meta, daysStrip));
+        };
+
+        const serversBox = el('div', { class:'card' },
+          seasonPills,
+          filtered.length
+            ? grow('stats-servers-' + seasonFilter, filtered, renderServerRow, (srv) => hostDisplayName(srv) + ' ' + placeOf(srv) + ' ' + srv.version + ' ' + (srv.seasons || []).join(' '), 5)
+            : el('p', { class:'muted', text: t('none') }));
+
+        const part1 = part('stats-part-summary', t('statsPartSummary'), ['ok', String(filtered.length)], summaryKpis, serversBox);
+
+        const rangeButtons = el('div', { class:'row' },
+          ...(['24h', '7d', '30d']).map((rk) => el('button', {
+            type:'button',
+            class: rangeFilter === rk ? 'primary' : '',
+            'aria-pressed': String(rangeFilter === rk),
+            on:{ click:() => { rangeFilter = rk; draw(); } },
+          }, t('stats' + rk))));
+
+        let trendNode;
+        if (rangeFilter === '24h') {
+          const pts = s.series24h || [];
+          trendNode = makeBarChart(pts, (p) => p.players, (p) => p.label.slice(0, 2), (p) => p.label + ': ' + p.players + ' ' + t('statsColPlayers'), [t('statsColTime'), t('statsColPlayers')], pts.map((p) => [p.label, p.players]));
+        } else if (rangeFilter === '7d') {
+          const pts = s.series7d || [];
+          trendNode = makeBarChart(pts, (p) => p.peak, (p) => p.day.slice(5), (p) => p.day + ': ' + t('statsColPeak') + ' ' + p.peak + ', ' + t('statsColAvg') + ' ' + p.avg, [t('statsColTime'), t('statsColPeak'), t('statsColAvg')], pts.map((p) => [p.day, p.peak, p.avg]));
+        } else {
+          const pts = s.series30d || [];
+          trendNode = makeBarChart(pts, (p) => p.peak, (p) => p.day.slice(8), (p) => p.day + ': ' + t('statsColPeak') + ' ' + p.peak + ', ' + t('statsColAvg') + ' ' + p.avg, [t('statsColTime'), t('statsColPeak'), t('statsColAvg')], pts.map((p) => [p.day, p.peak, p.avg]));
+        }
+        const trendCard = el('div', { class:'card' }, el('h3', { text: t('statsTrendTitle') }), rangeButtons, trendNode);
+
+        const dayNames = [t('statsDaysMon'), t('statsDaysTue'), t('statsDaysWed'), t('statsDaysThu'), t('statsDaysFri'), t('statsDaysSat'), t('statsDaysSun')];
+        const heatRows = s.heatmap7x24 || [];
+        const heatMax = Math.max(1, ...heatRows.flatMap((r) => r.hours || []));
+        const heatReadout = el('p', { class:'muted chart-readout', 'aria-live':'polite', text: t('statsChartHint') });
+        const heatGrid = el('div', { class:'heatmap-grid' }, ...heatRows.map((r) => {
+          const dLabel = dayNames[r.dayIndex] || String(r.dayIndex);
+          return el('div', { class:'heatmap-row' },
+            el('span', { class:'heatmap-day', text: dLabel }),
+            ...(r.hours || []).map((val, hr) => {
+              const lvl = val <= 0 ? 0 : Math.min(4, Math.ceil((val / heatMax) * 4));
+              const desc = dLabel + ' ' + String(hr).padStart(2, '0') + ':00 — ' + val + ' ' + t('statsColPlayers');
+              return el('button', {
+                type:'button',
+                class:'heat-cell lvl-' + lvl,
+                'aria-label': desc,
+                on: {
+                  focus: () => { heatReadout.textContent = desc; },
+                  click: () => { heatReadout.textContent = desc; },
+                },
+              });
+            }));
+        }));
+        const heatTableRows = heatRows.map((r) => {
+          const hrs = r.hours || [];
+          const peak = hrs.length ? Math.max(...hrs) : 0;
+          const avg = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : 0;
+          return [dayNames[r.dayIndex] || String(r.dayIndex), peak, avg];
+        });
+        const heatCard = el('div', { class:'card' }, el('h3', { text: t('statsHeatmapTitle') }), heatGrid, heatReadout, makeTable([t('statsColDay'), t('statsColPeak'), t('statsColAvg')], heatTableRows));
+
+        const s7 = s.series7d || [];
+        const loginsCard = el('div', { class:'card' }, el('h3', { text: t('statsLogins7d') }),
+          makeBarChart(s7, (p) => p.logins, (p) => p.day.slice(5), (p) => p.day + ': ' + t('statsColLogins') + ' ' + p.logins + ', ' + t('statsColNewChars') + ' ' + p.newCharacters, [t('statsColTime'), t('statsColLogins'), t('statsColNewChars')], s7.map((p) => [p.day, p.logins, p.newCharacters])));
+
+        const seasonSplitRows = Object.entries(s.bySeason || {}).map(([sk, sv]) => [seasonLabel(sk), sv.hosts, sv.players]);
+        const seasonSplitCard = el('div', { class:'card' }, el('h3', { text: t('statsSeasonSplit') }),
+          makeTable([t('statsColSeason'), t('statsColHosts'), t('statsAtLastReport')], seasonSplitRows));
+
+        const part2 = part('stats-part-charts', t('statsPartCharts'), null, trendCard, heatCard, loginsCard, seasonSplitCard);
+
+        const hl = s.health || { totalCrashes: 0, totalRestarts: 0, backupOkCount: 0, backupTotalCount: 0, warnings: [] };
+        const healthKpis = el('div', { class:'card stats' },
+          stat('statsCrashes', String(hl.totalCrashes || 0), hl.totalCrashes > 0 ? 'warn' : ''),
+          stat('statsRestarts', String(hl.totalRestarts || 0)),
+          stat('statsBackupsOk', String(hl.backupOkCount || 0) + ' / ' + String(hl.backupTotalCount || 0)));
+        const warnList = Array.isArray(hl.warnings) ? hl.warnings : [];
+        const warnCard = el('div', { class:'card' }, el('h3', { text: t('statsPartHealth') }),
+          warnList.length
+            ? grow('stats-warnings', warnList, (w) => {
+                const msg = w.kind === 'crashes' ? t('statsWarnCrashes').replace('{n}', String(w.value))
+                  : w.kind === 'backup' ? t('statsWarnBackup')
+                  : t('statsWarnSilent').replace('{n}', String(w.value));
+                return el('div', { class:'line-row' },
+                  el('div', {}, el('strong', { text: hostDisplayName(w) + ' · ' + placeOf(w) }), el('div', { class:'muted', text: msg })),
+                  el('span', { class:'badge ' + (w.kind === 'silent' ? 'warn' : 'bad'), text: msg }));
+              }, (w) => hostDisplayName(w) + ' ' + placeOf(w), 5)
+            : el('p', { class:'muted', text: t('statsNoWarnings') }));
+        const part3 = part('stats-part-health', t('statsPartHealth'), warnList.length ? ['warn', String(warnList.length)] : ['ok', '0'], healthKpis, warnCard);
+
+        const dlCard = el('div', { class:'card' }, el('h3', { text: t('statsDownloads') }),
+          el('p', { text: Object.entries(s.downloads?.total || {}).map(([k, v]) => sourceName(k) + ': ' + v).join(' · ') || t('none') }),
+          grow('stats-dl', s.downloads?.byDay || [], (d) => el('div', { class:'muted', text: d.day + ': ' + Object.entries(d.counts).filter(([, v]) => v > 0).map(([k, v]) => sourceName(k) + ' ' + v).join(', ') }), null, 5));
+        const gd = s.gatedDownloads || { total: 0, byOs: {}, byDay: [] };
+        const gatedOsSummary = Object.entries(gd.byOs || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => valueName(k) + ': ' + v).join(' · ');
+        const gatedCard = el('div', { class:'card' }, el('h3', { text: t('statsGatedDownloads') }),
+          el('p', { text: t('statsGatedTotal') + ': ' + String(gd.total || 0) + (gatedOsSummary ? (' (' + gatedOsSummary + ')') : '') }),
+          gd.byDay?.length
+            ? grow('stats-gated-dl', gd.byDay, (d) => {
+                const osParts = Object.entries(d.byOs || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => valueName(k) + '=' + v).join(', ');
+                return el('div', { class:'muted', text: d.day + ': ' + String(d.total) + (osParts ? (' (' + osParts + ')') : '') });
+              }, null, 5)
+            : el('p', { class:'muted', text: t('none') }));
+        const part4 = part('stats-part-dist', t('statsPartDist'), null, dlCard, gatedCard, mapCard('statsCountries', s.byCountry, (c) => valueName(countryName(c))), mapCard('statsOs', s.byOs, valueName), mapCard('statsVersions', s.byVersion, valueName), mapCard('statsSources', s.bySource, sourceName));
+
+        wrap.replaceChildren(subTabs, part1, part2, part3, part4);
+      };
+      draw();
     }).catch((e) => wrap.replaceChildren(el('p', { class:'bad', text: String(e.message || e) })));
     return wrap;
   },
