@@ -48,3 +48,5 @@ export default async (req: Request) => {
   const result = await recordStatisticsReport(store, report, now);
   return json({ ok: true, ...result });
 };
+
+export const config = { path: '/api/statistics' };

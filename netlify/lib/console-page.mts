@@ -10,7 +10,7 @@ export function notFoundPage(): string {
 /** Changes with public/console.css, so a browser never draws the new page with the style sheet it kept (a test compares it). */
 export const CONSOLE_CSS = '598819345c78';
 
-export function consolePage(base: string): string {
+export function consolePage(base: string, configured?: boolean): string {
   return `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><meta name="theme-color" content="#111411"><meta name="apple-mobile-web-app-capable" content="yes"><title>HNMO console</title>
@@ -67,6 +67,7 @@ export function consolePage(base: string): string {
 </main>
 <script>
 const BASE = ${JSON.stringify(base)};
+const CONFIGURED = ${configured === undefined ? 'null' : JSON.stringify(configured)};
 const T = {
   en: { console:'HNMO console', pendingRequests:'Pending licence requests', pendingReports:'Pending bug reports', menu:'Sections', trustHint:'Browser trust renews for 365 days each time you sign in. Remove a browser to end its trust and sign it out.', active:'Active', expired:'Expired', unbound:'Any computer', noExpiry:'No expiry', setupTitle:'First use: set your sign-in', setupHint:'Paste the hub key (HUB_KEY from the site settings) to prove it is you, and choose the console password. This is asked only once.', hubKey:'Hub key (HUB_KEY)', newPassword:'New password (12 characters or more)', again:'The password again', setupSave:'Save', differ:'The two passwords differ or are shorter than 12 characters.', appTitle:'Add the console to your authenticator app', appHint:'In Google Authenticator or Microsoft Authenticator: add an account, choose "Enter a setup key", name it HNMO console, and type the key below (time based). Then type the 6-digit code it shows.', appKey:'Key:', appLink:'or open this link on the phone', password:'Password', code:'6-digit code from your authenticator app (new browser)', signIn:'Sign in', wrong:'Wrong password or code.', wait:'Too many tries; wait an hour.', signOut:'Sign out',
     kindPlan:'Plan', kindAddon:'Add-on', kindTrial:'Free trial', bMonth:'Monthly', bYear:'Yearly', bLifetime:'One-off, lifetime', bOnce:'One-off', aPlayers:'More players', aUpgrade:'Upgrade to a plan', aMove:'Move to another computer', aSecond:'Second computer', aFeature:'Feature pack', pkgFeatures:'Features', pkgId:'ID (letters, digits, dashes)', pkgKind:'Kind', pkgName:'Name', pkgDesc:'Description', pkgPlayers:'Players at once', pkgBilling:'Payment', pkgOrder:'Order (small first)', seasonsLabel:'Seasons:', 'season-s6':'Season 6.3', 'season-s9':'Season 9', 'season-classic':'Classic 0.97d', 'season-arena':'Arena', pkgActive:'On sale', pkgHighlight:'Highlighted', addonKind:'Add-on does', addPlayers:'Extra players', upgradeTo:'Upgrades to', priceVnd:'VND (whole đồng)', priceAud:'AUD (dollars, e.g. 19.90)', priceUsd:'USD (dollars, e.g. 12.50)', addPackage:'Add a package', removePackage:'Remove this package', removePackageAsk:'Remove this package? It is gone when you press Save.', stripeLive:'Card payments: ready (live keys found).', stripeTest:'Card payments: test keys found (no real money).', stripeOff:'Card payments: no Stripe keys yet (set STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET in the site settings, then deploy).', webhookIs:'Webhook address:', stripeMin:'Stripe does not take a card payment below about 0.50 AUD or USD, so a test with real money cannot be 1 or 2 cents.', payosOn:'PayOS keys saved', payosOff:'PayOS: no keys yet, the PayOS button stays hidden', payosSite:'PayOS keys are set in the site settings', payosHint:'Paste the three keys from your PayOS channel (Client ID, API Key, Checksum Key) and save. They are stored encrypted and never shown again. Set the webhook address below in PayOS.', invalidPayos:'Could not save the PayOS keys. Check the three values.', pickBank:'Pick the bank',
@@ -322,6 +323,8 @@ function labels() {
   document.getElementById('logout').textContent = t('signOut');
   document.documentElement.lang = lang;
 }
+let tabCache = {};
+const cachedApi = (key, action) => (key in tabCache) ? Promise.resolve(tabCache[key]) : api(action).then((d) => { tabCache[key] = d; return d; });
 let activeDialogCleanup = null;
 function clearActiveDialog(skipFocusRestore) {
   if (activeDialogCleanup) { const fn = activeDialogCleanup; activeDialogCleanup = null; fn(skipFocusRestore); }
@@ -336,9 +339,9 @@ async function load(background) {
   if (background && state) {
     if (JSON.stringify(next) === JSON.stringify(state)) return;
     const busy = document.activeElement && view.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
-    if (busy || view.querySelector('details[open]') || view.querySelector('[role="dialog"]')) { state = next; return; }
+    if (busy || view.querySelector('details[open]') || view.querySelector('[role="dialog"]')) { state = next; tabCache = {}; return; }
   }
-  state = next; editing = false;
+  state = next; tabCache = {}; editing = false;
   document.getElementById('login').hidden = true; document.getElementById('app').hidden = false; document.getElementById('logout').hidden = false;
   const top = window.scrollY;
   render();
@@ -516,7 +519,7 @@ const VIEWS = {
       const names = [['client', 'downloadsClientTitle'], ['server', 'downloadsServerTitle'], ['windows', 'downloadsWindowsTitle'], ['macos', 'downloadsMacosTitle'], ['linux', 'downloadsLinuxTitle'], ['autoUpdates', 'downloadsAutoUpdatesTitle']].filter(([k]) => dp[k] === false).map(([, k]) => t(k));
       if (names.length) add('warn', t('homeDownloadsOff').replace('{names}', names.join(', ')), () => goTo('downloads'));
     }
-    api('seasons').then((d) => { for (const r of (d && d.rules) || []) if (r.active) add('warn', t(r.scope === 'global' ? 'homeSeasonOff' : 'homeSeasonOffSome').replace('{name}', seasonNames([r.season])).replace('{n}', String((r.machineIds || []).length)), () => goTo('seasons')); settle(); }).catch(() => {});
+    cachedApi('seasons', 'seasons').then((d) => { for (const r of (d && d.rules) || []) if (r.active) add('warn', t(r.scope === 'global' ? 'homeSeasonOff' : 'homeSeasonOffSome').replace('{name}', seasonNames([r.season])).replace('{n}', String((r.machineIds || []).length)), () => goTo('seasons')); settle(); }).catch(() => {});
     settle();
     wrap.append(el('div', { class:'card' }, el('h2', { text: t('homeTodo') }), nothing, todo));
     const peak = real.reduce((n, m) => Math.max(n, (m.host && m.host.latest && m.host.latest.players && m.host.latest.players.peak) || 0), 0);
@@ -711,7 +714,7 @@ const VIEWS = {
       return { node, read, refresh };
     };
 
-    api('licence-commerce?page=1').then(({ packages, orders, hasMore, shopOrders, bank, payStatus, donate, donations }) => {
+    cachedApi('commerce', 'licence-commerce?page=1').then(({ packages, orders, hasMore, shopOrders, bank, payStatus, donate, donations }) => {
       const cards = [];
       const GROUPS = ['trial', 'month', 'year', 'lifetime', 'addon'];
       const groupOf = o => o.kind === 'trial' ? 'trial' : o.kind === 'addon' ? 'addon' : o.billing === 'month' ? 'month' : o.billing === 'year' ? 'year' : 'lifetime';
@@ -775,6 +778,7 @@ const VIEWS = {
         try {
           const list = uniqueIds();
           await api('licence-commerce', { packages:list });
+          delete tabCache.commerce;
           cards.forEach((c, i) => { c.node.querySelector('input[maxlength="40"]').value = list[i].id; });
           editing = false; message.textContent = t('saved'); changed();
         } catch {
@@ -841,12 +845,12 @@ const VIEWS = {
       const drawLimits = state => {
         const toggle = el('button', { type:'button', class:state.enforce ? '' : 'primary', text:state.enforce ? t('limitsTurnOff') : t('limitsTurnOn'), on:{ click:async () => {
           if (!state.enforce && !confirm(t('limitsOnAsk'))) return;
-          try { drawLimits(await api('limits-enforce', { enforce:!state.enforce }).then(() => api('limits'))); } catch { limitsBox.append(el('p', { class:'bad', text:t('invalidPackages') })); }
+          try { const next = await api('limits-enforce', { enforce:!state.enforce }).then(() => api('limits')); lastLimits = next; tabCache.limits = next; drawLimits(next); } catch { limitsBox.append(el('p', { class:'bad', text:t('invalidPackages') })); }
         } } });
         const flagText = flag => flag.kind === 'folders'
           ? t('flagFolders').replace('{machine}', () => serverName(flag.subject)).replace('{count}', (flag.capped ? '≥' : '') + flag.count).replace('{allowed}', flag.allowed)
           : t('flagAddress').replace('{code}', flag.subject).replace('{count}', (flag.capped ? '≥' : '') + flag.count);
-        const aside = flag => el('button', { type:'button', text:t('flagAside'), on:{ click:async () => { try { await api('limits-aside', { key:flag.key, fingerprint:flag.fingerprint }); } catch {} drawLimits(await api('limits')); } } });
+        const aside = flag => el('button', { type:'button', text:t('flagAside'), on:{ click:async () => { try { await api('limits-aside', { key:flag.key, fingerprint:flag.fingerprint }); } catch {} const next = await api('limits'); lastLimits = next; tabCache.limits = next; drawLimits(next); } } });
         const flags = state.flags.length
           ? el('ul', { class:'list' }, ...state.flags.map(flag => el('li', {}, el('strong', { text:flagText(flag) }), el('span', { class:'muted', text:' · ' + when(flag.last) + ' ' }), aside(flag),
               ...(flag.kind === 'folders' ? [flag.subject] : flag.machines || []).map((id) => el('div', { class:'who-box' }, flag.kind === 'folders' ? null : el('strong', { text:serverName(id) }), ...whoLines(id))))))
@@ -855,8 +859,8 @@ const VIEWS = {
           el('p', { class:'muted', text:state.enforce ? t('limitsOnNote') : t('limitsOffNote') }), el('p', {}, toggle), el('h3', { text:t('flagsTitle') }), flags);
       };
       let lastLimits = null;
-      api('limits').then((d) => { lastLimits = d; drawLimits(d); }).catch(() => {});
-      withOwners(() => { if (lastLimits && limitsBox.isConnected) api('limits').then(drawLimits).catch(() => {}); });
+      cachedApi('limits', 'limits').then((d) => { lastLimits = d; drawLimits(d); }).catch(() => {});
+      withOwners(() => { if (lastLimits && limitsBox.isConnected) drawLimits(lastLimits); });
 
       const featuresBox = el('div', { class:'card' }, el('h2', { text:t('featuresTitle') }), el('p', { class:'muted', text:t('featuresHint') }), el('p', { class:'muted', text:'…' }));
       const drawFeatures = (fp) => {
@@ -866,7 +870,7 @@ const VIEWS = {
         const customKilled = (fp.globalDisable || []).filter(id => !catalogIds.has(id));
         const gateBtn = el('button', { type:'button', class:fp.enforceFeatureGates ? '' : 'primary', text:fp.enforceFeatureGates ? t('featuresTurnOff') : t('featuresTurnOn'), on:{ click:async () => {
           if (!fp.enforceFeatureGates && !confirm(t('featuresOnAsk'))) return;
-          try { drawFeatures(await api('features-policy', { enforceFeatureGates: !fp.enforceFeatureGates })); } catch {}
+          try { const next = await api('features-policy', { enforceFeatureGates: !fp.enforceFeatureGates }); state.featurePolicy = next; tabCache.features = next; drawFeatures(next); } catch {}
         } } });
         const killChecks = catalog.map(item => check((item.name[lang] || item.name.en), (fp.globalDisable || []).includes(item.id)));
         const customKillInput = el('input', { maxlength:'250', value:customKilled.join(', '), placeholder:'ultimate-autoplay:boss-alerts' });
@@ -877,7 +881,9 @@ const VIEWS = {
           const more = [...picked, ...extra].filter((id) => !(fp.globalDisable || []).includes(id));
           if (more.length && !confirm(t('killAsk').replace('{names}', () => featureNames(more)))) return;
           try {
-            drawFeatures(await api('features-policy', { globalDisable: [...picked, ...extra] }));
+            const next = await api('features-policy', { globalDisable: [...picked, ...extra] });
+            state.featurePolicy = next; tabCache.features = next;
+            drawFeatures(next);
             killStatus.textContent = t('saved');
           } catch { killStatus.textContent = t('invalidPackages'); }
         } } });
@@ -895,7 +901,8 @@ const VIEWS = {
         cards.forEach(c => c.refresh());
         changed();
       };
-      api('features').then(drawFeatures).catch(() => {});
+      if (state.featurePolicy && state.featureCatalog) drawFeatures({ ...state.featurePolicy, catalog: state.featureCatalog });
+      else cachedApi('features', 'features').then(drawFeatures).catch(() => {});
 
       const dCfg = donate || { enabled:false, methods:{ qr:true, transfer:true, other:true }, amounts:[50000, 100000, 200000, 500000], stripTitle:{ en:'Support HNMO', vi:'Ủng hộ phát triển HNMO' }, stripMessage:{ en:'Enjoying HNMO?', vi:'HNMO hữu ích với bạn?' }, buttonLabel:{ en:'Donate', vi:'Ủng hộ' }, thankYou:{ en:'Thank you for supporting HNMO!', vi:'Cảm ơn bạn đã ủng hộ HNMO!' } };
       const chk = (checked, label) => {
@@ -1071,10 +1078,10 @@ const VIEWS = {
       el('div', { class:'row', style:'margin-top:8px' }, el('button', { class:'primary', type:'submit', text: t('save') }), result));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      try { fill(await api('reports', Object.fromEntries(Object.entries(inputs).map(([k, input]) => [k, Number(input.value)])))); result.textContent = t('saved'); }
+      try { const res = await api('reports', Object.fromEntries(Object.entries(inputs).map(([k, input]) => [k, Number(input.value)]))); tabCache.reports = res; fill(res); result.textContent = t('saved'); }
       catch { result.textContent = t('reportsBad'); }
     });
-    api('reports').then(fill).catch(() => {});
+    cachedApi('reports', 'reports').then(fill).catch(() => {});
     return el('div', {}, pending, form);
   },
   security() {
@@ -1136,12 +1143,13 @@ const VIEWS = {
     const pushBody = el('div', {}, el('p', { class:'muted', text: '…' }));
     pushCard.children[1].append(pushBody);
     const b64ToU8 = (b64) => { const p = '='.repeat((4 - b64.length % 4) % 4); const raw = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, (c) => c.charCodeAt(0)); };
-    const loadPush = async () => {
+    const loadPush = async (fresh) => {
       try {
-        const ps = await api('push-status');
+        if (fresh) delete tabCache['push-status'];
+        const ps = await cachedApi('push-status', 'push-status');
         const msg = el('span', { class:'muted', role:'status' });
         const threshold = el('input', { type:'number', min:'1', max:'10000', value: String(ps.settings?.crashThreshold ?? 5) });
-        const saveThresh = el('button', { type:'button', text: t('save'), on:{ click: async () => { try { await api('notify-settings', { crashThreshold: Number(threshold.value) }); msg.textContent = t('saved'); } catch (e) { msg.textContent = String(e.message || e); } } } });
+        const saveThresh = el('button', { type:'button', text: t('save'), on:{ click: async () => { try { await api('notify-settings', { crashThreshold: Number(threshold.value) }); delete tabCache['push-status']; msg.textContent = t('saved'); } catch (e) { msg.textContent = String(e.message || e); } } } });
         const enableBtn = el('button', { type:'button', class:'primary', text: t('turnOnPush'), on:{ click: async () => {
           if (!ps.configured) { msg.textContent = t('pushOff'); return; }
           if (!('serviceWorker' in navigator) || !('PushManager' in window)) { msg.textContent = t('pushNeedHttps'); return; }
@@ -1158,15 +1166,15 @@ const VIEWS = {
             const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
             await api('push-subscribe', { subscription: sub.toJSON(), label: navigator.userAgent.slice(0, 80) });
             msg.textContent = t('saved');
-            await loadPush();
+            await loadPush(true);
           } catch (e) { msg.textContent = String(e.message || e); }
         } } });
         const testBtn = el('button', { type:'button', text: t('sendTestPush'), on:{ click: async () => {
-          try { const r = await api('push-test', {}); msg.textContent = r.configured ? ('sent: ' + r.sent + ', removed: ' + r.removed) : t('pushOff'); await loadPush(); } catch (e) { msg.textContent = String(e.message || e); }
+          try { const r = await api('push-test', {}); msg.textContent = r.configured ? ('sent: ' + r.sent + ', removed: ' + r.removed) : t('pushOff'); await loadPush(true); } catch (e) { msg.textContent = String(e.message || e); }
         } } });
         const subList = el('div');
         if (!ps.subscriptions?.length) subList.append(el('p', { class:'muted', text: t('pushNone') }));
-        else subList.append(grow('push', ps.subscriptions, (s) => el('div', { class:'row' }, el('span', { text: s.label + ' · ' + when(s.addedAt) }), el('button', { type:'button', text: t('forget'), on:{ click: async () => { if (!confirm(t('pushForgetAsk').replace('{name}', () => s.label))) return; await api('push-unsubscribe', { id: s.id }); await loadPush(); } } })), (s) => s.label, 10));
+        else subList.append(grow('push', ps.subscriptions, (s) => el('div', { class:'row' }, el('span', { text: s.label + ' · ' + when(s.addedAt) }), el('button', { type:'button', text: t('forget'), on:{ click: async () => { if (!confirm(t('pushForgetAsk').replace('{name}', () => s.label))) return; await api('push-unsubscribe', { id: s.id }); await loadPush(true); } } })), (s) => s.label, 10));
         pushBody.replaceChildren(
           el('p', { class: ps.configured ? 'ok' : 'warn', text: ps.configured ? t('pushReady') : t('pushOff') }),
           el('div', { class:'row', style:'margin-bottom:8px' }, enableBtn, testBtn, msg),
@@ -1176,25 +1184,26 @@ const VIEWS = {
         );
       } catch (e) { pushBody.replaceChildren(el('p', { class:'bad', text: String(e.message || e) })); }
     };
-    loadPush();
+    loadPush(false);
     const dirBox = el('div', {}, el('p', { class:'muted', text:'…' }));
-    const loadDir = async () => {
+    const loadDir = async (fresh) => {
       try {
-        const res = await api('directory');
+        if (fresh) delete tabCache.directory;
+        const res = await cachedApi('directory', 'directory');
         const entries = res.entries || [];
         if (!entries.length) { dirBox.replaceChildren(el('p', { class:'muted', text:t('directoryEmpty') })); return; }
         dirBox.replaceChildren(...entries.map(e => {
           const row = el('div', { class:'row', style:'justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)' },
             el('span', { text: e.code + ' · ' + e.name + ' (' + e.region + ') · ' + e.connectUrl + (e.blocked ? ' [' + t('directoryBlocked') + ']' : '') }),
             el('div', { class:'row' },
-              el('button', { type:'button', text: t(e.blocked ? 'directoryUnblock' : 'directoryBlock'), on:{ click: async () => { if (!e.blocked && !confirm(t('directoryBlockAsk').replace('{name}', () => e.name))) return; await api('directory-manage', { code: e.code, blocked: !e.blocked }); await loadDir(); } } }),
-              el('button', { type:'button', class:'danger', text: t('directoryRemove'), on:{ click: async () => { if (!confirm(t('directoryRemoveAsk').replace('{name}', () => e.name))) return; await api('directory-manage', { code: e.code, remove: true }); await loadDir(); } } })
+              el('button', { type:'button', text: t(e.blocked ? 'directoryUnblock' : 'directoryBlock'), on:{ click: async () => { if (!e.blocked && !confirm(t('directoryBlockAsk').replace('{name}', () => e.name))) return; await api('directory-manage', { code: e.code, blocked: !e.blocked }); await loadDir(true); } } }),
+              el('button', { type:'button', class:'danger', text: t('directoryRemove'), on:{ click: async () => { if (!confirm(t('directoryRemoveAsk').replace('{name}', () => e.name))) return; await api('directory-manage', { code: e.code, remove: true }); await loadDir(true); } } })
             ));
           return row;
         }));
       } catch {}
     };
-    loadDir();
+    loadDir(false);
     const managedPart = part('sec-managed', t('managedKeysTitle'), null, el('p', { class:'muted', text: t('managedKeysHint') }), el('div', { class:'row' }, el('button', { type:'button', text: t('keysAndSecrets'), on:{ click: () => goTo('keys') } })));
     const managedCard = managedPart.children[1];
     const mkStatus = state.managedKeys || {};
@@ -1318,7 +1327,7 @@ const VIEWS = {
     let seasonFilter = 'all';
     let rangeFilter = '24h';
 
-    api('stats').then((s) => {
+    cachedApi('stats', 'stats').then((s) => {
       const draw = () => {
         const subTabs = el('div', { class:'row stats-subtabs' },
           el('button', { type:'button', class: subView === 'servers' ? 'primary' : '', 'aria-pressed': String(subView === 'servers'), on:{ click:() => { subView = 'servers'; draw(); } } }, t('statsViewServers')),
@@ -1619,7 +1628,7 @@ const VIEWS = {
     const headerCard = el('div', { class:'card' }, el('h2', { text: t('downloadsTitle') }), el('p', { class:'muted', text: t('downloadsHint') }), itemsBox, el('div', { class:'row' }, updatedLine, statusMsg));
     const techBox = part('downloads-tech', t('technical'), null, el('p', { text: t('downloadsCacheNote') }), el('p', { class:'muted', text: t('downloadsEdgeNote') }), el('p', { class:'muted', text: t('downloadsStatusUrl') + ': ' + location.origin + '/api/download-status' }));
     draw();
-    api('download-policy').then((fresh) => { dp = fresh; state.downloadPolicy = fresh; draw(); }).catch(() => {});
+    if (!state.downloadPolicy) api('download-policy').then((fresh) => { dp = fresh; state.downloadPolicy = fresh; draw(); }).catch(() => {});
     wrap.append(headerCard, auditBox, techBox);
     return wrap;
   },
@@ -1978,6 +1987,7 @@ const VIEWS = {
           const pendingAudit = Boolean(fresh && (fresh.auditPending || (Array.isArray(fresh.warnings) && fresh.warnings.includes('audit-pending'))));
           if (freshRev >= curRev) {
             seasonData = fresh;
+            tabCache.seasons = fresh;
             if (state.featurePolicy) {
               state.featurePolicy.revision = fresh.revision;
               state.featurePolicy.updatedAt = fresh.updatedAt;
@@ -2081,7 +2091,7 @@ const VIEWS = {
     drawCards();
     drawAudit();
     const getEpoch = seasonWriteSeq;
-    api('seasons').then((fresh) => {
+    cachedApi('seasons', 'seasons').then((fresh) => {
       if (getEpoch !== seasonWriteSeq) return;
       const freshRev = Number(fresh && fresh.revision) || 0;
       const curRev = Number(seasonData && seasonData.revision) || 0;
@@ -2261,6 +2271,7 @@ const VIEWS = {
               msg.textContent = '…';
               try {
                 const updated = await api('retire-release-publish-key', {});
+                tabCache['keys-secrets'] = updated;
                 msg.textContent = t('keysRetireDone');
                 draw(updated);
               } catch (err) {
@@ -2280,9 +2291,10 @@ const VIEWS = {
       drawAudit(data.audit);
     };
 
-    const refresh = async () => {
+    const refresh = async (force) => {
       try {
-        const fresh = await api('keys-secrets');
+        if (force) delete tabCache['keys-secrets'];
+        const fresh = await cachedApi('keys-secrets', 'keys-secrets');
         draw(fresh);
       } catch (err) {
         tableBox.replaceChildren(el('p', { class:'bad', style:'padding:1rem', text: String(err.message || err) }));
@@ -2292,14 +2304,14 @@ const VIEWS = {
     const headerCard = el('div', { class:'card' },
       el('div', { class:'host-head' },
         el('h2', { text: t('keysTitle') }),
-        el('button', { type:'button', text: t('reload'), on:{ click: () => { refresh(); } } })
+        el('button', { type:'button', text: t('reload'), on:{ click: () => { refresh(true); } } })
       ),
       el('p', { class:'muted', text: t('keysHint') }), sumLine,
       el('div', { class:'row' }, msg)
     );
 
     wrap.append(headerCard, tableBox, auditCard);
-    refresh();
+    refresh(false);
     return wrap;
   },
 };
@@ -2733,16 +2745,19 @@ const testerOf = (machine) => ((state.testRelease && state.testRelease.testers) 
 // The job after "Release to everyone" is started by hand: says that this step is left until the update check names the version.
 function releaseStepLine() {
   const box = el('div', { 'data-card':'release-step', role:'status' });
-  const draw = async () => {
+  const draw = async (force) => {
     let step;
-    try { step = await api('release-step'); } catch { box.replaceChildren(); return; }
+    try {
+      if (force) delete tabCache['release-step'];
+      step = await cachedApi('release-step', 'release-step');
+    } catch { box.replaceChildren(); return; }
     if (step.state === 'none') { box.replaceChildren(); return; }
     const text = t({ done:'stepDone', left:'stepLeft', newer:'stepNewer' }[step.state] || 'stepUnknown').replace('{v}', step.released).replaceAll('{o}', step.offered ? 'HNMO ' + step.offered : t('stepNothing'));
     const line = el('p', { class: step.state === 'done' ? 'muted' : 'warn', text });
     box.replaceChildren(line);
-    if (step.state !== 'done') box.append(el('button', { type:'button', text: t('stepAgain'), on:{ click: draw } }));
+    if (step.state !== 'done') box.append(el('button', { type:'button', text: t('stepAgain'), on:{ click: () => draw(true) } }));
   };
-  void draw();
+  void draw(false);
   return box;
 }
 // Testers for a new release (i366): what waits, who tests it, "Release to everyone" and "Withdraw".
@@ -3275,8 +3290,8 @@ function openServer(target) {
   if (card) card.scrollIntoView({ block:'center' });
 }
 window.addEventListener('hashchange', applyHash);
-fetch(BASE + '/api/status', { credentials: 'same-origin' }).then((r) => r.json()).then((s) => {
-  if (!s.configured) { showSetup(); return; }
+function startConsole(configured) {
+  if (!configured) { showSetup(); return; }
   load().then(applyHash).catch(() => showLogin());
   // New requests, reports and servers show up when the tab is opened again after a while (a refresh asks the hub for
   // everything, so there is no timer), or when the Refresh button is pressed; never while a form has unsaved typing.
@@ -3284,7 +3299,9 @@ fetch(BASE + '/api/status', { credentials: 'same-origin' }).then((r) => r.json()
   const refresh = () => { if (document.visibilityState === 'visible' && !document.getElementById('app').hidden && !editing && Date.now() - lastLoad > 10 * 60000) load(true).catch(() => {}); };
   document.addEventListener('visibilitychange', refresh);
   document.getElementById('reload').addEventListener('click', () => { editing = false; load().catch(() => {}); });
-}).catch(() => showLogin());
+}
+if (CONFIGURED !== null) startConsole(CONFIGURED);
+else fetch(BASE + '/api/status', { credentials: 'same-origin' }).then((r) => r.json()).then((s) => startConsole(Boolean(s.configured))).catch(() => showLogin());
 </script>
 </body></html>`;
 }

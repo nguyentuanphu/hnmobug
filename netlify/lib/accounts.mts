@@ -242,9 +242,21 @@ export function unsignAccountValue<T>(token: string | undefined, env: NodeJS.Pro
   }
 }
 
+export const ACCOUNT_SIGNED_IN_COOKIE = 'hnmo_signed_in';
+
 export function accountCookie(value: string, maxAgeSeconds: number, origin?: string): string {
   const isHttps = !origin || origin.startsWith('https://');
   return `${ACCOUNT_COOKIE}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; ${isHttps ? 'Secure; ' : ''}SameSite=Lax`;
+}
+
+export function accountSignedInHintCookie(signedIn: boolean, maxAgeSeconds: number, origin?: string): string {
+  const isHttps = !origin || origin.startsWith('https://');
+  return `${ACCOUNT_SIGNED_IN_COOKIE}=${signedIn ? '1' : ''}; Path=/; Max-Age=${signedIn ? maxAgeSeconds : 0}; ${isHttps ? 'Secure; ' : ''}SameSite=Lax`;
+}
+
+export function appendAccountCookies(headers: Headers, value: string, maxAgeSeconds: number, origin?: string): void {
+  headers.append('Set-Cookie', accountCookie(value, maxAgeSeconds, origin));
+  headers.append('Set-Cookie', accountSignedInHintCookie(Boolean(value && maxAgeSeconds > 0), maxAgeSeconds, origin));
 }
 
 export function canonicalHubOrigin(env: NodeJS.ProcessEnv = process.env): string {
