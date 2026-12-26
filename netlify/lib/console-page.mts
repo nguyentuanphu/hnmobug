@@ -98,7 +98,7 @@ const T = {
     stats:'Statistics', notifications:'Notifications', turnOnPush:'Turn on notifications', sendTestPush:'Send test notification', pushOff:'Push keys (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) are not set on the site.', pushReady:'Push notifications ready.', pushNeedHttps:'Push requires HTTPS and a supported browser.', pushIosHint:'iPhone / iPad: requires iOS 16.4+ and adding this console to your Home Screen from Safari.', pushDevices:'Notification devices', pushNone:'No notification devices yet.', crashThreshold:'Crash spike alert threshold (weekly crashes)', statsActive:'Active hosts', statsSilent:'Silent (14+ days)', statsAbandoned:'Abandoned (60+ days)', statsPeak:'Highest player peak', statsUptime:'Total uptime (hours)', statsCountries:'By country', statsOs:'By OS', statsVersions:'By version', statsSources:'Host sources', statsNewWeek:'New hosts per week', statsDownloads:'Downloads by source', statsGatedDownloads:'Signed-in host downloads (per day)', statsGatedTotal:'Total signed-in downloads', statsHosts:'Host runtimes', statsRunDays:'days',
     statsViewServers:'Servers', statsViewGrowth:'System growth', statsCallNote:'Each server sends 1 report every 48h (~15 calls/month). This page makes 1 call on open.', statsAtLastReport:'Players at last report', statsLastReportTime:'Last report', statsNoReportYet:'No report yet',
     statsPartSummary:'Summary & hosts', statsPartCharts:'Player & login charts', statsPartHealth:'Health & warnings', statsPartDist:'Downloads & distributions',
-    statsPartTestBots:'Test bots', statsBotLevel:'Level {n}', statsBotNoFindings:'No findings', statsBotFinding:'{msg} · ×{count} ({first} → {last})',
+    statsPartTestBots:'Test bots', statsBotLevel:'Level {n}', statsBotNoFindings:'No findings', statsBotFinding:'{msg} · ×{count} ({first} → {last})', botFindings:{ 'Merchant did not open':'Merchant did not open', 'No winner (timeout)':'No winner (timeout)', 'Bot died':'Bot died', 'Skill failed':'Skill failed', 'Stuck in safe zone':'Stuck in safe zone' },
     statsAllSeasons:'All seasons', statsStatusActive:'Active', statsStatusSilent:'Silent 14+d', statsStatusAbandoned:'Abandoned 60+d', statsUptime14:'14-day activity',
     statsTrendTitle:'Player trend', stats24h:'24h', stats7d:'7d', stats30d:'30d', statsHeatmapTitle:'Weekly 7×24 heatmap', statsSeasonSplit:'Season split', statsLogins7d:'Logins & new characters (7 days)',
     statsCrashes:'Crashes', statsRestarts:'Restarts', statsBackupsOk:'Backups OK', statsNoWarnings:'No warnings.', statsWarnCrashes:'{n} crashes', statsWarnBackup:'Backup failed', statsWarnSilent:'Silent for {n} days',
@@ -157,7 +157,7 @@ const T = {
     stats:'Thống kê', notifications:'Thông báo', turnOnPush:'Bật thông báo', sendTestPush:'Gửi thông báo thử', pushOff:'Chưa đặt khoá push (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) trên site.', pushReady:'Thông báo đẩy sẵn sàng.', pushNeedHttps:'Thông báo đẩy cần HTTPS và trình duyệt hỗ trợ.', pushIosHint:'iPhone / iPad: cần iOS 16.4+ và thêm trang quản lý này vào Màn hình chính từ Safari.', pushDevices:'Thiết bị nhận thông báo', pushNone:'Chưa có thiết bị nào.', crashThreshold:'Ngưỡng cảnh báo sập tuần (số lần sập)', statsActive:'Máy đang chạy', statsSilent:'Im lặng (14+ ngày)', statsAbandoned:'Ngừng hẳn (60+ ngày)', statsPeak:'Người chơi cao nhất', statsUptime:'Tổng giờ chạy', statsCountries:'Theo quốc gia', statsOs:'Theo hệ điều hành', statsVersions:'Theo phiên bản', statsSources:'Nguồn biết đến', statsNewWeek:'Máy mới theo tuần', statsDownloads:'Lượt tải theo nguồn', statsGatedDownloads:'Lượt tải máy chủ (đã đăng nhập, theo ngày)', statsGatedTotal:'Tổng lượt tải đã đăng nhập', statsHosts:'Thời gian chạy từng máy', statsRunDays:'ngày',
     statsViewServers:'Máy chủ', statsViewGrowth:'Tăng trưởng hệ thống', statsCallNote:'Mỗi máy chủ gửi 1 báo cáo mỗi 48 giờ (~15 lượt/tháng). Trang này chỉ gọi 1 lần khi mở.', statsAtLastReport:'Người chơi lúc báo cáo cuối', statsLastReportTime:'Báo cáo cuối', statsNoReportYet:'Chưa có báo cáo',
     statsPartSummary:'Tổng quan & máy chủ', statsPartCharts:'Biểu đồ người chơi & đăng nhập', statsPartHealth:'Sức khoẻ & cảnh báo', statsPartDist:'Lượt tải & phân bố',
-    statsPartTestBots:'Bot thử', statsBotLevel:'Cấp {n}', statsBotNoFindings:'Không có lỗi', statsBotFinding:'{msg} · ×{count} ({first} → {last})',
+    statsPartTestBots:'Bot thử', statsBotLevel:'Cấp {n}', statsBotNoFindings:'Không có lỗi', statsBotFinding:'{msg} · ×{count} ({first} → {last})', botFindings:{ 'Merchant did not open':'Người bán không mở cửa hàng', 'No winner (timeout)':'Hoà (hết giờ)', 'Bot died':'Bot bị hạ', 'Skill failed':'Dùng chiêu thất bại', 'Stuck in safe zone':'Kẹt trong vùng an toàn' },
     statsAllSeasons:'Tất cả season', statsStatusActive:'Đang chạy', statsStatusSilent:'Im lặng 14+ ngày', statsStatusAbandoned:'Ngừng hẳn 60+ ngày', statsUptime14:'Hoạt động 14 ngày',
     statsTrendTitle:'Biểu đồ người chơi', stats24h:'24 giờ', stats7d:'7 ngày', stats30d:'30 ngày', statsHeatmapTitle:'Bản đồ nhiệt tuần 7×24', statsSeasonSplit:'Tỉ lệ theo Season', statsLogins7d:'Đăng nhập & nhân vật mới (7 ngày)',
     statsCrashes:'Số lần sập', statsRestarts:'Khởi động lại', statsBackupsOk:'Sao lưu ổn', statsNoWarnings:'Không có cảnh báo.', statsWarnCrashes:'{n} lần sập', statsWarnBackup:'Sao lưu lỗi', statsWarnSilent:'Im lặng {n} ngày',
@@ -1518,11 +1518,12 @@ const VIEWS = {
             el('span', { class:'chip', text: t('statsBotLevel').replace('{n}', fmt(r.levelReached)) }),
             el('span', { class:'chip', text: fmtDur(r.durationSeconds) }));
           const finds = Array.isArray(r.findings) ? r.findings : [];
+          const botFindingLabel = (msg) => (t('botFindings') && t('botFindings')[msg]) || msg;
           const findBox = finds.length
             ? el('ul', { class:'features' }, ...finds.map((f) => el('li', {
                 class:'muted',
                 text: t('statsBotFinding')
-                  .replace('{msg}', f.message)
+                  .replace('{msg}', botFindingLabel(f.message))
                   .replace('{count}', fmt(f.count))
                   .replace('{first}', when(f.firstAt))
                   .replace('{last}', when(f.lastAt)),
