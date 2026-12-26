@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -18,7 +19,7 @@ test('every file in netlify/functions declares a path (or schedule) or has a rul
   const missing: string[] = [];
   for (const file of files) {
     const source = readFileSync(join(FUNCTIONS_DIR, file), 'utf8');
-    const mod = await import(join(FUNCTIONS_DIR, file));
+    const mod = await import(pathToFileURL(join(FUNCTIONS_DIR, file)).href);
     const cfg = mod.config as { path?: unknown; schedule?: unknown } | undefined;
     const hasPath = typeof cfg?.path === 'string'
       ? cfg.path.trim().length > 0
@@ -38,8 +39,8 @@ test('every file in netlify/functions declares a path (or schedule) or has a rul
 });
 
 test('statistics and test-bots expose their expected /api/* paths', async () => {
-  const statsMod = await import(join(FUNCTIONS_DIR, 'statistics.mts'));
-  const botsMod = await import(join(FUNCTIONS_DIR, 'test-bots.mts'));
+  const statsMod = await import(pathToFileURL(join(FUNCTIONS_DIR, 'statistics.mts')).href);
+  const botsMod = await import(pathToFileURL(join(FUNCTIONS_DIR, 'test-bots.mts')).href);
   assert.equal(statsMod.config?.path, '/api/statistics');
   assert.equal(botsMod.config?.path, '/api/test-bots');
 });
