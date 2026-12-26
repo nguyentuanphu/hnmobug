@@ -112,6 +112,7 @@ test('with NO ACCOUNT_* env vars (only LICENCE_KEY_SECRET), /api/directory, /j/:
     REQUIRE_TRIAL_ACCOUNT: '1',
     TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
     TURNSTILE_SECRET_KEY: 'turnstile-secret-fixture',
+    EMAIL_SIGN_IN: 'on',
     EMAIL_API_KEY: 'email-key-fixture',
     EMAIL_API_URL: 'https://email.example.test/send',
   });

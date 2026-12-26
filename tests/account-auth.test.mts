@@ -38,6 +38,7 @@ const ENV_DEFAULTS = {
   GOOGLE_CLIENT_SECRET: 'client-secret-fixture',
   TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
   TURNSTILE_SECRET_KEY: 'turnstile-secret-fixture',
+  EMAIL_SIGN_IN: 'on',
   EMAIL_API_KEY: 'email-key-fixture',
   EMAIL_API_URL: 'https://email.example.test/send',
   REQUIRE_TRIAL_ACCOUNT: '1',
@@ -529,4 +530,28 @@ test('3c. A failed Google token exchange reports only Google\'s short error code
   assert.equal(await googleTokenErrorCode(Response.json({ error: 'invalid_client', error_description: 'Unauthorized' }, { status: 401 })), 'invalid_client');
   assert.equal(await googleTokenErrorCode(Response.json({ error: 'x<script>' }, { status: 400 })), 'unknown');
   assert.equal(await googleTokenErrorCode(new Response('not json', { status: 500 })), 'unknown');
+});
+
+test('without EMAIL_SIGN_IN the pages offer Google only and no code is asked for', async () => {
+  const { accountPortalPage, clientAuthPage } = await import('../netlify/lib/account-pages.mts');
+  const pages = () => [
+    accountPortalPage({ turnstileSiteKey: 'site-key', googleEnabled: true }),
+    clientAuthPage({ turnstileSiteKey: 'site-key', googleEnabled: true, pollId: 'p', clientState: 's', challenge: 'c' }),
+  ];
+  for (const page of pages()) assert.match(page, /id="email-request-form"/);
+  delete process.env.EMAIL_SIGN_IN;
+  useStoreForTests(memoryStore());
+  try {
+    for (const page of pages()) {
+      assert.doesNotMatch(page, /id="email-request-form"/);
+      assert.match(page, /id="google-btn"/);
+      assert.equal(page.match(/id="turnstile-widget"/g)?.length, 1);
+    }
+    const answer = await authFn(new Request('https://hnmo.au/api/auth/email/request', { method: 'POST', body: '{}' }), CTX);
+    assert.equal(answer.status, 503);
+    assert.deepEqual(await answer.json(), { error: 'email-unavailable' });
+  } finally {
+    useStoreForTests(null);
+    process.env.EMAIL_SIGN_IN = 'on';
+  }
 });

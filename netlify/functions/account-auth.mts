@@ -31,7 +31,7 @@ import {
   type EmailChallengeRecord,
   type OAuthStateRecord,
 } from '../lib/accounts.mts';
-import { clientAuthPage, mobileReturnPage } from '../lib/account-pages.mts';
+import { clientAuthPage, emailSignInEnabled, mobileReturnPage } from '../lib/account-pages.mts';
 import { clientIp, hub, ipHash, json } from '../lib/hub.mts';
 import {
   checkAccountHostLinkAvailability,
@@ -362,6 +362,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
   // 5. Email 6-Digit OTP Request
   if (path === '/api/auth/email/request' && req.method === 'POST') {
+    if (!emailSignInEnabled()) return json({ error: 'email-unavailable' }, 503);
     const body = await parseJson(req);
     if (!body) return json({ error: 'invalid-json' }, 400);
 
