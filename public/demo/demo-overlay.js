@@ -52,15 +52,25 @@
   document.body.appendChild(more);
 
   // The page a link goes to ('' = the dashboard), '(outside)' for another part of the site, null for the home page.
+  const SEASONS = ['s9', 'arena', 'classic'];
+  const parseDemoLoc = (pathname) => {
+    let rest = pathname.slice(6).replace(/^en(\/|$)/, '').replace(/\/index\.html$/, '').replace(/\/+$/, '');
+    let season = 's6';
+    for (const s of SEASONS) {
+      if (rest === s || rest.startsWith(s + '/')) { season = s; rest = rest.slice(s.length).replace(/^\//, ''); break; }
+    }
+    return { season, page: rest };
+  };
   const route = (a) => {
     const u = new URL(a.getAttribute('href'), document.baseURI);
     if (u.origin !== location.origin || u.pathname === '/') return null;
     if (!u.pathname.startsWith('/demo/')) return '(outside)';
-    return u.pathname.slice(6).replace(/^en(\/|$)/, '').replace(/\/index\.html$/, '').replace(/\/+$/, '');
+    return parseDemoLoc(u.pathname);
   };
-  const pageUrl = (r, language) => `/demo/${language === 'en' ? 'en/' : ''}${r ? r + '/' : ''}`;
-  const routeHere = () => location.pathname.slice(6).replace(/^en(\/|$)/, '').replace(/\/index\.html$/, '').replace(/\/+$/, '');
-  let here = routeHere();
+  const pageUrl = (r, language, season = hereSeason) =>
+    `/demo/${language === 'en' ? 'en/' : ''}${season === 's6' ? '' : season + '/'}${r ? r + '/' : ''}`;
+  const locHere = () => parseDemoLoc(location.pathname);
+  let { season: hereSeason, page: here } = locHere();
 
   // Menu groups: open or close one; at first only the group of this page is open, so every group's name shows.
   const groups = [...document.querySelectorAll('.hn-nav-group')];
@@ -74,7 +84,7 @@
     const items = itemsOf(group);
     if (items) items.hidden = !open;
   };
-  const holdsPage = (group) => { const items = itemsOf(group); return !!items && [...items.querySelectorAll('a[href]')].some((a) => route(a) === here); };
+  const holdsPage = (group) => { const items = itemsOf(group); return !!items && [...items.querySelectorAll('a[href]')].some((a) => { const r = route(a); return r && typeof r === 'object' && r.page === here; }); };
   for (const group of groups) setOpen(group, holdsPage(group));
 
   // The pages which were fetched, by address; a failed one is forgotten, so the next click tries again. A redirect is the sign-in.
@@ -91,7 +101,8 @@
 
   const markMenu = () => {
     for (const a of document.querySelectorAll('.hn-sidebar a.nav-link, .hn-sidebar a.hn-brand')) {
-      const on = route(a) === here;
+      const r = route(a);
+      const on = r && typeof r === 'object' && r.page === here && r.season === hereSeason;
       a.classList.toggle('active', on);
       if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     }
@@ -108,7 +119,7 @@
       const main = next.querySelector('main');
       if (!main) throw new Error('no main part');
       if (!isBack) history.pushState(null, '', url);
-      here = routeHere();
+      ({ season: hereSeason, page: here } = locHere());
       const change = () => {
         document.title = next.title;
         document.querySelector('main').replaceWith(document.adoptNode(main));
@@ -129,12 +140,12 @@
       if (mine === visit) document.documentElement.classList.remove('hnmo-demo-loading');
     }
   };
-  addEventListener('popstate', () => show(pageUrl(routeHere(), lang), true));
+  addEventListener('popstate', () => { const l = locHere(); show(pageUrl(l.page, lang, l.season), true); });
   const fetchAhead = (e) => {
     const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
     if (!a || a.closest('.hnmo-demo-banner')) return;
     const r = route(a);
-    if (r !== null && r !== here && PAGES.has(r)) load(pageUrl(r, lang)).catch(() => {});
+    if (r && typeof r === 'object' && (r.page !== here || r.season !== hereSeason) && PAGES.has(r.page)) load(pageUrl(r.page, lang, r.season)).catch(() => {});
   };
   document.addEventListener('pointerover', fetchAhead);
   document.addEventListener('focusin', fetchAhead);
@@ -164,8 +175,8 @@
       const r = route(a);
       if (r === null) return;
       e.preventDefault();
-      if (!PAGES.has(r)) { more.showModal(); return; }
-      if (r !== here) show(pageUrl(r, lang), false);
+      if (r === '(outside)' || !PAGES.has(r.page)) { more.showModal(); return; }
+      if (r.page !== here || r.season !== hereSeason) show(pageUrl(r.page, lang, r.season), false);
       return;
     }
     const menu = target.closest('.navbar-toggler');

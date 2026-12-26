@@ -406,6 +406,18 @@ div.r_15[b-q1kfqujryz] {
     display: flex;
 }
 
+@media (max-width: 767.98px) {
+    .mu-item-storage[b-7b81hgq1r9] {
+        --boxSize: min(42px, calc((100vw - 5rem) / 8));
+        max-width: 100%;
+    }
+
+    .mu-item-storage[b-7b81hgq1r9]  .mu-item {
+        --boxSize: min(42px, calc((100vw - 5rem) / 8));
+        overflow: hidden;
+    }
+}
+
 .storage-rows4[b-7b81hgq1r9] {
     height: calc(var(--boxSize) * 4);
 }
