@@ -24,12 +24,12 @@ export default async (req: Request) => {
   // A missing style or picture is a plain 404, not a page.
   if (/\.(?!html$)[a-z0-9]+$/i.test(url.pathname)) return new Response('Not found', { status: 404, headers: HEADERS });
 
-  const { language, page } = parseDemoPath(url.pathname);
-  const target = demoPath(page ?? '', language);
+  const { language, season, page } = parseDemoPath(url.pathname);
+  const target = demoPath(page ?? '', language, season);
   if (!await readAuthenticatedAccount(req, hub())) return redirect(`${origin}/account?next=${encodeURIComponent(target)}`);
   if (url.pathname !== target) return redirect(`${origin}${target}`);
 
-  const html = readDemoPage(page ?? '', language);
+  const html = readDemoPage(page ?? '', language, season);
   if (html === null) return new Response('Not found', { status: 404, headers: HEADERS });
   return new Response(req.method === 'HEAD' ? null : html, {
     status: 200,

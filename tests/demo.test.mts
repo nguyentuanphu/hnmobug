@@ -69,13 +69,18 @@ test('demo: the pages are not public files, and the styles they need are', () =>
   assert.deepEqual(config, { path: ['/demo', '/demo/*'], preferStatic: true });
   const files = readdirSync(join(ROOT, 'public', 'demo'), { recursive: true }).map(String);
   assert.deepEqual(files.filter(file => file.endsWith('.html')), []);
+  const expectedPages = DEMO_PAGES.map(page => `${page || 'index'}.html`).sort();
   for (const language of ['vi', 'en']) {
-    const pages = readdirSync(join(ROOT, 'netlify', 'demo-pages', language)).sort();
-    assert.deepEqual(pages, DEMO_PAGES.map(page => `${page || 'index'}.html`).sort());
-    for (const page of pages) {
-      const html = readFileSync(join(ROOT, 'netlify', 'demo-pages', language, page), 'utf8');
+    const dir = join(ROOT, 'netlify', 'demo-pages', language);
+    const entries = readdirSync(dir, { withFileTypes: true });
+    const pages = entries.filter(e => e.isFile()).map(e => e.name).sort();
+    assert.deepEqual(pages, expectedPages);
+    const seasonDirs = entries.filter(e => e.isDirectory()).map(e => e.name).sort();
+    assert.deepEqual(seasonDirs, ['arena', 'classic', 's9']);
+    for (const rel of [...pages, ...seasonDirs.flatMap(s => expectedPages.map(p => join(s, p)))]) {
+      const html = readFileSync(join(dir, rel), 'utf8');
       for (const [, href] of html.matchAll(/<link[^>]*rel="stylesheet"[^>]*href="([^"?]+)/g)) {
-        assert.ok(existsSync(join(ROOT, 'public', 'demo', href)), `${page} needs ${href}`);
+        assert.ok(existsSync(join(ROOT, 'public', 'demo', href)), `${rel} needs ${href}`);
       }
     }
   }
