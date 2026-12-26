@@ -7,7 +7,6 @@ import {
   ACCOUNT_SESSION_DAYS,
   ACCOUNT_SIGNED_IN_COOKIE,
   RECENT_AUTH_WINDOW_MS,
-  accountCookie,
   accountSignedInHintCookie,
   appendAccountCookies,
   hubSiteOrigin,
@@ -44,17 +43,14 @@ import { claimMachine, endedSessionAccount, isForOtherServer, renewSession } fro
 import { licenceForLinkedHost } from '../lib/shop.mts';
 import { turnstileSiteKey, verifyTurnstile } from '../lib/turnstile.mts';
 
-const html = (body: string, status = 200, extraHeaders?: Record<string, string>) =>
-  new Response(body, {
-    status,
-    headers: {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'no-store',
-      'X-Robots-Tag': 'noindex',
-      'Referrer-Policy': 'no-referrer',
-      ...(extraHeaders ?? {}),
-    },
-  });
+const html = (body: string, status = 200, extraHeaders?: HeadersInit) => {
+  const headers = new Headers(extraHeaders);
+  headers.set('Content-Type', 'text/html; charset=utf-8');
+  headers.set('Cache-Control', 'no-store');
+  headers.set('X-Robots-Tag', 'noindex');
+  headers.set('Referrer-Policy', 'no-referrer');
+  return new Response(body, { status, headers });
+};
 
 const CONFIRM_COMPUTER_PATH = '/account?confirm=computer';
 
@@ -129,10 +125,12 @@ export default async (req: Request, context: { ip?: string } = {}) => {
           },
         }
       : { signedIn: false, account: null };
-    const extraHeaders: Record<string, string> = {};
-    if (auth && !hasHint) extraHeaders['Set-Cookie'] = accountSignedInHintCookie(true, ACCOUNT_SESSION_DAYS * 86400, origin);
-    else if (!auth && hasHint) extraHeaders['Set-Cookie'] = accountSignedInHintCookie(false, 0, origin);
-    return html(accountPortalPage({ turnstileSiteKey: turnstileSiteKey(), googleEnabled, nextPath, initialAccount }), 200, extraHeaders);
+    const headers = new Headers();
+    if (auth && !hasHint) headers.append('Set-Cookie', accountSignedInHintCookie(true, ACCOUNT_SESSION_DAYS * 86400, origin));
+    else if (!auth && (hasSessionCookie || hasHint)) {
+      appendAccountCookies(headers, '', 0, origin);
+    }
+    return html(accountPortalPage({ turnstileSiteKey: turnstileSiteKey(), googleEnabled, nextPath, initialAccount }), 200, headers);
   }
 
   if (path === '/account/claim' && req.method === 'GET') {
@@ -151,8 +149,18 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   }
 
   if (path === '/api/account/me' && req.method === 'GET') {
+    const reqCookies = cookies(req);
+    const hasSessionCookie = Boolean(reqCookies[ACCOUNT_COOKIE]);
+    const hasHint = reqCookies[ACCOUNT_SIGNED_IN_COOKIE] === '1';
     const auth = await readAuthenticatedAccount(req, store, now);
-    if (!auth) return json({ signedIn: false, account: null, licences: [] });
+    if (!auth) {
+      if (hasSessionCookie || hasHint) {
+        const headers = new Headers({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        appendAccountCookies(headers, '', 0, origin);
+        return new Response(JSON.stringify({ signedIn: false, account: null, licences: [] }), { status: 200, headers });
+      }
+      return json({ signedIn: false, account: null, licences: [] });
+    }
 
     const { account } = auth;
     const emailText = account.emailSealed ? openAccountText(account.emailSealed) : '';
@@ -172,7 +180,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         });
       }
     }
-    return json({
+    const mePayload = {
       signedIn: true,
       account: {
         id: account.id,
@@ -183,7 +191,11 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         trialUsedAt: trialRecord?.at ?? null,
       },
       licences,
-    });
+    };
+    if (!hasHint) {
+      return json(mePayload, 200, { 'Set-Cookie': accountSignedInHintCookie(true, ACCOUNT_SESSION_DAYS * 86400, origin) });
+    }
+    return json(mePayload);
   }
 
   if (path === '/api/account/confirm-computer' && (req.method === 'GET' || req.method === 'POST')) {

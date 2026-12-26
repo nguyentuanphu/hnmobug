@@ -18,8 +18,9 @@ Object.assign(process.env, {
 
 const { consolePage } = await import('../netlify/lib/console-page.mts');
 const { useStoreForTests } = await import('../netlify/lib/hub.mts');
-const { createSession, upsertVerifiedAccount } = await import('../netlify/lib/accounts.mts');
+const { ACCOUNT_COOKIE, ACCOUNT_SIGNED_IN_COOKIE, createSession, upsertVerifiedAccount } = await import('../netlify/lib/accounts.mts');
 const { default: portalFn } = await import('../netlify/functions/account-portal.mts');
+const { default: latestFn } = await import('../netlify/functions/latest.mts');
 const { memoryStore } = await import('./memory-store.mts');
 
 const ROOT = join(import.meta.dirname, '..');
@@ -301,4 +302,74 @@ test('Console skips /api/status when configured is embedded and caches tab fetch
   assert.equal(calls.filter((c) => c === 'stats').length, 1);
   assert.equal(calls.filter((c) => c === 'seasons').length, 1);
   assert.equal(calls.filter((c) => c === 'hosts').length, 1);
+});
+
+test('pre-deploy signed-in user without hnmo_signed_in downloads directly without second sign-in and /account?next= restores hint', async (t) => {
+  const store = memoryStore();
+  useStoreForTests(store);
+  const prevUpdates = process.env.UPDATES_URL;
+  process.env.UPDATES_URL = 'https://cdn.example/hnmo';
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(null, { status: 200, headers: { 'content-length': '4096' } })) as typeof fetch;
+  t.after(() => {
+    useStoreForTests(null);
+    globalThis.fetch = prevFetch;
+    if (prevUpdates === undefined) delete process.env.UPDATES_URL;
+    else process.env.UPDATES_URL = prevUpdates;
+  });
+
+  await store.setJSON('config/latest', { tag: 'v1.0.8', published: '2026-12-20T00:00:00Z', url: 'https://cdn.example/hnmo/releases/v1.0.8/HNMO-windows-x64.zip' });
+  const acct = await upsertVerifiedAccount(store, { email: 'predeploy@example.com', method: 'google', ip: '203.0.113.5' });
+  const { cookieValue } = await createSession(store, acct.id, 'web', '203.0.113.5');
+  const sessionOnlyCookie = `${ACCOUNT_COOKIE}=${cookieValue}`;
+
+  // Clicking Download for Windows with only hnmo_account goes straight to the archive (302 to CDN) and sets hnmo_signed_in=1.
+  const dlRes = await latestFn(new Request('https://hnmo.au/download?os=windows', {
+    method: 'GET',
+    headers: { Cookie: sessionOnlyCookie },
+  }));
+  assert.equal(dlRes.status, 302);
+  assert.equal(dlRes.headers.get('location'), 'https://cdn.example/hnmo/releases/v1.0.8/HNMO-windows-x64.zip');
+  const dlCookies = dlRes.headers.getSetCookie().join('; ');
+  assert.match(dlCookies, new RegExp(`${ACCOUNT_SIGNED_IN_COOKIE}=1`));
+
+  // Clicking Sign in to download -> /account?next=/downloads/ sees valid session, sets hnmo_signed_in=1, and embeds signedIn+NEXT_PATH.
+  const portalRes = await portalFn(new Request('https://hnmo.au/account?next=%2Fdownloads%2F', {
+    method: 'GET',
+    headers: { Cookie: sessionOnlyCookie },
+  }));
+  assert.equal(portalRes.status, 200);
+  assert.match(portalRes.headers.getSetCookie().join('; '), new RegExp(`${ACCOUNT_SIGNED_IN_COOKIE}=1`));
+  const portalHtml = await portalRes.text();
+  assert.match(portalHtml, /"signedIn":true/);
+  assert.match(portalHtml, /NEXT_PATH = "\/downloads\/"/);
+});
+
+test('ended or deleted server sessions clear both hnmo_account and hnmo_signed_in cookies on GET /account, /api/account/me, and /download', async (t) => {
+  const store = memoryStore();
+  useStoreForTests(store);
+  const prevUpdates = process.env.UPDATES_URL;
+  process.env.UPDATES_URL = 'https://cdn.example/hnmo';
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(null, { status: 200, headers: { 'content-length': '4096' } })) as typeof fetch;
+  t.after(() => {
+    useStoreForTests(null);
+    globalThis.fetch = prevFetch;
+    if (prevUpdates === undefined) delete process.env.UPDATES_URL;
+    else process.env.UPDATES_URL = prevUpdates;
+  });
+
+  await store.setJSON('config/latest', { tag: 'v1.0.8', published: '2026-12-20T00:00:00Z', url: 'https://cdn.example/hnmo/releases/v1.0.8/HNMO-windows-x64.zip' });
+  const staleCookies = `${ACCOUNT_COOKIE}=stale.token.sig; ${ACCOUNT_SIGNED_IN_COOKIE}=1`;
+
+  for (const [label, fn, url] of [
+    ['GET /account', portalFn, 'https://hnmo.au/account'],
+    ['GET /api/account/me', portalFn, 'https://hnmo.au/api/account/me'],
+    ['GET /download?os=windows', latestFn, 'https://hnmo.au/download?os=windows'],
+  ] as const) {
+    const res = await fn(new Request(url, { method: 'GET', headers: { Cookie: staleCookies } }));
+    const cleared = res.headers.getSetCookie().join('\n');
+    assert.match(cleared, new RegExp(`${ACCOUNT_COOKIE}=;.*Max-Age=0`), `${label} must clear ${ACCOUNT_COOKIE}`);
+    assert.match(cleared, new RegExp(`${ACCOUNT_SIGNED_IN_COOKIE}=;.*Max-Age=0`), `${label} must clear ${ACCOUNT_SIGNED_IN_COOKIE}`);
+  }
 });
