@@ -62,7 +62,7 @@ test('POST /api/test-bots requires proof, deduplicates by runId, and feeds compu
     const okRes = await testBotsHandler(new Request('https://hnmo.au/api/test-bots', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-HNMO-Auto-Error-Key': key },
-      body: JSON.stringify(makeBotRun()),
+      body: JSON.stringify(makeBotRun({ version: '1.0.9', test: true })),
     }));
     assert.equal(okRes.status, 200);
     assert.equal((await okRes.json()).duplicate, false);

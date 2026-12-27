@@ -58,6 +58,8 @@ const ALLOWED_TOP_KEYS = new Set([
   'findings',
   'autoErrorKey',
   'receipt',
+  'version',
+  'test',
 ]);
 
 const ALLOWED_FINDING_KEYS = new Set(['message', 'count', 'firstAt', 'lastAt']);
