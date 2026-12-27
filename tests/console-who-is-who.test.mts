@@ -24,6 +24,7 @@ test('the warning names everything that would be less, by the same rule as the s
   const cases: Array<[object, RegExp]> = [
     [{ maxPlayers: 50 }, /1000 → 50/], [{ expires: '2027-01-01' }, /grantNever → 2027-01-01/], [{ folders: 1 }, /50 → 1/],
     [{ seasons: ['s6'] }, /-s9$/], [{ features: [] }, /-name of payments-vip/]];
+  assert.match(line({ maxPlayers: 1000, expires: null, seasons: ['s6', 's9'], features: ['payments-vip'] }, { ...same, folders: 0 }), /1 → 0/);
   for (const [change, words] of cases) {
     const grant = { ...same, ...change };
     assert.equal(grantsLess(now as never, grant as never), true, JSON.stringify(change));
