@@ -43,9 +43,11 @@ const footerHtml = () => `
 
 const privacyNoticeHtml = () => `
   <section class="player-note" id="auth-privacy-notice" style="margin-top:1.5rem">
-    <strong data-vi="HNMO lưu những gì khi bạn đăng nhập">What HNMO collects when you sign in</strong>
-    <p style="margin:.5rem 0" data-vi="Khi bạn đăng nhập bằng Google, HNMO lưu email của bạn ở dạng mã hóa. HNMO không lưu mật khẩu Google và không thu thập tài khoản người chơi.">When you sign in with Google, HNMO stores your encrypted email. HNMO never stores Google passwords or player accounts.</p>
-    <p style="margin:.5rem 0 0"><span data-vi="Xem chi tiết tại ">Details: </span><a href="/privacy/" data-vi="Quyền riêng tư">Privacy Policy</a><span data-vi=" và "> &amp; </span><a href="/terms/" data-vi="Điều khoản">Terms</a>.</p>
+    <details>
+      <summary style="cursor:pointer"><strong data-vi="HNMO lưu những gì khi bạn đăng nhập">What HNMO collects when you sign in</strong></summary>
+      <p style="margin:.5rem 0" data-vi="Khi bạn đăng nhập bằng Google, HNMO lưu email của bạn ở dạng mã hóa. HNMO không lưu mật khẩu Google và không thu thập tài khoản người chơi.">When you sign in with Google, HNMO stores your encrypted email. HNMO never stores Google passwords or player accounts.</p>
+      <p style="margin:.5rem 0 0"><span data-vi="Xem chi tiết tại ">Details: </span><a href="/privacy/" data-vi="Quyền riêng tư">Privacy Policy</a><span data-vi=" và "> &amp; </span><a href="/terms/" data-vi="Điều khoản">Terms</a>.</p>
+    </details>
   </section>`;
 
 /**
@@ -343,12 +345,14 @@ ${headerHtml(true)}
     <div id="portal-signed-in" hidden>
       <div class="hosting-options" style="margin-bottom:1.5rem">
         <article>
-          <h2 data-vi="Tài khoản">Account</h2>
-          <p><strong id="account-email"></strong></p>
-          <p><span data-vi="Phương thức xác thực: ">Verified with: </span><span id="account-methods"></span></p>
-          <div class="actions" style="margin-top:.75rem">
-            <button type="button" id="logout-btn" class="button secondary" style="cursor:pointer" data-vi="Đăng xuất">Sign out</button>
-          </div>
+          <details open>
+            <summary style="cursor:pointer"><h2 style="display:inline" data-vi="Tài khoản">Account</h2></summary>
+            <p style="margin-top:.75rem"><strong id="account-email"></strong></p>
+            <p><span data-vi="Phương thức xác thực: ">Verified with: </span><span id="account-methods"></span></p>
+            <div class="actions" style="margin-top:.75rem">
+              <button type="button" id="logout-btn" class="button secondary" style="cursor:pointer" data-vi="Đăng xuất">Sign out</button>
+            </div>
+          </details>
         </article>
       </div>
       ${privacyNoticeHtml()}
