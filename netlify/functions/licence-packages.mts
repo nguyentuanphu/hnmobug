@@ -8,7 +8,7 @@ import { sydneyDay } from '../lib/day.mts';
 import { readFeaturePolicy } from '../lib/features.mts';
 import { authenticRequest, clientIp, countOnce, hub, ipHash, json, type RequestRecord } from '../lib/hub.mts';
 import { TransientError } from '../lib/ledger.mts';
-import { cleanFolder } from '../lib/limits.mts';
+import { cleanFolder, latestNotedFolder } from '../lib/limits.mts';
 import { EXACT_MACHINE_RE } from '../lib/licence-concurrency.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { cleanMachine } from '../lib/report.mts';
@@ -73,8 +73,24 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         return json({ error: 'limit' }, 429, { 'Retry-After': String(limited.retryAfterSeconds) });
       }
 
-      const folder = cleanFolder(body.folder ?? request!.folder);
-      if (!folder) return json({ error: 'folder' }, 400);
+      const rawBodyFolder = body.folder;
+      const hasBodyFolder = rawBodyFolder !== undefined && rawBodyFolder !== null && rawBodyFolder !== '';
+      if (hasBodyFolder && !cleanFolder(rawBodyFolder)) {
+        return json({ error: 'folder', message: 'A valid folder id is required.' }, 400);
+      }
+      let folder = cleanFolder(hasBodyFolder ? rawBodyFolder : request!.folder);
+      if (!folder) {
+        folder = await latestNotedFolder(store, machine);
+      }
+      if (!folder) {
+        return json(
+          {
+            error: 'setup-required',
+            message: 'This computer has no recorded setup folder yet; send a setup report first or restart the server.',
+          },
+          400,
+        );
+      }
       const requireAccount = process.env.REQUIRE_TRIAL_ACCOUNT === '1';
 
       let claimCtx: Parameters<typeof startTrial>[2] | null = null;

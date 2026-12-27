@@ -581,3 +581,122 @@ test('test payments give no licence unless the site allows them', () => {
   assert.equal(stripeSettings({ ...env, HNMO_ALLOW_TEST_PAYMENTS: '1' })?.live, false);
   assert.equal(stripeSettings({ ...env, STRIPE_SECRET_KEY: 'sk_live_abc123', STRIPE_WEBHOOK_SECRET: 'whsec_abc123' })?.live, true);
 });
+
+test('trial without folder uses this computer latest setup folder and refuses missing or bad folders cleanly', async t => {
+  const { store } = setup(t);
+  delete process.env.REQUIRE_TRIAL_ACCOUNT;
+  await saveCatalogue(store, priced());
+  const folderA = 'aaaaaaaaaaaaaaaa';
+  const folderB = 'bbbbbbbbbbbbbbbb';
+  const folderC = 'cccccccccccccccc';
+  const folderD = 'dddddddddddddddd';
+  const setupBody = (machine: string, folder: string) => ({
+    machine,
+    folder,
+    version: '1.0.8',
+    system: { os: 'Linux', arch: 'x64', cpu: 'Fixture', cores: 4, ramGb: 8, diskFreeGb: 50, hnmo: '1.0.8', dotnet: '10' },
+    game: { name: 'Fixture', servers: 1, seasons: ['s6'], address: '', language: 'en' },
+    host: { name: '', contact: '' },
+  });
+
+  // Another computer has a setup folder; this computer has none (even with legacyMachine naming the other computer).
+  assert.equal((await setupFn(post('/api/setup', setupBody(OTHER, folderA)), { ip: '203.0.113.11' })).status, 200);
+  const authNoSetup = await ask(MACHINE, 'nosetup'.padEnd(32, 'x'));
+  const missing = await shopFn(post('/api/licence-trial', { machine: MACHINE, ...authNoSetup }), { ip: '203.0.113.12' });
+  assert.equal(missing.status, 400);
+  const missingBody = await missing.json() as { error: string; message?: string };
+  assert.equal(missingBody.error, 'setup-required');
+  assert.ok(missingBody.message && missingBody.message.length > 0);
+  const borrowed = await shopFn(post('/api/licence-trial', { machine: MACHINE, legacyMachine: OTHER, ...authNoSetup }), { ip: '203.0.113.13' });
+  assert.equal(borrowed.status, 400);
+  assert.equal(((await borrowed.json()) as { error: string }).error, 'setup-required', 'never borrows another computer setup folder');
+
+  // Record two setups for MACHINE: the latest setup folder wins; malformed explicit folder never falls back.
+  assert.equal((await setupFn(post('/api/setup', setupBody(MACHINE, folderA)), ctx)).status, 200);
+  assert.equal((await setupFn(post('/api/setup', setupBody(MACHINE, folderB)), ctx)).status, 200);
+  const badFolder = await shopFn(post('/api/licence-trial', { machine: MACHINE, ...authNoSetup, folder: 'not-hex' }), { ip: '203.0.113.14' });
+  assert.equal(badFolder.status, 400);
+  assert.equal(((await badFolder.json()) as { error: string }).error, 'folder');
+
+  const okNoFolder = await shopFn(post('/api/licence-trial', { machine: MACHINE, ...authNoSetup }), { ip: '203.0.113.15' });
+  assert.equal(okNoFolder.status, 200);
+  const parsed = checkLicence(((await okNoFolder.json()) as { licence: string }).licence, today(), await licenceKeys(store));
+  assert.ok(parsed.valid && parsed.maxPlayers === 100 && parsed.expires === plus(14) && parsed.machine === MACHINE);
+  assert.ok(await store.get(`trials/f-${folderB}`), 'latest setup folder is marked used');
+  assert.equal(await store.get(`trials/f-${folderA}`), null, 'earlier setup folder was not picked');
+
+  // Older records (only limit-folders/<machine> timestamps, no folder on setups/<machine>) also pick the newest timestamp.
+  const third = '3333333333333333';
+  await store.setJSON(`limit-folders/${third}`, {
+    machine: third,
+    licenceId: null,
+    allowed: 1,
+    folders: {
+      [folderC]: '2026-12-20T00:00:00.000Z',
+      [folderD]: '2026-12-25T00:00:00.000Z',
+    },
+  });
+  const authThird = await ask(third, 'third'.padEnd(32, 'x'));
+  const okThird = await shopFn(post('/api/licence-trial', { machine: third, ...authThird }), { ip: '203.0.113.16' });
+  assert.equal(okThird.status, 200);
+  assert.ok(await store.get(`trials/f-${folderD}`), 'newest timestamped folder wins when SetupRecord lacks folder');
+  assert.equal(await store.get(`trials/f-${folderC}`), null);
+});
+
+test('trial stays once per computer, folder, account, and legacy machine id when resolved from setup', async t => {
+  const { store } = setup(t);
+  await saveCatalogue(store, priced());
+  const folder1 = '1111111111111111';
+  const folder2 = '2222222222222222';
+  const folder3 = '3333333333333333';
+  const folder4 = '4444444444444444';
+  const setupMachine = async (machine: string, folder: string) => {
+    const res = await setupFn(post('/api/setup', {
+      machine,
+      folder,
+      version: '1.0.9',
+      system: { os: 'Linux', arch: 'x64', cpu: 'Fixture', cores: 4, ramGb: 8, diskFreeGb: 50, hnmo: '1.0.9', dotnet: '10' },
+      game: { name: 'Fixture', servers: 1, seasons: ['s6'], address: '', language: 'en' },
+      host: { name: '', contact: '' },
+    }), ctx);
+    assert.equal(res.status, 200);
+  };
+
+  const acct1 = await upsertVerifiedAccount(store, { email: 'trialhost1@example.com', method: 'email' });
+  const acct2 = await upsertVerifiedAccount(store, { email: 'trialhost2@example.com', method: 'email' });
+  const acct3 = await upsertVerifiedAccount(store, { email: 'trialhost3@example.com', method: 'email' });
+
+  await setupMachine(MACHINE, folder1);
+  const auth1 = await ask(MACHINE, 'one'.padEnd(32, 'x'));
+  const claim1 = await issueAccountClaimToken(store, acct1, MACHINE, folder1, auth1.request);
+  assert.equal((await shopFn(post('/api/licence-trial', { machine: MACHINE, ...auth1, accountClaim: claim1 }), { ip: '203.0.113.21' })).status, 200);
+
+  // 1. Second trial on the same computer (even after setup in a new folder and with a different account).
+  await setupMachine(MACHINE, folder2);
+  const auth1b = await ask(MACHINE, 'two'.padEnd(32, 'x'));
+  const claim1b = await issueAccountClaimToken(store, acct2, MACHINE, folder2, auth1b.request);
+  assert.equal((await shopFn(post('/api/licence-trial', { machine: MACHINE, ...auth1b, accountClaim: claim1b }), { ip: '203.0.113.22' })).status, 409);
+
+  // 2. Other folder check: a second computer running the already-used folder1 is refused.
+  await setupMachine(OTHER, folder1);
+  const auth2 = await ask(OTHER, 'thr'.padEnd(32, 'x'));
+  const claim2 = await issueAccountClaimToken(store, acct2, OTHER, folder1, auth2.request);
+  assert.equal((await shopFn(post('/api/licence-trial', { machine: OTHER, ...auth2, accountClaim: claim2 }), { ip: '203.0.113.23' })).status, 409);
+
+  // 3. Account check: same account on a different computer and fresh setup folder is refused.
+  await setupMachine(OTHER, folder3);
+  const claim3 = await issueAccountClaimToken(store, acct1, OTHER, folder3, auth2.request);
+  assert.equal((await shopFn(post('/api/licence-trial', { machine: OTHER, ...auth2, accountClaim: claim3 }), { ip: '203.0.113.24' })).status, 409);
+
+  // 4. Legacy machine id check: a computer whose prior legacy machine id already had a trial is refused.
+  const fourth = '4444444444444444';
+  const legacyId = '5555555555555555';
+  await store.setJSON(`trials/m-${legacyId}`, { at: new Date().toISOString(), machine: legacyId });
+  await setupMachine(fourth, folder4);
+  const req4Res = await requestFn(post('/api/request', { machine: fourth, name: 'Fixture host', contact: '', players: 50, message: '', token: 'fou'.padEnd(32, 'x') }), { ip: '203.0.113.25' });
+  assert.equal(req4Res.status, 200);
+  const auth4 = { request: ((await req4Res.json()) as { request: string }).request, token: 'fou'.padEnd(32, 'x') };
+  const claim4 = await issueAccountClaimToken(store, acct3, fourth, folder4, auth4.request);
+  assert.equal((await shopFn(post('/api/licence-trial', { machine: fourth, legacyMachine: legacyId, ...auth4, accountClaim: claim4 }), { ip: '203.0.113.25' })).status, 409);
+});
+

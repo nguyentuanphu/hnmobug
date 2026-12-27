@@ -44,6 +44,26 @@ export const saveLimits = async (store: Store, enforce: boolean): Promise<LimitS
 export const cleanFolder = (value: unknown): string =>
   typeof value === 'string' && /^[0-9a-f]{16}$/i.test(value.trim()) ? value.trim().toLowerCase() : '';
 
+/**
+ * The latest folder id noted for `machine` at its setup (or in its recorded folder list),
+ * or '' when none is recorded. Never looks up another computer.
+ */
+export async function latestNotedFolder(store: Store, machine: string): Promise<string> {
+  const [setupRec, folderRec] = await Promise.all([
+    store.get(`setups/${machine}`, { type: 'json' }) as Promise<SetupRecord | null>,
+    store.get(`limit-folders/${machine}`, { type: 'json' }) as Promise<FolderRecord | null>,
+  ]);
+  const setupFolder = cleanFolder(setupRec?.folder);
+  const setupAt = typeof setupRec?.at === 'string' ? setupRec.at : '';
+  const entries = Object.entries(folderRec?.folders ?? {})
+    .map(([id, at]) => [cleanFolder(id), typeof at === 'string' ? at : ''] as const)
+    .filter(([id]) => id.length > 0)
+    .sort((a, b) => b[1].localeCompare(a[1]) || a[0].localeCompare(b[0]));
+  const latestTelemetry = entries[0];
+  if (setupFolder && (!latestTelemetry || setupAt >= latestTelemetry[1])) return setupFolder;
+  return latestTelemetry?.[0] ?? setupFolder;
+}
+
 /** Resolve telemetry entitlement using the current issued version when the Hub knows this licence ID. */
 export function folderEntitlement(
   sent: Licence,
