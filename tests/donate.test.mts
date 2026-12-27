@@ -603,3 +603,155 @@ test('i308: /?donation=... return page renders EN/VI thank-you without claiming 
   assert.equal(badOrder.bannerEl.hidden, false);
   assert.equal(badOrder.textEl.textContent.includes('<script>'), false);
 });
+
+test('i308: POST /api/donate-checkout honors idempotencyKey, refuses mismatched amount/provider, and preserves keyless 1.0.8 calls', async (t) => {
+  const { store, calls } = setup(t);
+  await consolePost(store, 'shop-bank', { bank: { bin: '970436', account: '0123456789', accountName: 'NGUYEN VAN DONATE', notePrefix: 'HNMO' } });
+  await consolePost(store, 'shop-donate', {
+    donate: { ...DEFAULT_DONATE_SETTINGS, enabled: true, methods: { qr: true, transfer: true, other: true }, amounts: [50_000, 100_000] },
+  });
+
+  // 1. Repeated Bank request with the same idempotencyKey returns the first pending donation.
+  const bankKey = 'idem_bank_0001';
+  const bankFirstRes = await shopFn(post('/api/donate-checkout', {
+    machine: MACHINE,
+    amount: 50_000,
+    currency: 'vnd',
+    provider: 'bank',
+    idempotencyKey: bankKey,
+  }), { ip: '198.51.100.10' });
+  assert.equal(bankFirstRes.status, 200);
+  const bankFirst = (await bankFirstRes.json()) as { order: string; note: string; amount: number };
+
+  const bankRetryRes = await shopFn(post('/api/donate-checkout', {
+    machine: MACHINE,
+    amount: 50_000,
+    currency: 'vnd',
+    provider: 'bank',
+    idempotencyKey: bankKey,
+  }), { ip: '198.51.100.10' });
+  assert.equal(bankRetryRes.status, 200);
+  const bankRetry = (await bankRetryRes.json()) as { order: string; note: string; amount: number };
+  assert.deepEqual(bankRetry, bankFirst);
+
+  // 2. Repeated PayOS and Stripe requests with the same key return the original checkout without calling the provider again.
+  const payosKey = 'idem_payos_0001';
+  const payosFirst = (await (await shopFn(post('/api/donate-checkout', {
+    machine: MACHINE,
+    amount: 100_000,
+    currency: 'vnd',
+    provider: 'payos',
+    idempotencyKey: payosKey,
+  }), { ip: '198.51.100.11' })).json()) as { order: string; url: string; qrCode?: string };
+  const payosCallsAfterFirst = calls.filter(c => c.url.includes('payos.vn')).length;
+  const payosRetry = (await (await shopFn(post('/api/donate-checkout', {
+    machine: MACHINE,
+    amount: 100_000,
+    currency: 'vnd',
+    provider: 'payos',
+    idempotencyKey: payosKey,
+  }), { ip: '198.51.100.11' })).json()) as { order: string; url: string; qrCode?: string };
+  assert.deepEqual(payosRetry, payosFirst);
+  assert.equal(calls.filter(c => c.url.includes('payos.vn')).length, payosCallsAfterFirst);
+
+  const stripeKey = 'idem_stripe_0001';
+  const stripeFirst = (await (await shopFn(post('/api/donate-checkout', {
+    machine: MACHINE,
+    amount: 250_000,
+    currency: 'vnd',
+    provider: 'stripe',
+    idempotencyKey: stripeKey,
+  }), { ip: '198.51.100.12' })).json()) as { order: string; url: string };
+  const stripeCallsAfterFirst = calls.filter(c => c.url.includes('stripe.com')).length;
+  const stripeRetry = (await (await shopFn(post('/api/donate-checkout', {
+    machine: MACHINE,
+    amount: 250_000,
+    currency: 'vnd',
+    provider: 'stripe',
+    idempotencyKey: stripeKey,
+  }), { ip: '198.51.100.12' })).json()) as { order: string; url: string };
+  assert.deepEqual(stripeRetry, stripeFirst);
+  assert.equal(calls.filter(c => c.url.includes('stripe.com')).length, stripeCallsAfterFirst);
+
+  // Only 3 donations were created despite 6 calls.
+  assert.equal((await listDonations(store)).length, 3);
+
+  // 3. Same key with another amount OR another provider is refused (409) without creating a donation or calling providers.
+  const wrongAmountRes = await shopFn(post('/api/donate-checkout', {
+    machine: MACHINE,
+    amount: 75_000,
+    currency: 'vnd',
+    provider: 'bank',
+    idempotencyKey: bankKey,
+  }), { ip: '198.51.100.13' });
+  assert.equal(wrongAmountRes.status, 409);
+  assert.equal(((await wrongAmountRes.json()) as { error: string }).error, 'idempotency-conflict');
+
+  const wrongProviderRes = await shopFn(post('/api/donate-checkout', {
+    machine: MACHINE,
+    amount: 100_000,
+    currency: 'vnd',
+    provider: 'stripe',
+    idempotencyKey: payosKey,
+  }), { ip: '198.51.100.14' });
+  assert.equal(wrongProviderRes.status, 409);
+  assert.equal(calls.filter(c => c.url.includes('stripe.com')).length, stripeCallsAfterFirst);
+  assert.equal((await listDonations(store)).length, 3);
+
+  // Same key is also refused once the donation is no longer pending (e.g. paid).
+  assert.equal((await consolePost(store, 'shop-donation-paid', { donation: bankFirst.order })).status, 200);
+  const afterPaidRes = await shopFn(post('/api/donate-checkout', {
+    machine: MACHINE,
+    amount: 50_000,
+    currency: 'vnd',
+    provider: 'bank',
+    idempotencyKey: bankKey,
+  }), { ip: '198.51.100.15' });
+  assert.equal(afterPaidRes.status, 409);
+
+  // 4. Malformed idempotencyKey returns 400; another machine can reuse the same key string independently.
+  const otherMachineA = 'fedcba9876543210';
+  const otherMachineB = '0011223344556677';
+  assert.equal((await shopFn(post('/api/donate-checkout', {
+    machine: otherMachineA,
+    amount: 50_000,
+    currency: 'vnd',
+    provider: 'bank',
+    idempotencyKey: 'short',
+  }), { ip: '198.51.100.16' })).status, 400);
+  assert.equal((await shopFn(post('/api/donate-checkout', {
+    machine: otherMachineA,
+    amount: 50_000,
+    currency: 'vnd',
+    provider: 'bank',
+    idempotencyKey: '../escape',
+  }), { ip: '198.51.100.17' })).status, 400);
+
+  const otherMachineRes = await shopFn(post('/api/donate-checkout', {
+    machine: otherMachineA,
+    amount: 75_000,
+    currency: 'vnd',
+    provider: 'bank',
+    idempotencyKey: bankKey,
+  }), { ip: '198.51.100.18' });
+  assert.equal(otherMachineRes.status, 200);
+  const otherMachine = (await otherMachineRes.json()) as { order: string };
+  assert.notEqual(otherMachine.order, bankFirst.order);
+
+  // 5. Requests without idempotencyKey (1.0.8 clients) continue creating distinct pending donations.
+  const noKeyOne = (await (await shopFn(post('/api/donate-checkout', {
+    machine: otherMachineB,
+    amount: 50_000,
+    currency: 'vnd',
+    provider: 'bank',
+  }), { ip: '198.51.100.19' })).json()) as { order: string };
+  const noKeyTwo = (await (await shopFn(post('/api/donate-checkout', {
+    machine: otherMachineB,
+    amount: 50_000,
+    currency: 'vnd',
+    provider: 'bank',
+  }), { ip: '198.51.100.20' })).json()) as { order: string };
+  assert.notEqual(noKeyOne.order, noKeyTwo.order);
+  assert.equal((await listDonations(store)).length, 6);
+});
+

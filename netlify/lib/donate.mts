@@ -5,7 +5,7 @@
 //   donations/<uuid>            DonationRecord (amount, currency='vnd', provider, status, checkout/transfer metadata)
 //   donate-index/recent         Bounded newest-first index of recent donation IDs (avoids full prefix scans on console load)
 //   donate-refs/<kind>/<id>     session, intent, payos orderCode, or transfer note -> donation id
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { RequestRecord, Store } from './hub.mts';
 import { listJson, READ_AT_ONCE } from './hub.mts';
 import {
@@ -242,88 +242,98 @@ export interface DonationCheckoutInput {
   amount: unknown;
   currency: unknown;
   provider: unknown;
+  idempotencyKey?: unknown;
 }
 
-/** Opens a standalone donation checkout via Stripe, PayOS, or VietQR bank transfer; never issues a licence. */
-export async function startDonationCheckout(
+interface DonationIdempotencyRecord {
+  id: string;
+  amount: number;
+  provider: Provider;
+}
+
+const DONATE_IDEMPOTENCY_RE = /^[A-Za-z0-9_-]{8,64}$/;
+
+function cleanDonateIdempotencyKey(value: unknown): string | undefined | null {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return DONATE_IDEMPOTENCY_RE.test(trimmed) ? trimmed : null;
+}
+
+function donateIdempotencyPath(machine: string, key: string): string {
+  const digest = createHash('sha256').update(`${machine}|${key}`).digest('hex').slice(0, 32);
+  return `donate-idem/${digest}`;
+}
+
+async function claimDonationIdempotency(
   store: Store,
-  input: DonationCheckoutInput,
-  send: typeof fetch = fetch,
-  env: NodeJS.ProcessEnv = process.env,
-  now = new Date(),
-): Promise<DonateCheckoutAnswer> {
-  const settings = await readDonateSettings(store);
-  if (!settings.enabled) throw new ShopError('donation-disabled', 403);
-  if (input.currency !== 'vnd') throw new ShopError('currency', 400);
-  if (!Number.isInteger(input.amount) || (input.amount as number) < MIN_DONATE_VND || (input.amount as number) > MAX_DONATE_VND) {
-    throw new ShopError('amount', 400);
-  }
-  const amount = input.amount as number;
-  const provider = (['stripe', 'payos', 'bank'] as const).find(p => p === input.provider);
-  if (!provider) throw new ShopError('provider', 400);
-  if (provider === 'stripe' && amount < STRIPE_MIN_DONATION_VND) {
-    throw new ShopError('card-minimum', 400, { minCardVnd: STRIPE_MIN_DONATION_VND });
-  }
-
-  const methodEnabled = provider === 'payos' ? settings.methods.qr : provider === 'bank' ? settings.methods.transfer : settings.methods.other;
-  if (!methodEnabled) throw new ShopError('method-disabled', 403);
-
-  const stripe = stripeSettings(env);
-  const payos = await payosFor(store, env);
-  const bank: BankSettings | null = provider === 'bank' ? await bankSettings(store) : null;
-  if ((provider === 'stripe' && !stripe) || (provider === 'payos' && !payos) || (provider === 'bank' && !bank)) {
-    throw new ShopError('offline', 503);
-  }
-
-  const id = randomUUID();
-  const record: DonationRecord = {
-    id,
-    at: now.toISOString(),
-    machine: input.machine,
-    ...(input.request ? { request: input.request.id } : {}),
-    currency: 'vnd',
-    amount,
-    provider,
-    status: provider === 'bank' ? 'awaiting-transfer' : 'pending',
-  };
-  if (provider === 'bank') {
-    record.transferCode = `${bank!.notePrefix}DN${Array.from(randomBytes(6), b => TRANSFER_ALPHABET[b % TRANSFER_ALPHABET.length]).join('')}`.slice(0, 48);
-  }
-  if (provider === 'payos') {
-    let code = 0;
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const candidate = makeOrderCode(now);
-      if (candidate <= 0) continue;
-      const [shopHit, donateHit] = await Promise.all([
-        store.get(`shop-refs/payos/${candidate}`),
-        store.get(donateRefKey('payos', candidate)),
-      ]);
-      if (!shopHit && !donateHit) {
-        code = candidate;
-        break;
+  keyPath: string,
+  entry: DonationIdempotencyRecord,
+): Promise<{ claimed: true; entry: DonationIdempotencyRecord } | { claimed: false; entry: DonationIdempotencyRecord }> {
+  return mutate<DonationIdempotencyRecord, { claimed: true; entry: DonationIdempotencyRecord } | { claimed: false; entry: DonationIdempotencyRecord }>(
+    store,
+    keyPath,
+    async (current) => {
+      if (current && typeof current.id === 'string') {
+        return { keep: { claimed: false, entry: current } };
       }
-    }
-    if (!code) throw new ShopError('busy', 503);
-    record.orderCode = code;
-  }
+      return { next: entry, result: { claimed: true, entry } };
+    },
+  );
+}
 
-  await store.setJSON(donationKey(id), record, { onlyIfNew: true });
-  await addDonationToIndex(store, { id, at: record.at });
-  if (record.transferCode) {
-    await store.set(donateRefKey('transfer', record.transferCode), id);
+async function resumePendingDonation(
+  store: Store,
+  earlier: DonationRecord,
+  amount: number,
+  provider: Provider,
+  stripe: StripeSettings | null,
+  payos: Awaited<ReturnType<typeof payosFor>>,
+  bank: BankSettings | null,
+  send: typeof fetch,
+  env: NodeJS.ProcessEnv,
+  now: Date,
+): Promise<DonateCheckoutAnswer> {
+  if (earlier.amount !== amount || earlier.provider !== provider || earlier.currency !== 'vnd') {
+    throw new ShopError('idempotency-conflict', 409);
+  }
+  await expireDonationIfOld(store, earlier, now);
+  if (!isDonateLive(earlier, now)) {
+    throw new ShopError('idempotency-conflict', 409);
+  }
+  if (provider === 'bank') {
+    if (!earlier.transferCode || !bank) throw new ShopError('offline', 503);
     return {
-      order: id,
-      bank: { bin: bank!.bin, account: bank!.account, accountName: bank!.accountName },
-      amount,
-      note: record.transferCode,
+      order: earlier.id,
+      bank: { bin: bank.bin, account: bank.account, accountName: bank.accountName },
+      amount: earlier.amount,
+      note: earlier.transferCode,
     } satisfies CheckoutAnswer;
   }
-  if (record.orderCode) await store.set(donateRefKey('payos', record.orderCode), id);
+  if (earlier.checkoutUrl) {
+    return {
+      order: earlier.id,
+      url: earlier.checkoutUrl,
+      ...(earlier.qrCode ? { qrCode: earlier.qrCode } : {}),
+    };
+  }
+  return openDonationProviderPage(store, earlier, stripe, payos, send, env);
+}
 
+async function openDonationProviderPage(
+  store: Store,
+  record: DonationRecord,
+  stripe: StripeSettings | null,
+  payos: Awaited<ReturnType<typeof payosFor>>,
+  send: typeof fetch,
+  env: NodeJS.ProcessEnv,
+): Promise<DonateCheckoutAnswer> {
+  const id = record.id;
+  const amount = record.amount;
   const origin = hubOrigin(env);
   const back = (result: 'paid' | 'cancelled') => `${origin}/?donation=${result}&order=${id}`;
 
-  if (provider === 'stripe') {
+  if (record.provider === 'stripe') {
     // Do NOT pass payment_method_types so Stripe offers card, Apple Pay, and Google Pay automatically.
     const fields = new URLSearchParams({
       mode: 'payment',
@@ -395,6 +405,113 @@ export async function startDonationCheckout(
     : undefined;
   await updateDonation(store, id, d => ({ ...d, checkoutUrl: url.href, ...(qrCode ? { qrCode } : {}) }));
   return { order: id, url: url.href, ...(qrCode ? { qrCode } : {}) };
+}
+
+/** Opens a standalone donation checkout via Stripe, PayOS, or VietQR bank transfer; never issues a licence. */
+export async function startDonationCheckout(
+  store: Store,
+  input: DonationCheckoutInput,
+  send: typeof fetch = fetch,
+  env: NodeJS.ProcessEnv = process.env,
+  now = new Date(),
+): Promise<DonateCheckoutAnswer> {
+  const settings = await readDonateSettings(store);
+  if (!settings.enabled) throw new ShopError('donation-disabled', 403);
+  if (input.currency !== 'vnd') throw new ShopError('currency', 400);
+  if (!Number.isInteger(input.amount) || (input.amount as number) < MIN_DONATE_VND || (input.amount as number) > MAX_DONATE_VND) {
+    throw new ShopError('amount', 400);
+  }
+  const amount = input.amount as number;
+  const provider = (['stripe', 'payos', 'bank'] as const).find(p => p === input.provider);
+  if (!provider) throw new ShopError('provider', 400);
+  const idemKey = cleanDonateIdempotencyKey(input.idempotencyKey);
+  if (idemKey === null) throw new ShopError('idempotency', 400);
+  if (provider === 'stripe' && amount < STRIPE_MIN_DONATION_VND) {
+    throw new ShopError('card-minimum', 400, { minCardVnd: STRIPE_MIN_DONATION_VND });
+  }
+
+  const methodEnabled = provider === 'payos' ? settings.methods.qr : provider === 'bank' ? settings.methods.transfer : settings.methods.other;
+  if (!methodEnabled) throw new ShopError('method-disabled', 403);
+
+  const stripe = stripeSettings(env);
+  const payos = await payosFor(store, env);
+  const bank: BankSettings | null = provider === 'bank' ? await bankSettings(store) : null;
+  if ((provider === 'stripe' && !stripe) || (provider === 'payos' && !payos) || (provider === 'bank' && !bank)) {
+    throw new ShopError('offline', 503);
+  }
+
+  const idemPath = idemKey ? donateIdempotencyPath(input.machine, idemKey) : null;
+  if (idemPath) {
+    const existingClaim = (await store.get(idemPath, { type: 'json' })) as DonationIdempotencyRecord | null;
+    if (existingClaim) {
+      if (existingClaim.amount !== amount || existingClaim.provider !== provider) {
+        throw new ShopError('idempotency-conflict', 409);
+      }
+      const earlier = await readDonation(store, existingClaim.id);
+      if (!earlier) throw new ShopError('idempotency-conflict', 409);
+      return resumePendingDonation(store, earlier, amount, provider, stripe, payos, bank, send, env, now);
+    }
+  }
+
+  const id = randomUUID();
+  const record: DonationRecord = {
+    id,
+    at: now.toISOString(),
+    machine: input.machine,
+    ...(input.request ? { request: input.request.id } : {}),
+    currency: 'vnd',
+    amount,
+    provider,
+    status: provider === 'bank' ? 'awaiting-transfer' : 'pending',
+  };
+  if (provider === 'bank') {
+    record.transferCode = `${bank!.notePrefix}DN${Array.from(randomBytes(6), b => TRANSFER_ALPHABET[b % TRANSFER_ALPHABET.length]).join('')}`.slice(0, 48);
+  }
+  if (provider === 'payos') {
+    let code = 0;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const candidate = makeOrderCode(now);
+      if (candidate <= 0) continue;
+      const [shopHit, donateHit] = await Promise.all([
+        store.get(`shop-refs/payos/${candidate}`),
+        store.get(donateRefKey('payos', candidate)),
+      ]);
+      if (!shopHit && !donateHit) {
+        code = candidate;
+        break;
+      }
+    }
+    if (!code) throw new ShopError('busy', 503);
+    record.orderCode = code;
+  }
+
+  await store.setJSON(donationKey(id), record, { onlyIfNew: true });
+  if (idemPath) {
+    const claim = await claimDonationIdempotency(store, idemPath, { id, amount, provider });
+    if (!claim.claimed) {
+      await store.delete(donationKey(id));
+      if (claim.entry.amount !== amount || claim.entry.provider !== provider) {
+        throw new ShopError('idempotency-conflict', 409);
+      }
+      const earlier = await readDonation(store, claim.entry.id);
+      if (!earlier) throw new ShopError('busy', 503);
+      return resumePendingDonation(store, earlier, amount, provider, stripe, payos, bank, send, env, now);
+    }
+  }
+
+  await addDonationToIndex(store, { id, at: record.at });
+  if (record.transferCode) {
+    await store.set(donateRefKey('transfer', record.transferCode), id);
+    return {
+      order: id,
+      bank: { bin: bank!.bin, account: bank!.account, accountName: bank!.accountName },
+      amount,
+      note: record.transferCode,
+    } satisfies CheckoutAnswer;
+  }
+  if (record.orderCode) await store.set(donateRefKey('payos', record.orderCode), id);
+
+  return openDonationProviderPage(store, record, stripe, payos, send, env);
 }
 
 /** Handles Stripe checkout completion / refund webhooks for donations without issuing any licence. */
