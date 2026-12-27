@@ -135,6 +135,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         amount: body.amount,
         currency: body.currency,
         provider: body.provider,
+        idempotencyKey: body.idempotencyKey,
       }));
     }
     const rawMachine = typeof body.machine === 'string' ? body.machine.trim() : '';
