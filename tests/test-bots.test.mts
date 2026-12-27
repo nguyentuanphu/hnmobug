@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import testBotsHandler from '../netlify/functions/test-bots.mts';
 import { consolePage } from '../netlify/lib/console-page.mts';
+import { saveFeaturePolicy } from '../netlify/lib/features.mts';
 import { useStoreForTests } from '../netlify/lib/hub.mts';
 import { firstAutoErrorKey } from '../netlify/lib/shop.mts';
 import { computeHubStats } from '../netlify/lib/stats.mts';
@@ -43,6 +44,20 @@ test('POST /api/test-bots requires proof, deduplicates by runId, and feeds compu
 
     const key = await firstAutoErrorKey(store, MACHINE);
     assert.ok(key);
+
+    const disabledRes = await testBotsHandler(new Request('https://hnmo.au/api/test-bots', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-HNMO-Auto-Error-Key': key },
+      body: JSON.stringify(makeBotRun()),
+    }));
+    assert.equal(disabledRes.status, 403);
+    assert.equal((await disabledRes.json()).error, 'test_bots_disabled');
+
+    await saveFeaturePolicy(store, {
+      hostRules: {
+        host: { machine: MACHINE, switches: { features: { 'test-bots': true }, players: null, bots: null } },
+      },
+    });
 
     const okRes = await testBotsHandler(new Request('https://hnmo.au/api/test-bots', {
       method: 'POST',

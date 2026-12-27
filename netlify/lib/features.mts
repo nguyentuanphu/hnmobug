@@ -933,6 +933,22 @@ export async function buildSignedFeaturePolicy(
   };
 }
 
+/** Whether the owner switched developer test bots on for this host (or marked it as a developer machine without switching them off). */
+export async function isTestBotsEnabledForHost(store: Store, machine: string): Promise<boolean> {
+  const cleanM = cleanMachine(machine);
+  if (!cleanM) return false;
+  const [config, mark] = await Promise.all([
+    readFeaturePolicy(store),
+    store.get(`marks/${cleanM}`, { type: 'json' }) as Promise<MachineMark | null>,
+  ]);
+  const evaluated = evaluateHostFeatures(config, cleanM);
+  const developerMachine = mark?.developer === true;
+  const switched = hostRulesFor(config.hostRules, cleanM);
+  const hostRules = developerMachine ? developerRules(switched) : switched;
+  return hostRules?.host?.features['test-bots'] === true
+    && !isFeatureDisabledInSet(TEST_BOTS_FEATURE_ID, new Set(evaluated.disabledFeatures));
+}
+
 const listsEqual = (a: unknown, b: readonly string[]): boolean =>
   Array.isArray(a) && a.length === b.length && a.every((v, idx) => v === b[idx]);
 

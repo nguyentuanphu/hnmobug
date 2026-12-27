@@ -1,6 +1,7 @@
 // POST /api/test-bots: receives 1 report per finished test bot run (never while running).
 // Requires the same server proof as /api/statistics (autoErrorKey or hostLink receipt).
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { isTestBotsEnabledForHost } from '../lib/features.mts';
 import { verifyHostLinkReceiptProof } from '../lib/host-links.mts';
 import { hub, json } from '../lib/hub.mts';
 import { checkAutoErrorKey } from '../lib/shop.mts';
@@ -41,6 +42,10 @@ export default async (req: Request) => {
 
   if (!receiptProof.valid && !hasAutoKey) {
     return json({ error: 'proof_required' }, 401);
+  }
+
+  if (!(await isTestBotsEnabledForHost(store, run.machine))) {
+    return json({ error: 'test_bots_disabled' }, 403);
   }
 
   const result = await recordTestBotRun(store, run);

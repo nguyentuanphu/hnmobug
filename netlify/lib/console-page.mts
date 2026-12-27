@@ -3103,7 +3103,7 @@ const lessLine = (now, grant) => {
   const all = ['s6', 's9', 'arena', 'classic'], out = [];
   if (grant.maxPlayers < now.maxPlayers) out.push(t('grantLessPlayers') + ' ' + now.maxPlayers + ' → ' + grant.maxPlayers);
   if (grant.expires && (!now.expires || grant.expires < now.expires)) out.push(t('grantLessEnds') + ' ' + (now.expires || t('grantNever')) + ' → ' + grant.expires);
-  if (grant.folders < (now.folders || 1)) out.push(t('grantLessFolders') + ' ' + now.folders + ' → ' + grant.folders);
+  if (grant.folders < (now.folders || 1)) out.push(t('grantLessFolders') + ' ' + (now.folders || 1) + ' → ' + grant.folders);
   const seasons = (now.seasons || all).filter((x) => !grant.seasons.includes(x));
   if (seasons.length) out.push(t('grantLessSeasons') + ' -' + seasonNames(seasons));
   const lost = (now.features || []).filter((x) => !grant.features.includes(x));
