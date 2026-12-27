@@ -114,6 +114,7 @@ export interface SetupRecord {
   legacyMachine: string | null;
   legacyMachineVerified?: boolean;
   accountId?: string | null;
+  folder?: string | null;
   at: string;
   firstAt: string;
   times: number;
