@@ -37,6 +37,7 @@ import { clientIp, hub, ipHash, json } from '../lib/hub.mts';
 import {
   checkAccountHostLinkAvailability,
   issueAccountHostLinkReceipt,
+  readMachineOwnerHint,
   type HostLinkReceiptEnvelope,
 } from '../lib/host-links.mts';
 import { resolveHubLinkKey } from '../lib/hub-keys.mts';
@@ -595,7 +596,12 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     if (preAccount.disabledAt) return json({ error: 'account-disabled' }, 403);
     if (machine) {
       const availability = await checkAccountHostLinkAvailability(store, preAccount, machine);
-      if (!availability.ok) return json({ error: availability.reason }, 403);
+      if (!availability.ok) {
+        const hint = availability.reason === 'machine-owned'
+          ? await readMachineOwnerHint(store, machine, preAccount.id)
+          : null;
+        return json({ error: availability.reason, ...(hint ?? {}) }, 403);
+      }
     }
 
     const exchanged = await mutate<ClientAuthRecord, { ok: true; record: ClientAuthRecord } | { ok: false; error: 'invalid-auth-code' | 'invalid-nonce' }>(store, targetKey, async cur => {
@@ -627,7 +633,13 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         signingKey,
       });
       if (!issued.ok) {
-        return json({ error: issued.reason === 'key-unavailable' ? 'host-link-unavailable' : issued.reason }, issued.reason === 'key-unavailable' ? 503 : 403);
+        const hint = issued.reason === 'machine-owned'
+          ? await readMachineOwnerHint(store, machine, account.id)
+          : null;
+        return json(
+          { error: issued.reason === 'key-unavailable' ? 'host-link-unavailable' : issued.reason, ...(hint ?? {}) },
+          issued.reason === 'key-unavailable' ? 503 : 403,
+        );
       }
       hostLink = issued.hostLink;
     }

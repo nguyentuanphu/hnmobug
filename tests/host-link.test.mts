@@ -843,7 +843,10 @@ test('security guards: CSRF rejects empty Bearer + cookie, receipt proof rejects
     folder: FOLDER_A,
   }), CTX);
   assert.equal(ownedReject.status, 403);
-  assert.deepEqual(await ownedReject.json(), { error: 'machine-owned' });
+  const ownedRejectJson = (await ownedReject.json()) as { error: string; maskedEmail?: string; signInMethods?: string[] };
+  assert.equal(ownedRejectJson.error, 'machine-owned');
+  assert.match(ownedRejectJson.maskedEmail ?? '', /^[^@]+\*\*\*@example\.com$/);
+  assert.deepEqual(ownedRejectJson.signInMethods, ['google']);
   const clientRecAfterOwned = (await store.get(`client-auth/${otherFlow.pollId}`, { type: 'json' })) as { status: string; authCodeHash?: string };
   assert.equal(clientRecAfterOwned.status, 'ready', 'machine-owned must NOT consume authCode');
   assert.ok(clientRecAfterOwned.authCodeHash);

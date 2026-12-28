@@ -32,6 +32,7 @@ import {
   isLinkedTo,
   issueAccountHostLinkReceipt,
   readHostLink,
+  readMachineOwnerHint,
   refreshHostLinkReceipt,
   revokeLinksForAccount,
   unlinkHostLink,
@@ -398,7 +399,8 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       if (!issued.ok) {
         if (issued.reason === 'account-disabled') return json({ error: 'account-disabled' }, 403);
         if (issued.reason === 'machine-owned' && body.requireHostLink === true) {
-          return json({ error: 'machine-owned' }, 403);
+          const hint = await readMachineOwnerHint(store, machine, auth.account.id);
+          return json({ error: 'machine-owned', ...(hint ?? {}) }, 403);
         }
         if (issued.reason === 'key-unavailable' && body.requireHostLink === true) {
           return json({ error: 'host-link-unavailable' }, 503);
