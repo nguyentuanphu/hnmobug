@@ -150,17 +150,22 @@ function setupEnv(t: { after(fn: () => void): void }) {
 
 test('1. Open free downloads work unauthenticated; unauthenticated /api/licence-trial fails 401', async (t) => {
   const { store } = setupEnv(t);
+  delete process.env.REQUIRE_TRIAL_ACCOUNT;
   assert.equal((await latestFn(new Request('https://hnmo.au/api/latest'))).status, 404); // empty store -> 404 without auth wall
   assert.equal((await shopFn(new Request('https://hnmo.au/api/licence-packages'))).status, 200);
   const reqRes = await requestFn(postJson('/api/request', { machine: MACHINE_A, name: 'H', players: 30, token: 't'.repeat(32) }), CTX);
   const { request } = (await reqRes.json()) as { request: string };
+  // Default (REQUIRE_TRIAL_ACCOUNT unset): signed-in account is required, with clear EN and VI guidance for offline / 1.0.8 hosts.
   const trialRes = await shopFn(postJson('/api/licence-trial', { machine: MACHINE_A, request, token: 't'.repeat(32), folder: FOLDER_A }), CTX);
   assert.equal(trialRes.status, 401);
-  assert.equal(((await trialRes.json()) as { error: string }).error, 'account-required');
+  const trialBody = (await trialRes.json()) as { error: string; message?: string; messageVi?: string };
+  assert.equal(trialBody.error, 'account-required');
+  assert.match(trialBody.message ?? '', /Google.*trial/i);
+  assert.match(trialBody.messageVi ?? '', /Google.*dùng thử/i);
   assert.equal((await portalFn(new Request('https://hnmo.au/api/account/link-server', { method: 'POST', headers: { Origin: 'https://hnmo.au' }, body: '{}' }), CTX)).status, 401);
 
-  // 1.0.7 rollout compatibility: when REQUIRE_TRIAL_ACCOUNT is unset, legacy clients without accountClaim still enforce machine/folder locks.
-  delete process.env.REQUIRE_TRIAL_ACCOUNT;
+  // Explicit opt-out (REQUIRE_TRIAL_ACCOUNT='0'): legacy clients without accountClaim still enforce machine/folder locks.
+  process.env.REQUIRE_TRIAL_ACCOUNT = '0';
   const legacyReq = await (await requestFn(postJson('/api/request', { machine: MACHINE_B, name: 'Legacy107', players: 30, token: 'u'.repeat(32) }), CTX)).json() as { request: string };
   const legacyTrial = await shopFn(postJson('/api/licence-trial', { machine: MACHINE_B, request: legacyReq.request, token: 'u'.repeat(32), folder: FOLDER_B }), CTX);
   assert.equal(legacyTrial.status, 200);

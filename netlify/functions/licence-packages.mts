@@ -16,6 +16,11 @@ import { isForOtherServer } from '../lib/server-sessions.mts';
 import { CHECKOUTS_PER_DAY, forSale, providers, readCatalogue, ShopError, startCheckout, startTrial } from '../lib/shop.mts';
 import { DONATE_IP_CHECKOUTS_PER_DAY, publicDonateSettings, readDonateSettings, startDonationCheckout } from '../lib/donate.mts';
 
+const TRIAL_ACCOUNT_REQUIRED_MESSAGE =
+  'Sign in with Google on your server’s Link Hub account page to start a free trial (one trial per account).';
+const TRIAL_ACCOUNT_REQUIRED_MESSAGE_VI =
+  'Hãy đăng nhập bằng Google ở trang liên kết tài khoản Hub trên server của bạn để dùng thử miễn phí (mỗi tài khoản 1 lần).';
+
 export default async (req: Request, context: { ip?: string } = {}) => {
   const url = new URL(req.url);
   const path = url.pathname;
@@ -91,7 +96,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
           400,
         );
       }
-      const requireAccount = process.env.REQUIRE_TRIAL_ACCOUNT === '1';
+      const requireAccount = process.env.REQUIRE_TRIAL_ACCOUNT !== '0';
 
       let claimCtx: Parameters<typeof startTrial>[2] | null = null;
       if (typeof body.accountClaim === 'string' && body.accountClaim.trim()) {
@@ -128,7 +133,13 @@ export default async (req: Request, context: { ip?: string } = {}) => {
           };
         }
       }
-      if (!claimCtx) return json({ error: 'account-required' }, 401);
+      if (!claimCtx) {
+        return json({
+          error: 'account-required',
+          message: TRIAL_ACCOUNT_REQUIRED_MESSAGE,
+          messageVi: TRIAL_ACCOUNT_REQUIRED_MESSAGE_VI,
+        }, 401);
+      }
 
       const licence = await startTrial(store, request!, claimCtx);
       return json({ status: 'issued', licence: licence.file });

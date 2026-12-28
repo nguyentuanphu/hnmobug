@@ -2189,7 +2189,7 @@ export interface TrialClaimContext {
 export async function startTrial(store: Store, request: RequestRecord, claim?: TrialClaimContext, now = new Date()): Promise<ShopLicenceRecord> {
   const trial = (await readCatalogue(store)).find(p => p.kind === 'trial' && p.active);
   if (!trial) throw new ShopError('no trial', 404);
-  const requireAccount = claim?.requireAccount ?? process.env.REQUIRE_TRIAL_ACCOUNT === '1';
+  const requireAccount = claim?.requireAccount ?? process.env.REQUIRE_TRIAL_ACCOUNT !== '0';
   if (!claim || (requireAccount && !claim.accountId)) throw new ShopError('account-required', 401);
 
   const folder = cleanFolder(claim.folder);
