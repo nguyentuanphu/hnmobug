@@ -180,7 +180,7 @@ test('1.0.8 compat: POST /api/update-check and GET /api/latest accept 1.0.8 upda
   assert.ok(Array.isArray(body.files) && body.files.length === 1);
   assert.equal(body.files[0].path, 'server/HNMO.Startup.dll');
 
-  const latestRes = await latestFn(new Request('https://hub.example/api/latest'), ctx);
+  const latestRes = await latestFn(new Request('https://hub.example/api/latest'));
   assert.equal(latestRes.status, 200);
   const latestBody = await latestRes.json() as { tag_name?: string; published_at?: string; html_url?: string };
   assert.equal(latestBody.tag_name, '1.0.9');

@@ -761,6 +761,7 @@ export async function appendHostAccountAudit(
 interface StoredShopLicenceFields {
   id: string;
   licensee: string;
+  maxPlayers?: number;
   expires: string | null;
   machine: string | null;
   revoked: string | null;
@@ -902,9 +903,11 @@ export async function buildConsoleHostsEnrichment(
       if (isTrial && activeLicence.expires) {
         const msLeft = Date.parse(`${activeLicence.expires}T23:59:59Z`) - now.getTime();
         const trialDaysLeft = Math.max(0, Math.ceil(msLeft / 86_400_000));
-        plan = { kind: 'trial', trialDaysLeft, licensee: activeLicence.licensee, expires: activeLicence.expires, maxPlayers: activeLicence.maxPlayers };
+        const maxPlayers = typeof activeLicence.maxPlayers === 'number' && activeLicence.maxPlayers > 0 ? activeLicence.maxPlayers : null;
+        plan = { kind: 'trial', trialDaysLeft, licensee: activeLicence.licensee, expires: activeLicence.expires, maxPlayers };
       } else {
-        plan = { kind: 'paid', licensee: activeLicence.licensee, expires: activeLicence.expires, maxPlayers: activeLicence.maxPlayers };
+        const maxPlayers = typeof activeLicence.maxPlayers === 'number' && activeLicence.maxPlayers > 0 ? activeLicence.maxPlayers : null;
+        plan = { kind: 'paid', licensee: activeLicence.licensee, expires: activeLicence.expires, maxPlayers };
       }
     } else if (!h?.licenceProblem && (h?.licensee || s?.licensee)) {
       plan = { kind: 'paid', licensee: h?.licensee ?? s?.licensee ?? null, expires: h?.licenceExpires ?? null };
