@@ -584,7 +584,7 @@ test('test payments give no licence unless the site allows them', () => {
 
 test('trial without folder uses this computer latest setup folder and refuses missing or bad folders cleanly', async t => {
   const { store } = setup(t);
-  delete process.env.REQUIRE_TRIAL_ACCOUNT;
+  process.env.REQUIRE_TRIAL_ACCOUNT = '0';
   await saveCatalogue(store, priced());
   const folderA = 'aaaaaaaaaaaaaaaa';
   const folderB = 'bbbbbbbbbbbbbbbb';
