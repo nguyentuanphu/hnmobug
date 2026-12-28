@@ -220,3 +220,143 @@ test('1.0.8 compat: POST /api/reachability rejects unlinked 1.0.8-style machine 
   const body = await res.json() as { error?: string };
   assert.equal(typeof body.error, 'string');
 });
+
+test('1.0.7 and 1.0.6 compat: legacy folder/weekly/licence/update-check/bugs payloads work cleanly', async (t) => {
+  const store = memoryStore();
+  useStoreForTests(store);
+  const prevUpdates = process.env.UPDATES_URL;
+  process.env.UPDATES_URL = 'https://cdn.example/hnmo';
+  t.after(() => {
+    useStoreForTests(null);
+    if (prevUpdates === undefined) delete process.env.UPDATES_URL;
+    else process.env.UPDATES_URL = prevUpdates;
+  });
+
+  const key = makeLicenceKey();
+  await store.setJSON('keys/licence', key);
+
+  for (const ver of ['1.0.7', '1.0.6']) {
+    const machine = ver === '1.0.7' ? '7777777777777777' : '6666666666666666';
+    const licenceId = `L-2026-11-28-${ver.replace(/\./g, '')}`;
+    const file = signLicence(
+      { licensee: `Host ${ver}`, maxPlayers: 25, expires: '2028-01-01', machine, issued: '2026-11-28T00:00:00Z', id: licenceId },
+      privatePem(key),
+    );
+    await store.setJSON(`licences/${licenceId}`, {
+      id: licenceId,
+      licensee: `Host ${ver}`,
+      maxPlayers: 25,
+      expires: '2028-01-01',
+      machine,
+      issued: '2026-11-28T00:00:00Z',
+      requestId: null,
+      revoked: null,
+      file,
+    });
+    await store.setJSON('config/latest', { version: '1.0.9', tag: '1.0.9', url: '', notes: 'Update', published: '2026-12-28T00:00:00Z' });
+    await store.setJSON('releases/1.0.9/manifest', {
+      version: '1.0.9',
+      files: [{ path: 'server/HNMO.Startup.dll', sha256: 'c'.repeat(64), size: 1024, exec: false }],
+    });
+
+    // 1.0.6/1.0.7 weekly heartbeat (legacy folder id format, no heardFrom/hostLink)
+    const wRes = await weeklyFn(post('/api/weekly', {
+      machine,
+      legacyFolder: 'oldhash12345678',
+      licence: licenceId,
+      version: ver,
+      players: { peak: 5 },
+      bugs: [{ text: `Bug from ${ver}`, category: 'ui' }],
+    }), ctx);
+    assert.equal(wRes.status, 200);
+    const wBody = await wRes.json() as { revoked?: boolean };
+    assert.equal(wBody.revoked, false);
+
+    // 1.0.6/1.0.7 update-check
+    const uRes = await updateCheckFn(post('/api/update-check', {
+      machineId: machine,
+      buildStamp: `HNMO-${ver}`,
+      licenceId,
+      licence: Buffer.from(file).toString('base64'),
+    }), ctx);
+    assert.equal(uRes.status, 200);
+    const uBody = await uRes.json() as { manifestVersion?: string; files?: unknown[] };
+    assert.equal(uBody.manifestVersion, '1.0.9');
+    assert.equal(uBody.files?.length, 1);
+
+    // 1.0.6/1.0.7 bugs (with legacyFolder)
+    const bRes = await bugsFn(post('/api/bugs', {
+      machine,
+      legacyFolder: 'oldhash12345678',
+      version: ver,
+      bugs: [{ text: `Forwarded bug from ${ver}`, category: 'gameplay' }],
+    }), ctx);
+    assert.equal(bRes.status, 200);
+    const bBody = await bRes.json() as { bugs?: number };
+    assert.equal(bBody.bugs, 1);
+  }
+});
+
+test('nonsense or half-sent payloads get clear 4xx refusal and never lock or revoke an existing licence', async (t) => {
+  const store = memoryStore();
+  useStoreForTests(store);
+  t.after(() => useStoreForTests(null));
+
+  const key = makeLicenceKey();
+  await store.setJSON('keys/licence', key);
+  const licenceId = 'L-2026-12-01-safe01';
+  const file = signLicence(
+    { licensee: 'Healthy Server', maxPlayers: 50, expires: '2028-01-01', machine: MACHINE, issued: '2026-12-01T00:00:00Z', id: licenceId },
+    privatePem(key),
+  );
+  await store.setJSON(`licences/${licenceId}`, {
+    id: licenceId,
+    licensee: 'Healthy Server',
+    maxPlayers: 50,
+    expires: '2028-01-01',
+    machine: MACHINE,
+    issued: '2026-12-01T00:00:00Z',
+    requestId: null,
+    revoked: null,
+    file,
+  });
+
+  const rawMalformed = (path: string, rawBody: string) =>
+    new Request(`https://hub.example${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: rawBody,
+    });
+
+  // Truncated / non-JSON / half payloads on each endpoint
+  for (const [fn, path, body] of [
+    [weeklyFn, '/api/weekly', '{"machine": "8e5abdd396d53501"'],
+    [weeklyFn, '/api/weekly', '{"nonsense": 123}'],
+    [requestFn, '/api/licence', '{"machine": "8e5abdd396d53501", "request":'],
+    [requestFn, '/api/licence', '{"machine": "8e5abdd396d53501"}'],
+    [updateCheckFn, '/api/update-check', '{"machineId": "bad"'],
+    [bugsFn, '/api/bugs', '{"machine": "8e5abdd396d53501", "bugs":'],
+    [bugsFn, '/api/bugs', '{"machine": "not-valid", "bugs": "not-an-array"}'],
+    [reachabilityFn, '/api/reachability', '{"machine":'],
+  ] as const) {
+    const res = await fn(rawMalformed(path, body), ctx);
+    assert.ok(res.status >= 400 && res.status < 500, `${path} with ${body} expected 4xx, got ${res.status}`);
+    const parsed = await res.json() as { error?: unknown };
+    assert.equal(typeof parsed.error, 'string', `${path} refusal must return JSON error string`);
+  }
+
+  // Existing valid licence must remain completely untouched and unrevoked
+  const saved = await store.get(`licences/${licenceId}`, { type: 'json' }) as { revoked?: unknown; maxPlayers?: number };
+  assert.equal(saved.revoked, null);
+  assert.equal(saved.maxPlayers, 50);
+
+  const followUp = await weeklyFn(post('/api/weekly', {
+    machine: MACHINE,
+    licence: licenceId,
+    version: '1.0.8',
+    players: { peak: 10 },
+  }), ctx);
+  assert.equal(followUp.status, 200);
+  const followBody = await followUp.json() as { revoked?: boolean };
+  assert.equal(followBody.revoked, false);
+});
