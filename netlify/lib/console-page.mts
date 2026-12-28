@@ -189,8 +189,8 @@ const T = {
     seasons:'Season', seasonsTitle:'Công tắc bật/tắt Season từ xa', seasonsHint:'Điều khiển từng season qua chính sách featurePolicy ký Ed25519 hiện có. Mọi thay đổi đều tăng số revision và ghi nhật ký trước/sau.', seasonsTurnOffHint:'Tắt: server đang chạy vẫn tiếp tục chạy cho đến lần dừng, khởi động lại, cập nhật hoặc crash kế tiếp và không thể khởi động lại khi đang tắt.', seasonsEmergencyHint:'Dừng khẩn cấp: gửi thông báo trong game (EN/VI), lưu dữ liệu, rồi dừng êm (không bao giờ force-kill), đồng thời chặn khởi động lại như nút Tắt.', seasonsRev:'Phiên bản chính sách', seasonsStatusOn:'Đang BẬT', seasonsStatusOff:'Đã tắt', seasonsStatusEmergency:'Dừng khẩn cấp', seasonsStatusExpired:'Hết hạn (Đang BẬT)', seasonsScope:'Phạm vi', seasonsScopeGlobal:'Tất cả server (global)', seasonsScopeHosts:'Chỉ các máy đã chọn', seasonsPickSearch:'Tìm server theo tên, mã máy hoặc season…', seasonsPickSelected:'Đã chọn {n}', seasonsPickClear:'Bỏ chọn hết', seasonsPickEmpty:'Không có server phù hợp.', seasonsOfflineTag:'không có trong danh sách hiện tại', seasonsReasonEn:'Lý do (Tiếng Anh, bắt buộc)', seasonsReasonVi:'Lý do (Tiếng Việt, bắt buộc)', seasonsUntil:'Tự mở lại lúc (tùy chọn ISO-8601 UTC)', seasonsUntilHint:'Để trống nếu không giới hạn thời gian. Ví dụ: 2026-12-22T06:00:00Z', seasonsUntilPreview:'UTC: {utc} · Sydney: {syd}', seasonsUntilActive:'Hiệu lực đến', seasonsUntilExpired:'Đã hết hạn lúc {utc} ({syd}) — season đang BẬT', seasonsUntilNone:'Không tự hết hạn (cho đến khi bật lại)', seasonsBtnTurnOff:'Tắt', seasonsBtnEmergency:'Dừng khẩn cấp', seasonsBtnTurnOn:'Bật lại', seasonsErrReasonEn:'Nhập lý do tiếng Anh (không trống, tối đa 300 ký tự).', seasonsErrReasonVi:'Nhập lý do tiếng Việt (không trống, tối đa 300 ký tự).', seasonsErrHosts:'Chọn ít nhất một mã server hợp lệ.', seasonsErrUntil:'Nhập thời điểm ISO-8601 UTC ở tương lai (vd: 2026-12-22T06:00:00Z) hoặc để trống.', seasonsErrSave:'Không lưu được công tắc season.', seasonsWarnAuditPending:'Công tắc season đã có hiệu lực, nhưng nhật ký đang chờ ghi đồng bộ và sẽ tự thử lại.', seasonsWarnAuditError:'Không thể tải đầy đủ nhật ký. Đang hiển thị các mục hiện có hoặc đang chờ.', seasonsConfirmTitle:'Xác nhận dừng khẩn cấp: {season}', seasonsConfirmWarn:'Thao tác này gửi thông báo trong game (EN/VI), lưu dữ liệu người chơi, dừng êm (không force-kill), và chặn khởi động lại season cho đến khi bật lại hoặc hết hạn.', seasonsConfirmSeason:'Season', seasonsConfirmScope:'Phạm vi', seasonsConfirmHostsCount:'{n} máy đã chọn', seasonsConfirmReasonEn:'Lý do (EN)', seasonsConfirmReasonVi:'Lý do (VI)', seasonsConfirmUntil:'Đến lúc', seasonsConfirmAction:'Xác nhận dừng khẩn cấp', seasonsConfirmCancel:'Huỷ', seasonsAuditTitle:'Nhật ký thay đổi công tắc season', seasonsAuditEmpty:'Chưa có thay đổi công tắc season nào.', seasonsAuditColTime:'Thời gian', seasonsAuditColActor:'Thiết bị', seasonsAuditColSeason:'Season', seasonsAuditColAction:'Thao tác', seasonsAuditColRev:'Rev', seasonsAuditColDiff:'Trước → Sau', seasonsActionTurnOff:'Tắt', seasonsActionEmergency:'Dừng khẩn cấp', seasonsActionTurnOn:'Bật lại', seasonsUnknownHost:'(server chưa có tên)', seasonsRuleCurrent:'Quy tắc hiện tại' },
 };
 // Words instead of codes (owner, 24 Dec 2026).
-Object.assign(T.en, { boxWho:'Who runs it', boxPlan:'Plan', boxServer:'Server', boxWeek:'This week', playersShort:'players', lastReportShort:'report', factCrashes:'{n} crashes', factModified:'files modified', factOver:'too many players', factAsked:'asks for a plan', factDisabled:'account disabled', countryIp:'Place', seasonsRun:'Seasons', giveHere:'Give this server a plan', featureBox:'Features: {n} of {t} on', featureFree:'The feature switch is off, so every server has every feature which you haven\u2019t blocked, with or without a licence.', featureOn:'on', featureOff:'off', featureBlocked:'blocked by you', featureLicensed:'in the licence', grantSummary:'Open to choose servers and a plan', grantSummaryN:'{n} servers chosen', grantSummaryOne:'chosen: {name}', grantButtonOne:'Give to this host', grantAskOne:'Give this licence to {name}?', factCrash:'1 crash', askedFor:'asks for {n} players', requestOf:'Server', licenceFor:'Server', otherId:'Computer id', licenceProblems:{ expired:'The licence is over', withdrawn:'The licence was withdrawn', broken:'The licence file is damaged', signature:'The licence is not genuine' }, sources:{ fb:'Facebook', yt:'YouTube', google:'Google', friend:'A friend', other:'Other', unknown:'Not known' }, statPeak:'most players', statSilent:'no news' });
-Object.assign(T.vi, { boxWho:'Ai quản lý', boxPlan:'Gói', boxServer:'Server', boxWeek:'Tuần này', playersShort:'người chơi', lastReportShort:'báo cáo', factCrashes:'sập {n} lần', factModified:'file bị sửa', factOver:'quá số người', factAsked:'đang xin gói', factDisabled:'tài khoản bị khoá', countryIp:'Nơi đặt máy', seasonsRun:'Season', giveHere:'Cấp gói cho máy này', featureBox:'Tính năng: đang bật {n} / {t}', featureFree:'Công tắc tính năng đang tắt, nên mọi server đều có mọi tính năng anh chưa chặn, có giấy phép hay không cũng vậy.', featureOn:'đang bật', featureOff:'đang tắt', featureBlocked:'anh đang chặn', featureLicensed:'có trong giấy phép', grantSummary:'Bấm để chọn server và gói', grantSummaryN:'đã chọn {n} server', grantSummaryOne:'đã chọn: {name}', grantButtonOne:'Cấp cho host này', grantAskOne:'Cấp gói này cho {name}?', factCrash:'sập 1 lần', askedFor:'xin {n} người', requestOf:'Server', licenceFor:'Server', otherId:'Mã máy', licenceProblems:{ expired:'Giấy phép đã hết hạn', withdrawn:'Giấy phép đã bị thu hồi', broken:'File giấy phép bị hỏng', signature:'Giấy phép không thật' }, sources:{ fb:'Facebook', yt:'YouTube', google:'Google', friend:'Bạn bè', other:'Khác', unknown:'Chưa rõ' }, statPeak:'đông nhất', statSilent:'im lặng' });
+Object.assign(T.en, { boxWho:'Who runs it', boxPlan:'Plan', boxServer:'Server', boxWeek:'This week', playersShort:'players', playersAtReport:'at the last report: {n}', lastReportShort:'report', factCrashes:'{n} crashes', factModified:'files modified', factOver:'too many players', factAsked:'asks for a plan', factDisabled:'account disabled', countryIp:'Place', seasonsRun:'Seasons', giveHere:'Give this server a plan', featureBox:'Features: {n} of {t} on', featureFree:'The feature switch is off, so every server has every feature which you haven\u2019t blocked, with or without a licence.', featureOn:'on', featureOff:'off', featureBlocked:'blocked by you', featureLicensed:'in the licence', grantSummary:'Open to choose servers and a plan', grantSummaryN:'{n} servers chosen', grantSummaryOne:'chosen: {name}', grantButtonOne:'Give to this host', grantAskOne:'Give this licence to {name}?', factCrash:'1 crash', askedFor:'asks for {n} players', requestOf:'Server', licenceFor:'Server', otherId:'Computer id', licenceProblems:{ expired:'The licence is over', withdrawn:'The licence was withdrawn', broken:'The licence file is damaged', signature:'The licence is not genuine' }, sources:{ fb:'Facebook', yt:'YouTube', google:'Google', friend:'A friend', other:'Other', unknown:'Not known' }, statPeak:'most players', statSilent:'no news' });
+Object.assign(T.vi, { boxWho:'Ai quản lý', boxPlan:'Gói', boxServer:'Server', boxWeek:'Tuần này', playersShort:'người chơi', playersAtReport:'ở lần báo cáo trước: {n}', lastReportShort:'báo cáo', factCrashes:'sập {n} lần', factModified:'file bị sửa', factOver:'quá số người', factAsked:'đang xin gói', factDisabled:'tài khoản bị khoá', countryIp:'Nơi đặt máy', seasonsRun:'Season', giveHere:'Cấp gói cho máy này', featureBox:'Tính năng: đang bật {n} / {t}', featureFree:'Công tắc tính năng đang tắt, nên mọi server đều có mọi tính năng anh chưa chặn, có giấy phép hay không cũng vậy.', featureOn:'đang bật', featureOff:'đang tắt', featureBlocked:'anh đang chặn', featureLicensed:'có trong giấy phép', grantSummary:'Bấm để chọn server và gói', grantSummaryN:'đã chọn {n} server', grantSummaryOne:'đã chọn: {name}', grantButtonOne:'Cấp cho host này', grantAskOne:'Cấp gói này cho {name}?', factCrash:'sập 1 lần', askedFor:'xin {n} người', requestOf:'Server', licenceFor:'Server', otherId:'Mã máy', licenceProblems:{ expired:'Giấy phép đã hết hạn', withdrawn:'Giấy phép đã bị thu hồi', broken:'File giấy phép bị hỏng', signature:'Giấy phép không thật' }, sources:{ fb:'Facebook', yt:'YouTube', google:'Google', friend:'Bạn bè', other:'Khác', unknown:'Chưa rõ' }, statPeak:'đông nhất', statSilent:'im lặng' });
 Object.assign(T.en, { killMore:'Only a part of a feature (for experts)', foldBox:'Open or close this box', grantLessPlayers:'players', grantLessEnds:'end', grantLessFolders:'server folders', grantLessSeasons:'Seasons', grantLessFeatures:'features', grantNever:'never', grantKeepNow:'Take the numbers of the plan it has now', grantFind:'Name, e-mail, town or computer id', grantFeaturesN:'{n} extra features', grantFoldersN:'{n} server folders', grantAllSeasons:'all Seasons' });
 Object.assign(T.vi, { killMore:'Chỉ tắt một phần của tính năng (nâng cao)', foldBox:'Mở hoặc gập ô này', grantLessPlayers:'số người', grantLessEnds:'ngày hết hạn', grantLessFolders:'số folder', grantLessSeasons:'season', grantLessFeatures:'tính năng', grantNever:'không hết hạn', grantKeepNow:'Lấy đúng số của gói đang có', grantFind:'Tên, email, nơi ở hoặc mã máy', grantFeaturesN:'{n} tính năng thêm', grantFoldersN:'{n} folder', grantAllSeasons:'đủ season' });
 let lang = (() => { try { return localStorage.getItem('hnmo-console-lang') === 'en' ? 'en' : 'vi'; } catch { return 'vi'; } })();
@@ -502,7 +502,11 @@ const VIEWS = {
     const real = machines(false), week = Date.now() - 7 * 86400000;
     const inDays = (d) => (Date.parse(d) - Date.parse(state.today)) / 86400000;
     const inUse = (state.licences || []).filter((l) => !l.revoked && (!l.expires || l.expires >= state.today));
-    const problems = real.map((m) => ({ m, flags: machineFlags(m).filter(([cls]) => cls === 'bad') })).filter((x) => x.flags.length);
+    const enrichedItems = (state.hostsEnrichment && state.hostsEnrichment.items) || [];
+    const problems = real.map((m) => {
+      const meta = enrichedItems.find((x) => x.machine === m.machine);
+      return { m, flags: machineFlags(m, meta && meta.owner, meta && meta.plan).filter(([cls]) => cls === 'bad') };
+    }).filter((x) => x.flags.length);
     const todo = el('div', { class:'todo' });
     const add = (cls, text, go) => todo.append(el('button', { type:'button', class:'todo-row', on:{ click: go } }, el('span', { class:'badge ' + cls, text: cls === 'bad' ? '!' : '•' }), el('span', { text }), el('span', { class:'muted', text: t('open') })));
     const openRequests = (state.requests || []).filter((r) => r.status === 'open').length;
@@ -2442,12 +2446,36 @@ function planDisplayText(plan, h, s) {
   if (s && s.licensee) return t('hostsPlanPaid') + ' · ' + s.licensee;
   return t('hostsPlanFree1');
 }
+/** The player limit that counts now (single-host switch, paid/trial licence, linked=10, offline=3 or kind switch). */
+function playerLimitFor(m, owner, plan) {
+  const rules = hostRules();
+  const hostSw = rules.hosts && rules.hosts[m.machine];
+  if (hostSw && hostSw.players !== null && hostSw.players !== undefined) return hostSw.players;
+  const h = m.host;
+  const activeLic = (state.licences || []).find(
+    (l) => !l.revoked && (!l.expires || l.expires >= state.today) && ((h && h.licenceId && l.id === h.licenceId) || l.machine === m.machine) && !l.featureAddonOnly,
+  );
+  if (plan && (plan.kind === 'paid' || plan.kind === 'trial')) {
+    if (plan.maxPlayers > 0) return plan.maxPlayers;
+    if (activeLic && activeLic.maxPlayers > 0) return activeLic.maxPlayers;
+  } else if (!plan && activeLic && activeLic.maxPlayers > 0) {
+    return activeLic.maxPlayers;
+  }
+  const linked = (owner && owner.kind !== 'offline') || (plan && plan.kind === 'free-all-seasons');
+  const kind = linked ? 'linked' : 'offline';
+  const kindSw = rules[kind];
+  if (kindSw && kindSw.players !== null && kindSw.players !== undefined) return kindSw.players;
+  const kindDefault = state.hostLimits && state.hostLimits[kind] && state.hostLimits[kind].players;
+  if (kindDefault !== null && kindDefault !== undefined) return kindDefault;
+  return linked ? 10 : 3;
+}
 /** What needs a look at a server: [colour, words]. */
-function machineFlags(m, owner) {
+function machineFlags(m, owner, plan) {
   const h = m.host, latest = h ? h.latest : null, p = latest ? latest.players : null, hl = latest ? latest.health : null;
+  const limit = playerLimitFor(m, owner, plan);
   return [
     h && h.licenceProblem ? ['bad', t('licenceProblems')[h.licenceProblem] || h.licenceProblem] : null,
-    p && p.peak > (p.limit || 10) ? ['bad', t('factOver')] : null,
+    p && p.peak > limit ? ['bad', t('factOver')] : null,
     hl && hl.integrity === 'modified' ? ['bad', t('factModified')] : null,
     hl && hl.crashes ? ['warn', hl.crashes === 1 ? t('factCrash') : t('factCrashes').replace('{n}', String(hl.crashes))] : null,
     owner && owner.disabledAt ? ['bad', t('factDisabled')] : null,
@@ -2467,10 +2495,11 @@ function machineCard(m, enriched, onOwnerChanged) {
   const version = (latest && latest.version) || (s && s.version) || '';
   const where = placeOf(m), machineIp = where.ip, machinePlace = where.place;
   const p = latest ? latest.players : null, hl = latest ? latest.health : null;
-  const limit = p ? (p.limit || 10) : 10;
+  const limit = playerLimitFor(m, owner, plan);
+  const reportedLimit = p && p.limit > 0 ? p.limit : null;
   const problem = h && h.licenceProblem ? (t('licenceProblems')[h.licenceProblem] || h.licenceProblem) : '';
   // What needs a look, already on the closed line.
-  const flags = machineFlags(m, owner);
+  const flags = machineFlags(m, owner, plan);
   const noName = t(owner.kind === 'offline' ? 'offlineNoName' : 'noHost');
   const facts = [givenHost ? '👤 ' + givenHost : noName, p ? p.peak + '/' + limit + ' ' + t('playersShort') : t('noReport'), seasonsText, h ? t('lastReportShort') + ' ' + short(h.lastSeen) : ''].filter(Boolean).join(' · ');
   const shell = fold('host-' + m.machine, [
@@ -2504,6 +2533,7 @@ function machineCard(m, enriched, onOwnerChanged) {
   const info = [];
   if (h) {
     const f = latest.features;
+    if (reportedLimit !== null && reportedLimit !== limit) info.push(t('playersAtReport').replace('{n}', String(reportedLimit)));
     info.push(t('os') + ': ' + latest.os + ' · ' + t('uptime') + ' ' + latest.uptimeHours + ' h');
     info.push(t('features') + ': ' + [f.season9 ? 'Season 9' : '', f.classic ? 'Classic 0.97d' : '', f.arena ? 'Arena' : '', 'EXP ' + f.expRate, f.dropRate ? 'drop ' + f.dropRate : ''].filter(Boolean).join(' · ') + ' · ' + f.plugins.length + ' ' + t('plugins') + ' · ' + h.bugsSent + ' ' + t('reportsSent'));
   }
