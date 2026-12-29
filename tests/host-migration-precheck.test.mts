@@ -105,4 +105,27 @@ test('HUB-110-HOST-MIGRATION-PRECHECK: rejects duplicate active hosts and expire
     assert.deepEqual(rollback.binding.activeHostIds, [PC_HOST]);
     assert.deepEqual(rollback.binding.revokedHostIds, []);
   }
+
+  // Invalid window (expiresAtMs <= issuedAtMs)
+  const badWindow = executeHostMigration({
+    binding: makeBinding(),
+    intent: makeIntent({ issuedAtMs: t0.getTime(), expiresAtMs: t0.getTime() }),
+    toHostHandshakeOk: true,
+    now: t0,
+  });
+  assert.equal(badWindow.ok, false);
+  if (!badWindow.ok) assert.equal(badWindow.error, 'invalid_migration_window');
+
+  // Far-future issuedAtMs (> nowMs + 5m skew tolerance)
+  const futureIssued = executeHostMigration({
+    binding: makeBinding(),
+    intent: makeIntent({
+      issuedAtMs: t0.getTime() + 10 * 60 * 1000,
+      expiresAtMs: t0.getTime() + 25 * 60 * 1000,
+    }),
+    toHostHandshakeOk: true,
+    now: t0,
+  });
+  assert.equal(futureIssued.ok, false);
+  if (!futureIssued.ok) assert.equal(futureIssued.error, 'future_issued_at');
 });

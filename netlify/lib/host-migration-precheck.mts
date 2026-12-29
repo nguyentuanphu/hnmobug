@@ -7,6 +7,7 @@ import type { RequestedRealmSpec } from './season-entitlement-matrix.mts';
 
 const HOST_ID_RE = /^[0-9a-f]{16}$/;
 const KEY_ID_RE = /^[0-9a-f]{16}$/;
+export const MAX_MIGRATION_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 export interface LicenceHostBindingState {
   licenceKeyId: string;
@@ -40,6 +41,8 @@ export type HostMigrationResult =
         | 'invalid_host_id'
         | 'same_host_noop'
         | 'unsigned_intent_rejected'
+        | 'invalid_migration_window'
+        | 'future_issued_at'
         | 'migration_token_expired'
         | 'licence_mismatch'
         | 'source_host_not_active'
@@ -74,6 +77,16 @@ export function executeHostMigration(params: {
     !KEY_ID_RE.test(params.intent.signatureKeyId)
   ) {
     return { ok: false, error: 'unsigned_intent_rejected' };
+  }
+  if (
+    !Number.isFinite(params.intent.issuedAtMs) ||
+    !Number.isFinite(params.intent.expiresAtMs) ||
+    params.intent.expiresAtMs <= params.intent.issuedAtMs
+  ) {
+    return { ok: false, error: 'invalid_migration_window' };
+  }
+  if (params.intent.issuedAtMs > nowMs + MAX_MIGRATION_CLOCK_SKEW_MS) {
+    return { ok: false, error: 'future_issued_at' };
   }
   if (nowMs >= params.intent.expiresAtMs) {
     return { ok: false, error: 'migration_token_expired' };

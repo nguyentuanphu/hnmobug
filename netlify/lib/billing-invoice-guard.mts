@@ -112,6 +112,27 @@ export function applyBillingEvent(
       };
     }
 
+    // Never reactivate paid tier from CanceledToFree on a delayed invoice_payment_failed
+    if (state.status === 'CanceledToFree') {
+      const stayedFree: HostBillingState = {
+        ...state,
+        effectiveTier: 'Free',
+        status: 'CanceledToFree',
+        preserveHostData: true,
+        processedInvoiceIds: recordInvoiceId(state.processedInvoiceIds, invoiceId),
+      };
+      return {
+        ok: true,
+        lifecycleStatus: 'CanceledToFree',
+        idempotentDuplicate: false,
+        state: stayedFree,
+        bannerEn:
+          'Subscription already canceled to Free tier. Host remains on Free-tier limits with data preserved.',
+        bannerVi:
+          'Gói đăng ký đã chuyển về miễn phí trước đó. Máy chủ tiếp tục dùng giới hạn miễn phí và giữ nguyên dữ liệu.',
+      };
+    }
+
     // invoice_payment_failed -> enter or stay in 7d PastDueGrace without wiping host data
     const pastDueStartedAtMs = state.pastDueStartedAtMs ?? nowMs;
     const graceEndsAtMs = state.graceEndsAtMs ?? (pastDueStartedAtMs + BILLING_GRACE_WINDOW_MS);

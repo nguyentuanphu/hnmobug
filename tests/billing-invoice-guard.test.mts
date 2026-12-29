@@ -93,3 +93,28 @@ test('HUB-110-HOST-BILLING-INVOICE-GUARD: deduplicates invoiceId and rejects zer
     if (!bad.ok) assert.equal(bad.error, 'invalid_amount');
   }
 });
+
+test('HUB-110-HOST-BILLING-INVOICE-GUARD: delayed invoice_payment_failed on CanceledToFree never reactivates paid tier', () => {
+  const t0 = new Date('2026-12-29T00:00:00.000Z');
+  const canceled = applyBillingEvent(
+    createHostBillingState('0123456789abcdef', 'Pro'),
+    { type: 'subscription_canceled' },
+    t0,
+  );
+  assert.equal(canceled.ok, true);
+  if (!canceled.ok) return;
+  assert.equal(canceled.state.status, 'CanceledToFree');
+  assert.equal(canceled.state.effectiveTier, 'Free');
+
+  const delayedFail = applyBillingEvent(
+    canceled.state,
+    { type: 'invoice_payment_failed', invoiceId: 'in_delayed_fail', amountCents: 2900 },
+    new Date(t0.getTime() + 60_000),
+  );
+  assert.equal(delayedFail.ok, true);
+  if (!delayedFail.ok) return;
+  assert.equal(delayedFail.lifecycleStatus, 'CanceledToFree');
+  assert.equal(delayedFail.state.status, 'CanceledToFree');
+  assert.equal(delayedFail.state.effectiveTier, 'Free');
+  assert.equal(delayedFail.state.preserveHostData, true);
+});
