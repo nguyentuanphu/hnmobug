@@ -30,6 +30,7 @@ import {
 import { recordAccountDownload, recordGatedDownloadDayCount } from '../lib/gated-downloads.mts';
 import { hub, json } from '../lib/hub.mts';
 import { effectiveMacosMetadata } from '../lib/latest-state.mts';
+import { isHttpsUrlNoCredentials } from '../lib/manifest-integrity.mts';
 import { cleanSource, recordDownloadSource } from '../lib/source.mts';
 import { releaseStorage, updatesUrl, type LatestRelease } from '../lib/updates.mts';
 
@@ -221,6 +222,7 @@ export default async (req: Request) => {
   const isMacQuery = qTarget === 'macos' || qTarget === 'mac';
   const latestHeaders = (degraded || isMacQuery) ? { 'Cache-Control': 'no-store' } : CDN_HEADERS('latest');
   if (!latest || !latest.tag) return json({ error: 'none' }, 404, latestHeaders);
+  const safeUrl = (candidate: string) => (candidate && isHttpsUrlNoCredentials(candidate) ? candidate : '');
 
   if (isMacQuery) {
     const macMeta = effectiveMacosMetadata(latest);
@@ -240,7 +242,7 @@ export default async (req: Request) => {
       published_at: sameTag ? latest.published : macMeta.published,
       body: sameTag ? latest.notes : '',
       html_url: (policy.server && policy.macos)
-        ? (sameTag && latest.url ? latest.url : (macRelease ? `${macRelease}/HNMO-macos.zip` : ''))
+        ? safeUrl(sameTag && latest.url ? latest.url : (macRelease ? `${macRelease}/HNMO-macos.zip` : ''))
         : '',
       client_url: policy.client ? `${url.origin}/download?os=client` : '',
       client_manifest_url: `${url.origin}/download?os=client-manifest`,
@@ -261,7 +263,7 @@ export default async (req: Request) => {
     tag_name: latest.tag,
     published_at: latest.published,
     body: latest.notes,
-    html_url: policy.server ? (latest.url || (release ? `${release}/HNMO.zip` : '')) : '',
+    html_url: policy.server ? safeUrl(latest.url || (release ? `${release}/HNMO.zip` : '')) : '',
     // The desktop game client's link: /download?os=client on the hub, which sends to the release's HNMO-client.zip.
     client_url: policy.client ? `${url.origin}/download?os=client` : '',
     // Its signed manifest (SHA-256, version, key id) and the Ed25519 signature over "HNMO-CLIENT-MANIFEST-V1\n" + it.

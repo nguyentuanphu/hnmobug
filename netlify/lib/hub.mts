@@ -393,7 +393,15 @@ export async function listJson<T>(store: Store, prefix: string, max = 1000): Pro
 }
 
 export const json = (body: unknown, status = 200, headers: Record<string, string> = {}): Response =>
-  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers } });
+  new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      ...headers,
+    },
+  });
 
 export const clientIp = (req: Request, context: { ip?: string }): string => {
   const raw = context.ip || req.headers.get('x-nf-client-connection-ip') || '';
