@@ -322,11 +322,19 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const verified = await verifyGoogleIdToken(tokenPayload.id_token, googleClientId, state.nonceHash, fetch, now);
     if (!verified) return json({ error: 'invalid-id-token' }, 403);
 
-    const account = await upsertVerifiedAccount(
-      store,
-      { email: verified.email, displayName: verified.name, method: 'google', googleSub: verified.sub, ip },
-      now,
-    );
+    let account: AccountRecord;
+    try {
+      account = await upsertVerifiedAccount(
+        store,
+        { email: verified.email, displayName: verified.name, method: 'google', googleSub: verified.sub, ip },
+        now,
+      );
+    } catch (err) {
+      if (err instanceof Error && err.message === 'google_sub_mismatch') {
+        return json({ error: 'google-sub-mismatch' }, 403);
+      }
+      throw err;
+    }
     if (account.disabledAt) return json({ error: 'account-disabled' }, 403);
 
     if (state.clientFlow) {

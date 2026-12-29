@@ -410,6 +410,13 @@ export async function upsertVerifiedAccount(
   if (existingId) {
     const updated = await mutate<AccountRecord, AccountRecord | null>(store, `accounts/${existingId}`, async current => {
       if (!current || current.deletedAt) return { keep: null };
+      if (gHash && current.googleSubHash) {
+        const expectedBuf = Buffer.from(current.googleSubHash, 'utf8');
+        const givenBuf = Buffer.from(gHash, 'utf8');
+        if (expectedBuf.length !== givenBuf.length || !timingSafeEqual(expectedBuf, givenBuf)) {
+          throw new Error('google_sub_mismatch');
+        }
+      }
       const methods = current.verifiedMethods.includes(input.method)
         ? current.verifiedMethods
         : [...current.verifiedMethods, input.method];
@@ -567,7 +574,7 @@ export async function verifyGoogleIdTokenWithMatcher(
   const [rawHeader, rawPayload, rawSig] = segments;
 
   let header: { alg?: string; kid?: string };
-  let claims: { iss?: unknown; aud?: unknown; sub?: unknown; email?: unknown; email_verified?: unknown; nonce?: unknown; exp?: unknown; name?: unknown };
+  let claims: { iss?: unknown; aud?: unknown; sub?: unknown; email?: unknown; email_verified?: unknown; nonce?: unknown; exp?: unknown; iat?: unknown; nbf?: unknown; name?: unknown };
   try {
     header = JSON.parse(Buffer.from(rawHeader, 'base64url').toString('utf8'));
     claims = JSON.parse(Buffer.from(rawPayload, 'base64url').toString('utf8'));
@@ -607,7 +614,9 @@ export async function verifyGoogleIdTokenWithMatcher(
   if (claims.aud !== expectedClientId) return null;
   if (claims.email_verified !== true) return null;
   if (typeof claims.sub !== 'string' || !claims.sub.trim() || typeof claims.email !== 'string') return null;
-  if (typeof claims.exp !== 'number' || claims.exp <= nowSec - 60) return null;
+  if (typeof claims.exp !== 'number' || !Number.isFinite(claims.exp) || claims.exp <= nowSec - 60) return null;
+  if (claims.iat !== undefined && (typeof claims.iat !== 'number' || !Number.isFinite(claims.iat) || claims.iat > nowSec + 60)) return null;
+  if (claims.nbf !== undefined && (typeof claims.nbf !== 'number' || !Number.isFinite(claims.nbf) || claims.nbf > nowSec + 60)) return null;
   if (typeof claims.nonce !== 'string' || !matchesNonce(claims.nonce)) return null;
 
   const email = normalizeEmail(claims.email);
