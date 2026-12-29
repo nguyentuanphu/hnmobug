@@ -15,6 +15,7 @@
 //   trials/<machine>          the trial a computer had (one each)
 //   autoerror-keys/<machine>  the sha256 of a computer's automatic error key
 //   config/bank               the owner's bank account for VietQR transfers (not a secret; set in the console)
+import { isStripeCheckoutEnabled } from './payment-policy.mts';
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { accountEmail, linkLicenceToAccount, type AccountRecord } from './accounts.mts';
 import { sydneyDay } from './day.mts';
@@ -383,19 +384,25 @@ export function forSale(
 
 // ---------- providers ----------
 
-export interface StripeSettings { apiKey: string; webhookKey: string; live: boolean }
+export interface StripeSettings { apiKey: string; webhookKey: string; publishableKey?: string | null; live: boolean }
 export interface PayosSettings { clientId: string; apiKey: string; checksumKey: string }
 
 /**
- * Live keys (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET) first. The test keys count only where HNMO_ALLOW_TEST_PAYMENTS is 1:
+ * Live keys (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, optional STRIPE_PUBLISHABLE_KEY) first. The test keys count only where HNMO_ALLOW_TEST_PAYMENTS is 1:
  * a test payment costs nothing and still gives a real licence, so the public site must never have that setting.
  */
 export function stripeSettings(env: NodeJS.ProcessEnv = process.env): StripeSettings | null {
   const live = { apiKey: env.STRIPE_SECRET_KEY ?? '', webhookKey: env.STRIPE_WEBHOOK_SECRET ?? '' };
-  if (/^(sk|rk)_live_[A-Za-z0-9]+$/.test(live.apiKey) && /^whsec_[A-Za-z0-9]+$/.test(live.webhookKey)) return { ...live, live: true };
+  if (/^(sk|rk)_live_[A-Za-z0-9]+$/.test(live.apiKey) && /^whsec_[A-Za-z0-9]+$/.test(live.webhookKey)) {
+    const pub = (env.STRIPE_PUBLISHABLE_KEY ?? '').trim();
+    return { ...live, publishableKey: /^pk_live_[A-Za-z0-9]+$/.test(pub) ? pub : null, live: true };
+  }
   if (env.HNMO_ALLOW_TEST_PAYMENTS !== '1') return null;
   const test = { apiKey: env.LICENCE_STRIPE_TEST_KEY ?? '', webhookKey: env.LICENCE_STRIPE_WEBHOOK_SECRET ?? '' };
-  if (/^(sk|rk)_test_[A-Za-z0-9]+$/.test(test.apiKey) && /^whsec_[A-Za-z0-9]+$/.test(test.webhookKey)) return { ...test, live: false };
+  if (/^(sk|rk)_test_[A-Za-z0-9]+$/.test(test.apiKey) && /^whsec_[A-Za-z0-9]+$/.test(test.webhookKey)) {
+    const pub = (env.STRIPE_PUBLISHABLE_KEY ?? '').trim();
+    return { ...test, publishableKey: /^pk_test_[A-Za-z0-9]+$/.test(pub) ? pub : null, live: false };
+  }
   return null;
 }
 
@@ -483,13 +490,21 @@ export async function paymentStatus(store: Store, env: NodeJS.ProcessEnv = proce
   const payos = await payosFor(store, env);
   return {
     stripe: stripe ? (stripe.live ? 'live' : 'test') : null,
+    stripeEnabled: stripe ? await isStripeCheckoutEnabled(store, stripe) : false,
+    stripePublishableKeyPresent: Boolean(stripe?.publishableKey),
     payos: payos ? (payosSettings(env) ? 'site' : 'console') : null,
     payosClientTail: payos ? payos.clientId.slice(-4) : null,
   };
 }
 
-export const providers = async (store: Store, env: NodeJS.ProcessEnv = process.env) =>
-  ({ stripe: !!stripeSettings(env), payos: !!(await payosFor(store, env)), bank: !!(await bankSettings(store)) });
+export const providers = async (store: Store, env: NodeJS.ProcessEnv = process.env) => {
+  const stripe = stripeSettings(env);
+  return {
+    stripe: await isStripeCheckoutEnabled(store, stripe),
+    payos: !!(await payosFor(store, env)),
+    bank: !!(await bankSettings(store)),
+  };
+};
 
 /** A bank transfer stays open this long; then it expires. */
 export const TRANSFER_DAYS = 7;
@@ -1250,9 +1265,10 @@ export async function startCheckout(store: Store, input: CheckoutInput, send: ty
   }
 
   const stripe = stripeSettings(env);
+  const stripeOn = provider === 'stripe' ? await isStripeCheckoutEnabled(store, stripe) : false;
   const payos = await payosFor(store, env);
   const bank = provider === 'bank' ? await bankSettings(store) : null;
-  if ((provider === 'stripe' && !stripe) || (provider === 'payos' && !payos) || (provider === 'bank' && !bank)) throw new ShopError('offline', 503);
+  if ((provider === 'stripe' && (!stripe || !stripeOn)) || (provider === 'payos' && !payos) || (provider === 'bank' && !bank)) throw new ShopError('offline', 503);
 
   // The same intent again (a retry after a timeout, a second click) gets the same order and the same payment.
   const hash = intentHash(input, item, currency, provider);

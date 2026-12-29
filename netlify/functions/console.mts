@@ -73,6 +73,7 @@ import {
 import { hostAgreementsCsv } from '../lib/host-agreement.mts';
 import { hvrStorage, offeredVersion, releaseStorage, type LatestRelease } from '../lib/updates.mts';
 import { deleteLicence, deleteMachine, listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
+import { readPaymentPolicy, readPaymentPolicyAudit, savePaymentPolicyWithAudit } from '../lib/payment-policy.mts';
 import { cleanShortCode, resolveDirectoryVerification, validatePublicServerUrl, type DirectoryEntry } from '../lib/directory.mts';
 import {
   buildConsoleSeasonView,
@@ -612,6 +613,8 @@ self.addEventListener('notificationclick', (event) => {
       testRelease: await testReleaseView(store, normalizeLatest(latestRaw)),
       pilotRelease: await readPilotRelease(store),
       pilotAudit: await readCanaryAudit(store),
+      paymentPolicy: await readPaymentPolicy(store),
+      paymentPolicyAudit: await readPaymentPolicyAudit(store),
       downloadPolicy,
       hvrLatest: await readHvrLatest(store),
       hvrReleaseKey: hvrKey ? publicHvrReleaseKey(hvrKey) : null,
@@ -800,6 +803,15 @@ self.addEventListener('notificationclick', (event) => {
     if (typeof body?.key !== 'string' || typeof body.fingerprint !== 'string') return json({ error: 'flag' }, 400);
     if (!(await setFlagAside(store, body.key, new Date(), body.fingerprint))) return json({ error: 'flag changed' }, 409);
     return json({ ok: true });
+  }
+
+  if (action === 'payment-policy') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    if (typeof body?.stripeEnabled !== 'boolean') return json({ error: 'stripeEnabled' }, 400);
+    const saved = await savePaymentPolicyWithAudit(store, body.stripeEnabled, trusted);
+    await purge('licence-packages');
+    return json({ ok: true, paymentPolicy: saved.policy, audit: saved.audit.slice(0, 20) });
   }
 
   // PayOS keys typed in the console (null clears them); the answer never repeats the keys.
