@@ -414,6 +414,19 @@ export function requireJsonContentType(req: Request): Response | null {
   return null;
 }
 
+const PROTO_POLLUTION_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** Returns true if an object graph contains own prototype-pollution keys (`__proto__`, `constructor`, `prototype`). */
+export function hasProtoPollutionKey(value: unknown, depth = 0): boolean {
+  if (depth > 16 || !value || typeof value !== 'object') return false;
+  if (Array.isArray(value)) return value.some((item) => hasProtoPollutionKey(item, depth + 1));
+  for (const key of Object.keys(value as Record<string, unknown>)) {
+    if (PROTO_POLLUTION_KEYS.has(key)) return true;
+    if (hasProtoPollutionKey((value as Record<string, unknown>)[key], depth + 1)) return true;
+  }
+  return false;
+}
+
 export const clientIp = (req: Request, context: { ip?: string }): string => {
   const raw = context.ip || req.headers.get('x-nf-client-connection-ip') || '';
   return normalizeIp(raw);

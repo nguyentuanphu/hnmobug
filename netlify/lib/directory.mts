@@ -1,7 +1,7 @@
 // Opt-in Public Server Directory & hnmo.au/j/:code short join redirects (A5 Phone Reach).
 // Zero player accounts stored; enforces HTTPS-only public targets with strict SSRF IP/domain checks and rate controls.
 import { readHostLinkStatus } from './host-links.mts';
-import type { Store } from './hub.mts';
+import { hasProtoPollutionKey, type Store } from './hub.mts';
 import { CDN_HEADERS, purge } from './cdn.mts';
 import { evaluateHostFeatures, isFeatureDisabledInSet, type FeaturePolicyConfig } from './features.mts';
 import { normalizeSeasons, type Season } from './keys.mts';
@@ -145,6 +145,7 @@ export function cleanDirectoryInput(body: Record<string, unknown>, machine: stri
   maxPlayers: number;
   listed: boolean;
 } | null {
+  if (hasProtoPollutionKey(body)) return null;
   const code = cleanShortCode(body.code);
   const connectUrl = validatePublicServerUrl(body.connectUrl);
   const name = typeof body.name === 'string' ? body.name.trim().replace(/\s+/g, ' ').slice(0, 60) : '';

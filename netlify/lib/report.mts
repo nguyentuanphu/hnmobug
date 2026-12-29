@@ -1,6 +1,7 @@
 // What a game server may send, cleaned and cut to size. Nothing else is kept: no player login, e-mail or password. The IP
 // only as a salted hash for the limits, except the first-setup report, which keeps the IP it came from, its country and nearest town
 // (owner's choice, 2026-11-21; the server's setup page tells the host).
+import { hasProtoPollutionKey } from './hub.mts';
 import { normalizeSeasons, VALID_SEASONS, type Season } from './keys.mts';
 import { cleanSource, type SourceTag } from './source.mts';
 
@@ -28,7 +29,7 @@ export interface Stored {
 }
 
 export function cleanBug(value: unknown): Bug | null {
-  if (typeof value !== 'object' || value === null) return null;
+  if (typeof value !== 'object' || value === null || hasProtoPollutionKey(value)) return null;
   const b = value as Record<string, unknown>;
   if (b.kind === 'auto-error') return null;
   const text = cut(b.text, 2000);
@@ -78,7 +79,7 @@ export interface Request { name: string; contact: string; players: number; messa
 
 /** A licence request; the token is the one-time secret only the asking server knows (it fetches its licence with it). */
 export function cleanRequest(value: unknown): Request | null {
-  if (typeof value !== 'object' || value === null) return null;
+  if (typeof value !== 'object' || value === null || hasProtoPollutionKey(value)) return null;
   const b = value as Record<string, unknown>;
   const name = cut(b.name, 100);
   const token = cut(b.token, 100);
@@ -103,7 +104,7 @@ export interface Weekly {
 
 /** The weekly report: numbers and names of features only. At most 50 bug reports. */
 export function cleanWeekly(value: unknown): Weekly | null {
-  if (typeof value !== 'object' || value === null) return null;
+  if (typeof value !== 'object' || value === null || hasProtoPollutionKey(value)) return null;
   const b = value as Record<string, unknown>;
   const players = (b.players ?? {}) as Record<string, unknown>;
   const health = (b.health ?? {}) as Record<string, unknown>;
@@ -145,7 +146,7 @@ const gb = (value: unknown): number => (typeof value === 'number' && Number.isFi
 
 /** The first-setup report: the host's system and game, and the host's optional name and contact. */
 export function cleanSetup(value: unknown): Setup | null {
-  if (typeof value !== 'object' || value === null) return null;
+  if (typeof value !== 'object' || value === null || hasProtoPollutionKey(value)) return null;
   const b = value as Record<string, unknown>;
   if (typeof b.system !== 'object' || b.system === null) return null;
   const system = b.system as Record<string, unknown>;

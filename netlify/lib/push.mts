@@ -2,7 +2,8 @@
 // Keys come from VAPID_* env vars when set; otherwise the hub creates its own key pair once and
 // keeps it in the hub store, so push works on Netlify with no setup by the owner.
 import { createCipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, sign } from 'node:crypto';
-import { listJson, type Store } from './hub.mts';
+import { isUnsafeNonLoopbackHost } from './directory.mts';
+import { hasProtoPollutionKey, listJson, type Store } from './hub.mts';
 
 export interface VapidConfig {
   publicKey: string;
@@ -93,10 +94,14 @@ export function subscriptionId(endpoint: string): string {
 
 /** Validates and stores a browser PushSubscription JSON object. */
 export async function savePushSubscription(store: Store, raw: unknown, label: string, now: Date): Promise<PushSubscriptionRecord | null> {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || hasProtoPollutionKey(raw)) return null;
   const sub = raw as Record<string, unknown>;
   const endpoint = typeof sub.endpoint === 'string' ? sub.endpoint.trim() : '';
-  if (!endpoint.startsWith('https://') || endpoint.length > 2000) return null;
+  if (!endpoint.startsWith('https://') || endpoint.length > 2000 || !URL.canParse(endpoint)) return null;
+  const parsedUrl = new URL(endpoint);
+  if (parsedUrl.protocol !== 'https:' || parsedUrl.username || parsedUrl.password || isUnsafeNonLoopbackHost(parsedUrl.hostname)) {
+    return null;
+  }
   const keys = (sub.keys ?? {}) as Record<string, unknown>;
   const p256dh = typeof keys.p256dh === 'string' ? keys.p256dh.trim() : '';
   const auth = typeof keys.auth === 'string' ? keys.auth.trim() : '';
