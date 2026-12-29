@@ -38,6 +38,14 @@ import { purge } from '../lib/cdn.mts';
 import { changesServers, markServers } from '../lib/host-mark.mts';
 import { DOWNLOAD_POLICY_FIELDS, purgeDownloadPolicy, readDownloadPolicyAuditSafe, readDownloadPolicySafe, readLatestSafe, resolveDownloadStatus, saveDownloadPolicyWithAudit, type DownloadPolicy, type DownloadPolicyAuditEntry, type DownloadPolicyPatch } from '../lib/download-policy.mts';
 import { releaseTestToEveryone } from '../lib/publish-release.mts';
+import {
+  promotePilotToLatest,
+  readCanaryAudit,
+  readPilotRelease,
+  setPilotTestMachineIds,
+  stagePilotRelease,
+  withdrawPilotRelease,
+} from '../lib/canary-rollout.mts';
 import { heldForTest, readTestRelease, setTester, testReleaseView, withdrawTestRelease } from '../lib/test-release.mts';
 import { compareTags, computeNextMacosState, executePurgesWithPending, normalizeLatest, purgeLatest, readLatest, shouldPurgeDownloadPolicy, TAG, updateLatest } from '../lib/latest-state.mts';
 import { resolveLegacyPriorMacos, verifyRelease } from '../lib/release-check.mts';
@@ -602,6 +610,8 @@ self.addEventListener('notificationclick', (event) => {
       issuesUrl: process.env.ISSUES_URL || '',
       latest: latestRaw ?? null,
       testRelease: await testReleaseView(store, normalizeLatest(latestRaw)),
+      pilotRelease: await readPilotRelease(store),
+      pilotAudit: await readCanaryAudit(store),
       downloadPolicy,
       hvrLatest: await readHvrLatest(store),
       hvrReleaseKey: hvrKey ? publicHvrReleaseKey(hvrKey) : null,
@@ -916,6 +926,36 @@ self.addEventListener('notificationclick', (event) => {
     const machine = cleanText(body.machine, 80).toLowerCase();
     if (!/^[0-9a-f]{8,32}$/.test(machine) || typeof body.on !== 'boolean') return json({ error: 'machine' }, 400);
     return await setTester(store, machine, body.on, trusted) === 'ok' ? json({ ok: true, machine, on: body.on }) : json({ error: 'not-linked' }, 409);
+  }
+
+  if (action === 'pilot-release') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const subAction = body.action;
+    if (subAction === 'stage') {
+      const res = await stagePilotRelease(store, {
+        tag: cleanText(body.tag, 40),
+        manifestSha256: cleanText(body.manifestSha256, 80),
+        targetManifestSha256: body.targetManifestSha256 as Record<string, string> | undefined,
+        notes: typeof body.notes === 'string' ? body.notes : undefined,
+        testMachineIds: body.testMachineIds,
+        by: trusted,
+      });
+      return res.ok ? json({ ok: true, pilot: res.pilot }) : json({ error: res.error }, 400);
+    }
+    if (subAction === 'allowlist') {
+      const res = await setPilotTestMachineIds(store, body.testMachineIds, trusted);
+      return res.ok ? json({ ok: true, pilot: res.pilot }) : json({ error: res.error }, 409);
+    }
+    if (subAction === 'promote') {
+      const res = await promotePilotToLatest(store, cleanText(body.tag, 40), trusted);
+      return res.ok ? json({ ok: true, latest: res.latest }) : json({ error: res.error }, res.status);
+    }
+    if (subAction === 'withdraw') {
+      const res = await withdrawPilotRelease(store, trusted);
+      return res.ok ? json({ ok: true, tag: res.tag }) : json({ error: 'not-staged' }, 409);
+    }
+    return json({ error: 'action' }, 400);
   }
 
   if (action === 'host-account-action') {
