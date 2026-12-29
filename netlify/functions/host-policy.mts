@@ -33,7 +33,7 @@ export default async (req: Request, context: { ip?: string }) => {
   const store = hub();
   const now = new Date();
   if (!(await countOnce(store, `limits/${sydneyDay(now)}/host-policy/ip-${ipHash(clientIp(req, context) || 'unknown')}`, PER_ADDRESS_AND_DAY))) {
-    return json({ error: 'limit' }, 429);
+    return json({ error: 'limit' }, 429, { 'Retry-After': '3600' });
   }
   return json({ ok: true, featurePolicy: await hostPolicy(store, machine, cleanMachine(body?.legacyMachine), now), retryAfterSeconds: HOST_POLICY_SECONDS });
 };

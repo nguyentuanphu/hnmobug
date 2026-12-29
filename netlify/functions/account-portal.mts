@@ -243,7 +243,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         const ref = typeof body?.ref === 'string' ? body.ref : '';
         if (!/^[0-9a-f]{32}$/.test(ref)) return json({ error: 'ref-required' }, 400);
         const limit = await consumeRateLimit(store, `confirm-computer/${auth.account.id}`, 20, 3600_000, now);
-        if (!limit.allowed) return json({ error: 'rate-limited', retryAfterSeconds: limit.retryAfterSeconds }, 429);
+        if (!limit.allowed) return json({ error: 'rate-limited', retryAfterSeconds: limit.retryAfterSeconds }, 429, { 'Retry-After': String(limit.retryAfterSeconds) });
         const stepUp = await consumeStepUpToken(store, auth.account.id, body?.stepUpToken, ref, now);
         if (!stepUp.ok) {
           return json({ error: stepUp.reason === 'step-up-required' ? 'step-up-required' : 'step-up-invalid', reason: stepUp.reason }, 403);

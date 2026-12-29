@@ -148,9 +148,9 @@ export default async (req: Request) => {
 
     // Rate limit strictly by (licenceId, bootId) and (licenceId, machine) — NEVER by client IP.
     const bootOk = await countHeartbeatLimit(store, `limits/${today}/hb/b-${licenceId}-${bootId}-${hourBucket}`, BOOT_LIMIT_PER_HOUR);
-    if (!bootOk) return json({ error: 'rate-limited', retryAfterSeconds: 300 }, 429);
+    if (!bootOk) return json({ error: 'rate-limited', retryAfterSeconds: 300 }, 429, { 'Retry-After': '300' });
     const machineOk = await countHeartbeatLimit(store, `limits/${today}/hb/m-${licenceId}-${machine}-${hourBucket}`, MACHINE_LIMIT_PER_HOUR);
-    if (!machineOk) return json({ error: 'rate-limited', retryAfterSeconds: 300 }, 429);
+    if (!machineOk) return json({ error: 'rate-limited', retryAfterSeconds: 300 }, 429, { 'Retry-After': '300' });
 
     let signingKey;
     try {

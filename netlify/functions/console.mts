@@ -269,7 +269,7 @@ self.addEventListener('notificationclick', (event) => {
   // First use: the hub key (which only the developer has) proves it's them; the password is set and an authenticator
   // key is made, shown once to add to the app. Refused once a sign-in exists.
   if (action === 'setup' && req.method === 'POST') {
-    if (await tooMany()) return json({ error: 'wait' }, 429);
+    if (await tooMany()) return json({ error: 'wait' }, 429, { 'Retry-After': '3600' });
     if (await consoleCredentials(store)) return json({ error: 'already set' }, 409);
     const body = (await req.json().catch(() => ({}))) as { hubKey?: string; password?: string };
     const expected = Buffer.from(process.env.HUB_KEY || '');
@@ -283,7 +283,7 @@ self.addEventListener('notificationclick', (event) => {
   }
 
   if (action === 'login' && req.method === 'POST') {
-    if (await tooMany()) return json({ error: 'wait', message: 'Too many tries; wait an hour.' }, 429);
+    if (await tooMany()) return json({ error: 'wait', message: 'Too many tries; wait an hour.' }, 429, { 'Retry-After': '3600' });
     const credentials = await consoleCredentials(store);
     if (!credentials) return json({ error: 'not set' }, 409);
     const body = (await req.json().catch(() => ({}))) as { password?: string; code?: string };
