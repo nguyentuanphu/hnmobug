@@ -52,6 +52,7 @@ import { exportHubBackup, readBackupAudit, restoreHubBackup, verifyHubBackup } f
 import { verifyAllHubAuditChains } from '../lib/audit-chain.mts';
 import { readConsoleDiagnostics } from '../lib/diagnostics.mts';
 import { readAbuseMetricsSummary } from '../lib/abuse-metrics.mts';
+import { readMaintenanceMode, saveMaintenanceMode } from '../lib/maintenance-mode.mts';
 import { heldForTest, readTestRelease, setTester, testReleaseView, withdrawTestRelease } from '../lib/test-release.mts';
 import { compareTags, computeNextMacosState, executePurgesWithPending, normalizeLatest, purgeLatest, readLatest, shouldPurgeDownloadPolicy, TAG, updateLatest } from '../lib/latest-state.mts';
 import { resolveLegacyPriorMacos, verifyRelease } from '../lib/release-check.mts';
@@ -1000,6 +1001,31 @@ self.addEventListener('notificationclick', (event) => {
     if (trusted instanceof Response) return trusted;
     const report = await verifyAllHubAuditChains(store);
     return json({ ok: true, ...report });
+  }
+
+  if (action === 'maintenance-step-up') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const target = body.enabled === true ? 'enable' : 'disable';
+    const issued = await issueConsoleCanaryStepUpToken(store, trusted, 'maintenance-toggle', target);
+    return json({ ok: true, stepUpToken: issued.stepUpToken, expiresAt: issued.expiresAt });
+  }
+
+  if (action === 'maintenance-mode') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    if (typeof body.enabled !== 'boolean') return json({ error: 'enabled' }, 400);
+    const target = body.enabled ? 'enable' : 'disable';
+    const stepUp = await consumeStepUpToken(store, trusted, body.stepUpToken, target, new Date(), process.env, 'maintenance-toggle');
+    if (!stepUp.ok) {
+      return json({ error: stepUp.reason === 'step-up-required' ? 'step-up-required' : 'step-up-invalid', reason: stepUp.reason }, 403);
+    }
+    const res = await saveMaintenanceMode(store, {
+      enabled: body.enabled,
+      retryAfterSeconds: typeof body.retryAfterSeconds === 'number' ? body.retryAfterSeconds : undefined,
+      expectedRevision: typeof body.expectedRevision === 'number' ? body.expectedRevision : undefined,
+    }, trusted);
+    return res.ok ? json({ ok: true, maintenance: res.policy }) : json({ error: res.error, currentRevision: res.currentRevision }, 409);
   }
 
   if (action === 'backup-step-up') {

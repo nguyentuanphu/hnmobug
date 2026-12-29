@@ -15,7 +15,7 @@ const STEP_UP_PREFIX = 'step-up-tokens/';
 const MAX_AUDIT_ENTRIES = 500;
 const REF_RE = /^[0-9a-f]{32}$/;
 
-export type StepUpPurpose = 'machine-move' | 'canary-promote' | 'canary-withdraw' | 'backup-restore';
+export type StepUpPurpose = 'machine-move' | 'canary-promote' | 'canary-withdraw' | 'backup-restore' | 'maintenance-toggle';
 
 export interface HubMachineMoveRequest {
   ref: string;
@@ -141,7 +141,7 @@ export async function issueStepUpToken(
 export async function issueConsoleCanaryStepUpToken(
   store: Store,
   deviceId: string,
-  purpose: 'canary-promote' | 'canary-withdraw' | 'backup-restore',
+  purpose: 'canary-promote' | 'canary-withdraw' | 'backup-restore' | 'maintenance-toggle',
   tag: string,
   now = new Date(),
   env: NodeJS.ProcessEnv = process.env,
