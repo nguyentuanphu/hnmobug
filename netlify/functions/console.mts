@@ -65,7 +65,7 @@ import {
 import { hostAgreementsCsv } from '../lib/host-agreement.mts';
 import { hvrStorage, offeredVersion, releaseStorage, type LatestRelease } from '../lib/updates.mts';
 import { deleteLicence, deleteMachine, listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
-import { cleanShortCode, type DirectoryEntry } from '../lib/directory.mts';
+import { cleanShortCode, resolveDirectoryVerification, validatePublicServerUrl, type DirectoryEntry } from '../lib/directory.mts';
 import {
   buildConsoleSeasonView,
   evaluateHostFeatures,
@@ -746,6 +746,38 @@ self.addEventListener('notificationclick', (event) => {
       return json({ ok: true, removed: true });
     }
     const next: DirectoryEntry = { ...entry, blocked: body?.blocked === true };
+    if (body?.blocked === true) {
+      next.verificationTier = 'unverified';
+      next.verifiedBy = null;
+      next.revocationReason = typeof body?.reasonCode === 'string' && body.reasonCode.trim() ? body.reasonCode.trim().slice(0, 64) : 'blocked';
+    } else if (body?.verify === true) {
+      const safeUrl = validatePublicServerUrl(entry.connectUrl);
+      if (!safeUrl) return json({ error: 'invalid-connect-url' }, 400);
+      const current = await resolveDirectoryVerification(store, entry, new Date());
+      if (current.verificationTier === 'unverified') return json({ error: 'account-link-required' }, 409);
+      next.verificationTier = 'owner-verified';
+      next.verifiedBy = 'owner-manual';
+      next.revocationReason = null;
+      next.ownerVerifiedOrigin = new URL(safeUrl).origin;
+      next.ownerVerifiedAt = new Date().toISOString();
+    } else if (body?.verify === false) {
+      const current = await resolveDirectoryVerification(store, { ...entry, verificationTier: 'account-linked', verifiedBy: 'automatic-host-link' }, new Date());
+      next.verificationTier = current.verificationTier;
+      next.verifiedBy = current.verifiedBy;
+      next.revocationReason = typeof body?.reasonCode === 'string' && body.reasonCode.trim() ? body.reasonCode.trim().slice(0, 64) : 'owner-revoked';
+      delete next.ownerVerifiedOrigin;
+      delete next.ownerVerifiedAt;
+    }
+    if (body?.verify !== undefined || body?.blocked !== undefined) {
+      const audit = ((await store.get('audit/directory-verify', { type: 'json' })) as unknown[] | null) ?? [];
+      audit.unshift({
+        timestamp: new Date().toISOString(),
+        code,
+        action: body?.blocked === true ? 'block' : body?.verify === true ? 'owner-verify' : body?.verify === false ? 'owner-revoke' : 'unblock',
+        reasonCode: next.revocationReason ?? null,
+      });
+      await store.setJSON('audit/directory-verify', audit.slice(0, 100));
+    }
     await store.setJSON(`directory-codes/${code}`, next);
     await purge('directory');
     return json({ ok: true, entry: next });

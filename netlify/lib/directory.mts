@@ -1,13 +1,15 @@
 // Opt-in Public Server Directory & hnmo.au/j/:code short join redirects (A5 Phone Reach).
 // Zero player accounts stored; enforces HTTPS-only public targets with strict SSRF IP/domain checks and rate controls.
+import { readHostLinkStatus } from './host-links.mts';
 import type { Store } from './hub.mts';
 import { CDN_HEADERS, purge } from './cdn.mts';
 import { evaluateHostFeatures, isFeatureDisabledInSet, type FeaturePolicyConfig } from './features.mts';
 import { normalizeSeasons, type Season } from './keys.mts';
 import { cleanFolder } from './limits.mts';
 
-// A server renews its entry once an hour (HNMO's DeveloperHubWeeklyService); the half hour on top covers a late report.
-export const DIRECTORY_LIST_TTL_MS = 90 * 60_000;
+// Option A (HUB-110-01): 24h hide TTL + 1x/12h sign-of-life; normal stop removes immediately; 7d grace for owner-verified.
+export const DIRECTORY_LIST_TTL_MS = 24 * 3600_000;
+export const DIRECTORY_OWNER_VERIFIED_GRACE_MS = 7 * 24 * 3600_000;
 export const DIRECTORY_CODE_TTL_MS = 30 * 24 * 3600_000;
 const DIRECTORY_PREFIX = 'directory-codes/';
 const MACHINE_CODE_PREFIX = 'directory-machine/';
@@ -17,6 +19,9 @@ const RESERVED_CODES = new Set([
   'support', 'privacy', 'terms', 'packages', 'directory', 'demo', 'setup', 'images', 'j',
   'health', 'robots', 'sitemap', 'assets', 'www', 'mail', 'static',
 ]);
+
+export type ServerVerificationTier = 'unverified' | 'account-linked' | 'owner-verified';
+export type ServerVerifiedBy = 'automatic-host-link' | 'owner-manual' | null;
 
 export interface DirectoryEntry {
   code: string;
@@ -32,6 +37,12 @@ export interface DirectoryEntry {
   maxPlayers: number;
   listed: boolean;
   blocked?: boolean;
+  verificationTier?: ServerVerificationTier;
+  verifiedBy?: ServerVerifiedBy;
+  revocationReason?: string | null;
+  ownerVerifiedOrigin?: string | null;
+  ownerVerifiedAt?: string | null;
+  lastHeartbeatAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -45,6 +56,10 @@ export interface PublicDirectoryEntry {
   seasons: Season[];
   onlinePlayers: number;
   maxPlayers: number;
+  verificationTier: ServerVerificationTier;
+  verifiedBy: ServerVerifiedBy;
+  revocationReason: string | null;
+  lastHeartbeatAt: string;
   updatedAt: string;
 }
 
@@ -178,6 +193,36 @@ export async function upsertDirectoryEntry(
   const persistedLegacy = cleanLegacy ?? existingLegacy ?? prevLegacy;
 
   const at = now.toISOString();
+  const sameMachineExisting = existing?.machine === machine ? existing : prev;
+  let nextOrigin = '';
+  try { nextOrigin = new URL(input.connectUrl).origin; } catch {}
+  const prevOrigin = sameMachineExisting?.ownerVerifiedOrigin
+    || (() => {
+      try { return sameMachineExisting?.connectUrl ? new URL(sameMachineExisting.connectUrl).origin : ''; } catch { return ''; }
+    })();
+  const originChanged = Boolean(sameMachineExisting && prevOrigin && nextOrigin && prevOrigin !== nextOrigin);
+  const linkStatus = await readHostLinkStatus(store, machine);
+  const legacyStatus = !linkStatus.active && persistedLegacy ? await readHostLinkStatus(store, persistedLegacy) : null;
+  const isAccountLinked = linkStatus.active || Boolean(legacyStatus?.active);
+  const wasOwnerVerified = sameMachineExisting?.verificationTier === 'owner-verified' && sameMachineExisting?.verifiedBy === 'owner-manual';
+  const keepOwnerVerified = wasOwnerVerified && isAccountLinked && !originChanged;
+
+  let verificationTier: ServerVerificationTier = 'unverified';
+  let verifiedBy: ServerVerifiedBy = null;
+  let revocationReason: string | null = null;
+  if (keepOwnerVerified) {
+    verificationTier = 'owner-verified';
+    verifiedBy = 'owner-manual';
+  } else if (isAccountLinked) {
+    verificationTier = 'account-linked';
+    verifiedBy = 'automatic-host-link';
+    if (wasOwnerVerified && originChanged) revocationReason = 'url-changed';
+  } else if (linkStatus.revoked) {
+    revocationReason = linkStatus.reason === 'unlinked' ? 'account-unlinked' : (linkStatus.reason ?? 'account-unlinked');
+  } else if (sameMachineExisting?.revocationReason) {
+    revocationReason = sameMachineExisting.revocationReason;
+  }
+
   const entry: DirectoryEntry = {
     code: input.code,
     machine,
@@ -191,6 +236,12 @@ export async function upsertDirectoryEntry(
     onlinePlayers: input.onlinePlayers,
     maxPlayers: input.maxPlayers,
     listed: input.listed,
+    verificationTier,
+    verifiedBy,
+    revocationReason,
+    ...(keepOwnerVerified && sameMachineExisting?.ownerVerifiedOrigin ? { ownerVerifiedOrigin: sameMachineExisting.ownerVerifiedOrigin } : {}),
+    ...(keepOwnerVerified && sameMachineExisting?.ownerVerifiedAt ? { ownerVerifiedAt: sameMachineExisting.ownerVerifiedAt } : {}),
+    lastHeartbeatAt: at,
     createdAt: existing?.createdAt ?? at,
     updatedAt: at,
   };
@@ -198,6 +249,80 @@ export async function upsertDirectoryEntry(
   await store.set(`${MACHINE_CODE_PREFIX}${machine}`, input.code);
   await purge('directory');
   return { ok: true, entry };
+}
+
+export async function resolveDirectoryVerification(
+  store: Store,
+  entry: DirectoryEntry,
+  now = new Date(),
+): Promise<{
+  verificationTier: ServerVerificationTier;
+  verifiedBy: ServerVerifiedBy;
+  revocationReason: string | null;
+  lastHeartbeatAt: string;
+}> {
+  const lastHeartbeatAt = entry.lastHeartbeatAt ?? entry.updatedAt;
+  if (entry.blocked) {
+    return {
+      verificationTier: 'unverified',
+      verifiedBy: null,
+      revocationReason: entry.revocationReason ?? 'blocked',
+      lastHeartbeatAt,
+    };
+  }
+  const linkStatus = await readHostLinkStatus(store, entry.machine);
+  const legacyStatus = !linkStatus.active && entry.legacyMachine ? await readHostLinkStatus(store, entry.legacyMachine) : null;
+  const activeLink = linkStatus.active || Boolean(legacyStatus?.active);
+  if (!activeLink) {
+    const rawReason = linkStatus.revoked
+      ? (linkStatus.reason ?? 'account-unlinked')
+      : (legacyStatus?.revoked ? (legacyStatus.reason ?? 'account-unlinked') : (entry.revocationReason ?? null));
+    const reason = rawReason === 'unlinked' ? 'account-unlinked' : rawReason;
+    return {
+      verificationTier: 'unverified',
+      verifiedBy: null,
+      revocationReason: reason,
+      lastHeartbeatAt,
+    };
+  }
+
+  const lastMs = Date.parse(lastHeartbeatAt);
+  const staleGraceExpired = Number.isFinite(lastMs) && (now.getTime() - lastMs > DIRECTORY_OWNER_VERIFIED_GRACE_MS);
+  let currentOrigin = '';
+  try { currentOrigin = new URL(entry.connectUrl).origin; } catch {}
+  const originMismatch = Boolean(entry.ownerVerifiedOrigin && currentOrigin && entry.ownerVerifiedOrigin !== currentOrigin);
+
+  if (entry.verificationTier === 'owner-verified' && entry.verifiedBy === 'owner-manual') {
+    if (staleGraceExpired) {
+      return {
+        verificationTier: 'account-linked',
+        verifiedBy: 'automatic-host-link',
+        revocationReason: 'stale-heartbeat',
+        lastHeartbeatAt,
+      };
+    }
+    if (originMismatch) {
+      return {
+        verificationTier: 'account-linked',
+        verifiedBy: 'automatic-host-link',
+        revocationReason: 'url-changed',
+        lastHeartbeatAt,
+      };
+    }
+    return {
+      verificationTier: 'owner-verified',
+      verifiedBy: 'owner-manual',
+      revocationReason: null,
+      lastHeartbeatAt,
+    };
+  }
+
+  return {
+    verificationTier: 'account-linked',
+    verifiedBy: 'automatic-host-link',
+    revocationReason: entry.revocationReason ?? null,
+    lastHeartbeatAt,
+  };
 }
 
 export async function listPublicDirectory(
@@ -212,9 +337,11 @@ export async function listPublicDirectory(
     const item = (await store.get(blob.key, { type: 'json' })) as DirectoryEntry | null;
     if (!item || !item.listed || item.blocked) continue;
     if (policy && isFeatureDisabledInSet('directory', new Set(evaluateHostFeatures(policy, item.machine, [], { restrict: item.legacyMachine }).disabledFeatures))) continue;
-    if (nowMs - Date.parse(item.updatedAt) > DIRECTORY_LIST_TTL_MS) continue;
+    const heartbeat = item.lastHeartbeatAt ?? item.updatedAt;
+    if (nowMs - Date.parse(heartbeat) > DIRECTORY_LIST_TTL_MS) continue;
     const safeUrl = validatePublicServerUrl(item.connectUrl);
     if (!safeUrl) continue;
+    const verification = await resolveDirectoryVerification(store, item, now);
     out.push({
       code: item.code,
       name: item.name,
@@ -224,6 +351,10 @@ export async function listPublicDirectory(
       seasons: item.seasons,
       onlinePlayers: item.onlinePlayers,
       maxPlayers: item.maxPlayers,
+      verificationTier: verification.verificationTier,
+      verifiedBy: verification.verifiedBy,
+      revocationReason: verification.revocationReason,
+      lastHeartbeatAt: verification.lastHeartbeatAt,
       updatedAt: item.updatedAt,
     });
   }

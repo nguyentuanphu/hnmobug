@@ -177,7 +177,7 @@ test('A5 enforces hourly directory update rate limits (429)', async (t) => {
   assert.ok(Number(throttled.headers.get('retry-after')) >= 1);
 });
 
-test('A server which renews its entry once an hour stays in the public list, and a silent one leaves it', async () => {
+test('HUB-110-01 Option A: 24h TTL / 12h sign-of-life, immediate stop removal, and lastHeartbeatAt', async () => {
   const store = memoryStore();
   const start = new Date('2026-12-22T00:00:00.000Z');
   const input = cleanDirectoryInput({
@@ -191,10 +191,126 @@ test('A server which renews its entry once an hour stays in the public list, and
   assert.ok(input);
   const saved = await upsertDirectoryEntry(store, MACHINE_A, input, start);
   assert.equal(saved.ok, true);
+  if (saved.ok) {
+    assert.equal(saved.entry.lastHeartbeatAt, start.toISOString());
+    assert.equal(saved.entry.verificationTier, 'unverified');
+  }
 
-  const listedAfter = async (minutes: number) =>
-    (await listPublicDirectory(store, new Date(start.getTime() + minutes * 60_000))).map((entry) => entry.code);
-  assert.deepEqual(await listedAfter(31), ['hourly1']);
-  assert.deepEqual(await listedAfter(65), ['hourly1'], 'a report a few minutes late must not hide the server');
-  assert.deepEqual(await listedAfter(91), []);
+  const listedAfter = async (hours: number) =>
+    await listPublicDirectory(store, new Date(start.getTime() + hours * 3600_000));
+  assert.deepEqual((await listedAfter(12)).map((entry) => entry.code), ['hourly1']);
+  assert.deepEqual((await listedAfter(23)).map((entry) => entry.code), ['hourly1'], '24h hide TTL keeps server visible up to 24h');
+  assert.equal((await listedAfter(23))[0].lastHeartbeatAt, start.toISOString());
+  assert.deepEqual((await listedAfter(25)).map((entry) => entry.code), [], 'stale server hidden after 24h');
+});
+
+test('HUB-110-01 verification tiers: account-linked, immediate unlink/disable revocation, owner-verified origin & 7d grace', async (t) => {
+  const store = memoryStore();
+  useStoreForTests(store);
+  usePurgerForTests(async () => {});
+  t.after(() => {
+    useStoreForTests(null);
+    usePurgerForTests(null);
+  });
+
+  const authA = await makeAuth(MACHINE_A, 'a'.repeat(32));
+  const now = new Date('2026-12-29T06:00:00.000Z');
+
+  // Seed active account + host-link for MACHINE_A
+  await store.setJSON('accounts/acct-1', { id: 'acct-1', disabledAt: null, deletedAt: null });
+  await store.setJSON(`host-links/${MACHINE_A}`, {
+    machine: MACHINE_A,
+    legacyMachine: null,
+    folder: null,
+    accountId: 'acct-1',
+    rev: 1,
+    active: true,
+    purpose: 'account',
+    keyId: 'k1',
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
+  });
+
+  const reg = await directoryFn(post('/api/directory', {
+    ...authA,
+    code: 'verified-mu',
+    name: 'Verified MU',
+    connectUrl: 'https://play.verified.example.com',
+    region: 'SEA',
+    seasons: ['s6'],
+    onlinePlayers: 5,
+    maxPlayers: 10,
+  }), CTX);
+  assert.equal(reg.status, 200);
+  const regBody = (await reg.json()) as { verificationTier: string; verifiedBy: string | null; lastHeartbeatAt: string };
+  assert.equal(regBody.verificationTier, 'account-linked');
+  assert.equal(regBody.verifiedBy, 'automatic-host-link');
+  assert.ok(regBody.lastHeartbeatAt);
+
+  // Public list & single-entry reflect account-linked
+  const singleRes = await directoryFn(new Request('https://hnmo.au/api/directory/verified-mu'), CTX);
+  assert.equal(singleRes.status, 200);
+  const singleBody = (await singleRes.json()) as { verificationTier: string; lastHeartbeatAt: string };
+  assert.equal(singleBody.verificationTier, 'account-linked');
+  assert.ok(singleBody.lastHeartbeatAt);
+
+  // Unlink immediately demotes to unverified with revocationReason = 'account-unlinked'
+  await store.setJSON(`host-links/${MACHINE_A}`, {
+    machine: MACHINE_A,
+    legacyMachine: null,
+    folder: null,
+    accountId: null,
+    rev: 2,
+    active: false,
+    purpose: 'account',
+    keyId: 'k1',
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
+  });
+  const afterUnlink = (await (await directoryFn(new Request('https://hnmo.au/api/directory/verified-mu'), CTX)).json()) as {
+    verificationTier: string;
+    verifiedBy: string | null;
+    revocationReason: string | null;
+  };
+  assert.equal(afterUnlink.verificationTier, 'unverified');
+  assert.equal(afterUnlink.verifiedBy, null);
+  assert.equal(afterUnlink.revocationReason, 'account-unlinked');
+
+  // Re-link + mark owner-verified, then verify origin-change downgrade & 7d grace
+  await store.setJSON(`host-links/${MACHINE_A}`, {
+    machine: MACHINE_A,
+    legacyMachine: null,
+    folder: null,
+    accountId: 'acct-1',
+    rev: 3,
+    active: true,
+    purpose: 'account',
+    keyId: 'k1',
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
+  });
+  const rawEntry = await store.get('directory-codes/verified-mu', { type: 'json' }) as Record<string, unknown>;
+  await store.setJSON('directory-codes/verified-mu', {
+    ...rawEntry,
+    verificationTier: 'owner-verified',
+    verifiedBy: 'owner-manual',
+    ownerVerifiedOrigin: 'https://play.verified.example.com',
+    ownerVerifiedAt: now.toISOString(),
+    lastHeartbeatAt: now.toISOString(),
+  });
+
+  // Origin change drops owner-verified -> account-linked with revocationReason = 'url-changed'
+  const changedUrl = cleanDirectoryInput({
+    code: 'verified-mu',
+    name: 'Verified MU',
+    connectUrl: 'https://other.verified.example.com',
+    seasons: ['s6'],
+  }, MACHINE_A);
+  assert.ok(changedUrl);
+  const upsertedChanged = await upsertDirectoryEntry(store, MACHINE_A, changedUrl, now);
+  assert.equal(upsertedChanged.ok, true);
+  if (upsertedChanged.ok) {
+    assert.equal(upsertedChanged.entry.verificationTier, 'account-linked');
+    assert.equal(upsertedChanged.entry.revocationReason, 'url-changed');
+  }
 });

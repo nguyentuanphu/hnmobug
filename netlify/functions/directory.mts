@@ -9,6 +9,7 @@ import {
   cleanDirectoryInput,
   cleanShortCode,
   listPublicDirectory,
+  resolveDirectoryVerification,
   upsertDirectoryEntry,
   validatePublicServerUrl,
   type DirectoryEntry,
@@ -131,6 +132,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     }
     const safeUrl = entry && !entry.blocked ? validatePublicServerUrl(entry.connectUrl) : null;
     if (!entry || !safeUrl) return json({ error: 'not-found' }, 404);
+    const verification = await resolveDirectoryVerification(store, entry, now);
     return json({
       code: entry.code,
       name: entry.name,
@@ -140,6 +142,10 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       seasons: entry.seasons,
       onlinePlayers: entry.onlinePlayers,
       maxPlayers: entry.maxPlayers,
+      verificationTier: verification.verificationTier,
+      verifiedBy: verification.verifiedBy,
+      revocationReason: verification.revocationReason,
+      lastHeartbeatAt: verification.lastHeartbeatAt,
       updatedAt: entry.updatedAt,
     }, 200, CDN_HEADERS('directory'));
   }
@@ -201,6 +207,10 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       code: saved.entry.code,
       shortUrl: `${origin}/j/${saved.entry.code}`,
       listed: saved.entry.listed,
+      verificationTier: saved.entry.verificationTier ?? 'unverified',
+      verifiedBy: saved.entry.verifiedBy ?? null,
+      revocationReason: saved.entry.revocationReason ?? null,
+      lastHeartbeatAt: saved.entry.lastHeartbeatAt ?? saved.entry.updatedAt,
     });
   }
 
