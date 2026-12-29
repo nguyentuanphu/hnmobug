@@ -970,7 +970,11 @@ self.addEventListener('notificationclick', (event) => {
       });
     } catch (error) {
       if (error instanceof ManagedKeyError) {
-        return json({ error: error.code, message: error.message }, error.status);
+        const safeMessage =
+          error.code === 'config'
+            ? 'Signing key configuration unavailable.'
+            : 'Managed key operation failed.';
+        return json({ error: error.code, message: safeMessage }, error.status);
       }
       throw error;
     }
