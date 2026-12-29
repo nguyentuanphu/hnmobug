@@ -73,7 +73,7 @@ import {
 import { hostAgreementsCsv } from '../lib/host-agreement.mts';
 import { hvrStorage, offeredVersion, releaseStorage, type LatestRelease } from '../lib/updates.mts';
 import { deleteLicence, deleteMachine, listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
-import { readPaymentPolicy, readPaymentPolicyAudit, savePaymentPolicyWithAudit } from '../lib/payment-policy.mts';
+import { PaymentPolicyError, readPaymentPolicy, readPaymentPolicyAudit, savePaymentPolicyWithAudit } from '../lib/payment-policy.mts';
 import { cleanShortCode, resolveDirectoryVerification, validatePublicServerUrl, type DirectoryEntry } from '../lib/directory.mts';
 import {
   buildConsoleSeasonView,
@@ -808,10 +808,29 @@ self.addEventListener('notificationclick', (event) => {
   if (action === 'payment-policy') {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
-    if (typeof body?.stripeEnabled !== 'boolean') return json({ error: 'stripeEnabled' }, 400);
-    const saved = await savePaymentPolicyWithAudit(store, body.stripeEnabled, trusted);
-    await purge('licence-packages');
-    return json({ ok: true, paymentPolicy: saved.policy, audit: saved.audit.slice(0, 20) });
+    const enabledInput = typeof body?.enabled === 'boolean' ? body.enabled : body?.stripeEnabled;
+    if (typeof enabledInput !== 'boolean') return json({ error: 'stripeEnabled' }, 400);
+    if (body?.mode !== undefined && body.mode !== 'test' && body.mode !== 'live') {
+      return json({ error: 'invalid_mode' }, 400);
+    }
+    if (body?.expectedRevision !== undefined && (!Number.isInteger(body.expectedRevision) || (body.expectedRevision as number) < 0)) {
+      return json({ error: 'invalid_expected_revision' }, 400);
+    }
+    try {
+      const saved = await savePaymentPolicyWithAudit(store, enabledInput, trusted, new Date(), {
+        mode: body?.mode as 'test' | 'live' | undefined,
+        expectedRevision: body?.expectedRevision as number | undefined,
+        confirmModeSwitch: typeof body?.confirmModeSwitch === 'string' ? body.confirmModeSwitch : null,
+        webhookReplayWindowSeconds: body?.webhookReplayWindowSeconds as number | undefined,
+      });
+      await purge('licence-packages');
+      return json({ ok: true, paymentPolicy: saved.policy, audit: saved.audit.slice(0, 20) });
+    } catch (err) {
+      if (err instanceof PaymentPolicyError) {
+        return json({ error: err.code }, err.status);
+      }
+      throw err;
+    }
   }
 
   // PayOS keys typed in the console (null clears them); the answer never repeats the keys.

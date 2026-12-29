@@ -294,6 +294,7 @@ test('L6 #20 & #23: 2 concurrent bootIds flag without auto-withdraw; owner withd
 
 test('L6 #21: linked second-machine add-on sets parentLicenceId and allows 2 boots (3rd flags)', async (t) => {
   const store = memoryStore();
+  await store.setJSON('config/payment-policy', { schemaVersion: 1, scope: 'hub', stripeEnabled: true, enabled: true, mode: 'test', explicit: true, enforceFeatureGates: false, webhookReplayWindowSeconds: 300, revision: 1, updatedAt: '2026-12-29T00:00:00.000Z', updatedBy: 'test', inFlightWebhookHandling: 'verify-and-record' });
   useStoreForTests(store);
   t.after(() => useStoreForTests(null));
 
@@ -655,6 +656,7 @@ test('H1: idempotent L4 migratedLicence re-delivery on retry reconciles pointers
 
 test('H2: L4 move syncs shop-ledger/<id>; subsequent shop add-on strictly increases rev and preserves L4 fields', async (t) => {
   const store = memoryStore();
+  await store.setJSON('config/payment-policy', { schemaVersion: 1, scope: 'hub', stripeEnabled: true, enabled: true, mode: 'test', explicit: true, enforceFeatureGates: false, webhookReplayWindowSeconds: 300, revision: 1, updatedAt: '2026-12-29T00:00:00.000Z', updatedBy: 'test', inFlightWebhookHandling: 'verify-and-record' });
   useStoreForTests(store);
   t.after(() => useStoreForTests(null));
 
@@ -775,6 +777,7 @@ test('H2: L4 move syncs shop-ledger/<id>; subsequent shop add-on strictly increa
 
 test('M3: signed LicenceBody emits legacyAllowed: false on new console & shop licences and preserves previous on pre-cutover renewals', async (t) => {
   const store = memoryStore();
+  await store.setJSON('config/payment-policy', { schemaVersion: 1, scope: 'hub', stripeEnabled: true, enabled: true, mode: 'test', explicit: true, enforceFeatureGates: false, webhookReplayWindowSeconds: 300, revision: 1, updatedAt: '2026-12-29T00:00:00.000Z', updatedBy: 'test', inFlightWebhookHandling: 'verify-and-record' });
   useStoreForTests(store);
   t.after(() => useStoreForTests(null));
 
