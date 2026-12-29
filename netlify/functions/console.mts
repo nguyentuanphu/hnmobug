@@ -113,8 +113,9 @@ import {
 } from '../lib/licence-concurrency.mts';
 import { licenceOrdersCsv, listLicenceOrders, parseLicenceOrderFilters } from '../lib/licence-orders.mts';
 
-interface Session { exp: number; d: string; aud?: string; sid?: unknown; aid?: unknown }
+interface Session { exp: number; d: string; aud?: string; sid?: unknown; aid?: unknown; sv?: number }
 interface Trust { exp: number; d: string; aud?: string; sid?: unknown; aid?: unknown }
+type StoredDevice = Device & { sessionVersion?: number };
 
 const html = (body: string, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer' } });
 
@@ -123,7 +124,10 @@ async function signedIn(req: Request, store: Store): Promise<Session | null> {
   if (!session || session.exp < Date.now() || typeof session.d !== 'string' || !session.d) return null;
   if (session.sid !== undefined || session.aid !== undefined) return null;
   if (session.aud !== undefined && session.aud !== OWNER_CONSOLE_AUDIENCE) return null;
-  return (await store.get(`devices/${session.d}`)) ? session : null;
+  const dev = (await store.get(`devices/${session.d}`, { type: 'json' })) as StoredDevice | null;
+  if (!dev) return null;
+  if (typeof dev.sessionVersion === 'number' && session.sv !== dev.sessionVersion) return null;
+  return session;
 }
 
 async function trustedDevice(req: Request, store: Store): Promise<string | null> {
@@ -290,22 +294,24 @@ self.addEventListener('notificationclick', (event) => {
     if (!checkPassword(body.password ?? '', credentials.passwordHash)) return fail();
     let device = await trustedDevice(req, store);
     const headers = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    let sessionVersion = 1;
     if (!device) {
       if (!body.code) return json({ needCode: true });
       if (!checkTotp(body.code, Date.now(), credentials.totpSecret)) return fail();
       device = randomUUID();
       const now = new Date().toISOString();
-      const record: Device = { id: device, name: cleanText(req.headers.get('user-agent'), 160) || 'browser', added: now, lastSeen: now };
+      const record: StoredDevice = { id: device, name: cleanText(req.headers.get('user-agent'), 160) || 'browser', added: now, lastSeen: now, sessionVersion };
       await store.setJSON(`devices/${device}`, record);
     } else {
-      const record = (await store.get(`devices/${device}`, { type: 'json' })) as Device | null;
-      if (record) await store.setJSON(`devices/${device}`, { ...record, lastSeen: new Date().toISOString() });
+      const record = (await store.get(`devices/${device}`, { type: 'json' })) as StoredDevice | null;
+      sessionVersion = (record?.sessionVersion ?? 0) + 1;
+      if (record) await store.setJSON(`devices/${device}`, { ...record, lastSeen: new Date().toISOString(), sessionVersion });
     }
     const now = Date.now();
     const trustSeconds = TRUST_DAYS * 86400;
     const sessionSeconds = SESSION_DAYS * 86400;
     headers.append('Set-Cookie', cookie('hnmo_device', sign({ exp: now + trustSeconds * 1000, d: device }), base, trustSeconds));
-    headers.append('Set-Cookie', cookie('hnmo_session', sign({ exp: now + sessionSeconds * 1000, d: device, aud: OWNER_CONSOLE_AUDIENCE }), base, sessionSeconds));
+    headers.append('Set-Cookie', cookie('hnmo_session', sign({ exp: now + sessionSeconds * 1000, d: device, aud: OWNER_CONSOLE_AUDIENCE, sv: sessionVersion }), base, sessionSeconds));
     return new Response(JSON.stringify({ ok: true }), { headers });
   }
 
@@ -313,6 +319,10 @@ self.addEventListener('notificationclick', (event) => {
   if (!session) return json({ error: 'sign in' }, 401);
 
   if (action === 'logout') {
+    const dev = (await store.get(`devices/${session.d}`, { type: 'json' })) as StoredDevice | null;
+    if (dev) {
+      await store.setJSON(`devices/${session.d}`, { ...dev, sessionVersion: (dev.sessionVersion ?? 0) + 1 });
+    }
     return new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json', 'Set-Cookie': cookie('hnmo_session', '', base, 0) } });
   }
 
@@ -526,7 +536,7 @@ self.addEventListener('notificationclick', (event) => {
     if (trusted instanceof Response) return trusted;
     // The session is renewed while the console is in use (the page asks for this every few minutes).
     const renewal: Record<string, string> = session.exp - Date.now() < (SESSION_DAYS - 1) * 86400_000
-      ? { 'Set-Cookie': cookie('hnmo_session', sign({ exp: Date.now() + SESSION_DAYS * 86400_000, d: session.d }), base, SESSION_DAYS * 86400) }
+      ? { 'Set-Cookie': cookie('hnmo_session', sign({ exp: Date.now() + SESSION_DAYS * 86400_000, d: session.d, ...(session.sv !== undefined ? { sv: session.sv } : {}) }), base, SESSION_DAYS * 86400) }
       : {};
     const key = await licenceKey(store);
     const [relKey, releaseSigns, hvrKey, hubLinkKey, managedKeys, managedKeyAudit] = await Promise.all([
