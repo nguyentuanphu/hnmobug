@@ -14,6 +14,7 @@ import {
   validatePublicServerUrl,
   type DirectoryEntry,
 } from '../lib/directory.mts';
+import { linearTextMatches, normalizeSearchQuery, parsePagination, parseSortField } from '../lib/pagination.mts';
 import { evaluateHostFeatures, isFeatureDisabledInSet, isKillSwitchActive, readFeaturePolicy, type FeaturePolicyConfig } from '../lib/features.mts';
 import { authenticRequest, clientIp, hub, ipHash, json, requireJsonContentType } from '../lib/hub.mts';
 import { notFoundPage } from '../lib/console-page.mts';
@@ -118,8 +119,30 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   // 2. Public directory listing & single-entry metadata (CDN-cached)
   if (path === '/api/directory' && req.method === 'GET') {
     if (directoryKilled) return json({ servers: [], disabled: true }, 200, CDN_HEADERS('directory'));
-    const servers = await listPublicDirectory(store, now, featurePolicy);
-    return json({ servers }, 200, CDN_HEADERS('directory'));
+    const allServers = await listPublicDirectory(store, now, featurePolicy);
+    const hasQueryControls =
+      url.searchParams.has('limit') ||
+      url.searchParams.has('offset') ||
+      url.searchParams.has('sort') ||
+      url.searchParams.has('q');
+    if (!hasQueryControls) {
+      return json({ servers: allServers }, 200, CDN_HEADERS('directory'));
+    }
+    const page = parsePagination(url.searchParams);
+    if (!page.ok) return json({ error: page.error }, 400);
+    const sort = parseSortField(url.searchParams.get('sort'), ['players', 'updated', 'name'] as const, 'players');
+    if (!sort.ok) return json({ error: sort.error }, 400);
+    const q = normalizeSearchQuery(url.searchParams.get('q'));
+    const filtered = q
+      ? allServers.filter((s) => linearTextMatches(`${s.code} ${s.name} ${s.description}`, q))
+      : allServers;
+    const sorted = [...filtered].sort((a, b) => {
+      if (sort.field === 'name') return a.name.localeCompare(b.name);
+      if (sort.field === 'updated') return b.updatedAt.localeCompare(a.updatedAt);
+      return b.onlinePlayers - a.onlinePlayers || b.updatedAt.localeCompare(a.updatedAt);
+    });
+    const servers = sorted.slice(page.offset, page.offset + page.limit);
+    return json({ servers, total: sorted.length, limit: page.limit, offset: page.offset }, 200, CDN_HEADERS('directory'));
   }
 
   if (path.startsWith('/api/directory/') && req.method === 'GET') {
