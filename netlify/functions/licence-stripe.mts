@@ -31,7 +31,8 @@ export default async (req: Request) => {
   const policy = await readPaymentPolicy(store);
   const settings = stripeSettings();
   if (!settings) return json({ error: policy.enabled ? 'offline' : 'stripe_disabled' }, 503);
-  if (!authenticStripeEvent(body, req.headers.get('stripe-signature') ?? '', settings.webhookKey, Date.now(), policy.webhookReplayWindowSeconds)) {
+  const webhookKeys = settings.previousWebhookKey ? [settings.webhookKey, settings.previousWebhookKey] : settings.webhookKey;
+  if (!authenticStripeEvent(body, req.headers.get('stripe-signature') ?? '', webhookKeys, Date.now(), policy.webhookReplayWindowSeconds)) {
     return json({ error: 'signature' }, 400);
   }
   let event: unknown;
