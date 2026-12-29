@@ -19,6 +19,7 @@ import { isStripeCheckoutEnabled } from './payment-policy.mts';
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { accountEmail, linkLicenceToAccount, type AccountRecord } from './accounts.mts';
 import { sydneyDay } from './day.mts';
+import { acceptOrderedWebhookEvent } from './webhook-replay.mts';
 import { hostDisabledFeatures, isFeatureDisabledInSet, readFeaturePolicy, type FeaturePolicyConfig } from './features.mts';
 import { cleanFolder } from './limits.mts';
 import { ensureLicenceKey, listJson, type LicenceRecord, type RequestRecord, type Store } from './hub.mts';
@@ -1875,10 +1876,22 @@ async function guarded<T extends string>(work: () => Promise<T>): Promise<T | 'r
  */
 export async function applyStripeEvent(store: Store, event: unknown, settings: StripeSettings, now = new Date(), send: typeof fetch = fetch): Promise<'applied' | 'ignored' | 'retry'> {
   if (!event || typeof event !== 'object') return 'ignored';
-  const e = event as { id?: string; type?: string; livemode?: boolean; data?: { object?: StripeObject } };
+  const e = event as { id?: string; type?: string; created?: number; livemode?: boolean; data?: { object?: StripeObject } };
   if (typeof e.id !== 'string' || !/^evt_[A-Za-z0-9_]+$/.test(e.id) || e.livemode !== settings.live) return 'ignored';
   const object = e.data?.object;
   if (!object) return 'ignored';
+  const eventCreated = typeof e.created === 'number' && Number.isFinite(e.created) ? e.created : null;
+  const orderEntityKey = typeof object.subscription === 'string'
+    ? `sub_${object.subscription}`
+    : typeof object.payment_intent === 'string'
+      ? `pi_${object.payment_intent}`
+      : typeof object.id === 'string'
+        ? `obj_${object.id}`
+        : null;
+  if (eventCreated !== null && orderEntityKey) {
+    const accepted = await acceptOrderedWebhookEvent(store, orderEntityKey, eventCreated);
+    if (!accepted) return 'ignored';
+  }
 
   const eventKey = `stripe-events/${e.id}`;
   const claimed = await store.setJSON(eventKey, { id: e.id, type: e.type ?? null, livemode: e.livemode, status: 'in-flight', at: now.toISOString() }, { onlyIfNew: true });
