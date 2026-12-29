@@ -44,8 +44,10 @@ import {
   readPilotRelease,
   setPilotTestMachineIds,
   stagePilotRelease,
+  startPilotRelease,
   withdrawPilotRelease,
 } from '../lib/canary-rollout.mts';
+import { consumeStepUpToken, issueConsoleCanaryStepUpToken } from '../lib/step-up.mts';
 import { heldForTest, readTestRelease, setTester, testReleaseView, withdrawTestRelease } from '../lib/test-release.mts';
 import { compareTags, computeNextMacosState, executePurgesWithPending, normalizeLatest, purgeLatest, readLatest, shouldPurgeDownloadPolicy, TAG, updateLatest } from '../lib/latest-state.mts';
 import { resolveLegacyPriorMacos, verifyRelease } from '../lib/release-check.mts';
@@ -959,32 +961,69 @@ self.addEventListener('notificationclick', (event) => {
     return await setTester(store, machine, body.on, trusted) === 'ok' ? json({ ok: true, machine, on: body.on }) : json({ error: 'not-linked' }, 409);
   }
 
+  if (action === 'canary-step-up') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const purpose = body.purpose;
+    if (purpose !== 'canary-promote' && purpose !== 'canary-withdraw') return json({ error: 'purpose' }, 400);
+    const tag = cleanText(body.tag, 40);
+    if (!TAG.test(tag)) return json({ error: 'tag' }, 400);
+    const issued = await issueConsoleCanaryStepUpToken(store, trusted, purpose, tag);
+    return json({ ok: true, stepUpToken: issued.stepUpToken, expiresAt: issued.expiresAt });
+  }
+
   if (action === 'pilot-release') {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
     const subAction = body.action;
+    const expectedRevision = typeof body.expectedRevision === 'number' && Number.isInteger(body.expectedRevision)
+      ? body.expectedRevision
+      : undefined;
     if (subAction === 'stage') {
       const res = await stagePilotRelease(store, {
         tag: cleanText(body.tag, 40),
         manifestSha256: cleanText(body.manifestSha256, 80),
         targetManifestSha256: body.targetManifestSha256 as Record<string, string> | undefined,
+        signatureVerified: body.signatureVerified === true,
+        signatureKeyId: typeof body.signatureKeyId === 'string' ? body.signatureKeyId : null,
         notes: typeof body.notes === 'string' ? body.notes : undefined,
+        notesVi: typeof body.notesVi === 'string' ? body.notesVi : undefined,
         testMachineIds: body.testMachineIds,
+        expectedRevision,
         by: trusted,
       });
-      return res.ok ? json({ ok: true, pilot: res.pilot }) : json({ error: res.error }, 400);
+      return res.ok ? json({ ok: true, pilot: res.pilot }) : json({ error: res.error, currentRevision: res.currentRevision, currentStatus: res.currentStatus }, res.status);
     }
-    if (subAction === 'allowlist') {
-      const res = await setPilotTestMachineIds(store, body.testMachineIds, trusted);
-      return res.ok ? json({ ok: true, pilot: res.pilot }) : json({ error: res.error }, 409);
+    if (subAction === 'allowlist' || subAction === 'set-testers') {
+      const res = await setPilotTestMachineIds(store, body.testMachineIds, trusted, new Date(), expectedRevision);
+      return res.ok ? json({ ok: true, pilot: res.pilot }) : json({ error: res.error, currentRevision: res.currentRevision, currentStatus: res.currentStatus }, res.status);
+    }
+    if (subAction === 'start-pilot') {
+      const res = await startPilotRelease(store, cleanText(body.tag, 40), trusted, new Date(), expectedRevision);
+      return res.ok ? json({ ok: true, pilot: res.pilot }) : json({ error: res.error, currentRevision: res.currentRevision, currentStatus: res.currentStatus }, res.status);
     }
     if (subAction === 'promote') {
-      const res = await promotePilotToLatest(store, cleanText(body.tag, 40), trusted);
-      return res.ok ? json({ ok: true, latest: res.latest }) : json({ error: res.error }, res.status);
+      const tag = cleanText(body.tag, 40);
+      const stepUp = await consumeStepUpToken(store, trusted, body.stepUpToken, tag, new Date(), process.env, 'canary-promote');
+      if (!stepUp.ok) {
+        return json({ error: stepUp.reason === 'step-up-required' ? 'step-up-required' : 'step-up-invalid', reason: stepUp.reason }, 403);
+      }
+      const res = await promotePilotToLatest(store, tag, trusted, new Date(), expectedRevision);
+      return res.ok
+        ? json({ ok: true, latest: res.latest, pilot: res.pilot })
+        : json({ error: res.error, currentRevision: res.currentRevision, currentStatus: res.currentStatus }, res.status);
     }
     if (subAction === 'withdraw') {
-      const res = await withdrawPilotRelease(store, trusted);
-      return res.ok ? json({ ok: true, tag: res.tag }) : json({ error: 'not-staged' }, 409);
+      const currentPilot = await readPilotRelease(store);
+      const tag = cleanText(body.tag, 40) || currentPilot?.tag || '';
+      const stepUp = await consumeStepUpToken(store, trusted, body.stepUpToken, tag, new Date(), process.env, 'canary-withdraw');
+      if (!stepUp.ok) {
+        return json({ error: stepUp.reason === 'step-up-required' ? 'step-up-required' : 'step-up-invalid', reason: stepUp.reason }, 403);
+      }
+      const res = await withdrawPilotRelease(store, trusted, new Date(), expectedRevision, typeof body.reason === 'string' ? body.reason : undefined);
+      return res.ok
+        ? json({ ok: true, tag: res.tag, pilot: res.pilot })
+        : json({ error: res.error, currentRevision: res.currentRevision, currentStatus: res.currentStatus }, res.status);
     }
     return json({ error: 'action' }, 400);
   }

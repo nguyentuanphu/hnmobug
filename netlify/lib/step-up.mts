@@ -15,7 +15,7 @@ const STEP_UP_PREFIX = 'step-up-tokens/';
 const MAX_AUDIT_ENTRIES = 500;
 const REF_RE = /^[0-9a-f]{32}$/;
 
-export type StepUpPurpose = 'machine-move';
+export type StepUpPurpose = 'machine-move' | 'canary-promote' | 'canary-withdraw';
 
 export interface HubMachineMoveRequest {
   ref: string;
@@ -102,31 +102,74 @@ export async function issueStepUpToken(
     return { ok: false, error: 'recent-auth-required' };
   }
 
+  const issued = await (async () => {
+    const id = randomUUID();
+    const createdAt = now.toISOString();
+    const expiresAt = new Date(now.getTime() + STEP_UP_TTL_MS).toISOString();
+    const record: StepUpTokenRecord = {
+      id,
+      accountId: auth.account.id,
+      purpose: 'machine-move',
+      targetRef,
+      createdAt,
+      expiresAt,
+      usedAt: null,
+    };
+    await store.setJSON(`${STEP_UP_PREFIX}${id}`, record);
+
+    const stepUpToken = signAccountValue(
+      { sid: id, aid: auth.account.id, p: 'machine-move', r: targetRef, exp: Date.parse(expiresAt) },
+      env,
+    );
+    await appendStepUpAudit(store, {
+      id: randomUUID(),
+      at: createdAt,
+      accountId: auth.account.id,
+      action: 'issued',
+      purpose: 'machine-move',
+      targetRef,
+      tokenId: id,
+    });
+    return { ok: true as const, stepUpToken, expiresAt, tokenId: id };
+  })();
+  return issued;
+}
+
+/**
+ * Issues a short-lived single-use step-up token for Console canary promote or withdraw/rollback.
+ */
+export async function issueConsoleCanaryStepUpToken(
+  store: Store,
+  deviceId: string,
+  purpose: 'canary-promote' | 'canary-withdraw',
+  tag: string,
+  now = new Date(),
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ ok: true; stepUpToken: string; expiresAt: string; tokenId: string }> {
   const id = randomUUID();
   const createdAt = now.toISOString();
   const expiresAt = new Date(now.getTime() + STEP_UP_TTL_MS).toISOString();
   const record: StepUpTokenRecord = {
     id,
-    accountId: auth.account.id,
-    purpose: 'machine-move',
-    targetRef,
+    accountId: deviceId,
+    purpose,
+    targetRef: tag,
     createdAt,
     expiresAt,
     usedAt: null,
   };
   await store.setJSON(`${STEP_UP_PREFIX}${id}`, record);
-
   const stepUpToken = signAccountValue(
-    { sid: id, aid: auth.account.id, p: 'machine-move', r: targetRef, exp: Date.parse(expiresAt) },
+    { sid: id, aid: deviceId, p: purpose, r: tag, exp: Date.parse(expiresAt) },
     env,
   );
   await appendStepUpAudit(store, {
     id: randomUUID(),
     at: createdAt,
-    accountId: auth.account.id,
+    accountId: deviceId,
     action: 'issued',
-    purpose: 'machine-move',
-    targetRef,
+    purpose,
+    targetRef: tag,
     tokenId: id,
   });
   return { ok: true, stepUpToken, expiresAt, tokenId: id };
@@ -143,6 +186,7 @@ export async function consumeStepUpToken(
   targetRef: string,
   now = new Date(),
   env: NodeJS.ProcessEnv = process.env,
+  expectedPurpose: StepUpPurpose = 'machine-move',
 ): Promise<ConsumeStepUpResult> {
   const at = now.toISOString();
   const reject = async (reason: Extract<ConsumeStepUpResult, { ok: false }>['reason'], tokenId?: string): Promise<ConsumeStepUpResult> => {
@@ -151,7 +195,7 @@ export async function consumeStepUpToken(
       at,
       accountId,
       action: 'rejected',
-      purpose: 'machine-move',
+      purpose: expectedPurpose,
       targetRef,
       ...(tokenId ? { tokenId } : {}),
       reason,
@@ -167,7 +211,7 @@ export async function consumeStepUpToken(
   if (!parsed?.sid || !parsed.aid || typeof parsed.exp !== 'number') {
     return reject('invalid-signature');
   }
-  if (parsed.p !== 'machine-move') {
+  if (parsed.p !== expectedPurpose) {
     return reject('purpose-mismatch', parsed.sid);
   }
   if (parsed.aid !== accountId) {
@@ -187,7 +231,7 @@ export async function consumeStepUpToken(
   const outcome = await mutate<StepUpTokenRecord, MutateResult>(store, `${STEP_UP_PREFIX}${parsed.sid}`, async (cur) => {
     if (!cur) return { keep: { ok: false, reason: 'not-found' } };
     if (cur.usedAt) return { keep: { ok: false, reason: 'already-used' } };
-    if (cur.purpose !== 'machine-move') return { keep: { ok: false, reason: 'purpose-mismatch' } };
+    if (cur.purpose !== expectedPurpose) return { keep: { ok: false, reason: 'purpose-mismatch' } };
     if (cur.accountId !== accountId) return { keep: { ok: false, reason: 'account-mismatch' } };
     if (cur.targetRef !== targetRef) return { keep: { ok: false, reason: 'ref-mismatch' } };
     if (Date.parse(cur.expiresAt) <= now.getTime()) return { keep: { ok: false, reason: 'expired' } };
@@ -204,7 +248,7 @@ export async function consumeStepUpToken(
     at,
     accountId,
     action: 'verified',
-    purpose: 'machine-move',
+    purpose: expectedPurpose,
     targetRef,
     tokenId: outcome.record.id,
   });
