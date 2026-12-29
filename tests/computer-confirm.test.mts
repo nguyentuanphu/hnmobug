@@ -89,8 +89,24 @@ const world = async (t: TestContext, licence: Partial<LicenceRecord> = {}) => {
 
 const cookieOf = async (store: ReturnType<typeof memoryStore>, account: string) =>
   `hnmo_account=${(await createSession(store, account, 'web', '198.51.100.9')).cookieValue}`;
-const press = (cookie: string, ref: unknown, headers: Record<string, string> = { Origin: 'https://hnmo.au' }) =>
-  accountFn(new Request(API, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie, ...headers }, body: JSON.stringify({ ref }) }));
+const press = async (cookie: string, ref: unknown, headers: Record<string, string> = { Origin: 'https://hnmo.au' }) => {
+  let stepUpToken: string | undefined;
+  if (cookie && typeof ref === 'string' && /^[0-9a-f]{32}$/.test(ref) && ('Origin' in headers || 'Referer' in headers)) {
+    const stepRes = await accountFn(new Request('https://hnmo.au/api/account/step-up', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie, ...headers },
+      body: JSON.stringify({ purpose: 'machine-move', ref }),
+    }));
+    if (stepRes.ok) {
+      stepUpToken = ((await stepRes.json()) as { stepUpToken?: string }).stepUpToken;
+    }
+  }
+  return accountFn(new Request(API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', cookie, ...headers },
+    body: JSON.stringify(stepUpToken ? { ref, stepUpToken } : { ref }),
+  }));
+};
 
 const consoleApi = async () => {
   const base = `https://hnmo.au/c/${process.env.CONSOLE_SLUG}/api/`;

@@ -516,7 +516,31 @@ ${footerHtml()}
     if (sending) return;
     sending = ref;
     render();
-    await ask({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ref }) });
+    try {
+      const stepRes = await fetch('/api/account/step-up', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ purpose: 'machine-move', ref }),
+      });
+      if (stepRes.status === 401) { location.reload(); return; }
+      if (!stepRes.ok) {
+        const errData = await stepRes.json().catch(() => ({}));
+        if (errData.error === 'recent-auth-required') {
+          location.href = '/account?next=' + encodeURIComponent('/account?confirm=computer');
+          return;
+        }
+        failed = stepRes.status === 429 ? 'busy' : 'failed';
+        sending = '';
+        render();
+        return;
+      }
+      const stepData = await stepRes.json();
+      await ask({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ref, stepUpToken: stepData.stepUpToken }),
+      });
+    } catch { failed = 'failed'; }
     sending = '';
     render();
   };

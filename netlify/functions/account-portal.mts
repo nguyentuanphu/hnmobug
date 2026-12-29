@@ -24,6 +24,7 @@ import { cookies } from '../lib/auth.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { accountPortalPage, claimServerPage, confirmComputerPage, type InitialPortalAccount } from '../lib/account-pages.mts';
 import { confirmComputer, confirmViews } from '../lib/computer-confirm.mts';
+import { consumeStepUpToken, issueStepUpToken, type HubMachineMoveRequest } from '../lib/step-up.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { mutate, TransientError } from '../lib/ledger.mts';
 import { deleteAccountDownloads } from '../lib/gated-downloads.mts';
@@ -199,6 +200,31 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     return json(mePayload);
   }
 
+  if (path === '/api/account/step-up' && req.method === 'POST') {
+    if (!passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
+    const auth = await readAuthenticatedAccount(req, store, now);
+    if (!auth) return json({ error: 'sign-in-required' }, 401);
+    const raw = await req.text();
+    if (raw.length > 8192) return json({ error: 'too-big' }, 413);
+    let body: Record<string, unknown> | null;
+    try {
+      body = JSON.parse(raw) as Record<string, unknown> | null;
+    } catch {
+      return json({ error: 'invalid-json' }, 400);
+    }
+    const purpose = body?.purpose ?? 'machine-move';
+    if (purpose !== 'machine-move') return json({ error: 'unsupported-purpose' }, 400);
+    const ref = typeof body?.ref === 'string' ? body.ref : '';
+    if (!/^[0-9a-f]{32}$/.test(ref)) return json({ error: 'ref-required' }, 400);
+    const limit = await consumeRateLimit(store, `step-up/${auth.account.id}`, 20, 3600_000, now);
+    if (!limit.allowed) return json({ error: 'rate-limited', retryAfterSeconds: limit.retryAfterSeconds }, 429);
+    const issued = await issueStepUpToken(store, auth, ref, now);
+    if (!issued.ok) {
+      return json({ error: issued.error }, issued.error === 'recent-auth-required' ? 403 : 400);
+    }
+    return json({ ok: true, stepUpToken: issued.stepUpToken, expiresAt: issued.expiresAt });
+  }
+
   if (path === '/api/account/confirm-computer' && (req.method === 'GET' || req.method === 'POST')) {
     if (req.method === 'POST' && !passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
     const auth = await readAuthenticatedAccount(req, store, now);
@@ -208,9 +234,9 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       if (req.method === 'POST') {
         const raw = await req.text();
         if (raw.length > 8192) return json({ error: 'too-big' }, 413);
-        let body: Record<string, unknown> | null;
+        let body: Partial<HubMachineMoveRequest> | null;
         try {
-          body = JSON.parse(raw) as Record<string, unknown> | null;
+          body = JSON.parse(raw) as Partial<HubMachineMoveRequest> | null;
         } catch {
           return json({ error: 'invalid-json' }, 400);
         }
@@ -218,6 +244,10 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         if (!/^[0-9a-f]{32}$/.test(ref)) return json({ error: 'ref-required' }, 400);
         const limit = await consumeRateLimit(store, `confirm-computer/${auth.account.id}`, 20, 3600_000, now);
         if (!limit.allowed) return json({ error: 'rate-limited', retryAfterSeconds: limit.retryAfterSeconds }, 429);
+        const stepUp = await consumeStepUpToken(store, auth.account.id, body?.stepUpToken, ref, now);
+        if (!stepUp.ok) {
+          return json({ error: stepUp.reason === 'step-up-required' ? 'step-up-required' : 'step-up-invalid', reason: stepUp.reason }, 403);
+        }
         result = await confirmComputer(store, auth.account.id, ref, now);
       }
       return json({ ok: true, ...(result ? { result } : {}), licences: await confirmViews(store, auth.account.id, now) });
