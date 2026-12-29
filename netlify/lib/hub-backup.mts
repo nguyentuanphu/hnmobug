@@ -80,7 +80,7 @@ function computeManifestSha256(m: Omit<HubBackupManifest, 'manifestSha256'>): st
   );
 }
 
-function computeAuditHash(entry: Omit<BackupAuditEntry, 'entryHash'>): string {
+export function computeAuditHash(entry: Omit<BackupAuditEntry, 'entryHash'>): string {
   return sha256Hex(
     JSON.stringify({
       timestamp: entry.timestamp,

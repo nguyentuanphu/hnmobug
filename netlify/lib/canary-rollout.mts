@@ -55,7 +55,7 @@ export interface CanaryAuditEntry {
   entryHash: string;
 }
 
-function computeAuditEntryHash(entry: Omit<CanaryAuditEntry, 'entryHash'>): string {
+export function computeAuditEntryHash(entry: Omit<CanaryAuditEntry, 'entryHash'>): string {
   const canonical = JSON.stringify({
     timestamp: entry.timestamp,
     by: entry.by,

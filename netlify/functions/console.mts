@@ -49,6 +49,7 @@ import {
 } from '../lib/canary-rollout.mts';
 import { consumeStepUpToken, issueConsoleCanaryStepUpToken } from '../lib/step-up.mts';
 import { exportHubBackup, readBackupAudit, restoreHubBackup, verifyHubBackup } from '../lib/hub-backup.mts';
+import { verifyAllHubAuditChains } from '../lib/audit-chain.mts';
 import { heldForTest, readTestRelease, setTester, testReleaseView, withdrawTestRelease } from '../lib/test-release.mts';
 import { compareTags, computeNextMacosState, executePurgesWithPending, normalizeLatest, purgeLatest, readLatest, shouldPurgeDownloadPolicy, TAG, updateLatest } from '../lib/latest-state.mts';
 import { resolveLegacyPriorMacos, verifyRelease } from '../lib/release-check.mts';
@@ -320,6 +321,14 @@ self.addEventListener('notificationclick', (event) => {
     if (req.headers.get('x-console') !== '1') return json({ error: 'header' }, 403);
     if (!(await trustedDevice(req, store))) return json({ error: 'device' }, 403);
     return json({ audit: await listIpViewAuditSafe(store, 50) });
+  }
+  if (req.method === 'GET' && action === 'verify-audit') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const report = await verifyAllHubAuditChains(store);
+    return json({ ok: true, ...report });
   }
   if (req.method === 'GET' && action === 'features') {
     const headerErr = requireConsoleHeader(req);
@@ -964,6 +973,15 @@ self.addEventListener('notificationclick', (event) => {
     const machine = cleanText(body.machine, 80).toLowerCase();
     if (!/^[0-9a-f]{8,32}$/.test(machine) || typeof body.on !== 'boolean') return json({ error: 'machine' }, 400);
     return await setTester(store, machine, body.on, trusted) === 'ok' ? json({ ok: true, machine, on: body.on }) : json({ error: 'not-linked' }, 409);
+  }
+
+  if (action === 'verify-audit') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const report = await verifyAllHubAuditChains(store);
+    return json({ ok: true, ...report });
   }
 
   if (action === 'backup-step-up') {
