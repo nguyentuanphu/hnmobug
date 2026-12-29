@@ -4,7 +4,8 @@
 // No player names or player IPs are accepted or stored. Rejects unknown fields (400) and >64KB payloads (413).
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { verifyHostLinkReceiptProof } from '../lib/host-links.mts';
-import { hub, json, methodNotAllowed, requireJsonContentType } from '../lib/hub.mts';
+import { clientIp, hub, ipHash, json, methodNotAllowed, requireJsonContentType } from '../lib/hub.mts';
+import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { checkAutoErrorKey } from '../lib/shop.mts';
 import { parseStatisticsPayload, recordStatisticsReport } from '../lib/statistics.mts';
 
@@ -19,12 +20,18 @@ function mayForwardWithSetting(machine: string, supplied: unknown): boolean {
   } catch { return false; }
 }
 
-export default async (req: Request) => {
+export default async (req: Request, context: { ip?: string } = {}) => {
   if (req.method !== 'POST') return methodNotAllowed('POST', 'POST only');
   const ctErr = requireJsonContentType(req);
   if (ctErr) return ctErr;
-  const raw = await req.text();
+  const store = hub();
   const now = new Date();
+  const ip = clientIp(req, context);
+  const rate = await consumeRateLimit(store, `statistics/ip-${ipHash(ip || 'unknown')}`, 60, 15 * 60_000, now);
+  if (!rate.allowed) {
+    return json({ error: 'rate_limited' }, 429, { 'Retry-After': String(rate.retryAfterSeconds) });
+  }
+  const raw = await req.text();
   const parsed = parseStatisticsPayload(raw, now);
   if (!parsed.ok) {
     return json(
@@ -33,7 +40,6 @@ export default async (req: Request) => {
     );
   }
 
-  const store = hub();
   const { report } = parsed;
   const headerKey = req.headers.get('x-hnmo-auto-error-key');
   const suppliedKey = headerKey ?? report.autoErrorKey;

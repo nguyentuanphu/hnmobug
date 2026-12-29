@@ -35,7 +35,7 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
   const ctErr = requireJsonContentType(req);
   if (ctErr) return ctErr;
   const raw = await req.text();
-  if (raw.length > 300_000) return json({ error: 'too big' }, 413);
+  if (Buffer.byteLength(raw, 'utf8') > 300_000) return json({ error: 'too big' }, 413);
   let body: Record<string, unknown>;
   try {
     body = JSON.parse(raw) as Record<string, unknown>;
