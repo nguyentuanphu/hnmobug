@@ -50,6 +50,7 @@ import {
 import { consumeStepUpToken, issueConsoleCanaryStepUpToken } from '../lib/step-up.mts';
 import { exportHubBackup, readBackupAudit, restoreHubBackup, verifyHubBackup } from '../lib/hub-backup.mts';
 import { verifyAllHubAuditChains } from '../lib/audit-chain.mts';
+import { readConsoleDiagnostics } from '../lib/diagnostics.mts';
 import { heldForTest, readTestRelease, setTester, testReleaseView, withdrawTestRelease } from '../lib/test-release.mts';
 import { compareTags, computeNextMacosState, executePurgesWithPending, normalizeLatest, purgeLatest, readLatest, shouldPurgeDownloadPolicy, TAG, updateLatest } from '../lib/latest-state.mts';
 import { resolveLegacyPriorMacos, verifyRelease } from '../lib/release-check.mts';
@@ -329,6 +330,14 @@ self.addEventListener('notificationclick', (event) => {
     if (trusted instanceof Response) return trusted;
     const report = await verifyAllHubAuditChains(store);
     return json({ ok: true, ...report });
+  }
+  if (req.method === 'GET' && action === 'diagnostics') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const diagnostics = await readConsoleDiagnostics(store);
+    return json({ ok: true, diagnostics });
   }
   if (req.method === 'GET' && action === 'features') {
     const headerErr = requireConsoleHeader(req);
