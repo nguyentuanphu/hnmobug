@@ -33,7 +33,7 @@ import {
   type OAuthStateRecord,
 } from '../lib/accounts.mts';
 import { clientAuthPage, emailSignInEnabled, mobileReturnPage } from '../lib/account-pages.mts';
-import { clientIp, hub, ipHash, json } from '../lib/hub.mts';
+import { clientIp, hub, ipHash, json, safeEqualUtf8 } from '../lib/hub.mts';
 import {
   checkAccountHostLinkAvailability,
   issueAccountHostLinkReceipt,
@@ -97,7 +97,7 @@ async function validatePendingClientFlow(
 ): Promise<OAuthStateRecord['clientFlow'] | null> {
   if (typeof pollId !== 'string' || !pollId.trim() || typeof state !== 'string' || !state) return null;
   const client = (await store.get(`client-auth/${pollId.trim()}`, { type: 'json' })) as ClientAuthRecord | null;
-  if (!client || client.status !== 'pending' || Date.parse(client.expiresAt) <= now.getTime() || client.clientState !== state) {
+  if (!client || client.status !== 'pending' || Date.parse(client.expiresAt) <= now.getTime() || !safeEqualUtf8(client.clientState, state)) {
     return null;
   }
   return {
@@ -153,7 +153,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const challenge = (url.searchParams.get('challenge') || '').trim();
     if (!pollId || !state || !challenge) return html(mobileReturnPage('/account'), 400);
     const client = (await store.get(`client-auth/${pollId}`, { type: 'json' })) as ClientAuthRecord | null;
-    if (!client || client.status !== 'pending' || client.codeChallenge !== challenge || client.clientState !== state || Date.parse(client.expiresAt) <= now.getTime()) {
+    if (!client || client.status !== 'pending' || !safeEqualUtf8(client.codeChallenge, challenge) || !safeEqualUtf8(client.clientState, state) || Date.parse(client.expiresAt) <= now.getTime()) {
       return html(`<!doctype html><html><body><p>Sign-in link expired. Please start again from HNMO.</p></body></html>`, 410);
     }
     return html(clientAuthPage({
@@ -493,7 +493,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       if (!expectedState) return json({ error: 'invalid-client-session' }, 400);
       const authCode = randomBytes(24).toString('base64url');
       const client = await mutate<ClientAuthRecord, ClientAuthRecord | null>(store, `client-auth/${pollId}`, async cur => {
-        if (!cur || cur.status !== 'pending' || Date.parse(cur.expiresAt) <= now.getTime() || cur.clientState !== expectedState) {
+        if (!cur || cur.status !== 'pending' || Date.parse(cur.expiresAt) <= now.getTime() || !safeEqualUtf8(cur.clientState, expectedState)) {
           return { keep: null };
         }
         const next: ClientAuthRecord = {
@@ -576,7 +576,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       const { blobs } = await store.list({ prefix: 'client-auth/' });
       for (const blob of blobs) {
         const item = (await store.get(blob.key, { type: 'json' })) as ClientAuthRecord | null;
-        if (item?.authCodeHash === codeDigest) {
+        if (item?.authCodeHash && safeEqualUtf8(item.authCodeHash, codeDigest)) {
           targetKey = blob.key;
           break;
         }
@@ -590,8 +590,8 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       }
       const sameCode = codeDigest.length === cur.authCodeHash.length
         && timingSafeEqual(Buffer.from(codeDigest, 'hex'), Buffer.from(cur.authCodeHash, 'hex'));
-      if (!sameCode || cur.codeChallenge !== challengeExpected) return { ok: false, error: 'invalid-auth-code' };
-      if (exchangeNonce && cur.nonce && exchangeNonce !== cur.nonce) return { ok: false, error: 'invalid-nonce' };
+      if (!sameCode || !safeEqualUtf8(cur.codeChallenge, challengeExpected)) return { ok: false, error: 'invalid-auth-code' };
+      if (exchangeNonce && cur.nonce && !safeEqualUtf8(exchangeNonce, cur.nonce)) return { ok: false, error: 'invalid-nonce' };
       return { ok: true, record: cur };
     };
 

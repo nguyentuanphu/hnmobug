@@ -651,6 +651,13 @@ export function signUpdateToken(claims: { licenceId: string; machineId: string; 
   return `${body}.${createHmac('sha256', updateTokenSecret()).update(body).digest('base64url')}`;
 }
 
+/** Constant-time UTF-8 string comparison with byte-length pre-check. */
+export function safeEqualUtf8(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  return bufA.length > 0 && bufA.length === bufB.length && timingSafeEqual(bufA, bufB);
+}
+
 /** Verifies a short-lived signed update token and returns its claims if unexpired. */
 export function verifyUpdateToken<T extends { exp: number }>(token: string | undefined, nowMs = Date.now()): T | null {
   if (!token || !token.includes('.')) return null;
