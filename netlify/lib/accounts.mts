@@ -312,16 +312,26 @@ function parseBearerHeader(req: Request): { present: boolean; token: string } {
   return { present: true, token: (match[1] ?? '').trim() };
 }
 
+/** Returns true when a browser request carries a cross-site Origin or Sec-Fetch-Site header. */
+export function isCrossSiteMutation(req: Request, env: NodeJS.ProcessEnv = process.env): boolean {
+  const fetchSite = (req.headers.get('sec-fetch-site') || '').trim().toLowerCase();
+  if (fetchSite === 'cross-site' || fetchSite === 'same-site') return true;
+  const origin = req.headers.get('origin');
+  if (origin && origin !== hubSiteOrigin(req, env)) return true;
+  return false;
+}
+
 /** Verifies browser same-origin CSRF boundary or non-empty Bearer + X-HNMO-Account on mutating endpoints. */
 export function passesAccountCsrf(req: Request, env: NodeJS.ProcessEnv = process.env): boolean {
   const { token } = parseBearerHeader(req);
   if (token && req.headers.get('x-hnmo-account') === '1') {
     return true;
   }
+  const fetchSite = (req.headers.get('sec-fetch-site') || '').trim().toLowerCase();
+  if (fetchSite === 'cross-site' || fetchSite === 'same-site') return false;
   const expected = hubSiteOrigin(req, env);
   const origin = req.headers.get('origin');
   if (origin) return origin === expected;
-  const fetchSite = req.headers.get('sec-fetch-site');
   return fetchSite === 'same-origin';
 }
 

@@ -3,7 +3,7 @@
 // starts a new trust period. The first visit uses the hub key to set the password and create the authenticator key.
 // API under /c/<slug>/api/: status, setup, login, logout, state, make-key, make-release-key, issue, decline, revoke,
 // forget-device, mark (a test machine or a real host), latest (the newest release HNMO servers are told about). Every change needs the session cookie and the X-Console header (no cross-site requests).
-import { accountEmail, linkLicenceToAccount, type AccountRecord } from '../lib/accounts.mts';
+import { accountEmail, isCrossSiteMutation, linkLicenceToAccount, type AccountRecord } from '../lib/accounts.mts';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { base32Encode, checkPassword, checkTotp, cookie, cookies, hashPassword, OWNER_CONSOLE_AUDIENCE, sign, unsign, SESSION_DAYS, TRUST_DAYS } from '../lib/auth.mts';
 import { makeLicenceKey, mergeFeatureIds, normalizeFeatureIds, privatePem, signLicence, VALID_SEASONS, type LicenceBody } from '../lib/keys.mts';
@@ -248,6 +248,9 @@ self.addEventListener('notificationclick', (event) => {
   const action = parts[2] === 'api' ? parts[3] ?? '' : '';
   const store = hub();
   if (!action) return html(consolePage(base, (await consoleCredentials(store)) !== null));
+  if ((req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE') && isCrossSiteMutation(req)) {
+    return json({ error: 'csrf_origin_rejected' }, 403);
+  }
   if (req.method === 'POST' && req.headers.get('x-console') !== '1') return json({ error: 'header' }, 403);
 
   const who = ipHash(clientIp(req, context) || 'unknown');
