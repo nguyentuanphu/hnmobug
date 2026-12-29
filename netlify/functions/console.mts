@@ -5,7 +5,7 @@
 // forget-device, mark (a test machine or a real host), latest (the newest release HNMO servers are told about). Every change needs the session cookie and the X-Console header (no cross-site requests).
 import { accountEmail, isCrossSiteMutation, linkLicenceToAccount, type AccountRecord } from '../lib/accounts.mts';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { base32Encode, checkPassword, checkTotp, cookie, cookies, hashPassword, OWNER_CONSOLE_AUDIENCE, sign, unsign, SESSION_DAYS, TRUST_DAYS } from '../lib/auth.mts';
+import { ABSOLUTE_SESSION_DAYS, base32Encode, checkPassword, checkTotp, cookie, cookies, hashPassword, MAX_CLOCK_SKEW_MS, OWNER_CONSOLE_AUDIENCE, sign, unsign, SESSION_DAYS, TRUST_DAYS } from '../lib/auth.mts';
 import { makeLicenceKey, mergeFeatureIds, normalizeFeatureIds, privatePem, signLicence, VALID_SEASONS, type LicenceBody } from '../lib/keys.mts';
 import { sydneyDay } from '../lib/day.mts';
 import {
@@ -113,17 +113,19 @@ import {
 } from '../lib/licence-concurrency.mts';
 import { licenceOrdersCsv, listLicenceOrders, parseLicenceOrderFilters } from '../lib/licence-orders.mts';
 
-interface Session { exp: number; d: string; aud?: string; sid?: unknown; aid?: unknown; sv?: number }
+interface Session { exp: number; d: string; aud?: string; sid?: unknown; aid?: unknown; sv?: number; iat?: number; absExp?: number }
 interface Trust { exp: number; d: string; aud?: string; sid?: unknown; aid?: unknown }
 type StoredDevice = Device & { sessionVersion?: number };
 
 const html = (body: string, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer' } });
 
-async function signedIn(req: Request, store: Store): Promise<Session | null> {
+async function signedIn(req: Request, store: Store, now = Date.now()): Promise<Session | null> {
   const session = unsign<Session>(cookies(req).hnmo_session);
-  if (!session || session.exp < Date.now() || typeof session.d !== 'string' || !session.d) return null;
+  if (!session || session.exp < now || typeof session.d !== 'string' || !session.d) return null;
   if (session.sid !== undefined || session.aid !== undefined) return null;
   if (session.aud !== undefined && session.aud !== OWNER_CONSOLE_AUDIENCE) return null;
+  if (typeof session.absExp === 'number' && session.absExp <= now) return null;
+  if (typeof session.iat === 'number' && session.iat > now + MAX_CLOCK_SKEW_MS) return null;
   const dev = (await store.get(`devices/${session.d}`, { type: 'json' })) as StoredDevice | null;
   if (!dev) return null;
   if (typeof dev.sessionVersion === 'number' && session.sv !== dev.sessionVersion) return null;
@@ -310,8 +312,9 @@ self.addEventListener('notificationclick', (event) => {
     const now = Date.now();
     const trustSeconds = TRUST_DAYS * 86400;
     const sessionSeconds = SESSION_DAYS * 86400;
+    const absExp = now + ABSOLUTE_SESSION_DAYS * 86400 * 1000;
     headers.append('Set-Cookie', cookie('hnmo_device', sign({ exp: now + trustSeconds * 1000, d: device }), base, trustSeconds));
-    headers.append('Set-Cookie', cookie('hnmo_session', sign({ exp: now + sessionSeconds * 1000, d: device, aud: OWNER_CONSOLE_AUDIENCE, sv: sessionVersion }), base, sessionSeconds));
+    headers.append('Set-Cookie', cookie('hnmo_session', sign({ exp: now + sessionSeconds * 1000, d: device, aud: OWNER_CONSOLE_AUDIENCE, sv: sessionVersion, iat: now, absExp }), base, sessionSeconds));
     return new Response(JSON.stringify({ ok: true }), { headers });
   }
 
@@ -534,9 +537,13 @@ self.addEventListener('notificationclick', (event) => {
     if (headerErr) return headerErr;
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
-    // The session is renewed while the console is in use (the page asks for this every few minutes).
-    const renewal: Record<string, string> = session.exp - Date.now() < (SESSION_DAYS - 1) * 86400_000
-      ? { 'Set-Cookie': cookie('hnmo_session', sign({ exp: Date.now() + SESSION_DAYS * 86400_000, d: session.d, ...(session.sv !== undefined ? { sv: session.sv } : {}) }), base, SESSION_DAYS * 86400) }
+    // The session is renewed while the console is in use, clamped to its absolute max lifetime.
+    const nowMs = Date.now();
+    const absCap = session.absExp ?? (nowMs + ABSOLUTE_SESSION_DAYS * 86400_000);
+    const nextExp = Math.min(nowMs + SESSION_DAYS * 86400_000, absCap);
+    const nextMaxAge = Math.max(0, Math.floor((nextExp - nowMs) / 1000));
+    const renewal: Record<string, string> = session.exp - nowMs < (SESSION_DAYS - 1) * 86400_000 && nextExp > session.exp && nextMaxAge > 0
+      ? { 'Set-Cookie': cookie('hnmo_session', sign({ exp: nextExp, d: session.d, ...(session.sv !== undefined ? { sv: session.sv } : {}), ...(session.iat !== undefined ? { iat: session.iat } : {}), absExp: absCap }), base, nextMaxAge) }
       : {};
     const key = await licenceKey(store);
     const [relKey, releaseSigns, hvrKey, hubLinkKey, managedKeys, managedKeyAudit] = await Promise.all([

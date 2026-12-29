@@ -6,8 +6,10 @@
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 
 export const SESSION_DAYS = 30;
+export const ABSOLUTE_SESSION_DAYS = 90;
 export const TRUST_DAYS = 365;
 export const OWNER_CONSOLE_AUDIENCE = 'hnmo-owner-console' as const;
+export const MAX_CLOCK_SKEW_MS = 5 * 60_000;
 
 const secret = (): Buffer => {
   const s = process.env.SESSION_SECRET || '';

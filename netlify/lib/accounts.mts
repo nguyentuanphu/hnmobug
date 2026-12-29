@@ -21,6 +21,8 @@ import { mutate } from './ledger.mts';
 export const ACCOUNT_COOKIE = 'hnmo_account';
 export const HOST_ACCOUNT_AUDIENCE = 'hnmo-host-account' as const;
 export const ACCOUNT_SESSION_DAYS = 30;
+export const ACCOUNT_ABSOLUTE_DAYS = 365;
+export const ACCOUNT_MAX_CLOCK_SKEW_MS = 5 * 60_000;
 export const RECENT_AUTH_WINDOW_MS = 15 * 60_000;
 export const OTP_TTL_MS = 10 * 60_000;
 export const OAUTH_STATE_TTL_MS = 10 * 60_000;
@@ -384,7 +386,12 @@ export async function readAuthenticatedAccount(
   if (!parsed) return null;
 
   const session = (await store.get(`account-sessions/${parsed.sid}`, { type: 'json' })) as AccountSession | null;
-  if (!session || session.endedAt || session.accountId !== parsed.aid || Date.parse(session.expiresAt) <= now.getTime()) return null;
+  const nowMs = now.getTime();
+  if (!session || session.endedAt || session.accountId !== parsed.aid || Date.parse(session.expiresAt) <= nowMs) return null;
+  const createdMs = Date.parse(session.createdAt);
+  if (!Number.isFinite(createdMs) || createdMs > nowMs + ACCOUNT_MAX_CLOCK_SKEW_MS || nowMs >= createdMs + ACCOUNT_ABSOLUTE_DAYS * 86_400_000) {
+    return null;
+  }
 
   const account = (await store.get(`accounts/${session.accountId}`, { type: 'json' })) as AccountRecord | null;
   if (!account || account.deletedAt || account.disabledAt) return null;
