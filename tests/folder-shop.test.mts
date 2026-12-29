@@ -7,6 +7,7 @@ import { createHmac } from 'node:crypto';
 import { checkLicence } from '../netlify/lib/license.mts';
 import { licenceKeys, useStoreForTests } from '../netlify/lib/hub.mts';
 import { usePurgerForTests } from '../netlify/lib/cdn.mts';
+import { machineMark, readHostMark } from '../netlify/lib/host-mark.mts';
 import {
   DEFAULT_CATALOGUE, applyPayosWebhook, applyStripeEvent, cancelTransfer, foldersOf, listOrders, markTransferPaid, parseCatalogue,
   payosSignature, saveCatalogue, type Package, type ShopLicenceRecord, type ShopOrder,
@@ -235,8 +236,12 @@ test('Stripe: completed and async replay, many event ids, one invoice twice: one
   const auth = await prepare(c, 3, { expires: new Date(Date.now() + 100 * 86_400_000).toISOString().slice(0, 10) });
   const { order: id } = await (await checkout(auth, 'folders-2', 'stripe', 'aud')).json() as { order: string };
   const order = await getOrder(c, id);
+  const before = (await readHostMark(c.store)).machines;
   assert.equal(await applyStripeEvent(c.store, stripeEvent(order, 'evt_a'), STRIPE), 'applied');
+  const bought = (await readHostMark(c.store)).machines;
+  assert.ok((bought[machineMark(order.machine)] ?? 0) > (before[machineMark(order.machine)] ?? 0), 'the payment itself tells the server that its package changed');
   assert.equal(await applyStripeEvent(c.store, stripeEvent(order, 'evt_a'), STRIPE), 'applied');
+  assert.deepEqual((await readHostMark(c.store)).machines, bought, 'the same payment again tells nothing');
   assert.equal(await applyStripeEvent(c.store, stripeEvent(order, 'evt_b', 'checkout.session.async_payment_succeeded'), STRIPE), 'applied');
   assert.equal(await folders(c), 6, '4 + 2, once');
   assert.equal((await licence(c)).revision, 1);

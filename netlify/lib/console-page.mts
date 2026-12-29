@@ -7,12 +7,15 @@ export function notFoundPage(): string {
 <body><main class="shell section"><h1>Page not found</h1><p><a href="/">Back to HNMO</a></p></main></body></html>`;
 }
 
-export function consolePage(base: string): string {
+/** Changes with public/console.css, so a browser never draws the new page with the style sheet it kept (a test compares it). */
+export const CONSOLE_CSS = 'e0542d18b449';
+
+export function consolePage(base: string, configured?: boolean): string {
   return `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><meta name="theme-color" content="#111411"><meta name="apple-mobile-web-app-capable" content="yes"><title>HNMO console</title>
 <link rel="manifest" href="${base}/manifest.webmanifest"><link rel="apple-touch-icon" href="${base}/icon.svg">
-<link rel="stylesheet" href="/console.css"></head>
+<link rel="stylesheet" href="/console.css?v=${CONSOLE_CSS}"></head>
 <body>
 <header class="topbar">
   <div class="topbar-inner">
@@ -64,6 +67,7 @@ export function consolePage(base: string): string {
 </main>
 <script>
 const BASE = ${JSON.stringify(base)};
+const CONFIGURED = ${configured === undefined ? 'null' : JSON.stringify(configured)};
 const T = {
   en: { console:'HNMO console', pendingRequests:'Pending licence requests', pendingReports:'Pending bug reports', menu:'Sections', trustHint:'Browser trust renews for 365 days each time you sign in. Remove a browser to end its trust and sign it out.', active:'Active', expired:'Expired', unbound:'Any computer', noExpiry:'No expiry', setupTitle:'First use: set your sign-in', setupHint:'Paste the hub key (HUB_KEY from the site settings) to prove it is you, and choose the console password. This is asked only once.', hubKey:'Hub key (HUB_KEY)', newPassword:'New password (12 characters or more)', again:'The password again', setupSave:'Save', differ:'The two passwords differ or are shorter than 12 characters.', appTitle:'Add the console to your authenticator app', appHint:'In Google Authenticator or Microsoft Authenticator: add an account, choose "Enter a setup key", name it HNMO console, and type the key below (time based). Then type the 6-digit code it shows.', appKey:'Key:', appLink:'or open this link on the phone', password:'Password', code:'6-digit code from your authenticator app (new browser)', signIn:'Sign in', wrong:'Wrong password or code.', wait:'Too many tries; wait an hour.', signOut:'Sign out',
     kindPlan:'Plan', kindAddon:'Add-on', kindTrial:'Free trial', bMonth:'Monthly', bYear:'Yearly', bLifetime:'One-off, lifetime', bOnce:'One-off', aPlayers:'More players', aUpgrade:'Upgrade to a plan', aMove:'Move to another computer', aSecond:'Second computer', aFeature:'Feature pack', pkgFeatures:'Features', pkgId:'ID (letters, digits, dashes)', pkgKind:'Kind', pkgName:'Name', pkgDesc:'Description', pkgPlayers:'Players at once', pkgBilling:'Payment', pkgOrder:'Order (small first)', seasonsLabel:'Seasons:', 'season-s6':'Season 6.3', 'season-s9':'Season 9', 'season-classic':'Classic 0.97d', 'season-arena':'Arena', pkgActive:'On sale', pkgHighlight:'Highlighted', addonKind:'Add-on does', addPlayers:'Extra players', upgradeTo:'Upgrades to', priceVnd:'VND (whole đồng)', priceAud:'AUD (dollars, e.g. 19.90)', priceUsd:'USD (dollars, e.g. 12.50)', addPackage:'Add a package', removePackage:'Remove this package', removePackageAsk:'Remove this package? It is gone when you press Save.', stripeLive:'Card payments: ready (live keys found).', stripeTest:'Card payments: test keys found (no real money).', stripeOff:'Card payments: no Stripe keys yet (set STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET in the site settings, then deploy).', webhookIs:'Webhook address:', stripeMin:'Stripe does not take a card payment below about 0.50 AUD or USD, so a test with real money cannot be 1 or 2 cents.', payosOn:'PayOS keys saved', payosOff:'PayOS: no keys yet, the PayOS button stays hidden', payosSite:'PayOS keys are set in the site settings', payosHint:'Paste the three keys from your PayOS channel (Client ID, API Key, Checksum Key) and save. They are stored encrypted and never shown again. Set the webhook address below in PayOS.', invalidPayos:'Could not save the PayOS keys. Check the three values.', pickBank:'Pick the bank',
@@ -90,8 +94,18 @@ const T = {
     makeKey:'Make the licence key', keyMade:'Licence key made', keyHint:'Give this public key to Claude to put into HNMO (licence-pub.pem), once:', relKeyTitle:'Release signing key', relKeyHint:'Signs every HNMO release (the integrity list and the update manifest). It is made here and never leaves the hub: the package workflow asks the hub to sign. Give the public key and its id to Claude to put into HNMO, once:', makeRelKey:'Make the release key', relKeyMade:'Release key made', relKeyId:'Key id', replaceRelKey:'Replace the release key', replaceRelKeyAsk:'Replace the release key? HNMO builds that know only the old key will not trust releases signed with the new one.', relSigns:'Last signatures', noRelSigns:'Nothing signed yet.', devices:'Trusted browsers', forget:'Remove', thisOne:'this browser', saved:'Done.', grace:'over the limit since', uptime:'Up', os:'System', integrity:{ok:'unchanged', modified:'MODIFIED', unsigned:'unsigned build', unknown:'unknown'},
     host:'Host', system:'System', game:'Game', place:'IP and nearest town', placeGuess:'the town is a guess from the address', defaultName:'default name', withdrawnMoved:'moved', withdrawnRefunded:'refunded', withdrawnDisputed:'disputed', computers:'Computers seen', cloneFlagged:'clone flagged (passive)', manyOk:'more computers allowed', sentTimes:'times sent', oldId:'old id',
     legacyCutoverTitle:'Legacy machine ID cutover (UTC)', legacyCutoverUnset:'Not set yet (recorded on first heartbeat or save below)', legacyCutoverHint:'Only licences issued before this UTC timestamp (and not yet retired) may migrate once from an old computer-name ID. All newly issued licences require an exact 16-hex machine ID.', legacyCutoverSave:'Save cutover', legacyCutoverBad:'Enter a valid ISO UTC timestamp, e.g. 2026-12-20T00:00:00Z.', concurrentBootsFlag:'concurrent boot IDs', activeBoots:'Active boots (2.5h)', allowedBoots:'Boots (active/allowed)', sharedFlagged:'shared-computer flag (review only)', legacyRetiredLabel:'legacy ID retired', parentLicence:'Parent licence', revokeExtras:'Withdraw paid extras (keep Free 10)', withdrawnExtras:'extras withdrawn (Free 10)', resetClientKey:'Reset beat key', resetClientKeyAsk:'Clear the pinned heartbeat key for machine {machine} on this licence? The next heartbeat from that machine will pin a new key.',
-    noMuName:'(unnamed server)', noHost:'host not filled in', markTest:'It is a test machine', markReal:'It is a real host', allTest:'Mark every real host here as a test machine', allTestAsk:'Mark all these as your test machines?', details:'Details', firstSetup:'First setup', noReport:'no weekly report yet', latestTitle:'Newest HNMO release', latestHint:'The version HNMO servers are offered (their admin panel shows it with an Update button). Build it first: the package workflow uploads each version to the update storage. Empty version: none offered. The download link may stay empty (the version’s HNMO.zip on the update storage).', latestTag:'Version (1.0.0)', latestHeld:'Held by you: the package workflow cannot publish a release until you resume it. The highest version offered so far is ', latestResume:'Resume automatic publishing', latestResumed:'Resumed.', latestHeldSaved:'Saved. Automatic publishing is held until you resume it.', latestUrl:'Download link of the whole folder (optional)', latestNotes:'Notes', save:'Save', machineId:'Machine id', plugins:'plug-ins', reportsSent:'bug reports', none2:'No test machines.',
-    stats:'Statistics', notifications:'Notifications', turnOnPush:'Turn on notifications', sendTestPush:'Send test notification', pushOff:'Push keys (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) are not set on the site.', pushReady:'Push notifications ready.', pushNeedHttps:'Push requires HTTPS and a supported browser.', pushIosHint:'iPhone / iPad: requires iOS 16.4+ and adding this console to your Home Screen from Safari.', pushDevices:'Notification devices', pushNone:'No notification devices yet.', crashThreshold:'Crash spike alert threshold (weekly crashes)', statsActive:'Active hosts', statsSilent:'Silent (14+ days)', statsPeak:'Highest player peak', statsUptime:'Total uptime (hours)', statsCountries:'By country', statsOs:'By OS', statsVersions:'By version', statsSources:'Host sources', statsNewWeek:'New hosts per week', statsDownloads:'Downloads by source', statsGatedDownloads:'Signed-in host downloads (per day)', statsGatedTotal:'Total signed-in downloads', statsHosts:'Host runtimes', statsRunDays:'days',
+    testTitle:'Test a new release first', testHint:'A new release goes to your testers first. Everyone else and the download page stay on the old release until you press "Release to everyone", also when you have no tester. Pick testers under Hosts (only linked hosts).', testNone:'No release is waiting.', stepLeft:'One step is left: HNMO {v} is released here, but the update check of the hosts still names {o}. The job "HNMO release to everyone" is started by hand: ask Main to start it.', stepNewer:'HNMO {v} is released here, but the update check of the hosts still names the newer {o}. Going back there is done by hand: ask Main to take {o} back.', stepNothing:'no version', stepDone:'Done: the update check of the hosts names HNMO {v}.', stepUnknown:'HNMO {v} is released here. Whether the update check of the hosts names it could not be checked just now.', stepAgain:'Check again', testWaits:'Waiting for you:', testStored:'stored', testOnTest:'{n} of {total} testers run it', testNoTesters:'No testers picked', testTesters:'Testers', testNotLinked:'link ended: gets the public release', testNotSeen:'not seen yet', testRelease:'Release to everyone', testWithdraw:'Withdraw', testReleaseAsk:'Release HNMO {v} to everyone now? Every host gets it.', testWithdrawAsk:'Withdraw HNMO {v}? Testers are no longer offered it, and this version can not be tested or released with this button again.', testReleased:'released to everyone', testWithdrawn:'withdrawn', testLog:'Log', testLogStored:'stored as a test', testLogOn:'tester added', testLogOff:'tester removed', testerOn:'Make this host a tester', testerOff:'Stop testing on this host', testerBadge:'Tester', testNoMac:'without macOS files so far', testErrHeld:'The release is held after you went back or unpublished. Press "Resume automatic publishing" below first.', testErrFiles:'The files on the storage are not the tested ones, or some are missing. Nothing was released.', testErrBusy:'The storage did not answer. Nothing was released; try again in a minute.', testErrGone:'This release is not waiting any more.', testErrLink:'Only a host that is linked to a Hub account can be a tester.',
+    ownOn:'It is my own computer', ownOff:'It is no longer my own computer', ownBadge:'My computer', ownOnHint:'My own computer: as many HNMO folders at once as I like, and every function without a Google sign-in (from HNMO 1.0.9).', ownAsk:'Mark this as your own computer? It then runs any number of HNMO folders at once and has every function without a Google sign-in. The server learns it the next time it asks the Hub.', noMuName:'(unnamed server)', noHost:'host not filled in', markTest:'It is a test machine', markReal:'It is a real host', allTest:'Mark every real host here as a test machine', allTestAsk:'Mark all these as your test machines?', details:'Details', firstSetup:'First setup', noReport:'no weekly report yet', latestTitle:'Newest HNMO release', latestHint:'The version HNMO servers are offered (their admin panel shows it with an Update button). Build it first: the package workflow uploads each version to the update storage. Empty version: none offered. The download link may stay empty (the version’s HNMO.zip on the update storage).', latestTag:'Version (1.0.0)', latestHeld:'Held by you: the package workflow cannot publish a release until you resume it. The highest version offered so far is ', latestResume:'Resume automatic publishing', latestResumed:'Resumed.', latestHeldSaved:'Saved. Automatic publishing is held until you resume it.', latestUrl:'Download link of the whole folder (optional)', latestNotes:'Notes', save:'Save', machineId:'Machine id', plugins:'plug-ins', reportsSent:'bug reports', none2:'No test machines.',
+    stats:'Statistics', notifications:'Notifications', turnOnPush:'Turn on notifications', sendTestPush:'Send test notification', pushOff:'Push keys (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) are not set on the site.', pushReady:'Push notifications ready.', pushNeedHttps:'Push requires HTTPS and a supported browser.', pushIosHint:'iPhone / iPad: requires iOS 16.4+ and adding this console to your Home Screen from Safari.', pushDevices:'Notification devices', pushNone:'No notification devices yet.', crashThreshold:'Crash spike alert threshold (weekly crashes)', statsActive:'Active hosts', statsSilent:'Silent (14+ days)', statsAbandoned:'Abandoned (60+ days)', statsPeak:'Highest player peak', statsUptime:'Total uptime (hours)', statsCountries:'By country', statsOs:'By OS', statsVersions:'By version', statsSources:'Host sources', statsNewWeek:'New hosts per week', statsDownloads:'Downloads by source', statsGatedDownloads:'Signed-in host downloads (per day)', statsGatedTotal:'Total signed-in downloads', statsHosts:'Host runtimes', statsRunDays:'days',
+    statsViewServers:'Servers', statsViewGrowth:'System growth', statsCallNote:'Each server sends 1 report every 48h (~15 calls/month). This page makes 1 call on open.', statsAtLastReport:'Players at last report', statsLastReportTime:'Last report', statsNoReportYet:'No report yet',
+    statsPartSummary:'Summary & hosts', statsPartCharts:'Player & login charts', statsPartHealth:'Health & warnings', statsPartDist:'Downloads & distributions',
+    statsPartTestBots:'Test bots', statsBotLevel:'Level {n}', statsBotNoFindings:'No findings', statsBotFinding:'{msg} · ×{count} ({first} → {last})', botFindings:{ 'Merchant did not open':'Merchant did not open', 'No winner (timeout)':'No winner (timeout)', 'Bot died':'Bot died', 'Skill failed':'Skill failed', 'Stuck in safe zone':'Stuck in safe zone' },
+    statsAllSeasons:'All seasons', statsStatusActive:'Active', statsStatusSilent:'Silent 14+d', statsStatusAbandoned:'Abandoned 60+d', statsUptime14:'14-day activity',
+    statsTrendTitle:'Player trend', stats24h:'24h', stats7d:'7d', stats30d:'30d', statsHeatmapTitle:'Weekly 7×24 heatmap', statsSeasonSplit:'Season split', statsLogins7d:'Logins & new characters (7 days)',
+    statsCrashes:'Crashes', statsRestarts:'Restarts', statsBackupsOk:'Backups OK', statsNoWarnings:'No warnings.', statsWarnCrashes:'{n} crashes', statsWarnBackup:'Backup failed', statsWarnSilent:'Silent for {n} days',
+    statsGrowthNewWeek:'New this week', statsGrowthDownloads:'Total downloads', statsGrowthActiveRate:'Active rate', statsGrowth12w:'12-week new hosts & downloads', statsFunnel:'Host lifecycle funnel',
+    statsColTime:'Time / Day', statsColPlayers:'Players', statsColPeak:'Peak', statsColAvg:'Average', statsColLogins:'Logins', statsColNewChars:'New chars', statsColDay:'Day', statsColNewHosts:'New hosts', statsColDownloads:'Downloads', statsColStage:'Stage', statsColCount:'Count', statsColSeason:'Season', statsColHosts:'Hosts',
+    statsChartHint:'Use Tab / Enter on bars or cells to read exact values.', statsViewData:'View data', statsTzNote:'Time zone: Sydney', statsActiveSummary:'{a} active · {s} silent · {ab} abandoned', statsUptimeHoursFmt:'{h} hours up', statsUnnamedShort:'Unnamed ({id})', statsDaysMon:'Mon', statsDaysTue:'Tue', statsDaysWed:'Wed', statsDaysThu:'Thu', statsDaysFri:'Fri', statsDaysSat:'Sat', statsDaysSun:'Sun',
     downloads:'Downloads', downloadsTitle:'Public Downloads & Auto-Updates', downloadsHint:'Control what visitors and HNMO servers can download or update from hnmo.au.', downloadsCacheNote:'Links copied before turning a switch OFF may still work until cached/expired.', downloadsEdgeNote:'Every change purges Netlify CDN tags (latest, download-policy); public metadata caches expire within 60s. Client manifests and signatures stay enabled.', downloadsOn:'ON', downloadsOff:'OFF', downloadsMasterOff:'OFF (master OFF)', downloadsMacosComingSoon:'OFF · macOS version coming soon', downloadsMacosComingSoonHint:'macOS version coming soon — macOS assets are not yet published for this release; /download?os=macos returns 503 and macOS auto-updates stay on the previous macOS version until macOS files exist.', downloadsTurnOn:'Turn ON', downloadsTurnOff:'Turn OFF', downloadsUpdatedAt:'Last changed', downloadsAuditTitle:'Recent switch changes', downloadsAuditEmpty:'No switch changes recorded yet.', downloadsAuditDevice:'Device', downloadsAuditNoDiff:'No switch values changed', downloadsClientTitle:'Client download (HNMO-client.zip)', downloadsClientHint:'Controls /download?os=client and client_url in /api/latest. Never blocks client-manifest or client-signature.', downloadsServerTitle:'Server & portable packages (HNMO.zip / master)', downloadsServerHint:'Controls /download?os=all (HNMO.zip), html_url in /api/latest, and acts as master switch for all server OS packages below.', downloadsWindowsTitle:'Windows server package', downloadsWindowsHint:'Controls /download?os=windows and default /download.', downloadsMacosTitle:'macOS server package', downloadsMacosHint:'Controls /download?os=macos and /download?os=mac.', downloadsLinuxTitle:'Linux server packages', downloadsLinuxHint:'Controls /download?os=linux, deb, linux-tar, linux-arm64, and linux-arm64-tar.', downloadsAutoUpdatesTitle:'Auto-Updates (/api/update-check & /api/update-file)', downloadsAutoUpdatesHint:'When OFF, POST /api/update-check returns HTTP 200 { available: false, limits, featurePolicy } so servers cleanly clear offers instead of triggering 404 refused, and /api/update-file is blocked.', downloadsStatusUrl:'Public status endpoint', downloadsError:'Could not update download switch.',
     hvr:'HVR', hvrTitle:'HNMO VPS Remote (HVR) — Package Downloads & Auto-Update', hvrHint:'Download HVR builds directly from your dedicated hnmo-hvr Cloudflare R2 bucket and manage automatic updates pushed to connected HVR installations.', hvrCurrent:'Current HVR release', hvrNone:'No HVR release has been published yet. GitHub OIDC (dktx, environment hvr-release) auto-signs with your HVR key, or enter an uploaded tag below.', hvrDownloadExe:'Download HVR.exe (Windows single-file app)', hvrDownloadZip:'Download HVR-Windows-x64.zip (Full bundle: HVR.exe + Control Plane)', hvrDownloadLinux:'Download HVR-linux-control-plane.tar.gz (Linux VPS bundle)', hvrDownloadsTitle:'Packages on Cloudflare R2', hvrEndpointLabel:'Auto-update feed', hvrKeyLabel:'Dedicated HVR Ed25519 signing key', hvrAuthLabel:'CI publish authentication', hvrAuthOidc:'GitHub OIDC only (nguyentuanphu/dktx, environment hvr-release)', hvrStorageLabel:'Cloudflare R2 storage (bucket hnmo-hvr via HVR_UPDATES_URL)', hvrNotConfigured:'HVR_UPDATES_URL is not configured on this site yet.', hvrNoRelKey:'Auto-created on first use when LICENCE_KEY_SECRET is set — manage or rotate in Keys & secrets.', hvrManageKeysBtn:'Open Keys & secrets', hvrManageTitle:'Manage HVR release', hvrManageHint:'CI updates this automatically via GitHub OIDC. Leave Version empty and Save to unpublish & hold automatic updates.', hvrTagLabel:'HVR Version (e.g. 0.2.0)', hvrNotesEn:'Release notes (English)', hvrNotesVi:'Release notes (Vietnamese)', hvrHeld:'Held by you: HVR auto-publish cannot move forward until you resume. Highest offered: ', hvrResume:'Resume HVR automatic publishing', hvrChecklist:'GitHub OIDC and Cloudflare R2 configuration required in the HVR repository (dktx, id-token: write):',
     managedKeysTitle:'Hub Signing Keys (Auto-Created on First Use)', managedKeysHint:'Each dedicated Ed25519 key (HVR, admin-auth, hvr-auth, hub-link) is auto-generated on first use and sealed in Blobs per purpose with HKDF-SHA256. Rotate any key anytime here or in Keys & secrets (Netlify env overrides still take precedence when set).', managedKeyRotate:'Rotate key', managedKeyRotateAsk:'Rotate this key now? Existing tokens/configs relying only on the old key must use the new one.', managedKeySourceEnv:'Env override', managedKeySourceBlob:'Console Blob', managedKeyNotCreated:'Auto-created on first use', managedKeyEnvOverrideHint:'Netlify env override is currently active for this purpose and takes precedence over any Blob key until removed.', managedKeyKeyId:'Key id', managedKeyMade:'Created in Blob', managedKeyRetired:'Retired public keys kept', managedKeyPurposeHvr:'HVR signing key', managedKeyPurposeHvrHint:'Signs HVR release manifests (/api/hvr/release-sign). Rotating keeps old HVR public keys in Blobs so older HVR releases keep verifying.', managedKeyPurposeAdminAuth:'Admin-auth assertion key', managedKeyPurposeAdminAuthHint:'Signs AdminPanel Google OIDC relay assertions (/api/admin-auth/exchange).', managedKeyPurposeHvrAuth:'HVR-auth assertion key', managedKeyPurposeHvrAuthHint:'Signs HVR Google OIDC relay assertions (/api/hvr-auth/exchange).', managedKeyPurposeHubLink:'Hub-link receipt key', managedKeyPurposeHubLinkHint:'Signs Host-link unlimited-season receipts (/api/hub-link/key).', managedKeyAuditTitle:'Keys & secrets audit log', managedKeyAuditEmpty:'No key or secrets audit events recorded yet.', managedKeyAuditActionCreate:'auto-created', managedKeyAuditActionRotate:'rotated', managedKeyAuditActionView:'viewed secrets', managedKeyAuditActionRetire:'retired HMAC', managedKeyAuditDevice:'Device', managedKeyError:'Could not update key.',
@@ -113,60 +127,70 @@ const T = {
     hostsDeleteAccount:'Delete account', hostsDeleteAsk:'Permanently delete this host account? Encrypted email, display name, Google index, and links will be erased immediately so machines become unowned. The host agreement records stay as evidence.',
     hostsAuditTitle:'Hosts view & owner action audit log', hostsAuditEmpty:'No views or owner actions recorded yet.', hostsAuditViewed:'viewed hosts ({n} servers)', hostsAuditDisabled:'disabled account', hostsAuditEnabled:'re-enabled account', hostsAuditDeleted:'deleted account', hostsAuditCount:'{n} entries · latest {t}', hostsAuditMore:'Show {n} more', hostsAuditColTime:'Time', hostsAuditColAction:'Action', hostsAuditColDevice:'Device',
     donateTitle:'Host donation strip', donateHint:'Shown at the top of every host Admin Dashboard whenever enabled and at least one method is active (no hide button on host). Never issues a licence.', donateEnable:'Show donation strip on Admin Dashboard', donateQr:'Bank QR (PayOS)', donateTransfer:'Bank transfer', donateOther:'Other (Apple Pay, Google Pay, card via Stripe)', donateAmounts:'Suggested amounts (VND, comma-separated, min 10000)', donateTitleEn:'Strip title (EN)', donateTitleVi:'Strip title (VI)', donateMsgEn:'Strip message (EN)', donateMsgVi:'Strip message (VI)', donateBtnEn:'Button label (EN)', donateBtnVi:'Button label (VI)', donateThanksEn:'Thank-you text (EN)', donateThanksVi:'Thank-you text (VI)', donateBad:'Check donation settings: non-empty EN/VI texts (thank-you must not claim payment was received) and up to 10 integer VND amounts (10000–500000000).', donateOff:'OFF', donateOn:'ON', donationsListTitle:'Donations', noDonations:'No donations yet.', askDonation:'Delete this unpaid donation?', confirmDonationPaid:'Did you see this donation amount with this note on your bank statement?', donateStFailed:'Checkout failed', donateStRefunded:'Refunded', donateStandalone:'standalone',
-    seasons:'Seasons', seasonsTitle:'Remote season switch', seasonsHint:'Control each realm remotely through the existing Ed25519-signed featurePolicy channel. Every change bumps the policy revision and is logged with before/after values.', seasonsTurnOffHint:'Turn off: running instances keep running until their next stop, restart, update, or crash, and cannot start again while off.', seasonsEmergencyHint:'Emergency stop: sends an in-game EN/VI notice, saves, then gracefully stops (never force-kills), and blocks starts like Turn off.', seasonsRev:'Policy revision', seasonsStatusOn:'ON', seasonsStatusOff:'Turned off', seasonsStatusEmergency:'Emergency stop', seasonsStatusExpired:'Expired (ON)', seasonsScope:'Scope', seasonsScopeGlobal:'All hosts (global)', seasonsScopeHosts:'Selected hosts', seasonsPickSearch:'Search hosts by name, machine ID, or season…', seasonsPickSelected:'{n} selected', seasonsPickClear:'Clear selection', seasonsPickEmpty:'No matching hosts.', seasonsOfflineTag:'not in current host list', seasonsReasonEn:'Reason (English, required)', seasonsReasonVi:'Reason (Vietnamese, required)', seasonsUntil:'Auto-expire until (optional ISO-8601 UTC)', seasonsUntilHint:'Leave empty for indefinite. Example: 2026-12-22T06:00:00Z', seasonsUntilPreview:'UTC: {utc} · Sydney: {syd}', seasonsUntilActive:'Active until', seasonsUntilExpired:'Expired at {utc} ({syd}) — realm is ON', seasonsUntilNone:'No auto-expiry (until turned back on)', seasonsBtnTurnOff:'Turn off', seasonsBtnEmergency:'Emergency stop', seasonsBtnTurnOn:'Turn back on', seasonsErrReasonEn:'Enter a non-empty English reason (max 300 characters).', seasonsErrReasonVi:'Enter a non-empty Vietnamese reason (max 300 characters).', seasonsErrHosts:'Select at least one valid host machine ID.', seasonsErrUntil:'Enter a future ISO-8601 UTC timestamp (e.g. 2026-12-22T06:00:00Z) or leave empty.', seasonsErrSave:'Could not update season switch.', seasonsWarnAuditPending:'Season switch is active, but the audit log flush is pending and will retry automatically.', seasonsWarnAuditError:'Could not load the full audit log. Existing or pending entries are shown where available.', seasonsConfirmTitle:'Confirm emergency stop: {season}', seasonsConfirmWarn:'This sends an in-game EN/VI notice, saves player data, performs a graceful stop (never force-kill), and keeps the realm blocked from starting until turned back on or expired.', seasonsConfirmSeason:'Realm', seasonsConfirmScope:'Scope', seasonsConfirmHostsCount:'{n} selected host(s)', seasonsConfirmReasonEn:'Reason (EN)', seasonsConfirmReasonVi:'Reason (VI)', seasonsConfirmUntil:'Until', seasonsConfirmAction:'Confirm emergency stop', seasonsConfirmCancel:'Cancel', seasonsAuditTitle:'Season switch audit log', seasonsAuditEmpty:'No season switch changes recorded yet.', seasonsAuditColTime:'Time', seasonsAuditColActor:'Device', seasonsAuditColSeason:'Realm', seasonsAuditColAction:'Action', seasonsAuditColRev:'Rev', seasonsAuditColDiff:'Before → After', seasonsActionTurnOff:'Turn off', seasonsActionEmergency:'Emergency stop', seasonsActionTurnOn:'Turn back on', seasonsUnknownHost:'(unnamed server)', seasonsRuleCurrent:'Current rule' },
+    seasons:'Seasons', seasonsTitle:'Remote season switch', seasonsHint:'Control each realm remotely through the existing Ed25519-signed featurePolicy channel. Every change bumps the policy revision and is logged with before/after values.', seasonsTurnOffHint:'Turn off: running instances keep running until their next stop, restart, update, or crash, and cannot start again while off.', seasonsEmergencyHint:'Emergency stop: sends an in-game EN/VI notice, saves, then gracefully stops (never force-kills), and blocks starts like Turn off.', seasonsRev:'Policy revision', seasonsStatusOn:'ON', seasonsStatusOff:'Turned off', seasonsStatusEmergency:'Emergency stop', seasonsStatusExpired:'Expired (ON)', seasonsScope:'Scope', seasonsScopeGlobal:'All hosts (global)', seasonsScopeHosts:'Selected hosts', seasonsPickSearch:'Search hosts by name, machine ID, or season…', seasonsPickSelected:'{n} selected', seasonsPickClear:'Clear selection', seasonsPickEmpty:'No matching hosts.', seasonsOfflineTag:'not in current host list', seasonsReasonEn:'Reason (English, required)', seasonsReasonVi:'Reason (Vietnamese, required)', seasonsUntil:'Auto-expire until (optional ISO-8601 UTC)', seasonsUntilHint:'Leave empty for indefinite. Example: 2026-12-22T06:00:00Z', seasonsUntilPreview:'UTC: {utc} · Sydney: {syd}', seasonsUntilActive:'Active until', seasonsUntilExpired:'Expired at {utc} ({syd}) — realm is ON', seasonsUntilNone:'No auto-expiry (until turned back on)', seasonsBtnTurnOff:'Turn off', seasonsBtnEmergency:'Emergency stop', seasonsBtnTurnOn:'Turn back on', seasonsErrReasonEn:'Enter a non-empty English reason (max 300 characters).', seasonsErrReasonVi:'Enter a non-empty Vietnamese reason (max 300 characters).', seasonsErrHosts:'Select at least one valid host machine ID.', seasonsErrUntil:'Enter a future ISO-8601 UTC timestamp (e.g. 2026-12-22T06:00:00Z) or leave empty.', seasonsErrSave:'Could not update season switch.', seasonsWarnAuditPending:'Season switch is active, but the audit log flush is pending and will retry automatically.', seasonsWarnAuditError:'Could not load the full audit log. Existing or pending entries are shown where available.', seasonsConfirmTitle:'Confirm emergency stop: {season}', seasonsConfirmWarn:'This sends an in-game EN/VI notice, saves player data, performs a graceful stop (never force-kill), and keeps the realm blocked from starting until turned back on or expired.', seasonsConfirmSeason:'Season', seasonsConfirmScope:'Scope', seasonsConfirmHostsCount:'{n} selected host(s)', seasonsConfirmReasonEn:'Reason (EN)', seasonsConfirmReasonVi:'Reason (VI)', seasonsConfirmUntil:'Until', seasonsConfirmAction:'Confirm emergency stop', seasonsConfirmCancel:'Cancel', seasonsAuditTitle:'Season switch audit log', seasonsAuditEmpty:'No season switch changes recorded yet.', seasonsAuditColTime:'Time', seasonsAuditColActor:'Device', seasonsAuditColSeason:'Season', seasonsAuditColAction:'Action', seasonsAuditColRev:'Rev', seasonsAuditColDiff:'Before → After', seasonsActionTurnOff:'Turn off', seasonsActionEmergency:'Emergency stop', seasonsActionTurnOn:'Turn back on', seasonsUnknownHost:'(unnamed server)', seasonsRuleCurrent:'Current rule' },
   vi: { console:'Quản lý HNMO', pendingRequests:'Yêu cầu giấy phép đang chờ', pendingReports:'Báo lỗi đang chờ', menu:'Các mục', trustHint:'Mỗi lần đăng nhập, trình duyệt được tin cậy thêm 365 ngày. Xóa một trình duyệt để hủy tin cậy và đăng xuất trình duyệt đó.', active:'Đang hoạt động', expired:'Đã hết hạn', unbound:'Bất kỳ máy nào', noExpiry:'Không hết hạn', setupTitle:'Lần đầu: đặt cách đăng nhập', setupHint:'Dán khoá hub (HUB_KEY trong cài đặt site) để chứng minh là anh, rồi chọn mật khẩu khu quản lý. Chỉ hỏi một lần.', hubKey:'Khoá hub (HUB_KEY)', newPassword:'Mật khẩu mới (12 ký tự trở lên)', again:'Nhập lại mật khẩu', setupSave:'Lưu', differ:'Hai mật khẩu khác nhau hoặc ngắn hơn 12 ký tự.', appTitle:'Thêm khu quản lý vào app xác thực', appHint:'Trong Google Authenticator hoặc Microsoft Authenticator: thêm tài khoản, chọn "Nhập khoá thiết lập", đặt tên HNMO console, gõ khoá bên dưới (theo thời gian). Rồi gõ mã 6 số app hiện ra.', appKey:'Khoá:', appLink:'hoặc mở link này trên điện thoại', password:'Mật khẩu', code:'Mã 6 số từ app xác thực (trình duyệt mới)', signIn:'Đăng nhập', wrong:'Sai mật khẩu hoặc mã.', wait:'Thử quá nhiều lần; đợi một giờ.', signOut:'Đăng xuất',
     kindPlan:'Gói', kindAddon:'Mua thêm', kindTrial:'Dùng thử miễn phí', bMonth:'Theo tháng', bYear:'Theo năm', bLifetime:'Mua một lần, vĩnh viễn', bOnce:'Mua một lần', aPlayers:'Thêm người chơi', aUpgrade:'Nâng lên gói khác', aMove:'Chuyển sang máy khác', aSecond:'Máy thứ hai', aFeature:'Gói tính năng', pkgFeatures:'Tính năng', pkgId:'Mã (chữ, số, gạch ngang)', pkgKind:'Loại', pkgName:'Tên', pkgDesc:'Mô tả', pkgPlayers:'Người chơi cùng lúc', pkgBilling:'Cách trả tiền', pkgOrder:'Thứ tự (nhỏ trước)', seasonsLabel:'Season:', 'season-s6':'Season 6.3', 'season-s9':'Season 9', 'season-classic':'Classic 0.97d', 'season-arena':'Arena', pkgActive:'Đang bán', pkgHighlight:'Nổi bật', addonKind:'Mua thêm để', addPlayers:'Số người chơi thêm', upgradeTo:'Nâng lên gói', priceVnd:'VND (số đồng)', priceAud:'AUD (đô la, vd 19.90)', priceUsd:'USD (đô la, vd 12.50)', addPackage:'Thêm gói', removePackage:'Xoá gói này', removePackageAsk:'Xoá gói này? Gói sẽ mất khi anh bấm Lưu.', stripeLive:'Thanh toán thẻ: sẵn sàng (đã có khoá thật).', stripeTest:'Thanh toán thẻ: đang dùng khoá thử (không mất tiền thật).', stripeOff:'Thanh toán thẻ: chưa có khoá Stripe (đặt STRIPE_SECRET_KEY và STRIPE_WEBHOOK_SECRET trong cài đặt site rồi deploy).', webhookIs:'Địa chỉ webhook:', stripeMin:'Stripe không nhận thanh toán thẻ dưới khoảng 0,50 AUD hoặc USD, nên thử bằng tiền thật không thể chỉ 1-2 cent.', payosOn:'Đã lưu khoá PayOS', payosOff:'PayOS: chưa có khoá, nút PayOS đang ẩn', payosSite:'Khoá PayOS đang đặt trong cài đặt site', payosHint:'Dán ba khoá từ kênh PayOS của anh (Client ID, API Key, Checksum Key) rồi lưu. Khoá được lưu mã hoá và không hiện lại. Điền địa chỉ webhook bên dưới vào PayOS.', invalidPayos:'Không lưu được khoá PayOS. Kiểm tra lại ba giá trị.', pickBank:'Chọn ngân hàng',
-    pkgIdAuto:'(tự đặt theo tên nếu để trống)', aFolders:'Thêm folder server', addFolders:'Số folder thêm', playersShort:'người chơi', daysShort:'ngày', stFree:'Miễn phí', stOff:'Tắt', stOn:'Đang bán', stNoPrice:'Chưa có giá', stHidden:'Đang ẩn (cổng tính năng/ngắt khẩn)', newPackage:'Gói mới', pricesTitle:'Giá', pricesHint:'Điền giá ở tiền tệ nào cũng được; để trống là không bán bằng tiền tệ đó. Stripe nhận thẻ từ khoảng 0,50 AUD hoặc USD. VND dành cho chuyển khoản (PayOS, VietQR).', advanced:'Nâng cao (mã, thứ tự)', copyPackage:'Nhân bản', statsLine:'{on} đang bán · {none} chưa có giá · {off} đang tắt', previewTitle:'Người mua thấy gì', previewHint:'Trang Gói máy chủ (/server-plan) của mọi server hiện đúng danh sách này sau khi anh bấm Lưu.', previewPlans:'Gói', previewExtras:'Mua thêm', previewNone:'Chưa gói nào được bán: hãy đặt giá cho một gói.', unsaved:'Có thay đổi chưa lưu', 'tpl-month':'Gói theo tháng', 'tpl-year':'Gói theo năm', 'tpl-lifetime':'Gói vĩnh viễn', 'tpl-players':'Thêm người chơi', 'tpl-folders':'Thêm folder server', 'tpl-second':'Máy thứ hai', 'tpl-upgrade':'Nâng cấp gói', 'tpl-move':'Chuyển sang máy khác', 'tpl-feature':'Mua thêm gói tính năng', createFromTemplate:'Tạo', newPackageTitle:'Tạo gói mới từ mẫu:', ready:'sẵn sàng', notReady:'chưa cài', paymentTitle:'Cách thanh toán',
+    pkgIdAuto:'(tự đặt theo tên nếu để trống)', aFolders:'Thêm folder server', addFolders:'Số folder thêm', playersShort:'người chơi', daysShort:'ngày', stFree:'Miễn phí', stOff:'Tắt', stOn:'Đang bán', stNoPrice:'Chưa có giá', stHidden:'Đang ẩn (cổng tính năng/ngắt khẩn)', newPackage:'Gói mới', pricesTitle:'Giá', pricesHint:'Điền giá ở tiền tệ nào cũng được; để trống là không bán bằng tiền tệ đó. Stripe nhận thẻ từ khoảng 0,50 AUD hoặc USD. VND dành cho chuyển khoản (PayOS, VietQR).', advanced:'Nâng cao (mã, thứ tự)', copyPackage:'Nhân bản', statsLine:'{on} đang bán · {none} chưa có giá · {off} đang tắt', previewTitle:'Người mua thấy gì', previewHint:'Trang Gói server (/server-plan) của mọi server hiện đúng danh sách này sau khi anh bấm Lưu.', previewPlans:'Gói', previewExtras:'Mua thêm', previewNone:'Chưa gói nào được bán: hãy đặt giá cho một gói.', unsaved:'Có thay đổi chưa lưu', 'tpl-month':'Gói theo tháng', 'tpl-year':'Gói theo năm', 'tpl-lifetime':'Gói vĩnh viễn', 'tpl-players':'Thêm người chơi', 'tpl-folders':'Thêm folder server', 'tpl-second':'Máy thứ hai', 'tpl-upgrade':'Nâng cấp gói', 'tpl-move':'Chuyển sang máy khác', 'tpl-feature':'Mua thêm gói tính năng', createFromTemplate:'Tạo', newPackageTitle:'Tạo gói mới từ mẫu:', ready:'sẵn sàng', notReady:'chưa cài', paymentTitle:'Cách thanh toán',
     featuresTitle:'Cổng tính năng thương mại', featuresHint:'Khi TẮT (mặc định), mọi tính năng đều mở miễn phí VÀ các gói mua thêm tính năng bị ẩn khỏi cửa hàng. Ngắt khẩn cấp bên dưới LUÔN có hiệu lực.', featuresTurnOn:'Bật cổng tính năng', featuresTurnOff:'Tắt cổng tính năng', featuresOn:'đang BẬT', featuresOff:'đang TẮT', featuresOnNote:'Đang BẬT: gói thương mại cần có gói tính năng đã ký hoặc bật riêng cho từng máy.', featuresOffNote:'Đang TẮT (mặc định): mọi tính năng dùng tự do và gói mua thêm tính năng tự động ẩn với người mua.', killSwitchTitle:'Ngắt khẩn cấp toàn hệ thống (luôn hoạt động)', killSwitchHint:'Tích chọn hoặc nhập mã tính năng phụ để tắt ngay trên TẤT CẢ server và tự ẩn gói mua thêm tương ứng.', killCustomLabel:'Mã tính năng phụ cần tắt thêm (phân cách dấu phẩy, vd ultimate-autoplay:boss-alerts)', killSave:'Lưu ngắt khẩn cấp',
     hostOverridesTitle:'Bật/tắt tính năng riêng cho máy này', hostEnable:'Ép BẬT', hostDisable:'Ép TẮT', hostNote:'Ghi chú', hostSave:'Lưu thiết lập máy', hostReset:'Xoá thiết lập riêng',
     hostLicensedFeatures:'Tính năng đã cấp', hostEffectiveFeatures:'Đang bật thực tế', hostDisabledFeatures:'Đang chặn', issueFeatures:'Tính năng thương mại',
     pickNone:'Chưa chọn tính năng', pickCount:'Đã chọn {n}', pickOther:'Mã khác (ít khi cần)', pickOff:'Công tắc tính năng đang tắt, nên mọi host vẫn đang có đủ tính năng.',
-    grantTitle:'Cấp gói cho host', grantHint:'Tick một hoặc nhiều host, chọn gói rồi bấm nút. Host vừa gửi yêu cầu sẽ tự nhận trong vòng một giờ; yêu cầu đã gửi quá 6 giờ có thể mất tới một ngày. Bản 1.0.8 chưa tự lấy được giấy phép khi chưa có yêu cầu: host đó bấm "Gửi yêu cầu" một lần ở trang Gói máy chủ.',
+    grantTitle:'Cấp gói cho host', grantHint:'Tick một hoặc nhiều host, chọn gói rồi bấm nút. Host vừa gửi yêu cầu sẽ tự nhận trong vòng một giờ; yêu cầu đã gửi quá 6 giờ có thể mất tới một ngày. Bản 1.0.8 chưa tự lấy được giấy phép khi chưa có yêu cầu: host đó bấm "Gửi yêu cầu" một lần ở trang Gói server.',
     grantHosts:'1. Host', grantPackage:'2. Gói', grantCustom:'Tự chọn số', grantAllShown:'Tick hết danh sách đang hiện', grantNoneShown:'Bỏ tick hết', grantRealOnly:'Ẩn máy thử', grantAsked:'đang xin giấy phép', grantNow:'đang có', grantFree:'miễn phí, 10 người', grantPlayersN:'{n} người', grantUntil:'đến {d}', grantForever:'không hết hạn', grantFolders:'Số folder server', grantSeasons:'Season', grantButton:'Cấp cho {n} host', grantPick:'Hãy tick host trước', grantAsk:'Cấp gói này cho {n} host?', grantLess:'Các host này sẽ nhận ÍT HƠN đang có:', grantAccounts:'Tài khoản Google hoặc email sẽ nhận:', grantNoAccount:'chưa liên kết tài khoản, host phải bấm Xin gói', grantOtherAccount:'giấy phép thuộc tài khoản khác với tài khoản đang liên kết, host phải bấm Xin gói', grantGiven:'Đã cấp', grantWaiting:'Đã lưu. Bản 1.0.8: host bấm "Gửi yêu cầu" một lần, rồi "Kiểm tra ngay"', grantChanged:'giấy phép vừa đổi (host mới mua thêm?), chưa sửa gì, xem lại rồi bấm lần nữa', grantBad:'Chưa cấp được', grantCheck:'Kiểm tra lại số người, ngày hết hạn và Season.', grantUnnamed:'Server chưa đặt tên', grantManual:'Cấp bằng mã máy (cho máy không có trong danh sách)',
     directoryTitle:'Danh sách server công khai (link /j)', directoryEmpty:'Chưa có server nào đăng ký.', directoryBlock:'Chặn', directoryUnblock:'Bỏ chặn', directoryRemove:'Xoá', directoryBlocked:'Đã chặn',
     limitsTitle:'Một folder mỗi máy', limitsHint:'Một licence chạy một folder server trên một máy; gói Thêm folder cho phép nhiều hơn. Các máy miễn phí cùng một địa chỉ công cộng cũng bị cắm cờ.', limitsTurnOn:'Bật', limitsTurnOff:'Tắt', limitsOn:'đang bật', limitsOff:'đang tắt', limitsOnNote:'Bật: server giữ một chỗ cho mỗi folder trên máy của nó; folder thứ hai không có người chơi cho tới khi có chỗ trống.', limitsOffNote:'Tắt khi đang test: ai cũng chạy bao nhiêu folder tùy ý. Hub vẫn ghi nhận và cắm cờ.', flagsTitle:'Cờ (để anh xem xét, không có gì bị chặn tự động)', flagFolders:'{machine}: chạy {count} folder, được phép {allowed}', flagAddress:'{count} máy miễn phí dùng chung địa chỉ công cộng {code}', flagAside:'Bỏ qua', noFlags:'Không có cờ.', reportsTitle:'Server gửi gì và khi nào', reportsHint:'Server tự gửi các báo lỗi mà host đã chuyển tiếp, và một báo cáo hằng tuần. Mỗi câu trả lời của hub báo cho server các con số này.', bugHours:'Số giờ giữa hai lần gửi báo lỗi (mỗi folder server)', bugsPerDay:'Số báo lỗi mỗi ngày (mỗi máy)', weeklyMinDays:'Số ngày giữa hai báo cáo tuần (mỗi folder server)', reportsBad:'Dùng số nguyên: giờ 1–168, báo lỗi 1–200, ngày 1–30.',
     'grp-trial':'Dùng thử', 'grp-month':'Gói theo tháng', 'grp-year':'Gói theo năm', 'grp-lifetime':'Gói vĩnh viễn', 'grp-addon':'Mua thêm', pkgCount:'gói', delete:'Xoá', swipeHint:'Vuốt sang trái (hoặc kéo chuột) để xoá một mục.', askMachine:'Xoá máy này khỏi hub? Máy sẽ hiện lại nếu nó báo cáo lần nữa.', askRequest:'Xoá yêu cầu này? Tệp đã cấp vẫn còn.', askOrder:'Xoá đơn chưa trả tiền này?', reload:'Làm mới',
-    commerce:'Gói máy chủ', orderReview:'Đơn thử nghiệm cũ', commerceHint:'Bấm vào từng gói để sửa. Điền giá ở tiền tệ nào cũng được; gói không có giá thì không bán, gói dùng thử miễn phí. Lưu xong, trang Gói máy chủ (/server-plan) của mọi server cập nhật theo. Gói tự được ký khi thanh toán được xác nhận.', shopOrders:'Đơn hàng', bankTitle:'Chuyển khoản ngân hàng (VietQR)', bankHint:'Tài khoản nhận chuyển khoản thường: server hiện mã VietQR có sẵn số tiền và nội dung của đơn. Bấm "Đã nhận tiền" khi thấy tiền trong sao kê; đơn chưa trả quá 7 ngày tự hết hạn.', bankBin:'Ngân hàng', bankAccount:'Số tài khoản', bankName:'Tên chủ tài khoản', bankPrefix:'Nội dung bắt đầu bằng', bankClear:'Xoá', markPaid:'Đã nhận tiền', cancelOrder:'Huỷ', confirmPaid:'Anh đã thấy đúng số tiền với nội dung này trong sao kê chưa?', noShopOrders:'Chưa có đơn nào.', 'st-pending':'Chờ thanh toán', 'st-awaiting-transfer':'Chờ chuyển khoản', 'st-paid':'Đã trả tiền', 'st-issued':'Đã cấp gói', 'st-refunded':'Đã hoàn tiền · đã thu hồi', 'st-failed':'Đã trả · không có gì để đổi', 'st-paid-needs-review':'Đã nhận tiền · cần anh quyết (mặc định hoàn tiền thủ công)', 'st-cancelled':'Đã huỷ', 'st-expired':'Hết hạn, chưa trả', invalidBank:'Kiểm tra ngân hàng: mã BIN 6 số, số tài khoản, tên chủ tài khoản viết hoa.', invalidPackages:'Không lưu được. Kiểm tra các trường và đảm bảo mỗi mã gói là duy nhất.', commerceUnavailable:'Không tải được danh sách Gói máy chủ.', paid:'Đã xác minh thanh toán thử', review:'Có hoàn tiền hoặc tranh chấp, cần kiểm tra',
+    commerce:'Gói server', orderReview:'Đơn thử nghiệm cũ', commerceHint:'Bấm vào từng gói để sửa. Điền giá ở tiền tệ nào cũng được; gói không có giá thì không bán, gói dùng thử miễn phí. Lưu xong, trang Gói server (/server-plan) của mọi server cập nhật theo. Gói tự được ký khi thanh toán được xác nhận.', shopOrders:'Đơn hàng', bankTitle:'Chuyển khoản ngân hàng (VietQR)', bankHint:'Tài khoản nhận chuyển khoản thường: server hiện mã VietQR có sẵn số tiền và nội dung của đơn. Bấm "Đã nhận tiền" khi thấy tiền trong sao kê; đơn chưa trả quá 7 ngày tự hết hạn.', bankBin:'Ngân hàng', bankAccount:'Số tài khoản', bankName:'Tên chủ tài khoản', bankPrefix:'Nội dung bắt đầu bằng', bankClear:'Xoá', markPaid:'Đã nhận tiền', cancelOrder:'Huỷ', confirmPaid:'Anh đã thấy đúng số tiền với nội dung này trong sao kê chưa?', noShopOrders:'Chưa có đơn nào.', 'st-pending':'Chờ thanh toán', 'st-awaiting-transfer':'Chờ chuyển khoản', 'st-paid':'Đã trả tiền', 'st-issued':'Đã cấp gói', 'st-refunded':'Đã hoàn tiền · đã thu hồi', 'st-failed':'Đã trả · không có gì để đổi', 'st-paid-needs-review':'Đã nhận tiền · cần anh quyết (mặc định hoàn tiền thủ công)', 'st-cancelled':'Đã huỷ', 'st-expired':'Hết hạn, chưa trả', invalidBank:'Kiểm tra ngân hàng: mã BIN 6 số, số tài khoản, tên chủ tài khoản viết hoa.', invalidPackages:'Không lưu được. Kiểm tra các trường và đảm bảo mỗi mã gói là duy nhất.', commerceUnavailable:'Không tải được danh sách Gói server.', paid:'Đã xác minh thanh toán thử', review:'Có hoàn tiền hoặc tranh chấp, cần kiểm tra',
     orderStatus:'Trạng thái', allOrders:'Mọi trạng thái', orderFrom:'Từ ngày (giờ Sydney)', orderTo:'Đến ngày (giờ Sydney)',
     pendingOrder:'Đang chờ thanh toán thử', filterOrders:'Lọc đơn', resetOrders:'Xóa bộ lọc', exportOrders:'Tải CSV theo bộ lọc',
     ordersLoading:'Đang tải đơn thử nghiệm…', ordersUnavailable:'Không tải được đơn thử nghiệm.', ordersInvalid:'Nhập khoảng ngày hợp lệ theo giờ Sydney.',
     noOrders:'Không có đơn thử nghiệm nào khớp bộ lọc.', previousOrders:'Trang trước', nextOrders:'Trang sau', orderPage:'Trang',
-    hosts:'Máy chủ', real:'Máy thật', test:'Máy test', setups:'Cài đặt lần đầu', requests:'Yêu cầu giấy phép', licences:'Giấy phép', bugs:'Báo lỗi', security:'Bảo mật',
+    hosts:'Server', real:'Server thật', test:'Máy test', setups:'Cài đặt lần đầu', requests:'Yêu cầu giấy phép', licences:'Giấy phép', bugs:'Báo lỗi', security:'Bảo mật',
     lastSeen:'Báo cáo gần nhất', licence:'Giấy phép', version:'Phiên bản', players:'Người chơi (cao nhất / giới hạn)', accounts:'Tài khoản / nhân vật', health:'Sập / lỗi tuần này', files:'File', features:'Tính năng',
-    none:'Chưa có.', free:'miễn phí (10 người)', issue:'Cấp giấy phép', decline:'Từ chối', revoke:'Thu hồi', undo:'Trả lại', deleteLicence:'Xoá giấy phép', deleteLicenceAsk:'Xoá toàn bộ IP đã lưu của giấy phép này (nhân bản, giới hạn, cài đặt, máy chủ, cập nhật, IP đăng nhập gắn với máy/giấy phép)? Bản ghi giấy phép và trạng thái thu hồi vẫn được giữ nguyên.', deleteMachine:'Xoá máy', deleteMachineAsk:'Xoá máy này và xoá toàn bộ IP đã lưu của nó (nhân bản, giới hạn, cài đặt, máy chủ, cập nhật và IP đăng nhập gắn với máy)?', name:'Tên', contact:'Liên lạc', asked:'Số người xin', note:'Ghi chú', machine:'Mã máy', expires:'Ngày cuối (trống: không hạn)', maxPlayers:'Số người cùng lúc', bind:'Chỉ máy này',
+    none:'Chưa có.', free:'miễn phí (10 người)', issue:'Cấp giấy phép', decline:'Từ chối', revoke:'Thu hồi', undo:'Trả lại', deleteLicence:'Xoá giấy phép', deleteLicenceAsk:'Xoá toàn bộ IP đã lưu của giấy phép này (nhân bản, giới hạn, cài đặt, server, cập nhật, IP đăng nhập gắn với máy/giấy phép)? Bản ghi giấy phép và trạng thái thu hồi vẫn được giữ nguyên.', deleteMachine:'Xoá máy', deleteMachineAsk:'Xoá máy này và xoá toàn bộ IP đã lưu của nó (nhân bản, giới hạn, cài đặt, server, cập nhật và IP đăng nhập gắn với máy)?', name:'Tên', contact:'Liên lạc', asked:'Số người xin', note:'Ghi chú', machine:'Mã máy', expires:'Ngày cuối (trống: không hạn)', maxPlayers:'Số người cùng lúc', bind:'Chỉ máy này',
     open:'đang chờ', issued:'đã cấp', declined:'đã từ chối', withdrawn:'đã thu hồi', copy:'Copy file', copied:'Đã copy', pending:'báo lỗi chờ được chuyển thành issue mỗi ngày', openIssues:'Mở danh sách issue',
     searchList:'Tìm…', showMore:'Xem thêm', noMatch:'Không có kết quả.', showPublicKey:'Xem khóa công khai', signsNewest:'mới nhất', lastSeenAt:'dùng lần cuối', fullAgent:'Chi tiết trình duyệt', thisDevice:'trình duyệt này',
     makeKey:'Tạo khóa giấy phép', keyMade:'Đã có khóa giấy phép', keyHint:'Đưa public key này cho Claude để đặt vào HNMO (licence-pub.pem), một lần:', relKeyTitle:'Khóa ký bản phát hành', relKeyHint:'Ký mọi bản HNMO (danh sách toàn vẹn và manifest cập nhật). Khóa được tạo ở đây và không bao giờ rời hub: workflow đóng gói nhờ hub ký. Đưa public key và mã khóa này cho Claude để đặt vào HNMO, một lần:', makeRelKey:'Tạo khóa ký bản phát hành', relKeyMade:'Đã có khóa ký bản phát hành', relKeyId:'Mã khóa', replaceRelKey:'Thay khóa ký bản phát hành', replaceRelKeyAsk:'Thay khóa ký bản phát hành? Các bản HNMO chỉ biết khóa cũ sẽ không tin các bản được ký bằng khóa mới.', relSigns:'Các lần ký gần nhất', noRelSigns:'Chưa ký lần nào.', devices:'Trình duyệt tin cậy', forget:'Xóa', thisOne:'trình duyệt này', saved:'Xong.', grace:'vượt giới hạn từ', uptime:'Chạy', os:'Hệ điều hành', integrity:{ok:'nguyên vẹn', modified:'BỊ SỬA', unsigned:'bản chưa ký', unknown:'chưa rõ'},
     host:'Chủ server', system:'Hệ thống', game:'Game', place:'IP và nơi gần nhất', placeGuess:'thành phố chỉ là ước đoán theo IP', defaultName:'tên mặc định', withdrawnMoved:'đã chuyển máy', withdrawnRefunded:'đã hoàn tiền', withdrawnDisputed:'tranh chấp', computers:'Các máy đã thấy', cloneFlagged:'nghi nhân bản (chỉ gắn cờ)', manyOk:'cho phép nhiều máy', sentTimes:'lần gửi', oldId:'mã cũ',
     legacyCutoverTitle:'Mốc ngừng dùng mã máy cũ (UTC)', legacyCutoverUnset:'Chưa đặt (tự ghi UTC ở heartbeat đầu tiên hoặc lưu bên dưới)', legacyCutoverHint:'Chỉ các giấy phép cấp trước mốc UTC này (và chưa thu hồi mã cũ) mới được chuyển một lần từ mã tên máy cũ. Mọi giấy phép cấp mới bắt buộc mã máy 16 ký tự hex.', legacyCutoverSave:'Lưu mốc', legacyCutoverBad:'Nhập thời gian ISO UTC hợp lệ, vd 2026-12-20T00:00:00Z.', concurrentBootsFlag:'trùng phiên chạy (boot ID)', activeBoots:'Phiên chạy đang hoạt động (2.5h)', allowedBoots:'Phiên chạy (đang chạy/cho phép)', sharedFlagged:'cảnh báo dùng nhiều máy (chỉ gắn cờ)', legacyRetiredLabel:'đã ngừng mã cũ', parentLicence:'Giấy phép gốc', revokeExtras:'Thu hồi gói trả phí (giữ Miễn phí 10)', withdrawnExtras:'đã thu hồi gói trả phí (Miễn phí 10)', resetClientKey:'Đặt lại khoá heartbeat', resetClientKeyAsk:'Xoá khoá heartbeat đã ghim của máy {machine} trên giấy phép này? Lần heartbeat tiếp theo từ máy đó sẽ ghim khoá mới.',
-    noMuName:'(server chưa có tên)', noHost:'chưa điền chủ server', markTest:'Đây là máy test', markReal:'Đây là máy thật', allTest:'Đánh dấu tất cả máy ở đây là máy test', allTestAsk:'Đánh dấu tất cả những máy này là máy test của anh?', details:'Chi tiết', firstSetup:'Cài đặt lần đầu', noReport:'chưa có báo cáo tuần', latestTitle:'Bản HNMO mới nhất', latestHint:'Phiên bản được đưa cho các server HNMO (admin panel của họ hiện kèm nút Cập nhật). Build trước: workflow đóng gói tự đưa mỗi phiên bản lên kho cập nhật. Để trống phiên bản: không đưa bản nào. Link tải có thể để trống (dùng HNMO.zip của phiên bản đó trên kho cập nhật).', latestTag:'Phiên bản (1.0.0)', latestHeld:'Đang giữ theo ý anh: workflow đóng gói không thể đưa bản mới lên cho tới khi anh bật lại. Phiên bản cao nhất từng được đưa là ', latestResume:'Bật lại tự đăng bản mới', latestResumed:'Đã bật lại.', latestHeldSaved:'Đã lưu. Tự đăng bản mới đang bị giữ cho tới khi anh bật lại.', latestUrl:'Link tải trọn bộ (không bắt buộc)', latestNotes:'Ghi chú', save:'Lưu', machineId:'Mã máy', plugins:'plug-in', reportsSent:'báo lỗi', none2:'Không có máy test.',
-    stats:'Thống kê', notifications:'Thông báo', turnOnPush:'Bật thông báo', sendTestPush:'Gửi thông báo thử', pushOff:'Chưa đặt khoá push (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) trên site.', pushReady:'Thông báo đẩy sẵn sàng.', pushNeedHttps:'Thông báo đẩy cần HTTPS và trình duyệt hỗ trợ.', pushIosHint:'iPhone / iPad: cần iOS 16.4+ và thêm trang quản lý này vào Màn hình chính từ Safari.', pushDevices:'Thiết bị nhận thông báo', pushNone:'Chưa có thiết bị nào.', crashThreshold:'Ngưỡng cảnh báo sập tuần (số lần sập)', statsActive:'Máy đang chạy', statsSilent:'Im lặng (14+ ngày)', statsPeak:'Người chơi cao nhất', statsUptime:'Tổng giờ chạy', statsCountries:'Theo quốc gia', statsOs:'Theo hệ điều hành', statsVersions:'Theo phiên bản', statsSources:'Nguồn biết đến', statsNewWeek:'Máy mới theo tuần', statsDownloads:'Lượt tải theo nguồn', statsGatedDownloads:'Lượt tải máy chủ (đã đăng nhập, theo ngày)', statsGatedTotal:'Tổng lượt tải đã đăng nhập', statsHosts:'Thời gian chạy từng máy', statsRunDays:'ngày',
+    testTitle:'Thử bản mới trước', testHint:'Bản mới đến người thử trước. Mọi người khác và trang tải vẫn dùng bản cũ cho đến khi bạn bấm "Phát hành cho mọi người", kể cả khi chưa có người thử. Chọn người thử ở mục Server (chỉ host đã liên kết).', testNone:'Không có bản nào đang chờ.', stepLeft:'Còn một bước: HNMO {v} đã được phát hành ở đây, nhưng phần kiểm tra cập nhật của các host vẫn báo {o}. Công việc "HNMO release to everyone" được chạy bằng tay: hãy nhờ Main chạy.', stepNewer:'HNMO {v} đang được phát hành ở đây, nhưng phần kiểm tra cập nhật của các host vẫn báo bản mới hơn là {o}. Việc quay lại ở đó làm bằng tay: hãy nhờ Main thu hồi {o}.', stepNothing:'chưa có bản nào', stepDone:'Xong: phần kiểm tra cập nhật của các host đã báo HNMO {v}.', stepUnknown:'HNMO {v} đã được phát hành ở đây. Lúc này chưa kiểm tra được phần kiểm tra cập nhật của các host đã báo bản này chưa.', stepAgain:'Kiểm tra lại', testWaits:'Đang chờ bạn:', testStored:'lưu lúc', testOnTest:'{n} trên {total} người thử đang chạy', testNoTesters:'Chưa chọn người thử', testTesters:'Người thử', testNotLinked:'đã hết liên kết: nhận bản công khai', testNotSeen:'chưa thấy', testRelease:'Phát hành cho mọi người', testWithdraw:'Thu hồi', testReleaseAsk:'Phát hành HNMO {v} cho mọi người ngay? Mọi host sẽ nhận được.', testWithdrawAsk:'Thu hồi HNMO {v}? Người thử sẽ không được mời cập nhật nữa, và phiên bản này không thể thử hay phát hành bằng nút này lần nữa.', testReleased:'đã phát hành cho mọi người', testWithdrawn:'đã thu hồi', testLog:'Nhật ký', testLogStored:'đã lưu làm bản thử', testLogOn:'thêm người thử', testLogOff:'bỏ người thử', testerOn:'Cho host này thử bản mới', testerOff:'Ngừng thử trên host này', testerBadge:'Người thử', testNoMac:'chưa có tệp macOS', testErrHeld:'Bản phát hành đang bị giữ sau khi bạn quay lại hoặc gỡ bản. Hãy bấm "Bật lại tự đăng bản mới" bên dưới trước.', testErrFiles:'Tệp trên kho không phải tệp đã thử, hoặc bị thiếu. Chưa phát hành gì.', testErrBusy:'Kho lưu trữ không trả lời. Chưa phát hành gì; hãy thử lại sau một phút.', testErrGone:'Bản này không còn chờ nữa.', testErrLink:'Chỉ host đã liên kết với tài khoản Hub mới làm người thử được.',
+    ownOn:'Đây là máy của tôi', ownOff:'Không còn là máy của tôi', ownBadge:'Máy của tôi', ownOnHint:'Máy của tôi: chạy cùng lúc bao nhiêu thư mục HNMO cũng được, và dùng mọi chức năng không cần đăng nhập Google (từ HNMO 1.0.9).', ownAsk:'Đánh dấu đây là máy của bạn? Máy này sẽ chạy cùng lúc bao nhiêu thư mục HNMO cũng được và dùng mọi chức năng không cần đăng nhập Google. Server biết việc này ở lần hỏi Hub tiếp theo.', noMuName:'(server chưa có tên)', noHost:'chưa điền chủ server', markTest:'Đây là máy test', markReal:'Đây là server thật', allTest:'Đánh dấu tất cả máy ở đây là máy test', allTestAsk:'Đánh dấu tất cả những máy này là máy test của anh?', details:'Chi tiết', firstSetup:'Cài đặt lần đầu', noReport:'chưa có báo cáo tuần', latestTitle:'Bản HNMO mới nhất', latestHint:'Phiên bản được đưa cho các server HNMO (admin panel của họ hiện kèm nút Cập nhật). Build trước: workflow đóng gói tự đưa mỗi phiên bản lên kho cập nhật. Để trống phiên bản: không đưa bản nào. Link tải có thể để trống (dùng HNMO.zip của phiên bản đó trên kho cập nhật).', latestTag:'Phiên bản (1.0.0)', latestHeld:'Đang giữ theo ý anh: workflow đóng gói không thể đưa bản mới lên cho tới khi anh bật lại. Phiên bản cao nhất từng được đưa là ', latestResume:'Bật lại tự đăng bản mới', latestResumed:'Đã bật lại.', latestHeldSaved:'Đã lưu. Tự đăng bản mới đang bị giữ cho tới khi anh bật lại.', latestUrl:'Link tải trọn bộ (không bắt buộc)', latestNotes:'Ghi chú', save:'Lưu', machineId:'Mã máy', plugins:'plug-in', reportsSent:'báo lỗi', none2:'Không có máy test.',
+    stats:'Thống kê', notifications:'Thông báo', turnOnPush:'Bật thông báo', sendTestPush:'Gửi thông báo thử', pushOff:'Chưa đặt khoá push (VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT) trên site.', pushReady:'Thông báo đẩy sẵn sàng.', pushNeedHttps:'Thông báo đẩy cần HTTPS và trình duyệt hỗ trợ.', pushIosHint:'iPhone / iPad: cần iOS 16.4+ và thêm trang quản lý này vào Màn hình chính từ Safari.', pushDevices:'Thiết bị nhận thông báo', pushNone:'Chưa có thiết bị nào.', crashThreshold:'Ngưỡng cảnh báo sập tuần (số lần sập)', statsActive:'Máy đang chạy', statsSilent:'Im lặng (14+ ngày)', statsAbandoned:'Ngừng hẳn (60+ ngày)', statsPeak:'Người chơi cao nhất', statsUptime:'Tổng giờ chạy', statsCountries:'Theo quốc gia', statsOs:'Theo hệ điều hành', statsVersions:'Theo phiên bản', statsSources:'Nguồn biết đến', statsNewWeek:'Máy mới theo tuần', statsDownloads:'Lượt tải theo nguồn', statsGatedDownloads:'Lượt tải server (đã đăng nhập, theo ngày)', statsGatedTotal:'Tổng lượt tải đã đăng nhập', statsHosts:'Thời gian chạy từng máy', statsRunDays:'ngày',
+    statsViewServers:'Server', statsViewGrowth:'Tăng trưởng hệ thống', statsCallNote:'Mỗi server gửi 1 báo cáo mỗi 48 giờ (~15 lượt/tháng). Trang này chỉ gọi 1 lần khi mở.', statsAtLastReport:'Người chơi lúc báo cáo cuối', statsLastReportTime:'Báo cáo cuối', statsNoReportYet:'Chưa có báo cáo',
+    statsPartSummary:'Tổng quan & server', statsPartCharts:'Biểu đồ người chơi & đăng nhập', statsPartHealth:'Sức khoẻ & cảnh báo', statsPartDist:'Lượt tải & phân bố',
+    statsPartTestBots:'Bot thử', statsBotLevel:'Cấp {n}', statsBotNoFindings:'Không có lỗi', statsBotFinding:'{msg} · ×{count} ({first} → {last})', botFindings:{ 'Merchant did not open':'Người bán không mở cửa hàng', 'No winner (timeout)':'Hoà (hết giờ)', 'Bot died':'Bot bị hạ', 'Skill failed':'Dùng chiêu thất bại', 'Stuck in safe zone':'Kẹt trong vùng an toàn' },
+    statsAllSeasons:'Tất cả season', statsStatusActive:'Đang chạy', statsStatusSilent:'Im lặng 14+ ngày', statsStatusAbandoned:'Ngừng hẳn 60+ ngày', statsUptime14:'Hoạt động 14 ngày',
+    statsTrendTitle:'Biểu đồ người chơi', stats24h:'24 giờ', stats7d:'7 ngày', stats30d:'30 ngày', statsHeatmapTitle:'Bản đồ nhiệt tuần 7×24', statsSeasonSplit:'Tỉ lệ theo Season', statsLogins7d:'Đăng nhập & nhân vật mới (7 ngày)',
+    statsCrashes:'Số lần sập', statsRestarts:'Khởi động lại', statsBackupsOk:'Sao lưu ổn', statsNoWarnings:'Không có cảnh báo.', statsWarnCrashes:'{n} lần sập', statsWarnBackup:'Sao lưu lỗi', statsWarnSilent:'Im lặng {n} ngày',
+    statsGrowthNewWeek:'Mới tuần này', statsGrowthDownloads:'Tổng lượt tải', statsGrowthActiveRate:'Tỉ lệ hoạt động', statsGrowth12w:'Máy mới & lượt tải 12 tuần', statsFunnel:'Vòng đời server',
+    statsColTime:'Giờ / Ngày', statsColPlayers:'Người chơi', statsColPeak:'Cao nhất', statsColAvg:'Trung bình', statsColLogins:'Đăng nhập', statsColNewChars:'Nhân vật mới', statsColDay:'Thứ', statsColNewHosts:'Máy mới', statsColDownloads:'Lượt tải', statsColStage:'Giai đoạn', statsColCount:'Số lượng', statsColSeason:'Season', statsColHosts:'Server',
+    statsChartHint:'Dùng phím Tab / Enter vào cột hoặc ô để nghe số liệu chi tiết.', statsViewData:'Xem số liệu', statsTzNote:'Múi giờ: giờ Sydney', statsActiveSummary:'{a} đang chạy · {s} im lặng · {ab} bỏ hẳn', statsUptimeHoursFmt:'chạy {h} giờ', statsUnnamedShort:'Chưa đặt tên ({id})', statsDaysMon:'T2', statsDaysTue:'T3', statsDaysWed:'T4', statsDaysThu:'T5', statsDaysFri:'T6', statsDaysSat:'T7', statsDaysSun:'CN',
     downloads:'Tải xuống', downloadsTitle:'Quản lý Tải xuống & Tự động cập nhật', downloadsHint:'Bật hoặc tắt các gói tải công khai và kiểm tra cập nhật tự động của server trên hnmo.au.', downloadsCacheNote:'Các đường dẫn đã sao chép trước khi tắt công tắc vẫn có thể hoạt động cho đến khi hết hạn cache.', downloadsEdgeNote:'Mỗi thay đổi sẽ xóa cache Netlify CDN ngay lập tức (latest, download-policy); dữ liệu công khai tự hết hạn trong tối đa 60 giây. Manifest và chữ ký client luôn được giữ mở.', downloadsOn:'Đang BẬT', downloadsOff:'Đang TẮT', downloadsMasterOff:'Đang TẮT (công tắc chính TẮT)', downloadsMacosComingSoon:'Đang TẮT · macOS version coming soon', downloadsMacosComingSoonHint:'macOS version coming soon — Phiên bản hiện tại chưa có gói macOS; /download?os=macos trả về 503 và cập nhật tự động macOS vẫn giữ ở bản có macOS trước đó cho đến khi có tệp macOS.', downloadsTurnOn:'Bật', downloadsTurnOff:'Tắt', downloadsUpdatedAt:'Thay đổi gần nhất', downloadsAuditTitle:'Lịch sử bật/tắt gần nhất', downloadsAuditEmpty:'Chưa có thay đổi công tắc nào được ghi nhận.', downloadsAuditDevice:'Thiết bị', downloadsAuditNoDiff:'Không có công tắc nào thay đổi giá trị', downloadsClientTitle:'Tải client game (HNMO-client.zip)', downloadsClientHint:'Điều khiển /download?os=client và client_url trong /api/latest. Không bao giờ chặn client-manifest hoặc client-signature.', downloadsServerTitle:'Gói server & bản đầy đủ (HNMO.zip / công tắc chính)', downloadsServerHint:'Điều khiển /download?os=all (HNMO.zip), html_url trong /api/latest và là công tắc chính cho toàn bộ gói server theo hệ điều hành bên dưới.', downloadsWindowsTitle:'Gói server Windows', downloadsWindowsHint:'Điều khiển /download?os=windows và /download mặc định.', downloadsMacosTitle:'Gói server macOS', downloadsMacosHint:'Điều khiển /download?os=macos và /download?os=mac.', downloadsLinuxTitle:'Các gói server Linux', downloadsLinuxHint:'Điều khiển /download?os=linux, deb, linux-tar, linux-arm64 và linux-arm64-tar.', downloadsAutoUpdatesTitle:'Tự động cập nhật (/api/update-check & /api/update-file)', downloadsAutoUpdatesHint:'Khi TẮT, POST /api/update-check trả HTTP 200 { available: false, limits, featurePolicy } để server tự xoá thông báo cập nhật sạch sẽ thay vì báo lỗi 404/refused, và /api/update-file bị chặn.', downloadsStatusUrl:'Endpoint trạng thái công khai', downloadsError:'Không lưu được công tắc tải xuống.',
     hvr:'HVR', hvrTitle:'HNMO VPS Remote (HVR) — Tải gói & Tự động cập nhật', hvrHint:'Tải các gói HVR trực tiếp từ bucket Cloudflare R2 riêng (hnmo-hvr) và quản lý phiên bản tự động đẩy xuống các máy đang dùng HVR.', hvrCurrent:'Phiên bản HVR hiện tại', hvrNone:'Chưa có bản phát hành HVR nào được đăng. GitHub OIDC (dktx, environment hvr-release) sẽ tự ký bằng khoá HVR, hoặc nhập version đã upload bên dưới.', hvrDownloadExe:'Tải HVR.exe (File đơn Windows chạy ngay)', hvrDownloadZip:'Tải HVR-Windows-x64.zip (Trọn bộ Windows: HVR.exe + Server/Web)', hvrDownloadLinux:'Tải HVR-linux-control-plane.tar.gz (Gói Linux VPS)', hvrDownloadsTitle:'Gói tải trên Cloudflare R2', hvrEndpointLabel:'Link kiểm tra cập nhật tự động', hvrKeyLabel:'Khoá ký Ed25519 riêng cho HVR', hvrAuthLabel:'Xác thực phát hành CI', hvrAuthOidc:'Chỉ dùng GitHub OIDC (nguyentuanphu/dktx, environment hvr-release)', hvrStorageLabel:'Kho Cloudflare R2 (bucket hnmo-hvr qua HVR_UPDATES_URL)', hvrNotConfigured:'Site chưa cấu hình biến môi trường HVR_UPDATES_URL.', hvrNoRelKey:'Tự tạo khi dùng lần đầu nếu đã đặt LICENCE_KEY_SECRET — quản lý hoặc xoay vòng trong Khoá & bí mật.', hvrManageKeysBtn:'Mở Khoá & bí mật', hvrManageTitle:'Quản lý bản phát hành HVR', hvrManageHint:'CI tự động đẩy và công bố bản mới bằng GitHub OIDC. Để trống ô Version và bấm Lưu để gỡ & tạm giữ tự động đăng.', hvrTagLabel:'Phiên bản HVR (vd: 0.2.0)', hvrNotesEn:'Ghi chú phát hành (Tiếng Anh)', hvrNotesVi:'Ghi chú phát hành (Tiếng Việt)', hvrHeld:'Đang giữ theo ý anh: CI không tự nâng bản HVR cho tới khi anh bật lại. Phiên bản cao nhất từng phát: ', hvrResume:'Bật lại tự động phát hành HVR', hvrChecklist:'Cấu hình GitHub OIDC và Cloudflare R2 cần có trong repo HVR (dktx, quyền id-token: write):',
     managedKeysTitle:'Khoá ký của Hub (tự tạo khi dùng lần đầu)',
-    donateTitle:'Thanh ủng hộ nhà phát triển (trên Dashboard host)', donateHint:'Hiện ở đầu Dashboard của mọi AdminPanel khi bật và có ít nhất 1 cách thanh toán bật (host không có nút ẩn). Không bao giờ cấp licence.', donateEnable:'Hiện thanh ủng hộ trên Admin Dashboard', donateQr:'Quét QR ngân hàng (PayOS)', donateTransfer:'Chuyển khoản ngân hàng', donateOther:'Khác (Apple Pay, Google Pay, thẻ qua Stripe)', donateAmounts:'Các mức tiền gợi ý (VND, cách nhau dấu phẩy, tối thiểu 10000)', donateTitleEn:'Tiêu đề thanh (EN)', donateTitleVi:'Tiêu đề thanh (VI)', donateMsgEn:'Nội dung thanh (EN)', donateMsgVi:'Nội dung thanh (VI)', donateBtnEn:'Chữ nút bấm (EN)', donateBtnVi:'Chữ nút bấm (VI)', donateThanksEn:'Lời cảm ơn (EN)', donateThanksVi:'Lời cảm ơn (VI)', donateBad:'Kiểm tra cài đặt ủng hộ: chữ EN/VI không được trống (lời cảm ơn không được ghi đã nhận tiền) và tối đa 10 mức tiền nguyên VND (10000–500000000).', donateOff:'Đang TẮT', donateOn:'Đang BẬT', donationsListTitle:'Danh sách ủng hộ', noDonations:'Chưa có lượt ủng hộ nào.', askDonation:'Xoá lượt ủng hộ chưa thanh toán này?', confirmDonationPaid:'Anh đã thấy đúng số tiền ủng hộ với nội dung này trong sao kê chưa?', donateStFailed:'Tạo thanh toán lỗi', donateStRefunded:'Đã hoàn tiền', donateStandalone:'độc lập', managedKeysHint:'Mỗi khoá Ed25519 riêng (HVR, admin-auth, hvr-auth, hub-link) được tự tạo khi dùng lần đầu và bọc trong Blob theo từng mục đích bằng HKDF-SHA256. Anh có thể xoay vòng bất kỳ lúc nào tại đây hoặc trong Khoá & bí mật (biến env Netlify vẫn được ưu tiên nếu đặt).', managedKeyRotate:'Xoay vòng khoá', managedKeyRotateAsk:'Xoay vòng khoá này ngay? Các phiên/tài nguyên chỉ tin khoá cũ sẽ cần dùng khoá mới.', managedKeySourceEnv:'Biến môi trường (Env)', managedKeySourceBlob:'Blob Console', managedKeyNotCreated:'Tự tạo khi dùng lần đầu', managedKeyEnvOverrideHint:'Biến môi trường Netlify đang bật cho mục đích này và được ưu tiên dùng thay cho khoá Blob cho tới khi xoá biến đó.', managedKeyKeyId:'Mã khoá (keyId)', managedKeyMade:'Đã tạo trong Blob', managedKeyRetired:'Số khoá công khai cũ được giữ', managedKeyPurposeHvr:'Khoá ký HVR', managedKeyPurposeHvrHint:'Ký manifest phát hành HVR (/api/hvr/release-sign). Khi xoay vòng vẫn giữ khoá công khai cũ trong Blob để bản HVR cũ tiếp tục xác thực.', managedKeyPurposeAdminAuth:'Khoá xác nhận Admin-auth', managedKeyPurposeAdminAuthHint:'Ký phản hồi Google OIDC relay cho AdminPanel (/api/admin-auth/exchange).', managedKeyPurposeHvrAuth:'Khoá xác nhận HVR-auth', managedKeyPurposeHvrAuthHint:'Ký phản hồi Google OIDC relay cho HVR (/api/hvr-auth/exchange).', managedKeyPurposeHubLink:'Khoá xác nhận Hub-link', managedKeyPurposeHubLinkHint:'Ký biên nhận liên kết máy chủ mở toàn bộ season (/api/hub-link/key).', managedKeyAuditTitle:'Nhật ký khoá & bí mật', managedKeyAuditEmpty:'Chưa có sự kiện nào về khoá hoặc bí mật.', managedKeyAuditActionCreate:'tự tạo lần đầu', managedKeyAuditActionRotate:'xoay vòng', managedKeyAuditActionView:'đã xem bí mật', managedKeyAuditActionRetire:'đã ngừng HMAC', managedKeyAuditDevice:'Thiết bị', managedKeyError:'Không cập nhật được khoá.',
+    donateTitle:'Thanh ủng hộ nhà phát triển (trên Dashboard host)', donateHint:'Hiện ở đầu Dashboard của mọi AdminPanel khi bật và có ít nhất 1 cách thanh toán bật (host không có nút ẩn). Không bao giờ cấp licence.', donateEnable:'Hiện thanh ủng hộ trên Admin Dashboard', donateQr:'Quét QR ngân hàng (PayOS)', donateTransfer:'Chuyển khoản ngân hàng', donateOther:'Khác (Apple Pay, Google Pay, thẻ qua Stripe)', donateAmounts:'Các mức tiền gợi ý (VND, cách nhau dấu phẩy, tối thiểu 10000)', donateTitleEn:'Tiêu đề thanh (EN)', donateTitleVi:'Tiêu đề thanh (VI)', donateMsgEn:'Nội dung thanh (EN)', donateMsgVi:'Nội dung thanh (VI)', donateBtnEn:'Chữ nút bấm (EN)', donateBtnVi:'Chữ nút bấm (VI)', donateThanksEn:'Lời cảm ơn (EN)', donateThanksVi:'Lời cảm ơn (VI)', donateBad:'Kiểm tra cài đặt ủng hộ: chữ EN/VI không được trống (lời cảm ơn không được ghi đã nhận tiền) và tối đa 10 mức tiền nguyên VND (10000–500000000).', donateOff:'Đang TẮT', donateOn:'Đang BẬT', donationsListTitle:'Danh sách ủng hộ', noDonations:'Chưa có lượt ủng hộ nào.', askDonation:'Xoá lượt ủng hộ chưa thanh toán này?', confirmDonationPaid:'Anh đã thấy đúng số tiền ủng hộ với nội dung này trong sao kê chưa?', donateStFailed:'Tạo thanh toán lỗi', donateStRefunded:'Đã hoàn tiền', donateStandalone:'độc lập', managedKeysHint:'Mỗi khoá Ed25519 riêng (HVR, admin-auth, hvr-auth, hub-link) được tự tạo khi dùng lần đầu và bọc trong Blob theo từng mục đích bằng HKDF-SHA256. Anh có thể xoay vòng bất kỳ lúc nào tại đây hoặc trong Khoá & bí mật (biến env Netlify vẫn được ưu tiên nếu đặt).', managedKeyRotate:'Xoay vòng khoá', managedKeyRotateAsk:'Xoay vòng khoá này ngay? Các phiên/tài nguyên chỉ tin khoá cũ sẽ cần dùng khoá mới.', managedKeySourceEnv:'Biến môi trường (Env)', managedKeySourceBlob:'Blob Console', managedKeyNotCreated:'Tự tạo khi dùng lần đầu', managedKeyEnvOverrideHint:'Biến môi trường Netlify đang bật cho mục đích này và được ưu tiên dùng thay cho khoá Blob cho tới khi xoá biến đó.', managedKeyKeyId:'Mã khoá (keyId)', managedKeyMade:'Đã tạo trong Blob', managedKeyRetired:'Số khoá công khai cũ được giữ', managedKeyPurposeHvr:'Khoá ký HVR', managedKeyPurposeHvrHint:'Ký manifest phát hành HVR (/api/hvr/release-sign). Khi xoay vòng vẫn giữ khoá công khai cũ trong Blob để bản HVR cũ tiếp tục xác thực.', managedKeyPurposeAdminAuth:'Khoá xác nhận Admin-auth', managedKeyPurposeAdminAuthHint:'Ký phản hồi Google OIDC relay cho AdminPanel (/api/admin-auth/exchange).', managedKeyPurposeHvrAuth:'Khoá xác nhận HVR-auth', managedKeyPurposeHvrAuthHint:'Ký phản hồi Google OIDC relay cho HVR (/api/hvr-auth/exchange).', managedKeyPurposeHubLink:'Khoá xác nhận Hub-link', managedKeyPurposeHubLinkHint:'Ký biên nhận liên kết server mở toàn bộ season (/api/hub-link/key).', managedKeyAuditTitle:'Nhật ký khoá & bí mật', managedKeyAuditEmpty:'Chưa có sự kiện nào về khoá hoặc bí mật.', managedKeyAuditActionCreate:'tự tạo lần đầu', managedKeyAuditActionRotate:'xoay vòng', managedKeyAuditActionView:'đã xem bí mật', managedKeyAuditActionRetire:'đã ngừng HMAC', managedKeyAuditDevice:'Thiết bị', managedKeyError:'Không cập nhật được khoá.',
     keys:'Khoá & bí mật', keysAndSecrets:'Khoá & bí mật', footerNote:'Bảng điều khiển Hub', keysTitle:'Danh sách Khoá & bí mật', keysHint:'Trang chỉ dành cho chủ Hub liệt kê mọi khoá & bí mật trên Hub, GitHub và Cloudflare. Giá trị bí mật không bao giờ được hiển thị hay trả về.', keysWhereNetlify:'Netlify', keysWhereStore:'Hub store', keysWhereHnmo:'GitHub HNMO', keysWhereDktx:'GitHub dktx', keysWhereCloudflare:'Cloudflare',
     keysColName:'Tên', keysColWhere:'Nơi lưu', keysColPurpose:'Mục đích', keysColDate:'Ngày tạo / Đổi / Dùng cuối', keysColStatus:'Trạng thái', keysColActions:'Thao tác & xử lý nếu lộ',
     keysStOk:'OK', keysStMissing:'Thiếu', keysStToRetire:'Cần ngừng dùng', keysStRetired:'Đã ngừng', keysStPending:'Chờ chạy', keysStExternal:'Quản lý ngoài Hub',
     keysDatePresence:'Đã đặt (Netlify env)', keysDateDerived:'Tự suy xuất', keysDateNever:'Chưa ghi nhận', keysLeakTitle:'Nếu bị lộ, hãy làm:',
     keysRetireBtn:'Ngừng dùng khoá phát hành cũ', keysRetireAsk:'Ngừng vĩnh viễn RELEASE_PUBLISH_KEY HMAC? Sau khi xác nhận, Hub chỉ nhận GitHub OIDC từ nguyentuanphu/HNMO (main).', keysRetireDone:'Đã ngừng dùng RELEASE_PUBLISH_KEY trong Hub. Hãy xoá RELEASE_PUBLISH_KEY khỏi GitHub Actions secrets của nguyentuanphu/HNMO và Netlify env.',
-    hostsSummary:'{total} máy chủ: {google} Google, {email} mã email, {offline} offline',
-    hostsReportsOffNote:'Lưu ý: các máy chủ tắt báo cáo sẽ không hiện ở đây.',
+    hostsSummary:'{total} server: {google} Google, {email} mã email, {offline} offline',
+    hostsReportsOffNote:'Lưu ý: các server tắt báo cáo sẽ không hiện ở đây.',
     hostsFilterAll:'Tất cả', hostsFilterGoogle:'Google', hostsFilterEmail:'Mã email', hostsFilterOffline:'Offline', hostsFilterTest:'Máy test',
-    hostsColServer:'Máy chủ', hostsColHost:'Người quản lý', hostsColOwner:'Chủ sở hữu', hostsColPlan:'Gói', hostsColRealTest:'Thật/test',
+    hostsColServer:'Server', hostsColHost:'Người quản lý', hostsColOwner:'Chủ sở hữu', hostsColPlan:'Gói', hostsColRealTest:'Thật/test',
     hostsOwnerGoogle:'Google', hostsOwnerEmail:'Mã email', hostsOwnerOffline:'Offline', hostsOwnerOfflineNote:'không có tài khoản Hub', hostsOwnerDisabled:'Đã vô hiệu hóa',
     hostsPlanFree1:'Miễn phí, 1 season', hostsPlanFreeAll:'Miễn phí, tất cả season (đã liên kết)', hostsPlanTrial:'Dùng thử (còn {days} ngày)', hostsPlanPaid:'Trả phí',
-    hostsDrawerTitle:'Chi tiết chủ sở hữu & đăng nhập', hostsOwnerAccount:'Tài khoản chủ sở hữu', hostsOwnerName:'Tên hiển thị', hostsOwnerMethods:'Cách đăng nhập', hostsOwnerCreated:'Ngày tạo', hostsOwnerLastSignIn:'Đăng nhập gần nhất', hostsOwnerOtherServers:'Các máy chủ khác của cùng chủ', hostsOwnerNoOtherServers:'Không có', hostsOwnerHistory:'Lịch sử đăng nhập (thời gian, phương thức & IP)', hostsOwnerNoHistory:'Chưa có lịch sử đăng nhập.', hostsOwnerIpHash:'IP', hostsMethodGoogle:'Google', hostsMethodEmail:'Mã email',
-    agreement:'Cam kết của chủ máy chủ', agreementAccepted:'đã đồng ý {date}', agreementNone:'chưa nhận được', agreementNoneHint:'Sẽ có khi máy chủ đã liên kết với tài khoản Hub và chủ máy chủ đã đồng ý.', agreementNewOwner:'tài khoản hiện tại chưa đồng ý', agreementNoOwner:'hiện không liên kết tài khoản nào', agreementFormer:'Tài khoản trước của máy này đã đồng ý. Bằng chứng đó nằm trong file CSV, ở mục Các bản cam kết cuối trang này.', agreementOpened:'Đã mở xem nội dung', agreementNotOpened:'Không mở xem nội dung', agreementOpenUnknown:'Không rõ có mở xem nội dung hay không', agreementVersion:'Phiên bản', agreementReceived:'Hub nhận lúc', agreementUnknown:'Hub không nhận ra nội dung này', agreementLangs:{ en:'tiếng Anh', vi:'tiếng Việt' }, agreementVias:{ google:'khi đăng nhập Google', offline:'ngoại tuyến', 'command-line':'bằng dòng lệnh', update:'sau khi cập nhật' }, agreementsTitle:'Các bản cam kết', agreementsHint:'Mọi lần đồng ý mà Hub đã nhận, kể cả của tài khoản đã xóa. Bản ghi không bao giờ bị xóa.', agreementsCsv:'Tải tất cả (CSV)',
-    hostsDisableAccount:'Vô hiệu hóa tài khoản', hostsDisableAsk:'Vô hiệu hóa tài khoản chủ server này? Mọi biên nhận/liên kết máy chủ sẽ bị thu hồi để lần kiểm tra kế tiếp quay về 1 season (game đang chạy vẫn tiếp tục).',
-    hostsEnableAccount:'Mở lại tài khoản', hostsEnableAsk:'Mở lại tài khoản chủ server này để có thể liên kết máy chủ khi đăng nhập lại?',
-    hostsDeleteAccount:'Xóa tài khoản', hostsDeleteAsk:'Xóa vĩnh viễn tài khoản chủ server này? Email mã hóa, tên hiển thị, chỉ mục Google và liên kết máy chủ sẽ bị xóa ngay. Bản ghi đồng ý cam kết được giữ lại làm bằng chứng.',
-    hostsAuditTitle:'Nhật ký xem email & thao tác tài khoản', hostsAuditEmpty:'Chưa có lượt xem hay thay đổi nào.', hostsAuditViewed:'đã xem danh sách máy chủ ({n} máy)', hostsAuditDisabled:'đã vô hiệu hóa tài khoản', hostsAuditEnabled:'đã mở lại tài khoản', hostsAuditDeleted:'đã xóa tài khoản', hostsAuditCount:'{n} mục · mới nhất {t}', hostsAuditMore:'Xem thêm {n} mục', hostsAuditColTime:'Thời gian', hostsAuditColAction:'Thao tác', hostsAuditColDevice:'Thiết bị',
-    seasons:'Season', seasonsTitle:'Công tắc bật/tắt Season từ xa', seasonsHint:'Điều khiển từng realm qua chính sách featurePolicy ký Ed25519 hiện có. Mọi thay đổi đều tăng số revision và ghi nhật ký trước/sau.', seasonsTurnOffHint:'Tắt: máy chủ đang chạy vẫn tiếp tục chạy cho đến lần dừng, khởi động lại, cập nhật hoặc crash kế tiếp và không thể khởi động lại khi đang tắt.', seasonsEmergencyHint:'Dừng khẩn cấp: gửi thông báo trong game (EN/VI), lưu dữ liệu, rồi dừng êm (không bao giờ force-kill), đồng thời chặn khởi động lại như nút Tắt.', seasonsRev:'Phiên bản chính sách', seasonsStatusOn:'Đang BẬT', seasonsStatusOff:'Đã tắt', seasonsStatusEmergency:'Dừng khẩn cấp', seasonsStatusExpired:'Hết hạn (Đang BẬT)', seasonsScope:'Phạm vi', seasonsScopeGlobal:'Tất cả máy chủ (global)', seasonsScopeHosts:'Chỉ các máy đã chọn', seasonsPickSearch:'Tìm máy chủ theo tên, mã máy hoặc season…', seasonsPickSelected:'Đã chọn {n}', seasonsPickClear:'Bỏ chọn hết', seasonsPickEmpty:'Không có máy chủ phù hợp.', seasonsOfflineTag:'không có trong danh sách hiện tại', seasonsReasonEn:'Lý do (Tiếng Anh, bắt buộc)', seasonsReasonVi:'Lý do (Tiếng Việt, bắt buộc)', seasonsUntil:'Tự mở lại lúc (tùy chọn ISO-8601 UTC)', seasonsUntilHint:'Để trống nếu không giới hạn thời gian. Ví dụ: 2026-12-22T06:00:00Z', seasonsUntilPreview:'UTC: {utc} · Sydney: {syd}', seasonsUntilActive:'Hiệu lực đến', seasonsUntilExpired:'Đã hết hạn lúc {utc} ({syd}) — realm đang BẬT', seasonsUntilNone:'Không tự hết hạn (cho đến khi bật lại)', seasonsBtnTurnOff:'Tắt', seasonsBtnEmergency:'Dừng khẩn cấp', seasonsBtnTurnOn:'Bật lại', seasonsErrReasonEn:'Nhập lý do tiếng Anh (không trống, tối đa 300 ký tự).', seasonsErrReasonVi:'Nhập lý do tiếng Việt (không trống, tối đa 300 ký tự).', seasonsErrHosts:'Chọn ít nhất một mã máy chủ hợp lệ.', seasonsErrUntil:'Nhập thời điểm ISO-8601 UTC ở tương lai (vd: 2026-12-22T06:00:00Z) hoặc để trống.', seasonsErrSave:'Không lưu được công tắc season.', seasonsWarnAuditPending:'Công tắc season đã có hiệu lực, nhưng nhật ký đang chờ ghi đồng bộ và sẽ tự thử lại.', seasonsWarnAuditError:'Không thể tải đầy đủ nhật ký. Đang hiển thị các mục hiện có hoặc đang chờ.', seasonsConfirmTitle:'Xác nhận dừng khẩn cấp: {season}', seasonsConfirmWarn:'Thao tác này gửi thông báo trong game (EN/VI), lưu dữ liệu người chơi, dừng êm (không force-kill), và chặn khởi động lại realm cho đến khi bật lại hoặc hết hạn.', seasonsConfirmSeason:'Realm', seasonsConfirmScope:'Phạm vi', seasonsConfirmHostsCount:'{n} máy đã chọn', seasonsConfirmReasonEn:'Lý do (EN)', seasonsConfirmReasonVi:'Lý do (VI)', seasonsConfirmUntil:'Đến lúc', seasonsConfirmAction:'Xác nhận dừng khẩn cấp', seasonsConfirmCancel:'Huỷ', seasonsAuditTitle:'Nhật ký thay đổi công tắc season', seasonsAuditEmpty:'Chưa có thay đổi công tắc season nào.', seasonsAuditColTime:'Thời gian', seasonsAuditColActor:'Thiết bị', seasonsAuditColSeason:'Realm', seasonsAuditColAction:'Thao tác', seasonsAuditColRev:'Rev', seasonsAuditColDiff:'Trước → Sau', seasonsActionTurnOff:'Tắt', seasonsActionEmergency:'Dừng khẩn cấp', seasonsActionTurnOn:'Bật lại', seasonsUnknownHost:'(server chưa có tên)', seasonsRuleCurrent:'Quy tắc hiện tại' },
+    hostsDrawerTitle:'Chi tiết chủ sở hữu & đăng nhập', hostsOwnerAccount:'Tài khoản chủ sở hữu', hostsOwnerName:'Tên hiển thị', hostsOwnerMethods:'Cách đăng nhập', hostsOwnerCreated:'Ngày tạo', hostsOwnerLastSignIn:'Đăng nhập gần nhất', hostsOwnerOtherServers:'Các server khác của cùng chủ', hostsOwnerNoOtherServers:'Không có', hostsOwnerHistory:'Lịch sử đăng nhập (thời gian, phương thức & IP)', hostsOwnerNoHistory:'Chưa có lịch sử đăng nhập.', hostsOwnerIpHash:'IP', hostsMethodGoogle:'Google', hostsMethodEmail:'Mã email',
+    agreement:'Cam kết của chủ server', agreementAccepted:'đã đồng ý {date}', agreementNone:'chưa nhận được', agreementNoneHint:'Sẽ có khi server đã liên kết với tài khoản Hub và chủ server đã đồng ý.', agreementNewOwner:'tài khoản hiện tại chưa đồng ý', agreementNoOwner:'hiện không liên kết tài khoản nào', agreementFormer:'Tài khoản trước của máy này đã đồng ý. Bằng chứng đó nằm trong file CSV, ở mục Các bản cam kết cuối trang này.', agreementOpened:'Đã mở xem nội dung', agreementNotOpened:'Không mở xem nội dung', agreementOpenUnknown:'Không rõ có mở xem nội dung hay không', agreementVersion:'Phiên bản', agreementReceived:'Hub nhận lúc', agreementUnknown:'Hub không nhận ra nội dung này', agreementLangs:{ en:'tiếng Anh', vi:'tiếng Việt' }, agreementVias:{ google:'khi đăng nhập Google', offline:'ngoại tuyến', 'command-line':'bằng dòng lệnh', update:'sau khi cập nhật' }, agreementsTitle:'Các bản cam kết', agreementsHint:'Mọi lần đồng ý mà Hub đã nhận, kể cả của tài khoản đã xóa. Bản ghi không bao giờ bị xóa.', agreementsCsv:'Tải tất cả (CSV)',
+    hostsDisableAccount:'Vô hiệu hóa tài khoản', hostsDisableAsk:'Vô hiệu hóa tài khoản chủ server này? Mọi biên nhận/liên kết server sẽ bị thu hồi để lần kiểm tra kế tiếp quay về 1 season (game đang chạy vẫn tiếp tục).',
+    hostsEnableAccount:'Mở lại tài khoản', hostsEnableAsk:'Mở lại tài khoản chủ server này để có thể liên kết server khi đăng nhập lại?',
+    hostsDeleteAccount:'Xóa tài khoản', hostsDeleteAsk:'Xóa vĩnh viễn tài khoản chủ server này? Email mã hóa, tên hiển thị, chỉ mục Google và liên kết server sẽ bị xóa ngay. Bản ghi đồng ý cam kết được giữ lại làm bằng chứng.',
+    hostsAuditTitle:'Nhật ký xem email & thao tác tài khoản', hostsAuditEmpty:'Chưa có lượt xem hay thay đổi nào.', hostsAuditViewed:'đã xem danh sách server ({n} máy)', hostsAuditDisabled:'đã vô hiệu hóa tài khoản', hostsAuditEnabled:'đã mở lại tài khoản', hostsAuditDeleted:'đã xóa tài khoản', hostsAuditCount:'{n} mục · mới nhất {t}', hostsAuditMore:'Xem thêm {n} mục', hostsAuditColTime:'Thời gian', hostsAuditColAction:'Thao tác', hostsAuditColDevice:'Thiết bị',
+    seasons:'Season', seasonsTitle:'Công tắc bật/tắt Season từ xa', seasonsHint:'Điều khiển từng season qua chính sách featurePolicy ký Ed25519 hiện có. Mọi thay đổi đều tăng số revision và ghi nhật ký trước/sau.', seasonsTurnOffHint:'Tắt: server đang chạy vẫn tiếp tục chạy cho đến lần dừng, khởi động lại, cập nhật hoặc crash kế tiếp và không thể khởi động lại khi đang tắt.', seasonsEmergencyHint:'Dừng khẩn cấp: gửi thông báo trong game (EN/VI), lưu dữ liệu, rồi dừng êm (không bao giờ force-kill), đồng thời chặn khởi động lại như nút Tắt.', seasonsRev:'Phiên bản chính sách', seasonsStatusOn:'Đang BẬT', seasonsStatusOff:'Đã tắt', seasonsStatusEmergency:'Dừng khẩn cấp', seasonsStatusExpired:'Hết hạn (Đang BẬT)', seasonsScope:'Phạm vi', seasonsScopeGlobal:'Tất cả server (global)', seasonsScopeHosts:'Chỉ các máy đã chọn', seasonsPickSearch:'Tìm server theo tên, mã máy hoặc season…', seasonsPickSelected:'Đã chọn {n}', seasonsPickClear:'Bỏ chọn hết', seasonsPickEmpty:'Không có server phù hợp.', seasonsOfflineTag:'không có trong danh sách hiện tại', seasonsReasonEn:'Lý do (Tiếng Anh, bắt buộc)', seasonsReasonVi:'Lý do (Tiếng Việt, bắt buộc)', seasonsUntil:'Tự mở lại lúc (tùy chọn ISO-8601 UTC)', seasonsUntilHint:'Để trống nếu không giới hạn thời gian. Ví dụ: 2026-12-22T06:00:00Z', seasonsUntilPreview:'UTC: {utc} · Sydney: {syd}', seasonsUntilActive:'Hiệu lực đến', seasonsUntilExpired:'Đã hết hạn lúc {utc} ({syd}) — season đang BẬT', seasonsUntilNone:'Không tự hết hạn (cho đến khi bật lại)', seasonsBtnTurnOff:'Tắt', seasonsBtnEmergency:'Dừng khẩn cấp', seasonsBtnTurnOn:'Bật lại', seasonsErrReasonEn:'Nhập lý do tiếng Anh (không trống, tối đa 300 ký tự).', seasonsErrReasonVi:'Nhập lý do tiếng Việt (không trống, tối đa 300 ký tự).', seasonsErrHosts:'Chọn ít nhất một mã server hợp lệ.', seasonsErrUntil:'Nhập thời điểm ISO-8601 UTC ở tương lai (vd: 2026-12-22T06:00:00Z) hoặc để trống.', seasonsErrSave:'Không lưu được công tắc season.', seasonsWarnAuditPending:'Công tắc season đã có hiệu lực, nhưng nhật ký đang chờ ghi đồng bộ và sẽ tự thử lại.', seasonsWarnAuditError:'Không thể tải đầy đủ nhật ký. Đang hiển thị các mục hiện có hoặc đang chờ.', seasonsConfirmTitle:'Xác nhận dừng khẩn cấp: {season}', seasonsConfirmWarn:'Thao tác này gửi thông báo trong game (EN/VI), lưu dữ liệu người chơi, dừng êm (không force-kill), và chặn khởi động lại season cho đến khi bật lại hoặc hết hạn.', seasonsConfirmSeason:'Season', seasonsConfirmScope:'Phạm vi', seasonsConfirmHostsCount:'{n} máy đã chọn', seasonsConfirmReasonEn:'Lý do (EN)', seasonsConfirmReasonVi:'Lý do (VI)', seasonsConfirmUntil:'Đến lúc', seasonsConfirmAction:'Xác nhận dừng khẩn cấp', seasonsConfirmCancel:'Huỷ', seasonsAuditTitle:'Nhật ký thay đổi công tắc season', seasonsAuditEmpty:'Chưa có thay đổi công tắc season nào.', seasonsAuditColTime:'Thời gian', seasonsAuditColActor:'Thiết bị', seasonsAuditColSeason:'Season', seasonsAuditColAction:'Thao tác', seasonsAuditColRev:'Rev', seasonsAuditColDiff:'Trước → Sau', seasonsActionTurnOff:'Tắt', seasonsActionEmergency:'Dừng khẩn cấp', seasonsActionTurnOn:'Bật lại', seasonsUnknownHost:'(server chưa có tên)', seasonsRuleCurrent:'Quy tắc hiện tại' },
 };
 // Words instead of codes (owner, 24 Dec 2026).
-Object.assign(T.en, { boxWho:'Who runs it', boxPlan:'Plan', boxServer:'Server', boxWeek:'This week', playersShort:'players', lastReportShort:'report', factCrashes:'{n} crashes', factModified:'files modified', factOver:'too many players', factAsked:'asks for a plan', factDisabled:'account disabled', countryIp:'Place', seasonsRun:'Seasons', giveHere:'Give this server a plan', featureBox:'Features: {n} of {t} on', featureFree:'The feature switch is off, so every server has every feature which you haven\u2019t blocked, with or without a licence.', featureOn:'on', featureOff:'off', featureBlocked:'blocked by you', featureLicensed:'in the licence', grantSummary:'Open to choose servers and a plan', grantSummaryN:'{n} servers chosen', grantSummaryOne:'chosen: {name}', grantButtonOne:'Give to this host', grantAskOne:'Give this licence to {name}?', factCrash:'1 crash', askedFor:'asks for {n} players', requestOf:'Server', licenceFor:'Server', otherId:'Computer id', licenceProblems:{ expired:'The licence is over', withdrawn:'The licence was withdrawn', broken:'The licence file is damaged', signature:'The licence is not genuine' }, sources:{ fb:'Facebook', yt:'YouTube', google:'Google', friend:'A friend', other:'Other', unknown:'Not known' }, statPeak:'most players', statSilent:'no news' });
-Object.assign(T.vi, { boxWho:'Ai quản lý', boxPlan:'Gói', boxServer:'Máy chủ', boxWeek:'Tuần này', playersShort:'người chơi', lastReportShort:'báo cáo', factCrashes:'sập {n} lần', factModified:'file bị sửa', factOver:'quá số người', factAsked:'đang xin gói', factDisabled:'tài khoản bị khoá', countryIp:'Nơi đặt máy', seasonsRun:'Season', giveHere:'Cấp gói cho máy này', featureBox:'Tính năng: đang bật {n} / {t}', featureFree:'Công tắc tính năng đang tắt, nên mọi máy chủ đều có mọi tính năng anh chưa chặn, có giấy phép hay không cũng vậy.', featureOn:'đang bật', featureOff:'đang tắt', featureBlocked:'anh đang chặn', featureLicensed:'có trong giấy phép', grantSummary:'Bấm để chọn máy chủ và gói', grantSummaryN:'đã chọn {n} máy chủ', grantSummaryOne:'đã chọn: {name}', grantButtonOne:'Cấp cho host này', grantAskOne:'Cấp gói này cho {name}?', factCrash:'sập 1 lần', askedFor:'xin {n} người', requestOf:'Máy chủ', licenceFor:'Máy chủ', otherId:'Mã máy', licenceProblems:{ expired:'Giấy phép đã hết hạn', withdrawn:'Giấy phép đã bị thu hồi', broken:'File giấy phép bị hỏng', signature:'Giấy phép không thật' }, sources:{ fb:'Facebook', yt:'YouTube', google:'Google', friend:'Bạn bè', other:'Khác', unknown:'Chưa rõ' }, statPeak:'đông nhất', statSilent:'im lặng' });
+Object.assign(T.en, { boxWho:'Who runs it', boxPlan:'Plan', boxServer:'Server', boxWeek:'This week', playersShort:'players', playersAtReport:'at the last report: {n}', lastReportShort:'report', factCrashes:'{n} crashes', factModified:'files modified', factOver:'too many players', factAsked:'asks for a plan', factDisabled:'account disabled', countryIp:'Place', seasonsRun:'Seasons', giveHere:'Give this server a plan', featureBox:'Features: {n} of {t} on', featureFree:'The feature switch is off, so every server has every feature which you haven\u2019t blocked, with or without a licence.', featureOn:'on', featureOff:'off', featureBlocked:'blocked by you', featureLicensed:'in the licence', grantSummary:'Open to choose servers and a plan', grantSummaryN:'{n} servers chosen', grantSummaryOne:'chosen: {name}', grantButtonOne:'Give to this host', grantAskOne:'Give this licence to {name}?', factCrash:'1 crash', askedFor:'asks for {n} players', requestOf:'Server', licenceFor:'Server', otherId:'Computer id', licenceProblems:{ expired:'The licence is over', withdrawn:'The licence was withdrawn', broken:'The licence file is damaged', signature:'The licence is not genuine' }, sources:{ fb:'Facebook', yt:'YouTube', google:'Google', friend:'A friend', other:'Other', unknown:'Not known' }, statPeak:'most players', statSilent:'no news' });
+Object.assign(T.vi, { boxWho:'Ai quản lý', boxPlan:'Gói', boxServer:'Server', boxWeek:'Tuần này', playersShort:'người chơi', playersAtReport:'ở lần báo cáo trước: {n}', lastReportShort:'báo cáo', factCrashes:'sập {n} lần', factModified:'file bị sửa', factOver:'quá số người', factAsked:'đang xin gói', factDisabled:'tài khoản bị khoá', countryIp:'Nơi đặt máy', seasonsRun:'Season', giveHere:'Cấp gói cho máy này', featureBox:'Tính năng: đang bật {n} / {t}', featureFree:'Công tắc tính năng đang tắt, nên mọi server đều có mọi tính năng anh chưa chặn, có giấy phép hay không cũng vậy.', featureOn:'đang bật', featureOff:'đang tắt', featureBlocked:'anh đang chặn', featureLicensed:'có trong giấy phép', grantSummary:'Bấm để chọn server và gói', grantSummaryN:'đã chọn {n} server', grantSummaryOne:'đã chọn: {name}', grantButtonOne:'Cấp cho host này', grantAskOne:'Cấp gói này cho {name}?', factCrash:'sập 1 lần', askedFor:'xin {n} người', requestOf:'Server', licenceFor:'Server', otherId:'Mã máy', licenceProblems:{ expired:'Giấy phép đã hết hạn', withdrawn:'Giấy phép đã bị thu hồi', broken:'File giấy phép bị hỏng', signature:'Giấy phép không thật' }, sources:{ fb:'Facebook', yt:'YouTube', google:'Google', friend:'Bạn bè', other:'Khác', unknown:'Chưa rõ' }, statPeak:'đông nhất', statSilent:'im lặng' });
 Object.assign(T.en, { killMore:'Only a part of a feature (for experts)', foldBox:'Open or close this box', grantLessPlayers:'players', grantLessEnds:'end', grantLessFolders:'server folders', grantLessSeasons:'Seasons', grantLessFeatures:'features', grantNever:'never', grantKeepNow:'Take the numbers of the plan it has now', grantFind:'Name, e-mail, town or computer id', grantFeaturesN:'{n} extra features', grantFoldersN:'{n} server folders', grantAllSeasons:'all Seasons' });
 Object.assign(T.vi, { killMore:'Chỉ tắt một phần của tính năng (nâng cao)', foldBox:'Mở hoặc gập ô này', grantLessPlayers:'số người', grantLessEnds:'ngày hết hạn', grantLessFolders:'số folder', grantLessSeasons:'season', grantLessFeatures:'tính năng', grantNever:'không hết hạn', grantKeepNow:'Lấy đúng số của gói đang có', grantFind:'Tên, email, nơi ở hoặc mã máy', grantFeaturesN:'{n} tính năng thêm', grantFoldersN:'{n} folder', grantAllSeasons:'đủ season' });
 let lang = (() => { try { return localStorage.getItem('hnmo-console-lang') === 'en' ? 'en' : 'vi'; } catch { return 'vi'; } })();
@@ -174,7 +198,7 @@ let lang = (() => { try { return localStorage.getItem('hnmo-console-lang') === '
 Object.assign(T.en, { homeComputers:'New computers to approve: {n}', pcTitle:'New computers to approve', pcOld:'Computer until now', pcNew:'New computer', pcSame:'the same computer, installed again', pcAsked:'Asked', pcLast:'Last confirmed alone', pcNever:'never', pcApprove:'Approve', pcRefuse:'Refuse', pcApproveAsk:'Move this licence to {name}? The old computer then goes back to the free plan.', pcRefuseAsk:'Refuse {name}? The licence stays on the old computer.', pcGone:'This request no longer applies: the licence changed or it was answered already.', pcFailed:'That didn\u2019t work. Try again.', pcSettings:'When a host changes computers', pcSelf:'hosts confirm alone, once in 90 days', pcAlways:'you approve every one', pcHint:'After a new installation or a new part, the host confirms the new computer on hnmo.au. They can do it alone once in 90 days for each licence. Another time in that period, or going back to a computer the licence left in that period, needs your approval.', pcSwitch:'Every new computer needs my approval', pcHistory:'Lately', pcLog:{ confirmed:'host confirmed alone', asked:'host asked you', approved:'you approved', refused:'you refused' }, pcLogSwitchOn:'you approve every new computer from now on', pcLogSwitchOff:'hosts may confirm alone again' });
 Object.assign(T.vi, { homeComputers:'Máy mới chờ anh duyệt: {n}', pcTitle:'Máy mới chờ anh duyệt', pcOld:'Máy trước đây', pcNew:'Máy mới', pcSame:'vẫn máy cũ, vừa cài lại', pcAsked:'Gửi lúc', pcLast:'Lần cuối tự xác nhận', pcNever:'chưa lần nào', pcApprove:'Duyệt', pcRefuse:'Từ chối', pcApproveAsk:'Chuyển giấy phép này sang {name}? Máy cũ sẽ về gói miễn phí.', pcRefuseAsk:'Từ chối {name}? Giấy phép vẫn ở máy cũ.', pcGone:'Yêu cầu này không còn hiệu lực: giấy phép đã thay đổi hoặc đã được trả lời.', pcFailed:'Chưa làm được. Hãy thử lại.', pcSettings:'Khi host đổi máy', pcSelf:'host tự xác nhận, 90 ngày một lần', pcAlways:'anh duyệt mọi lần', pcHint:'Sau khi cài lại hoặc thay linh kiện, host xác nhận máy mới trên hnmo.au. Mỗi giấy phép, host tự làm được một lần trong 90 ngày. Thêm lần nữa, hoặc quay lại máy vừa rời đi, trong thời gian đó thì cần anh duyệt.', pcSwitch:'Mọi máy mới đều cần anh duyệt', pcHistory:'Gần đây', pcLog:{ confirmed:'host tự xác nhận', asked:'host gửi yêu cầu cho anh', approved:'anh đã duyệt', refused:'anh đã từ chối' }, pcLogSwitchOn:'từ giờ anh duyệt mọi máy mới', pcLogSwitchOff:'host lại được tự xác nhận' });
 Object.assign(T.en, { revokeExtrasAsk:'Withdraw the paid licence of {host} ({server})? At its next contact with the Hub, usually within an hour, the server goes back to the free plan: players who are in stay in, but nobody new gets in while 10 or more play. You can give it back at any time.', undoAsk:'Give the licence back to {host} ({server})? The server takes up the full plan at its next contact with the Hub, usually within an hour.', declineAsk:'Decline the request of {name}? They get no licence for it and see that it was declined.', forgetDeviceAsk:'Forget this device: {name}? It is no longer trusted and has to sign in to the console from the start.', pushForgetAsk:'Stop notifications on {name}? This device gets no more alerts.', directoryBlockAsk:'Block {name} in the server directory? Players no longer find it there or join with its code. The server itself keeps running.', directoryRemoveAsk:'Remove {name} from the server directory? Players no longer find it there until the server registers again.', limitsOnAsk:'Turn the limits on? From now on servers that are over them are refused.', featuresOnAsk:'Turn the feature rules on? Servers above the free plan then lose features their licence doesn\u2019t have.', killAsk:'Turn these off on every server: {names}? Hosts and players can\u2019t use them until you turn them on again.', downloadsOffAsk:'Turn off: {name}? Hosts and players can\u2019t get it until you turn it on again.', hostDisableAsk:'Change the features of {name}? This takes away: {names}.', withdrawnAuto:'withdrawn automatically', autoTitle:'Withdrawn automatically', autoHint:'The Hub withdrew these by itself in the past, because the licence was seen on several computers. It doesn\u2019t do that any more. Open one and press Give back if the host may go on using it.', twoLicences:'This server also has: {list}. Both licences count until you withdraw one; the bigger one is used for new purchases.', cancelOrderAsk:'Cancel this order: {order}? The host can\\u2019t pay for it any more.', seasonsOffAsk:'Turn off {name} for: {where}? Servers that run now go on until they stop or restart. After that nobody can play it there until you turn it on again.', homeTwoLicences:'Servers with two licences after a change of computer: {n}', pcBack:'used before', pcOther:'The new computer already has: {list}' });
-Object.assign(T.vi, { revokeExtrasAsk:'Thu hồi gói trả phí của {host} ({server})? Lần liên lạc Hub kế tiếp, thường trong vòng một giờ, máy chủ sẽ về gói miễn phí: ai đang chơi vẫn chơi tiếp, nhưng không ai vào thêm được khi đã có từ 10 người. Anh trả lại được bất cứ lúc nào.', undoAsk:'Trả lại giấy phép cho {host} ({server})? Máy chủ sẽ dùng lại đủ gói ở lần liên lạc Hub kế tiếp, thường trong vòng một giờ.', declineAsk:'Từ chối yêu cầu của {name}? Họ sẽ không được cấp giấy phép và thấy là đã bị từ chối.', forgetDeviceAsk:'Quên thiết bị này: {name}? Thiết bị sẽ không còn được tin cậy và phải đăng nhập bảng điều khiển lại từ đầu.', pushForgetAsk:'Ngừng gửi thông báo tới {name}? Thiết bị này sẽ không nhận cảnh báo nữa.', directoryBlockAsk:'Chặn {name} trong danh bạ máy chủ? Người chơi sẽ không tìm thấy hoặc vào bằng mã của máy chủ này nữa. Bản thân máy chủ vẫn chạy.', directoryRemoveAsk:'Gỡ {name} khỏi danh bạ máy chủ? Người chơi sẽ không tìm thấy cho đến khi máy chủ đăng ký lại.', limitsOnAsk:'Bật giới hạn? Từ giờ máy chủ nào vượt giới hạn sẽ bị từ chối.', featuresOnAsk:'Bật luật tính năng? Máy chủ trên gói miễn phí sẽ mất những tính năng không có trong giấy phép.', killAsk:'Tắt các mục này trên mọi máy chủ: {names}? Host và người chơi sẽ không dùng được cho đến khi anh bật lại.', downloadsOffAsk:'Tắt: {name}? Host và người chơi sẽ không tải được cho đến khi anh bật lại.', hostDisableAsk:'Đổi tính năng của {name}? Thao tác này lấy đi: {names}.', withdrawnAuto:'tự động thu hồi', autoTitle:'Đã tự động thu hồi', autoHint:'Trước đây Hub đã thu hồi các giấy phép này mà không hỏi anh, vì thấy chúng trên nhiều máy. Giờ Hub không làm vậy nữa. Mở từng giấy phép và bấm Trả lại nếu host được dùng tiếp.', twoLicences:'Máy chủ này còn có: {list}. Cả hai giấy phép đều có hiệu lực cho đến khi anh thu hồi một cái; cái lớn hơn được dùng khi mua thêm.', cancelOrderAsk:'Huỷ đơn này: {order}? Host sẽ không trả tiền cho đơn này được nữa.', seasonsOffAsk:'Tắt {name} cho: {where}? Máy chủ đang chạy vẫn chạy tiếp đến khi dừng hoặc khởi động lại. Sau đó không ai chơi được mùa này ở đó cho đến khi anh bật lại.', homeTwoLicences:'Máy chủ có hai giấy phép sau khi đổi máy: {n}', pcBack:'máy từng dùng', pcOther:'Máy mới đã có sẵn: {list}' });
+Object.assign(T.vi, { revokeExtrasAsk:'Thu hồi gói trả phí của {host} ({server})? Lần liên lạc Hub kế tiếp, thường trong vòng một giờ, server sẽ về gói miễn phí: ai đang chơi vẫn chơi tiếp, nhưng không ai vào thêm được khi đã có từ 10 người. Anh trả lại được bất cứ lúc nào.', undoAsk:'Trả lại giấy phép cho {host} ({server})? Server sẽ dùng lại đủ gói ở lần liên lạc Hub kế tiếp, thường trong vòng một giờ.', declineAsk:'Từ chối yêu cầu của {name}? Họ sẽ không được cấp giấy phép và thấy là đã bị từ chối.', forgetDeviceAsk:'Quên thiết bị này: {name}? Thiết bị sẽ không còn được tin cậy và phải đăng nhập bảng điều khiển lại từ đầu.', pushForgetAsk:'Ngừng gửi thông báo tới {name}? Thiết bị này sẽ không nhận cảnh báo nữa.', directoryBlockAsk:'Chặn {name} trong danh bạ server? Người chơi sẽ không tìm thấy hoặc vào bằng mã của server này nữa. Bản thân server vẫn chạy.', directoryRemoveAsk:'Gỡ {name} khỏi danh bạ server? Người chơi sẽ không tìm thấy cho đến khi server đăng ký lại.', limitsOnAsk:'Bật giới hạn? Từ giờ server nào vượt giới hạn sẽ bị từ chối.', featuresOnAsk:'Bật luật tính năng? Server trên gói miễn phí sẽ mất những tính năng không có trong giấy phép.', killAsk:'Tắt các mục này trên mọi server: {names}? Host và người chơi sẽ không dùng được cho đến khi anh bật lại.', downloadsOffAsk:'Tắt: {name}? Host và người chơi sẽ không tải được cho đến khi anh bật lại.', hostDisableAsk:'Đổi tính năng của {name}? Thao tác này lấy đi: {names}.', withdrawnAuto:'tự động thu hồi', autoTitle:'Đã tự động thu hồi', autoHint:'Trước đây Hub đã thu hồi các giấy phép này mà không hỏi anh, vì thấy chúng trên nhiều máy. Giờ Hub không làm vậy nữa. Mở từng giấy phép và bấm Trả lại nếu host được dùng tiếp.', twoLicences:'Server này còn có: {list}. Cả hai giấy phép đều có hiệu lực cho đến khi anh thu hồi một cái; cái lớn hơn được dùng khi mua thêm.', cancelOrderAsk:'Huỷ đơn này: {order}? Host sẽ không trả tiền cho đơn này được nữa.', seasonsOffAsk:'Tắt {name} cho: {where}? Server đang chạy vẫn chạy tiếp đến khi dừng hoặc khởi động lại. Sau đó không ai chơi được mùa này ở đó cho đến khi anh bật lại.', homeTwoLicences:'Server có hai giấy phép sau khi đổi máy: {n}', pcBack:'máy từng dùng', pcOther:'Máy mới đã có sẵn: {list}' });
 // Plain words for the tabs Overview, Owners, Seasons, Downloads, Security, Keys and HVR (owner, 24 Dec 2026).
 Object.assign(T.en, { home:'Overview', owners:'Owners', homeTodo:'What needs you today', homeNothing:'Nothing needs you right now.', homeRequests:'Licence requests to answer: {n}', homeBugs:'Bug reports to look at: {n}', homeProblems:'Servers with a problem: {n}', homeExpiring:'Licences which end within 14 days: {n}',
   homeSeasonOff:'{name} is switched off for everybody', homeSeasonOffSome:'{name} is switched off for chosen servers: {n}', homeDownloadsOff:'Switched off for download: {names}', homeNumbers:'In short', homeServers:'Real servers', homeActive:'Heard from this week', homePlayers:'Most players at once', homeLicences:'Licences in use', homeOwners:'Owners with an account', homeTests:'Test machines', homeProblemList:'Servers with a problem', open:'Open',
@@ -190,28 +214,28 @@ Object.assign(T.en, { home:'Overview', owners:'Owners', homeTodo:'What needs you
   managedKeyAuditTitle:'What happened with the keys', managedKeyAuditDevice:'Browser', managedKeyAuditActionCreate:'made by itself', managedKeyAuditActionRotate:'changed', managedKeyAuditActionView:'list looked at', managedKeyAuditActionRetire:'old key stopped',
   keysTitle:'All keys in one list', keysHint:'Open a line to see where a key lives and what to do if it leaks. The keys themselves are never shown.', keysAllGood:'Everything is in order.', keysLook:'Keys to look at: {n}', keysStOk:'in order', keysStExternal:'kept elsewhere', keysTechName:'Technical name',
   hvrTitle:'HVR, remote control for servers', hvrHint:'Download HVR here. Copies in use update by themselves.', hvrDownloadExe:'HVR for Windows, one file', hvrDownloadZip:'HVR for Windows, everything', hvrDownloadLinux:'HVR for Linux servers', hvrDownloadsTitle:'Downloads', hvrManageTitle:'Change or stop the version on offer', hvrManageHint:'New versions arrive by themselves. Empty the version and save: no version is offered, and new ones wait for you.', hvrNone:'No version of HVR has been published yet.' });
-Object.assign(T.vi, { home:'Tổng quan', owners:'Chủ server', homeTodo:'Việc cần anh hôm nay', homeNothing:'Hiện không có việc gì cần anh.', homeRequests:'{n} yêu cầu giấy phép chờ trả lời', homeBugs:'{n} báo lỗi chờ xem', homeProblems:'{n} máy chủ có vấn đề', homeExpiring:'{n} giấy phép hết hạn trong 14 ngày tới',
-  homeSeasonOff:'{name} đang tắt cho mọi máy chủ', homeSeasonOffSome:'{name} đang tắt cho {n} máy chủ được chọn', homeDownloadsOff:'Đang tắt tải xuống: {names}', homeNumbers:'Tóm tắt', homeServers:'Máy chủ thật', homeActive:'Có tin trong tuần', homePlayers:'Đông nhất cùng lúc', homeLicences:'Giấy phép đang dùng', homeOwners:'Chủ có tài khoản', homeTests:'Máy test', homeProblemList:'Máy chủ có vấn đề', open:'Mở',
-  ownersHint:'Mỗi chủ một dòng, gồm mọi thứ của họ. Máy chủ chưa liên kết tài khoản nằm ở cuối.', ownerNone:'Máy chủ chưa có tài khoản', ownerServers:'{n} máy chủ', ownerServer:'1 máy chủ', ownerLicences:'{n} giấy phép', ownerLicence:'1 giấy phép', ownerLastSign:'đăng nhập', ownerNever:'chưa đăng nhập', ownerListServers:'Máy chủ', ownerListLicences:'Giấy phép', ownerListSigns:'Các lần đăng nhập gần đây', ownerSince:'Có tài khoản từ', ownerHow:'Đăng nhập bằng', ownerNoLicence:'Chưa có giấy phép, dùng gói miễn phí', ownersEmpty:'Chưa có máy chủ nào.', ownersFailed:'Không tải được danh sách chủ server.',
+Object.assign(T.vi, { home:'Tổng quan', owners:'Chủ server', homeTodo:'Việc cần anh hôm nay', homeNothing:'Hiện không có việc gì cần anh.', homeRequests:'{n} yêu cầu giấy phép chờ trả lời', homeBugs:'{n} báo lỗi chờ xem', homeProblems:'{n} server có vấn đề', homeExpiring:'{n} giấy phép hết hạn trong 14 ngày tới',
+  homeSeasonOff:'{name} đang tắt cho mọi server', homeSeasonOffSome:'{name} đang tắt cho {n} server được chọn', homeDownloadsOff:'Đang tắt tải xuống: {names}', homeNumbers:'Tóm tắt', homeServers:'Server thật', homeActive:'Có tin trong tuần', homePlayers:'Đông nhất cùng lúc', homeLicences:'Giấy phép đang dùng', homeOwners:'Chủ có tài khoản', homeTests:'Máy test', homeProblemList:'Server có vấn đề', open:'Mở',
+  ownersHint:'Mỗi chủ một dòng, gồm mọi thứ của họ. Server chưa liên kết tài khoản nằm ở cuối.', ownerNone:'Server chưa có tài khoản', ownerServers:'{n} server', ownerServer:'1 server', ownerLicences:'{n} giấy phép', ownerLicence:'1 giấy phép', ownerLastSign:'đăng nhập', ownerNever:'chưa đăng nhập', ownerListServers:'Server', ownerListLicences:'Giấy phép', ownerListSigns:'Các lần đăng nhập gần đây', ownerSince:'Có tài khoản từ', ownerHow:'Đăng nhập bằng', ownerNoLicence:'Chưa có giấy phép, dùng gói miễn phí', ownersEmpty:'Chưa có server nào.', ownersFailed:'Không tải được danh sách chủ server.',
   moreActions:'Thao tác khác', technical:'Chi tiết kỹ thuật', deviceGone:'trình duyệt đã xoá',
-  seasonsTitle:'Bật và tắt season', seasonsHint:'Áp dụng cho mọi máy chủ hoặc chỉ những máy anh chọn. Mọi thay đổi đều được ghi lại bên dưới.', seasonsTurnOffHint:'Tắt: máy chủ đang chạy vẫn chạy tới khi dừng hoặc khởi động lại, sau đó không mở được season này.', seasonsEmergencyHint:'Dừng khẩn cấp: người chơi nhận thông báo, dữ liệu được lưu, rồi season dừng ngay.', seasonsHow:'Các nút làm gì',
-  seasonsAllOn:'đang mở cho mọi người', seasonsScope:'Áp dụng cho', seasonsScopeGlobal:'Tất cả máy chủ', seasonsScopeHosts:'Chỉ máy chủ được chọn', seasonsPickSearch:'Tìm máy chủ theo tên hoặc season…', seasonsConfirmHostsCount:'{n} máy chủ đã chọn', seasonsConfirmHostsOne:'1 máy chủ đã chọn', seasonsErrHosts:'Chọn ít nhất một máy chủ.',
+  seasonsTitle:'Bật và tắt season', seasonsHint:'Áp dụng cho mọi server hoặc chỉ những máy anh chọn. Mọi thay đổi đều được ghi lại bên dưới.', seasonsTurnOffHint:'Tắt: server đang chạy vẫn chạy tới khi dừng hoặc khởi động lại, sau đó không mở được season này.', seasonsEmergencyHint:'Dừng khẩn cấp: người chơi nhận thông báo, dữ liệu được lưu, rồi season dừng ngay.', seasonsHow:'Các nút làm gì',
+  seasonsAllOn:'đang mở cho mọi người', seasonsScope:'Áp dụng cho', seasonsScopeGlobal:'Tất cả server', seasonsScopeHosts:'Chỉ server được chọn', seasonsPickSearch:'Tìm server theo tên hoặc season…', seasonsConfirmHostsCount:'{n} server đã chọn', seasonsConfirmHostsOne:'1 server đã chọn', seasonsErrHosts:'Chọn ít nhất một server.',
   seasonsReady:'Lời nhắn', seasonsReadyOwn:'Tự viết', seasonsReasonEn:'Lời nhắn tiếng Anh', seasonsReasonVi:'Lời nhắn tiếng Việt', seasonsUntil:'Tự mở lại lúc (giờ Sydney)', seasonsUntilHint:'Để trống: tắt cho tới khi anh bật lại.', seasonsUntilPreview:'Mở lại: {syd} giờ Sydney', seasonsUntilActive:'mở lại lúc', seasonsUntilExpired:'đã mở lại lúc {syd}', seasonsUntilNone:'tới khi anh bật lại', seasonsErrUntil:'Chọn một thời điểm ở tương lai, hoặc để trống.', seasonsIn2h:'2 giờ nữa', seasonsTomorrow:'8 giờ sáng mai', seasonsNoTime:'Không hẹn giờ',
   seasonsStatusExpired:'Đang BẬT', seasonsConfirmTitle:'Dừng khẩn cấp {season}?', seasonsConfirmWarn:'Người chơi nhận thông báo trong game, dữ liệu được lưu, rồi season dừng ngay. Season không mở lại được cho tới khi anh bật lại hoặc hết giờ đã hẹn.', seasonsConfirmSeason:'Season', seasonsConfirmScope:'Áp dụng cho', seasonsConfirmReasonEn:'Lời nhắn (tiếng Anh)', seasonsConfirmReasonVi:'Lời nhắn (tiếng Việt)', seasonsConfirmUntil:'Mở lại', seasonsConfirmAction:'Dừng khẩn cấp', seasonsAuditTitle:'Những gì đã thay đổi', seasonsAuditColActor:'Trình duyệt', seasonsAuditColSeason:'Season', seasonsAuditColRev:'Số',
-  downloadsTitle:'Mọi người tải được gì', downloadsHint:'Mỗi công tắc có tác dụng ngay trên hnmo.au.', downloadsClientTitle:'Game cho người chơi', downloadsClientHint:'Bản tải cho người chơi trên hnmo.au.', downloadsServerTitle:'Server cho host, mọi hệ điều hành', downloadsServerHint:'Công tắc chính: tắt là cả ba hệ điều hành bên dưới cũng đóng.', downloadsWindowsTitle:'Server cho Windows', downloadsWindowsHint:'', downloadsMacosTitle:'Server cho macOS', downloadsMacosHint:'', downloadsLinuxTitle:'Server cho Linux', downloadsLinuxHint:'', downloadsAutoUpdatesTitle:'Cập nhật cho máy chủ đang dùng', downloadsAutoUpdatesHint:'Tắt: máy chủ đang dùng không được mời lên bản mới.', downloadsMacosComingSoon:'Chưa mở', downloadsMacosComingSoonHint:'Chưa mở. Trang web đang ghi "sắp có".', downloadsCacheNote:'Link đã chép trước khi tắt có thể vẫn dùng được thêm một lúc ngắn.', downloadsAuditDevice:'Trình duyệt',
-  secIn:'Trình duyệt đã đăng nhập', secKeys:'Khoá ký', secMade:'đã có', secNotMade:'chưa tạo', licKeyTitle:'Khoá cho giấy phép', managedKeysTitle:'Khoá Hub tự tạo', managedKeysHint:'Anh không cần làm gì ở đây. Chỉ đổi khoá khi nghi bị lộ.', managedKeyRotate:'Đổi khoá này', managedKeyRotateAsk:'Đổi khoá này ngay? Những gì chỉ ký bằng khoá cũ sẽ phải ký lại.', managedKeySourceEnv:'đặt ở Netlify', managedKeySourceBlob:'đã có', managedKeyNotCreated:'tự tạo khi cần', managedKeyPurposeHvr:'Bản phát hành HVR', managedKeyPurposeAdminAuth:'Đăng nhập Google ở admin panel', managedKeyPurposeHvrAuth:'Đăng nhập Google ở HVR', managedKeyPurposeHubLink:'Liên kết máy chủ với tài khoản',
+  downloadsTitle:'Mọi người tải được gì', downloadsHint:'Mỗi công tắc có tác dụng ngay trên hnmo.au.', downloadsClientTitle:'Game cho người chơi', downloadsClientHint:'Bản tải cho người chơi trên hnmo.au.', downloadsServerTitle:'Server cho host, mọi hệ điều hành', downloadsServerHint:'Công tắc chính: tắt là cả ba hệ điều hành bên dưới cũng đóng.', downloadsWindowsTitle:'Server cho Windows', downloadsWindowsHint:'', downloadsMacosTitle:'Server cho macOS', downloadsMacosHint:'', downloadsLinuxTitle:'Server cho Linux', downloadsLinuxHint:'', downloadsAutoUpdatesTitle:'Cập nhật cho server đang dùng', downloadsAutoUpdatesHint:'Tắt: server đang dùng không được mời lên bản mới.', downloadsMacosComingSoon:'Chưa mở', downloadsMacosComingSoonHint:'Chưa mở. Trang web đang ghi "sắp có".', downloadsCacheNote:'Link đã chép trước khi tắt có thể vẫn dùng được thêm một lúc ngắn.', downloadsAuditDevice:'Trình duyệt',
+  secIn:'Trình duyệt đã đăng nhập', secKeys:'Khoá ký', secMade:'đã có', secNotMade:'chưa tạo', licKeyTitle:'Khoá cho giấy phép', managedKeysTitle:'Khoá Hub tự tạo', managedKeysHint:'Anh không cần làm gì ở đây. Chỉ đổi khoá khi nghi bị lộ.', managedKeyRotate:'Đổi khoá này', managedKeyRotateAsk:'Đổi khoá này ngay? Những gì chỉ ký bằng khoá cũ sẽ phải ký lại.', managedKeySourceEnv:'đặt ở Netlify', managedKeySourceBlob:'đã có', managedKeyNotCreated:'tự tạo khi cần', managedKeyPurposeHvr:'Bản phát hành HVR', managedKeyPurposeAdminAuth:'Đăng nhập Google ở admin panel', managedKeyPurposeHvrAuth:'Đăng nhập Google ở HVR', managedKeyPurposeHubLink:'Liên kết server với tài khoản',
   managedKeyAuditTitle:'Những gì đã xảy ra với các khoá', managedKeyAuditDevice:'Trình duyệt', managedKeyAuditActionCreate:'tự tạo', managedKeyAuditActionRotate:'đã đổi', managedKeyAuditActionView:'xem danh sách', managedKeyAuditActionRetire:'ngừng khoá cũ',
   keysTitle:'Mọi khoá trong một danh sách', keysHint:'Bấm vào một dòng để xem khoá nằm ở đâu và phải làm gì nếu bị lộ. Bản thân khoá không bao giờ hiện ra.', keysAllGood:'Mọi thứ đều ổn.', keysLook:'{n} khoá cần xem', keysStOk:'ổn', keysStExternal:'giữ ở nơi khác', keysTechName:'Tên kỹ thuật',
-  hvrTitle:'HVR, điều khiển máy chủ từ xa', hvrHint:'Tải HVR ở đây. Các bản đang dùng tự cập nhật.', hvrDownloadExe:'HVR cho Windows, một file', hvrDownloadZip:'HVR cho Windows, trọn bộ', hvrDownloadLinux:'HVR cho máy chủ Linux', hvrDownloadsTitle:'Tải xuống', hvrManageTitle:'Đổi hoặc ngừng phiên bản đang đưa ra', hvrManageHint:'Bản mới tự lên. Để trống phiên bản rồi lưu: không đưa ra bản nào, và bản mới phải chờ anh.', hvrNone:'Chưa có bản HVR nào.' });
+  hvrTitle:'HVR, điều khiển server từ xa', hvrHint:'Tải HVR ở đây. Các bản đang dùng tự cập nhật.', hvrDownloadExe:'HVR cho Windows, một file', hvrDownloadZip:'HVR cho Windows, trọn bộ', hvrDownloadLinux:'HVR cho server Linux', hvrDownloadsTitle:'Tải xuống', hvrManageTitle:'Đổi hoặc ngừng phiên bản đang đưa ra', hvrManageHint:'Bản mới tự lên. Để trống phiên bản rồi lưu: không đưa ra bản nào, và bản mới phải chờ anh.', hvrNone:'Chưa có bản HVR nào.' });
 // The switches of the functions of a host (owner, 25 Dec 2026): offline and Google, and per single host.
 Object.assign(T.en, { offlineNoName:'Offline account, no name yet', hfTitle:'Functions of the hosts', hfChanged:'{n} changed', hfAllDefault:'all as set by default', hfHint:'Two kinds of hosts: with a Google account, and offline (without one). A single host can be switched in its own box below; that goes first. A server takes the change over at its next contact with the Hub, usually within an hour.', hfNotice:'Offline servers which were in use before 1.0.9 keep everything for 14 days after their update.', hfFunction:'Function', hfOffline:'Offline', hfGoogle:'Google', hfOn:'On', hfOff:'Off', hfMark:'changed', hfOnlyHost:'only per host', hfPlayers:'Players at once', hfBots:'Bots at once in a season', hfByLicence:'by the licence', hfNoLimit:'no limit', hfDefaultN:'usually {n}', hfSave:'Save', hfReset:'Everything back to default', hfResetAsk:'Set all functions and numbers for both kinds of hosts back to default?', hfLoseAsk:'These functions will be switched off:', hfBad:'Please check the numbers: whole numbers only, players at least 1.', hfFailed:'Not saved. Please try again.', hfHostTitle:'Functions of this host', hfHostHint:'This host counts as: {kind}. "As usual" follows the box for all hosts.', hfUsual:'As usual ({state})', hfHostColumn:'This host', hfHostReset:'Everything as usual', hfHostResetAsk:'Remove all switches made only for {name}?' });
-Object.assign(T.vi, { offlineNoName:'Tài khoản offline, chưa có tên', hfTitle:'Chức năng của các host', hfChanged:'đã đổi {n} mục', hfAllDefault:'tất cả theo mặc định', hfHint:'Có hai loại host: có tài khoản Google và offline (không có). Muốn đổi riêng một host thì mở ô của host đó bên dưới; cái đặt riêng được ưu tiên. Máy chủ nhận thay đổi ở lần liên lạc Hub kế tiếp, thường trong vòng một giờ.', hfNotice:'Máy chủ offline đã dùng từ trước bản 1.0.9 vẫn giữ đủ chức năng 14 ngày sau khi cập nhật.', hfFunction:'Chức năng', hfOffline:'Offline', hfGoogle:'Google', hfOn:'Đang bật', hfOff:'Đang tắt', hfMark:'đã đổi', hfOnlyHost:'chỉ bật riêng từng host', hfPlayers:'Số người chơi cùng lúc', hfBots:'Số bot cùng lúc mỗi season', hfByLicence:'theo giấy phép', hfNoLimit:'không giới hạn', hfDefaultN:'thường là {n}', hfSave:'Lưu', hfReset:'Đưa tất cả về mặc định', hfResetAsk:'Đưa mọi chức năng và con số của cả hai loại host về mặc định?', hfLoseAsk:'Những chức năng này sẽ bị tắt:', hfBad:'Xem lại các con số: chỉ nhận số nguyên, số người chơi ít nhất là 1.', hfFailed:'Chưa lưu được, anh thử lại.', hfHostTitle:'Chức năng riêng của host này', hfHostHint:'Host này thuộc loại: {kind}. "Theo chung" là theo bảng cho tất cả host.', hfUsual:'Theo chung ({state})', hfHostColumn:'Host này', hfHostReset:'Đưa tất cả về theo chung', hfHostResetAsk:'Bỏ mọi công tắc đặt riêng cho {name}?' });
+Object.assign(T.vi, { offlineNoName:'Tài khoản offline, chưa có tên', hfTitle:'Chức năng của các host', hfChanged:'đã đổi {n} mục', hfAllDefault:'tất cả theo mặc định', hfHint:'Có hai loại host: có tài khoản Google và offline (không có). Muốn đổi riêng một host thì mở ô của host đó bên dưới; cái đặt riêng được ưu tiên. Server nhận thay đổi ở lần liên lạc Hub kế tiếp, thường trong vòng một giờ.', hfNotice:'Server offline đã dùng từ trước bản 1.0.9 vẫn giữ đủ chức năng 14 ngày sau khi cập nhật.', hfFunction:'Chức năng', hfOffline:'Offline', hfGoogle:'Google', hfOn:'Đang bật', hfOff:'Đang tắt', hfMark:'đã đổi', hfOnlyHost:'chỉ bật riêng từng host', hfPlayers:'Số người chơi cùng lúc', hfBots:'Số bot cùng lúc mỗi season', hfByLicence:'theo giấy phép', hfNoLimit:'không giới hạn', hfDefaultN:'thường là {n}', hfSave:'Lưu', hfReset:'Đưa tất cả về mặc định', hfResetAsk:'Đưa mọi chức năng và con số của cả hai loại host về mặc định?', hfLoseAsk:'Những chức năng này sẽ bị tắt:', hfBad:'Xem lại các con số: chỉ nhận số nguyên, số người chơi ít nhất là 1.', hfFailed:'Chưa lưu được, anh thử lại.', hfHostTitle:'Chức năng riêng của host này', hfHostHint:'Host này thuộc loại: {kind}. "Theo chung" là theo bảng cho tất cả host.', hfUsual:'Theo chung ({state})', hfHostColumn:'Host này', hfHostReset:'Đưa tất cả về theo chung', hfHostResetAsk:'Bỏ mọi công tắc đặt riêng cho {name}?' });
 /** What a key is for, in plain words, by the id of the inventory. */
 const KEY_NAMES = {
-  'key-hvr':['Releases of HVR', 'Bản phát hành HVR'], 'key-admin-auth':['Google sign-in in the admin panel', 'Đăng nhập Google ở admin panel'], 'key-hvr-auth':['Google sign-in in HVR', 'Đăng nhập Google ở HVR'], 'key-hub-link':['Link between a server and its account', 'Liên kết máy chủ với tài khoản'],
+  'key-hvr':['Releases of HVR', 'Bản phát hành HVR'], 'key-admin-auth':['Google sign-in in the admin panel', 'Đăng nhập Google ở admin panel'], 'key-hvr-auth':['Google sign-in in HVR', 'Đăng nhập Google ở HVR'], 'key-hub-link':['Link between a server and its account', 'Liên kết server với tài khoản'],
   'key-release':['Releases of HNMO', 'Bản phát hành HNMO'], 'key-licence':['Licences', 'Giấy phép'], 'oidc-hnmo':['GitHub may publish HNMO', 'GitHub được đăng bản HNMO'], 'hmac-release-publish':['Old key for publishing HNMO', 'Khoá cũ để đăng bản HNMO'], 'oidc-dktx':['GitHub may publish HVR', 'GitHub được đăng bản HVR'],
   'env-licence-key-secret':['Main key which protects the other keys', 'Khoá chính bảo vệ các khoá khác'], 'env-session-secret':['Your sign-in to this console', 'Đăng nhập console của anh'], 'env-console-slug':['Secret address of this console', 'Địa chỉ bí mật của console'], 'store-console-creds':['Your password and 6-digit code', 'Mật khẩu và mã 6 số của anh'],
-  'env-hub-salt':['Counting visits per day', 'Đếm lượt truy cập theo ngày'], 'env-update-token-secret':['Update downloads of servers', 'Tải bản cập nhật của máy chủ'], 'env-account-secrets':['Accounts of the owners', 'Tài khoản của chủ server'], 'env-google-oauth':['Sign in with Google', 'Đăng nhập bằng Google'],
+  'env-hub-salt':['Counting visits per day', 'Đếm lượt truy cập theo ngày'], 'env-update-token-secret':['Update downloads of servers', 'Tải bản cập nhật của server'], 'env-account-secrets':['Accounts of the owners', 'Tài khoản của chủ server'], 'env-google-oauth':['Sign in with Google', 'Đăng nhập bằng Google'],
   'env-email-resend':['Sending e-mail', 'Gửi email'], 'env-payments':['Payments', 'Thanh toán'], 'store-vapid':['Notifications on your phone', 'Thông báo về điện thoại'], 'cf-turnstile':['Check against robots at sign-in', 'Chặn robot khi đăng nhập'],
   'cf-r2-and-edge':['Storage and address at Cloudflare', 'Kho lưu và tên miền ở Cloudflare'],
 };
@@ -259,7 +283,7 @@ function fold(key, head, attrs, ...body) {
 // Lists that grow over time (owner, 14 Dec 2026): show the first few, a search box once the list is long, and
 // "Show more". What was typed and how far it was opened survive a re-render of the tab.
 const growMem = {};
-function grow(key, items, render, text, size = 20, hint = 'searchList') {
+function grow(key, items, render, text, size = 5, hint = 'searchList') {
   const mem = growMem[key] || (growMem[key] = { q:'', n:size });
   const box = el('div', { class:'grow' }), list = el('div'), more = el('button', { type:'button', class:'more' });
   const search = text && items.length > size ? el('input', { type:'search', placeholder:t(hint), 'aria-label':t(hint) }) : null;
@@ -273,7 +297,7 @@ function grow(key, items, render, text, size = 20, hint = 'searchList') {
     more.hidden = rest <= 0;
     more.textContent = t('showMore') + ' (' + Math.max(rest, 0) + ')';
   };
-  more.addEventListener('click', () => { mem.n += size; draw(); });
+  more.addEventListener('click', () => { mem.n += Math.max(size, 20); draw(); });
   if (search) { search.value = mem.q; search.addEventListener('input', () => { mem.q = search.value; mem.n = size; draw(); }); box.append(el('div', { class:'list-search' }, search)); }
   box.append(list, more);
   draw();
@@ -297,8 +321,11 @@ function labels() {
   languageButton.setAttribute('aria-label', lang === 'vi' ? 'English' : 'Tiếng Việt');
   languageButton.lang = lang === 'vi' ? 'en' : 'vi';
   document.getElementById('logout').textContent = t('signOut');
+  if (typeof tabsLogout !== 'undefined') tabsLogout.textContent = t('signOut');
   document.documentElement.lang = lang;
 }
+let tabCache = {};
+const cachedApi = (key, action) => (key in tabCache) ? Promise.resolve(tabCache[key]) : api(action).then((d) => { tabCache[key] = d; return d; });
 let activeDialogCleanup = null;
 function clearActiveDialog(skipFocusRestore) {
   if (activeDialogCleanup) { const fn = activeDialogCleanup; activeDialogCleanup = null; fn(skipFocusRestore); }
@@ -313,9 +340,9 @@ async function load(background) {
   if (background && state) {
     if (JSON.stringify(next) === JSON.stringify(state)) return;
     const busy = document.activeElement && view.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
-    if (busy || view.querySelector('details[open]') || view.querySelector('[role="dialog"]')) { state = next; return; }
+    if (busy || view.querySelector('details[open]') || view.querySelector('[role="dialog"]')) { state = next; tabCache = {}; return; }
   }
-  state = next; editing = false;
+  state = next; tabCache = {}; editing = false;
   document.getElementById('login').hidden = true; document.getElementById('app').hidden = false; document.getElementById('logout').hidden = false;
   const top = window.scrollY;
   render();
@@ -326,7 +353,7 @@ const tabs = document.getElementById('tabs');
 const viewTitle = document.getElementById('view-title');
 const view = document.getElementById('view');
 /**
- * Every box with a heading can be closed (owner, 26 Dec 2026). The button stands inside the heading, so a screen reader
+ * Every box with a heading is one line until it is opened (owner, 26 Dec 2026), only the overview stays open. The button stands inside the heading, so a screen reader
  * still finds the heading; a box which draws itself again gets its button back and stays as it was.
  */
 function foldCards() {
@@ -334,6 +361,7 @@ function foldCards() {
     const head = card.firstElementChild;
     if (!head || !/^H[23]$/.test(head.tagName) || head.querySelector('.fold-btn') || card.classList.contains('season-dialog')) continue;
     const key = 'card-' + tab + '-' + [...head.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join('').trim();
+    if (!(key in foldMem)) foldMem[key] = tab !== 'home';
     const mark = el('button', { type:'button', class:'fold-btn', 'aria-expanded': String(!foldMem[key]), title: t('foldBox') });
     mark.append(...head.childNodes);
     head.append(mark);
@@ -354,12 +382,15 @@ function goTo(id) {
 menu.addEventListener('click', () => {
   menu.setAttribute('aria-expanded', String(menu.getAttribute('aria-expanded') !== 'true'));
 });
+const doLogout = async () => { await api('logout', {}).catch(() => {}); state = null; showLogin(); };
 const tabButtons = new Map();
 for (const id of ['home', 'hosts', 'owners', 'stats', 'seasons', 'licences', 'commerce', 'bugs', 'downloads', 'hvr', 'security']) {
   const button = el('button', { type:'button', on:{ click:() => goTo(id) } });
   tabButtons.set(id, button);
   tabs.append(button);
 }
+const tabsLogout = el('button', { type:'button', class:'tabs-logout', text: t('signOut'), on:{ click:() => { menu.setAttribute('aria-expanded', 'false'); void doLogout(); } } });
+tabs.append(tabsLogout);
 const queueActions = document.getElementById('queue-actions');
 const queues = [['licences', 'pendingRequests'], ['bugs', 'pendingReports']].map(([id, label]) => {
   const count = el('strong');
@@ -402,7 +433,7 @@ function orderResults(initial) {
   const previous = el('button', { type:'button', text:t('previousOrders'), on:{ click:() => loadOrders(page - 1, applied) } });
   const next = el('button', { type:'button', text:t('nextOrders'), on:{ click:() => loadOrders(page + 1, applied) } });
   const pagination = el('div', { class:'row' }, previous, next);
-  const list = el('ul');
+  const list = el('div');
   let page = 1, applied = '';
   let pending = false;
   const field = (label, input) => el('label', {}, t(label), input);
@@ -423,13 +454,13 @@ function orderResults(initial) {
   function display(data, number, query) {
     page = number;
     applied = query;
-    list.replaceChildren();
-    for (const order of data.orders) {
+    const renderOrder = (order) => {
       const { currency, unitAmount, name } = order.package;
       const amount = new Intl.NumberFormat(lang, { style:'currency', currency }).format(currency === 'vnd' ? unitAmount : unitAmount / 100);
       const labels = [when(order.at), name, amount, order.id, t(order.paid ? 'paid' : 'pendingOrder'), order.flagged ? t('review') : ''];
-      list.append(el('li', { text:labels.filter(Boolean).join(' · ') }));
-    }
+      return el('div', { class:'line-row', text:labels.filter(Boolean).join(' · ') });
+    };
+    list.replaceChildren(data.orders.length ? grow('orders-page-' + number, data.orders, renderOrder, null, 5) : el('span'));
     previous.disabled = page === 1;
     next.disabled = !data.hasMore;
     pagination.hidden = page === 1 && !data.hasMore;
@@ -471,7 +502,11 @@ const VIEWS = {
     const real = machines(false), week = Date.now() - 7 * 86400000;
     const inDays = (d) => (Date.parse(d) - Date.parse(state.today)) / 86400000;
     const inUse = (state.licences || []).filter((l) => !l.revoked && (!l.expires || l.expires >= state.today));
-    const problems = real.map((m) => ({ m, flags: machineFlags(m).filter(([cls]) => cls === 'bad') })).filter((x) => x.flags.length);
+    const enrichedItems = (state.hostsEnrichment && state.hostsEnrichment.items) || [];
+    const problems = real.map((m) => {
+      const meta = enrichedItems.find((x) => x.machine === m.machine);
+      return { m, flags: machineFlags(m, meta && meta.owner, meta && meta.plan).filter(([cls]) => cls === 'bad') };
+    }).filter((x) => x.flags.length);
     const todo = el('div', { class:'todo' });
     const add = (cls, text, go) => todo.append(el('button', { type:'button', class:'todo-row', on:{ click: go } }, el('span', { class:'badge ' + cls, text: cls === 'bad' ? '!' : '•' }), el('span', { text }), el('span', { class:'muted', text: t('open') })));
     const openRequests = (state.requests || []).filter((r) => r.status === 'open').length;
@@ -492,7 +527,7 @@ const VIEWS = {
       const names = [['client', 'downloadsClientTitle'], ['server', 'downloadsServerTitle'], ['windows', 'downloadsWindowsTitle'], ['macos', 'downloadsMacosTitle'], ['linux', 'downloadsLinuxTitle'], ['autoUpdates', 'downloadsAutoUpdatesTitle']].filter(([k]) => dp[k] === false).map(([, k]) => t(k));
       if (names.length) add('warn', t('homeDownloadsOff').replace('{names}', names.join(', ')), () => goTo('downloads'));
     }
-    api('seasons').then((d) => { for (const r of (d && d.rules) || []) if (r.active) add('warn', t(r.scope === 'global' ? 'homeSeasonOff' : 'homeSeasonOffSome').replace('{name}', seasonNames([r.season])).replace('{n}', String((r.machineIds || []).length)), () => goTo('seasons')); settle(); }).catch(() => {});
+    cachedApi('seasons', 'seasons').then((d) => { for (const r of (d && d.rules) || []) if (r.active) add('warn', t(r.scope === 'global' ? 'homeSeasonOff' : 'homeSeasonOffSome').replace('{name}', seasonNames([r.season])).replace('{n}', String((r.machineIds || []).length)), () => goTo('seasons')); settle(); }).catch(() => {});
     settle();
     wrap.append(el('div', { class:'card' }, el('h2', { text: t('homeTodo') }), nothing, todo));
     const peak = real.reduce((n, m) => Math.max(n, (m.host && m.host.latest && m.host.latest.players && m.host.latest.players.peak) || 0), 0);
@@ -503,7 +538,7 @@ const VIEWS = {
     wrap.append(el('div', { class:'card' }, el('h2', { text: t('homeNumbers') }), el('div', { class:'stats' }, stat('homeServers', String(real.length)), stat('homeActive', String(real.filter((m) => m.host && Date.parse(m.host.lastSeen) > week).length)),
       stat('homePlayers', String(peak)), stat('homeLicences', String(inUse.length)), el('div', {}, el('span', { class:'k', text: t('homeOwners') }), owners), stat('homeTests', String(machines(true).length)))));
     if (problems.length) wrap.append(fold('home-problems', [el('strong', { class:'grp-title', text: t('homeProblemList') }), el('span', { class:'badge bad', text: String(problems.length) })], { class:'item gap', id:'home-problems' },
-      grow('home-problems', problems, ({ m, flags }) => el('div', { class:'line-row' }, el('div', {}, el('strong', { text: hostName(m) }), el('div', { class:'chips' }, ...flags.map(([cls, text]) => el('span', { class:'badge ' + cls, text })))), el('button', { type:'button', text: t('open'), on:{ click: () => openServer(m.machine) } })), ({ m }) => hostName(m), 10)));
+      grow('home-problems', problems, ({ m, flags }) => el('div', { class:'line-row' }, el('div', {}, el('strong', { text: hostName(m) }), el('div', { class:'chips' }, ...flags.map(([cls, text]) => el('span', { class:'badge ' + cls, text })))), el('button', { type:'button', text: t('open'), on:{ click: () => openServer(m.machine) } })), ({ m }) => hostName(m), 5)));
     return wrap;
   },
   owners() {
@@ -528,10 +563,10 @@ const VIEWS = {
         return fold('owner-' + g.id, [el('strong', { class:'grp-title', text: nameOf(g) }), o.disabledAt ? el('span', { class:'badge bad', text: t('factDisabled') }) : null, el('span', { class:'muted facts', text: facts })], { class:'item gap' },
           g.id ? el('div', { class:'stats' }, stat('ownerSince', short(o.createdAt) || '–'), stat('ownerHow', ownerDisplayText(o))) : null,
           section('ownerListServers', [grow('owner-servers-' + g.id, g.list, (m) => el('div', { class:'line-row' }, el('div', {}, el('strong', { text: hostName(m) }), m.test ? el('span', { class:'badge warn', text: t('hostsFilterTest') }) : null, el('div', { class:'muted', text: [planText(licenceOf(m.machine)), m.host ? t('lastReportShort') + ' ' + short(m.host.lastSeen) : t('noReport')].join(' · ') })),
-            el('button', { type:'button', text: t('open'), on:{ click: () => openServer(m.machine) } })), (m) => hostName(m) + ' ' + m.machine, 10)]),
-          section('ownerListLicences', licences.length ? licences.map((l) => el('div', { text: serverName(l.machine) + ': ' + planText(l) })) : [el('p', { class:'muted', text: t('ownerNoLicence') })]),
+            el('button', { type:'button', text: t('open'), on:{ click: () => openServer(m.machine) } })), (m) => hostName(m) + ' ' + m.machine, 5)]),
+          section('ownerListLicences', [licences.length ? grow('owner-licences-' + g.id, licences, (l) => el('div', { text: serverName(l.machine) + ': ' + planText(l) }), null, 5) : el('p', { class:'muted', text: t('ownerNoLicence') })]),
           g.id && (o.signInHistory || []).length ? section('ownerListSigns', [grow('owner-signs-' + g.id, o.signInHistory, (x) => el('div', { class:'muted', text: when(x.at) + ' · ' + x.method + ' · IP ' + (x.ip || '–') }), null, 5)]) : null);
-      }, (g) => JSON.stringify([g.owner, g.list.map(hostName)]), 20) : el('p', { class:'muted', text: t('ownersEmpty') }));
+      }, (g) => JSON.stringify([g.owner, g.list.map(hostName)]), 5) : el('p', { class:'muted', text: t('ownersEmpty') }));
     };
     if (state.hostsEnrichment) draw(state.hostsEnrichment); else box.append(el('p', { class:'muted', text:'…' }));
     api('hosts').then((d) => { if (d && d.summary) { state.hostsEnrichment = d; if (!box.querySelector || !box.querySelector('details[open]')) draw(d); } }).catch(() => { if (!state.hostsEnrichment) box.replaceChildren(el('p', { class:'bad', text: t('ownersFailed') })); });
@@ -554,7 +589,7 @@ const VIEWS = {
       const card = fold('request-' + r.id, [el('strong', { class:'grp-title', text:r.name }), el('span', { class:'badge ' + status, text:t(r.status) }),
         el('span', { class:'muted facts', text:[r.players ? t('askedFor').replace('{n}', String(r.players)) : '', when(r.at)].filter(Boolean).join(' · ') })], { class:'item' }, ...parts);
       return swipeable(card, t('askRequest'), () => forget('request', r.id));
-    }, (r) => JSON.stringify(r), 10));
+    }, (r) => JSON.stringify(r), 5));
     return wrap;
   },
   commerce() {
@@ -570,7 +605,7 @@ const VIEWS = {
       second:   { kind:'addon', addon:'second-machine', maxPlayers:20, vi:['Máy thứ hai', 'License cho máy thứ hai, tối đa 20 người, hết hạn cùng license chính.'], en:['Second computer', 'A licence for a second computer with up to 20 players.'] },
       upgrade:  { kind:'addon', addon:'upgrade', vi:['Nâng cấp gói', 'Nâng lên gói cao hơn cho thời gian còn lại của license.'], en:['Plan upgrade', 'Move to a higher plan for the rest of your licence.'] },
       move:     { kind:'addon', addon:'move', vi:['Chuyển sang máy khác', 'Chuyển license sang máy mới; máy này về bản miễn phí.'], en:['Move to another computer', 'Moves the licence to a new computer.'] },
-      feature:  { kind:'addon', addon:'feature', features:['payments-vip'], vi:['Gói tính năng thương mại', 'Mở khoá gói tính năng thương mại/độc quyền trên máy chủ của bạn.'], en:['Commercial feature pack', 'Unlocks commercial and exclusive HNMO add-on features.'] },
+      feature:  { kind:'addon', addon:'feature', features:['payments-vip'], vi:['Gói tính năng thương mại', 'Mở khoá gói tính năng thương mại/độc quyền trên server của bạn.'], en:['Commercial feature pack', 'Unlocks commercial and exclusive HNMO add-on features.'] },
     };
     const cents = text => { const n = Math.round(parseFloat(String(text).replace(',', '.')) * 100); return Number.isFinite(n) && n > 0 ? n : 0; };
     const dollars = value => value ? (value / 100).toFixed(2) : '';
@@ -697,6 +732,10 @@ const VIEWS = {
       const preview = el('div', { class:'card' });
       const stats = el('p', { class:'muted' });
       const bar = el('p', { class:'muted', role:'status' });
+      const message = el('p', { role:'status' });
+      const save = el('button', { type:'submit', class:'primary', text:t('save') });
+      const savebar = el('div', { class:'savebar' }, save, bar, message);
+      savebar.hidden = true;
       const planIds = () => cards.map(c => c.read()).filter(o => o.kind === 'plan' && o.id).map(o => o.id);
       const changed = () => {
         const all = cards.map(c => c.read());
@@ -716,26 +755,40 @@ const VIEWS = {
           shown.length ? el('div', {}, plans.length ? el('h3', { text:t('previewPlans') }) : null, plans.length ? el('ul', { class:'list' }, ...plans.map(row)) : null,
             extras.length ? el('h3', { text:t('previewExtras') }) : null, extras.length ? el('ul', { class:'list' }, ...extras.map(row)) : null) : el('p', { class:'warn', text:t('previewNone') }));
         bar.textContent = editing ? t('unsaved') : '';
+        savebar.hidden = !editing && !message.textContent;
+      };
+      const groupLimit = Object.fromEntries(GROUPS.map((g) => [g, 5]));
+      const syncGroupLimits = () => {
+        for (const g of GROUPS) {
+          const box = groupBox[g].list;
+          const pkgNodes = [...box.children].filter((n) => n.classList && n.classList.contains('pkg-card'));
+          for (const oldBtn of [...box.children].filter((n) => n.classList && n.classList.contains('more'))) oldBtn.remove();
+          pkgNodes.forEach((n, idx) => { n.hidden = idx >= groupLimit[g]; });
+          if (pkgNodes.length > groupLimit[g]) {
+            box.append(el('button', { type:'button', class:'more', text: t('more').replace('{n}', String(pkgNodes.length - groupLimit[g])), on:{ click: () => { groupLimit[g] += 5; syncGroupLimits(); } } }));
+          }
+        }
       };
       const addCard = (p, open) => {
-        const c = packageCard(p, planIds, () => { cards.splice(cards.indexOf(c), 1); c.node.remove(); editing = true; changed(); },
-          () => { const copy = { ...c.read(), id:'', name:{ vi:c.read().name.vi + ' (2)', en:c.read().name.en + ' (2)' }, order:c.read().order + 1 }; const n = addCard(copy, true); c.node.after(n.node); editing = true; changed(); },
+        const c = packageCard(p, planIds, () => { cards.splice(cards.indexOf(c), 1); c.node.remove(); editing = true; message.textContent = ''; changed(); syncGroupLimits(); },
+          () => { const copy = { ...c.read(), id:'', name:{ vi:c.read().name.vi + ' (2)', en:c.read().name.en + ' (2)' }, order:c.read().order + 1 }; const n = addCard(copy, true); c.node.after(n.node); editing = true; message.textContent = ''; changed(); },
           () => { if (editing) bar.textContent = t('unsaved'); changed(); });
-        cards.push(c); const g = groupOf(c.read()); groupBox[g].list.append(c.node); if (open) { c.node.open = true; groupBox[g].box.open = true; } return c;
+        cards.push(c); const g = groupOf(c.read()); groupBox[g].list.append(c.node); if (open) { c.node.open = true; groupBox[g].box.open = true; groupLimit[g] = Math.max(groupLimit[g], groupBox[g].list.children.length); } syncGroupLimits(); return c;
       };
       packages.forEach(p => addCard(p, false));
       changed();
-      for (const g of GROUPS) groupBox[g].box.open = cards.some(c => { const o = c.read(); return groupOf(o) === g && o.kind !== 'trial' && o.active && priced(o); });
+      syncGroupLimits();
 
+      const markEdited = () => { editing = true; message.textContent = ''; changed(); };
+      packageList.addEventListener('input', markEdited);
+      packageList.addEventListener('change', markEdited);
       const template = choice(Object.keys(TEMPLATES).map(k => [k, t('tpl-' + k)]), 'month');
       const create = el('button', { type:'button', class:'primary', text:t('createFromTemplate'), on:{ click:() => {
         const tpl = TEMPLATES[template.value];
         const base = { id:'', kind:tpl.kind, name:{ vi:tpl.vi[0], en:tpl.en[0] }, description:{ vi:tpl.vi[1], en:tpl.en[1] }, seasons:tpl.seasons ?? [], billing:tpl.billing ?? 'once',
           durationDays:tpl.durationDays ?? null, prices:{}, order:(cards.length + 1) * 10, active:true, addon:tpl.addon, addPlayers:tpl.addPlayers, addFolders:tpl.addFolders, maxPlayers:tpl.maxPlayers, features:tpl.features };
-        const c = addCard(base, true); editing = true; changed(); c.node.scrollIntoView({ block:'nearest' });
+        const c = addCard(base, true); editing = true; message.textContent = ''; changed(); c.node.scrollIntoView({ block:'nearest' });
       } } });
-      const message = el('p', { role:'status' });
-      const save = el('button', { type:'submit', class:'primary', text:t('save') });
       const uniqueIds = () => {
         const outs = cards.map(c => c.read()), used = new Set(outs.map(o => o.id).filter(Boolean));
         return outs.map(o => {
@@ -745,7 +798,7 @@ const VIEWS = {
           used.add(id); return { ...o, id };
         });
       };
-      const form = el('form', { on:{ input:() => { editing = true; changed(); }, submit:async event => {
+      const form = el('form', { on:{ submit:async event => {
         event.preventDefault();
         save.disabled = true;
         try {
@@ -755,12 +808,13 @@ const VIEWS = {
           editing = false; message.textContent = t('saved'); changed();
         } catch {
           message.textContent = t('invalidPackages');
+          savebar.hidden = false;
         } finally {
           save.disabled = false;
         }
       } } }, el('p', { text:t('commerceHint') }), stats, packageList,
         el('div', { class:'card toolbar' }, el('div', { class:'row' }, el('strong', { text:t('newPackageTitle') }), template, create)),
-        el('div', { class:'savebar' }, save, bar, message));
+        savebar);
       changed();
 
       const status = payStatus ?? {};
@@ -817,22 +871,22 @@ const VIEWS = {
       const drawLimits = state => {
         const toggle = el('button', { type:'button', class:state.enforce ? '' : 'primary', text:state.enforce ? t('limitsTurnOff') : t('limitsTurnOn'), on:{ click:async () => {
           if (!state.enforce && !confirm(t('limitsOnAsk'))) return;
-          try { drawLimits(await api('limits-enforce', { enforce:!state.enforce }).then(() => api('limits'))); } catch { limitsBox.append(el('p', { class:'bad', text:t('invalidPackages') })); }
+          try { const next = await api('limits-enforce', { enforce:!state.enforce }).then(() => api('limits')); lastLimits = next; drawLimits(next); } catch { limitsBox.append(el('p', { class:'bad', text:t('invalidPackages') })); }
         } } });
         const flagText = flag => flag.kind === 'folders'
           ? t('flagFolders').replace('{machine}', () => serverName(flag.subject)).replace('{count}', (flag.capped ? '≥' : '') + flag.count).replace('{allowed}', flag.allowed)
           : t('flagAddress').replace('{code}', flag.subject).replace('{count}', (flag.capped ? '≥' : '') + flag.count);
-        const aside = flag => el('button', { type:'button', text:t('flagAside'), on:{ click:async () => { try { await api('limits-aside', { key:flag.key, fingerprint:flag.fingerprint }); } catch {} drawLimits(await api('limits')); } } });
+        const aside = flag => el('button', { type:'button', text:t('flagAside'), on:{ click:async () => { try { await api('limits-aside', { key:flag.key, fingerprint:flag.fingerprint }); } catch {} const next = await api('limits'); lastLimits = next; drawLimits(next); } } });
         const flags = state.flags.length
-          ? el('ul', { class:'list' }, ...state.flags.map(flag => el('li', {}, el('strong', { text:flagText(flag) }), el('span', { class:'muted', text:' · ' + when(flag.last) + ' ' }), aside(flag),
-              ...(flag.kind === 'folders' ? [flag.subject] : flag.machines || []).map((id) => el('div', { class:'who-box' }, flag.kind === 'folders' ? null : el('strong', { text:serverName(id) }), ...whoLines(id))))))
+          ? grow('commerce-flags', state.flags, flag => el('div', { class:'line-row' }, el('div', {}, el('strong', { text:flagText(flag) }), el('span', { class:'muted', text:' · ' + when(flag.last) + ' ' }),
+              ...(flag.kind === 'folders' ? [flag.subject] : flag.machines || []).map((id) => el('div', { class:'who-box' }, el('strong', { text:serverName(id) }), ...whoLines(id)))), aside(flag)), null, 5)
           : el('p', { class:'muted', text:t('noFlags') });
         limitsBox.replaceChildren(el('h2', {}, t('limitsTitle') + ' ', badge(state.enforce ? t('limitsOn') : t('limitsOff'), state.enforce ? 'ok' : 'warn')), el('p', { class:'muted', text:t('limitsHint') }),
           el('p', { class:'muted', text:state.enforce ? t('limitsOnNote') : t('limitsOffNote') }), el('p', {}, toggle), el('h3', { text:t('flagsTitle') }), flags);
       };
       let lastLimits = null;
       api('limits').then((d) => { lastLimits = d; drawLimits(d); }).catch(() => {});
-      withOwners(() => { if (lastLimits && limitsBox.isConnected) api('limits').then(drawLimits).catch(() => {}); });
+      withOwners(() => { if (lastLimits && limitsBox.isConnected) drawLimits(lastLimits); });
 
       const featuresBox = el('div', { class:'card' }, el('h2', { text:t('featuresTitle') }), el('p', { class:'muted', text:t('featuresHint') }), el('p', { class:'muted', text:'…' }));
       const drawFeatures = (fp) => {
@@ -842,7 +896,7 @@ const VIEWS = {
         const customKilled = (fp.globalDisable || []).filter(id => !catalogIds.has(id));
         const gateBtn = el('button', { type:'button', class:fp.enforceFeatureGates ? '' : 'primary', text:fp.enforceFeatureGates ? t('featuresTurnOff') : t('featuresTurnOn'), on:{ click:async () => {
           if (!fp.enforceFeatureGates && !confirm(t('featuresOnAsk'))) return;
-          try { drawFeatures(await api('features-policy', { enforceFeatureGates: !fp.enforceFeatureGates })); } catch {}
+          try { const next = await api('features-policy', { enforceFeatureGates: !fp.enforceFeatureGates }); state.featurePolicy = next; drawFeatures(next); } catch {}
         } } });
         const killChecks = catalog.map(item => check((item.name[lang] || item.name.en), (fp.globalDisable || []).includes(item.id)));
         const customKillInput = el('input', { maxlength:'250', value:customKilled.join(', '), placeholder:'ultimate-autoplay:boss-alerts' });
@@ -853,7 +907,9 @@ const VIEWS = {
           const more = [...picked, ...extra].filter((id) => !(fp.globalDisable || []).includes(id));
           if (more.length && !confirm(t('killAsk').replace('{names}', () => featureNames(more)))) return;
           try {
-            drawFeatures(await api('features-policy', { globalDisable: [...picked, ...extra] }));
+            const next = await api('features-policy', { globalDisable: [...picked, ...extra] });
+            state.featurePolicy = next;
+            drawFeatures(next);
             killStatus.textContent = t('saved');
           } catch { killStatus.textContent = t('invalidPackages'); }
         } } });
@@ -865,13 +921,14 @@ const VIEWS = {
           el('h3', { text:t('killSwitchTitle') }),
           el('p', { class:'muted', text:t('killSwitchHint') }),
           el('div', { class:'grid' }, ...killChecks.map(c => c.node)),
-          el('details', { class:'picker', ...(customKilled.length ? { open:'' } : {}) }, el('summary', { text:t('killMore') }), field(t('killCustomLabel'), customKillInput)),
+          el('details', { class:'picker' }, el('summary', { text:t('killMore') }), field(t('killCustomLabel'), customKillInput)),
           el('div', { class:'row', style:'margin-top:8px' }, killSaveBtn, killStatus)
         );
         cards.forEach(c => c.refresh());
         changed();
       };
-      api('features').then(drawFeatures).catch(() => {});
+      if (state.featurePolicy && state.featureCatalog) drawFeatures({ ...state.featurePolicy, catalog: state.featureCatalog });
+      else api('features').then(drawFeatures).catch(() => {});
 
       const dCfg = donate || { enabled:false, methods:{ qr:true, transfer:true, other:true }, amounts:[50000, 100000, 200000, 500000], stripTitle:{ en:'Support HNMO', vi:'Ủng hộ phát triển HNMO' }, stripMessage:{ en:'Enjoying HNMO?', vi:'HNMO hữu ích với bạn?' }, buttonLabel:{ en:'Donate', vi:'Ủng hộ' }, thankYou:{ en:'Thank you for supporting HNMO!', vi:'Cảm ơn bạn đã ủng hộ HNMO!' } };
       const chk = (checked, label) => {
@@ -931,7 +988,7 @@ const VIEWS = {
       if (!shopOrders.length) list.append(el('li', { class:'muted', text:t('noShopOrders') }));
       for (const o of shopOrders) {
         const name = o.name[lang] ?? o.name.en;
-        const line = [when(o.at), name, o.amount, o.provider, t('st-' + o.status), o.transferCode, o.machine, o.toMachine ? '→ ' + o.toMachine : '', o.licenceId, o.note].filter(Boolean).join(' · ');
+        const line = [when(o.at), name, o.amount, o.provider, t('st-' + o.status), o.transferCode, o.machine ? serverName(o.machine) : '', o.toMachine ? '→ ' + serverName(o.toMachine) : '', o.licenceId, o.note].filter(Boolean).join(' · ');
         const item = el('div', { class:'order-row', text:line });
         if (o.status === 'awaiting-transfer') {
           const act = (action, ask) => el('button', { type:'button', text:t(action === 'shop-order-paid' ? 'markPaid' : 'cancelOrder'), on:{ click:async () => {
@@ -951,7 +1008,7 @@ const VIEWS = {
       if (!donationRows.length) donationsList.append(el('li', { class:'muted', text:t('noDonations') }));
       for (const d of donationRows) {
         const statusLabel = d.status === 'failed' ? t('donateStFailed') : d.status === 'refunded' ? t('donateStRefunded') : t('st-' + d.status);
-        const line = [when(d.at), d.machine, d.request ? d.request : t('donateStandalone'), d.amount, d.provider, statusLabel, d.transferCode, d.orderCode ? 'PayOS#' + d.orderCode : '', d.note].filter(Boolean).join(' · ');
+        const line = [when(d.at), d.machine ? serverName(d.machine) : '', d.request ? d.request : t('donateStandalone'), d.amount, d.provider, statusLabel, d.transferCode, d.orderCode ? 'PayOS#' + d.orderCode : '', d.note].filter(Boolean).join(' · ');
         const item = el('div', { class:'order-row', text:line });
         if (d.status === 'awaiting-transfer') {
           const act = (action, ask) => el('button', { type:'button', text:t(action === 'shop-donation-paid' ? 'markPaid' : 'cancelOrder'), on:{ click:async () => {
@@ -965,11 +1022,12 @@ const VIEWS = {
         donationsList.append(el('li', {}, deletable ? swipeable(item, t('askDonation'), async () => { await api('forget', { kind:'donation', id:d.id }); render(); }) : item));
       }
 
-      const ledgerPair = el('div', { class:'methods' },
-        el('div', {}, el('h2', { text:t('shopOrders') }), list),
-        el('div', {}, el('h2', { text:t('donationsListTitle') }), donationsList));
+      const rowsOf = (key, rows, ul) => rows.length ? grow(key, [...ul.children].map((li) => el('div', { class:'line-row' }, ...li.childNodes)), (x) => x, (x) => x.textContent) : ul;
+      const waiting = (rows) => rows.filter((x) => x.status === 'awaiting-transfer').length;
+      const count = (rows) => waiting(rows) ? ['warn', t('st-awaiting-transfer') + ': ' + waiting(rows)] : ['', String(rows.length)];
+      const ledgers = [part('sec-orders', t('shopOrders'), count(shopOrders), rowsOf('orders', shopOrders, list)), part('sec-donations', t('donationsListTitle'), count(donationRows), rowsOf('donations', donationRows, donationsList))];
 
-      panel.replaceChildren(form, preview, el('h2', { text:t('paymentTitle') }), el('div', { class:'methods' }, stripeBox, payosBox, bankForm), limitsBox, featuresBox, donateBox, ledgerPair, el('h2', { text:t('orderReview') }), orderResults({ orders, hasMore }));
+      panel.replaceChildren(form, preview, el('h2', { text:t('paymentTitle') }), el('div', { class:'methods' }, stripeBox, payosBox, bankForm), limitsBox, featuresBox, donateBox, ...ledgers, part('sec-old-orders', t('orderReview'), null, orderResults({ orders, hasMore })));
     }).catch((error) => { console.error(error); panel.textContent = t('commerceUnavailable'); });
     return panel;
   },
@@ -989,14 +1047,15 @@ const VIEWS = {
         await load();
       } catch { cutoverStatus.textContent = t('legacyCutoverBad'); }
     });
-    const wrap = el('div', {}, newComputersBox(), el('h2', { text: t('requests') + ' (' + open + ')' }), VIEWS.requests(), newComputersSettings(),
-      grantForm(), fold('grant-manual', [el('strong', { class:'grp-title', text: t('grantManual') })], { class:'item gap' }, issueForm({})), el('h2', { text: t('licences') }),
+    const wrap = el('div', {}, newComputersBox(), part('sec-requests', t('requests') + ' (' + open + ')', open ? ['warn', String(open)] : null, VIEWS.requests()), newComputersSettings(),
+      grantForm(), fold('grant-manual', [el('strong', { class:'grp-title', text: t('grantManual') })], { class:'item gap' }, issueForm({})),
       fold('legacy-cutover', [el('strong', { class:'grp-title', text: t('legacyCutoverTitle') })], { class:'item gap' }, cutoverCard));
     const auto = state.licences.filter(isAutoWithdrawn);
     if (auto.length) wrap.append(fold('auto-withdrawn', [el('strong', { class:'grp-title', text: t('autoTitle') + ' (' + auto.length + ')' })], { class:'item gap' },
-      el('p', { class:'muted', text: t('autoHint') }), ...auto.map((l) => el('div', { class:'line-row' }, el('div', {}, el('strong', { text: l.licensee }), el('div', { class:'muted', text: [l.machine ? serverName(l.machine) : t('unbound'), planText(l), when(l.revoked)].join(' · ') })),
-        el('button', { type:'button', text: t('undo'), on:{ click: async () => { if (!confirm(t('undoAsk').replace('{host}', () => l.licensee).replace('{server}', () => l.machine ? serverName(l.machine) : t('unbound')))) return; await api('revoke', { licence:l.id, undo:true }); await load(); } } })))));
-    wrap.append(grow('licences', state.licences, (l) => {
+      el('p', { class:'muted', text: t('autoHint') }),
+      grow('auto-withdrawn', auto, (l) => el('div', { class:'line-row' }, el('div', {}, el('strong', { text: l.licensee }), el('div', { class:'muted', text: [l.machine ? serverName(l.machine) : t('unbound'), planText(l), when(l.revoked)].join(' · ') })),
+        el('button', { type:'button', text: t('undo'), on:{ click: async () => { if (!confirm(t('undoAsk').replace('{host}', () => l.licensee).replace('{server}', () => l.machine ? serverName(l.machine) : t('unbound')))) return; await api('revoke', { licence:l.id, undo:true }); await load(); } } })), (l) => l.licensee + ' ' + serverName(l.machine || ''), 5)));
+    wrap.append(part('sec-licences', t('licences') + ' (' + state.licences.length + ')', null, grow('licences', state.licences, (l) => {
       const copy = el('button', { type:'button', text: t('copy'), on:{ click: async () => { await navigator.clipboard.writeText(l.file); copy.textContent = t('copied'); } } });
       const expired = l.expires && l.expires < state.today;
       const reasonText = String(l.revokedReason || '').toLowerCase();
@@ -1032,11 +1091,11 @@ const VIEWS = {
           el('button', { type:'button', class:l.revoked ? '' : 'danger', text:t(l.revoked ? 'undo' : 'revokeExtras'), on:{ click:async () => { if (!confirm((l.revoked ? t('undoAsk') : t('revokeExtrasAsk')).replace('{host}', () => l.licensee).replace('{server}', () => l.machine ? serverName(l.machine) : t('unbound')))) return; await api('revoke', l.revoked ? { licence:l.id, undo:true } : { licence:l.id, scope:'extras' }); await load(); } } }),
           ...pinnedMachines.map((pm) => el('button', { type:'button', text: pinnedMachines.length > 1 ? t('resetClientKey') + ' (' + serverName(pm) + ')' : t('resetClientKey'), on:{ click:async () => { if (!confirm(t('resetClientKeyAsk').replace('{machine}', namedMachine(pm)))) return; await api('reset-client-key', { licence:l.id, machine:pm }); await load(); } } })),
           el('button', { type:'button', class:'danger', text:t('deleteLicence'), on:{ click:async () => { if (!confirm(t('deleteLicenceAsk'))) return; await api('delete-licence', { licence:l.id }); await load(); } } })));
-    }, (l) => JSON.stringify(l)));
+    }, (l) => JSON.stringify(l))));
     return wrap;
   },
   bugs() {
-    const pending = el('div', { class:'card' }, el('p', { text: state.pendingBugs + ' ' + t('pending') }), state.issuesUrl ? el('a', { href: state.issuesUrl, target:'_blank', rel:'noopener', text: t('openIssues') }) : null);
+    const pending = el('div', { class:'card' }, el('h2', { text: t('bugs') }), el('p', { text: state.pendingBugs + ' ' + t('pending') }), state.issuesUrl ? el('a', { href: state.issuesUrl, target:'_blank', rel:'noopener', text: t('openIssues') }) : null);
     // How often servers send (owner, 10 Dec 2026): the developer sets the numbers here.
     const inputs = { bugHours: el('input', { type:'number', min:'1', max:'168', step:'1' }), bugsPerDay: el('input', { type:'number', min:'1', max:'200', step:'1' }), weeklyMinDays: el('input', { type:'number', min:'1', max:'30', step:'1' }) };
     const result = el('span', { class:'muted', role:'status' });
@@ -1046,10 +1105,10 @@ const VIEWS = {
       el('div', { class:'row', style:'margin-top:8px' }, el('button', { class:'primary', type:'submit', text: t('save') }), result));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      try { fill(await api('reports', Object.fromEntries(Object.entries(inputs).map(([k, input]) => [k, Number(input.value)])))); result.textContent = t('saved'); }
+      try { const res = await api('reports', Object.fromEntries(Object.entries(inputs).map(([k, input]) => [k, Number(input.value)]))); tabCache.reports = res; fill(res); result.textContent = t('saved'); }
       catch { result.textContent = t('reportsBad'); }
     });
-    api('reports').then(fill).catch(() => {});
+    cachedApi('reports', 'reports').then(fill).catch(() => {});
     return el('div', {}, pending, form);
   },
   security() {
@@ -1082,7 +1141,7 @@ const VIEWS = {
       const box = el('details', { class:'grp' }, el('summary', { class:'grp-head' }, el('strong', { text: t('relSigns') + ' (' + signs.length + ')' }), el('span', { class:'muted', text: t('signsNewest') + ': ' + shortAt(signs[0].at) + ' · ' + signs[0].tag })));
       const list = el('div', { style:'padding:0 1rem .6rem' });
       list.append(grow('signs', groups, (g) => el('details', {}, el('summary', { text: shortAt(g.at) + ' · ' + g.tag + ' · ' + kindText(g.kinds) }),
-        el('div', { class:'muted', text: g.ip }), ...g.items.map((n) => el('div', { class:'muted', text: n.kind + ' · ' + n.sha256.slice(0, 16) + '…' }))), (g) => g.tag + ' ' + g.ip + ' ' + Object.keys(g.kinds).join(' '), 15));
+        el('div', { class:'muted', text: g.ip }), ...g.items.map((n) => el('div', { class:'muted', text: n.kind + ' · ' + n.sha256.slice(0, 16) + '…' }))), (g) => g.tag + ' ' + g.ip + ' ' + Object.keys(g.kinds).join(' '), 5));
       box.append(list);
       relCard.append(el('div', { style:'margin-top:12px' }, box));
     }
@@ -1093,7 +1152,7 @@ const VIEWS = {
     devList.append(grow('devices', devs, (d) => el('div', { class:'row device' },
       el('details', { style:'flex:1;min-width:0' }, el('summary', { text: uaName(d.name) + ' · ' + t('lastSeenAt') + ' ' + shortAt(d.lastSeen) + (d.current ? ' (' + t('thisDevice') + ')' : '') }),
         el('div', { class:'muted', text: when(d.added) + ' → ' + when(d.lastSeen) }), el('div', { class:'muted', style:'word-break:break-word', text: d.name })),
-      el('button', { type:'button', class:'danger', text: t('forget'), on:{ click: async (e) => { if (!confirm(t('forgetDeviceAsk').replace('{name}', () => uaName(d.name)))) return; await api('forget-device', { device: d.id }); state.devices = state.devices.filter((x) => x.id !== d.id); devs.splice(devs.indexOf(d), 1); e.target.closest('.device').remove(); devSum.textContent = t('devices') + ' (' + state.devices.length + ')'; } } })), (d) => d.name, 10));
+      el('button', { type:'button', class:'danger', text: t('forget'), on:{ click: async (e) => { if (!confirm(t('forgetDeviceAsk').replace('{name}', () => uaName(d.name)))) return; await api('forget-device', { device: d.id }); state.devices = state.devices.filter((x) => x.id !== d.id); devs.splice(devs.indexOf(d), 1); e.target.closest('.device').remove(); devSum.textContent = t('devices') + ' (' + state.devices.length + ')'; } } })), (d) => d.name, 5));
     const devices = fold('sec-devices', [devSum], { class:'item gap' }, devList);
     const latest = state.latest || {};
     const tagInput = el('input', { value: latest.tag || '' });
@@ -1111,12 +1170,13 @@ const VIEWS = {
     const pushBody = el('div', {}, el('p', { class:'muted', text: '…' }));
     pushCard.children[1].append(pushBody);
     const b64ToU8 = (b64) => { const p = '='.repeat((4 - b64.length % 4) % 4); const raw = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, (c) => c.charCodeAt(0)); };
-    const loadPush = async () => {
+    const loadPush = async (fresh) => {
       try {
-        const ps = await api('push-status');
+        if (fresh) delete tabCache['push-status'];
+        const ps = await cachedApi('push-status', 'push-status');
         const msg = el('span', { class:'muted', role:'status' });
         const threshold = el('input', { type:'number', min:'1', max:'10000', value: String(ps.settings?.crashThreshold ?? 5) });
-        const saveThresh = el('button', { type:'button', text: t('save'), on:{ click: async () => { try { await api('notify-settings', { crashThreshold: Number(threshold.value) }); msg.textContent = t('saved'); } catch (e) { msg.textContent = String(e.message || e); } } } });
+        const saveThresh = el('button', { type:'button', text: t('save'), on:{ click: async () => { try { await api('notify-settings', { crashThreshold: Number(threshold.value) }); delete tabCache['push-status']; msg.textContent = t('saved'); } catch (e) { msg.textContent = String(e.message || e); } } } });
         const enableBtn = el('button', { type:'button', class:'primary', text: t('turnOnPush'), on:{ click: async () => {
           if (!ps.configured) { msg.textContent = t('pushOff'); return; }
           if (!('serviceWorker' in navigator) || !('PushManager' in window)) { msg.textContent = t('pushNeedHttps'); return; }
@@ -1133,15 +1193,15 @@ const VIEWS = {
             const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
             await api('push-subscribe', { subscription: sub.toJSON(), label: navigator.userAgent.slice(0, 80) });
             msg.textContent = t('saved');
-            await loadPush();
+            await loadPush(true);
           } catch (e) { msg.textContent = String(e.message || e); }
         } } });
         const testBtn = el('button', { type:'button', text: t('sendTestPush'), on:{ click: async () => {
-          try { const r = await api('push-test', {}); msg.textContent = r.configured ? ('sent: ' + r.sent + ', removed: ' + r.removed) : t('pushOff'); await loadPush(); } catch (e) { msg.textContent = String(e.message || e); }
+          try { const r = await api('push-test', {}); msg.textContent = r.configured ? ('sent: ' + r.sent + ', removed: ' + r.removed) : t('pushOff'); await loadPush(true); } catch (e) { msg.textContent = String(e.message || e); }
         } } });
         const subList = el('div');
         if (!ps.subscriptions?.length) subList.append(el('p', { class:'muted', text: t('pushNone') }));
-        else subList.append(grow('push', ps.subscriptions, (s) => el('div', { class:'row' }, el('span', { text: s.label + ' · ' + when(s.addedAt) }), el('button', { type:'button', text: t('forget'), on:{ click: async () => { if (!confirm(t('pushForgetAsk').replace('{name}', () => s.label))) return; await api('push-unsubscribe', { id: s.id }); await loadPush(); } } })), (s) => s.label, 10));
+        else subList.append(grow('push', ps.subscriptions, (s) => el('div', { class:'row' }, el('span', { text: s.label + ' · ' + when(s.addedAt) }), el('button', { type:'button', text: t('forget'), on:{ click: async () => { if (!confirm(t('pushForgetAsk').replace('{name}', () => s.label))) return; await api('push-unsubscribe', { id: s.id }); await loadPush(true); } } })), (s) => s.label, 5));
         pushBody.replaceChildren(
           el('p', { class: ps.configured ? 'ok' : 'warn', text: ps.configured ? t('pushReady') : t('pushOff') }),
           el('div', { class:'row', style:'margin-bottom:8px' }, enableBtn, testBtn, msg),
@@ -1151,25 +1211,23 @@ const VIEWS = {
         );
       } catch (e) { pushBody.replaceChildren(el('p', { class:'bad', text: String(e.message || e) })); }
     };
-    loadPush();
+    loadPush(false);
     const dirBox = el('div', {}, el('p', { class:'muted', text:'…' }));
-    const loadDir = async () => {
+    const loadDir = async (fresh) => {
       try {
-        const res = await api('directory');
+        if (fresh) delete tabCache.directory;
+        const res = await cachedApi('directory', 'directory');
         const entries = res.entries || [];
         if (!entries.length) { dirBox.replaceChildren(el('p', { class:'muted', text:t('directoryEmpty') })); return; }
-        dirBox.replaceChildren(...entries.map(e => {
-          const row = el('div', { class:'row', style:'justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)' },
-            el('span', { text: e.code + ' · ' + e.name + ' (' + e.region + ') · ' + e.connectUrl + (e.blocked ? ' [' + t('directoryBlocked') + ']' : '') }),
-            el('div', { class:'row' },
-              el('button', { type:'button', text: t(e.blocked ? 'directoryUnblock' : 'directoryBlock'), on:{ click: async () => { if (!e.blocked && !confirm(t('directoryBlockAsk').replace('{name}', () => e.name))) return; await api('directory-manage', { code: e.code, blocked: !e.blocked }); await loadDir(); } } }),
-              el('button', { type:'button', class:'danger', text: t('directoryRemove'), on:{ click: async () => { if (!confirm(t('directoryRemoveAsk').replace('{name}', () => e.name))) return; await api('directory-manage', { code: e.code, remove: true }); await loadDir(); } } })
-            ));
-          return row;
-        }));
+        dirBox.replaceChildren(grow('sec-directory', entries, (e) => el('div', { class:'row', style:'justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)' },
+          el('span', { text: e.code + ' · ' + e.name + ' (' + e.region + ') · ' + e.connectUrl + (e.blocked ? ' [' + t('directoryBlocked') + ']' : '') }),
+          el('div', { class:'row' },
+            el('button', { type:'button', text: t(e.blocked ? 'directoryUnblock' : 'directoryBlock'), on:{ click: async () => { if (!e.blocked && !confirm(t('directoryBlockAsk').replace('{name}', () => e.name))) return; await api('directory-manage', { code: e.code, blocked: !e.blocked }); await loadDir(true); } } }),
+            el('button', { type:'button', class:'danger', text: t('directoryRemove'), on:{ click: async () => { if (!confirm(t('directoryRemoveAsk').replace('{name}', () => e.name))) return; await api('directory-manage', { code: e.code, remove: true }); await loadDir(true); } } })
+          )), (e) => e.name + ' ' + e.code + ' ' + e.region, 5));
       } catch {}
     };
-    loadDir();
+    loadDir(false);
     const managedPart = part('sec-managed', t('managedKeysTitle'), null, el('p', { class:'muted', text: t('managedKeysHint') }), el('div', { class:'row' }, el('button', { type:'button', text: t('keysAndSecrets'), on:{ click: () => goTo('keys') } })));
     const managedCard = managedPart.children[1];
     const mkStatus = state.managedKeys || {};
@@ -1226,41 +1284,295 @@ const VIEWS = {
           : t('managedKeyAuditActionCreate');
     const managedAuditCard = part('sec-audit', t('managedKeyAuditTitle'), null, keyAuditList('sec-key-audit', state.managedKeyAudit, fmtKeyAuditAction));
 
-    wrap.append(devices, pushCard, part('sec-latest', t('latestTitle'), latest.frozen ? ['warn', t('latestResume')] : latest.tag ? ['ok', latest.tag] : null, latestCard), part('sec-dir', t('directoryTitle'), null, dirBox), el('h2', { text: t('secKeys') }), keyCard, relPart, managedPart, managedAuditCard);
+    wrap.append(devices, pushCard, testReleaseCard(), part('sec-latest', t('latestTitle'), latest.frozen ? ['warn', t('latestResume')] : latest.tag ? ['ok', latest.tag] : null, latestCard), part('sec-dir', t('directoryTitle'), null, dirBox), el('h2', { text: t('secKeys') }), keyCard, relPart, managedPart, managedAuditCard);
     return wrap;
   },
   stats() {
     const wrap = el('div', {}, el('p', { class:'muted', text: '…' }));
-    const sourceName = (k) => t('sources')[k] || k;
+    const sourceName = (k) => (t('sources') && t('sources')[k]) || k;
+    const seasonLabel = (k) => t('season-' + k) || k;
+    const statusLabel = (st) => st === 'abandoned' ? t('statsStatusAbandoned') : st === 'silent' ? t('statsStatusSilent') : t('statsStatusActive');
+    const statusBadgeClass = (st) => st === 'abandoned' ? 'bad' : st === 'silent' ? 'warn' : 'ok';
+    const placeOf = (h) => {
+      const c = h.country && h.country !== 'unknown' ? valueName(countryName(h.country)) : '';
+      return h.city ? (c ? h.city + ', ' + c : h.city) : (c || '—');
+    };
+    const hostDisplayName = (h) => {
+      if (machineOf(h.machine)) return serverName(h.machine);
+      if (!h.gameName || h.gameName === '(unnamed)') {
+        const shortId = h.machine ? String(h.machine).slice(0, 8) : '—';
+        return t('statsUnnamedShort').replace('{id}', shortId);
+      }
+      return h.gameName;
+    };
     const mapCard = (titleKey, obj, nameOf = (k) => k) => {
       const entries = Object.entries(obj || {}).sort((a, b) => b[1] - a[1]);
       return el('div', { class:'card' }, el('h3', { text: t(titleKey) }),
-        entries.length ? grow('stats-' + titleKey, entries, ([k, v]) => el('div', { class:'row' }, el('span', { text: nameOf(k) }), el('strong', { text: String(v) })), ([k]) => nameOf(k), 10) : el('p', { class:'muted', text: t('none') }));
+        entries.length ? grow('stats-' + titleKey, entries, ([k, v]) => el('div', { class:'line-row' }, el('div', { text: nameOf(k) }), el('strong', { text: String(v) })), ([k]) => nameOf(k), 5) : el('p', { class:'muted', text: t('none') }));
     };
-    api('stats').then((s) => {
-      const summary = el('div', { class:'card stats' },
-        stat('statsActive', String(s.activeHosts)),
-        stat('statsSilent', String(s.silentHosts), s.silentHosts ? 'warn' : ''),
-        stat('statsPeak', String(s.highestPeak)),
-        stat('statsUptime', String(s.totalUptimeHours)));
-      const dlCard = el('div', { class:'card' }, el('h3', { text: t('statsDownloads') }),
-        el('p', { text: Object.entries(s.downloads?.total || {}).map(([k, v]) => sourceName(k) + ': ' + v).join(' · ') || t('none') }),
-        grow('stats-dl', s.downloads?.byDay || [], (d) => el('div', { class:'muted', text: d.day + ': ' + Object.entries(d.counts).filter(([, v]) => v > 0).map(([k, v]) => sourceName(k) + ' ' + v).join(', ') }), null, 14));
-      const gd = s.gatedDownloads || { total: 0, byOs: {}, byDay: [] };
-      const gatedOsSummary = Object.entries(gd.byOs || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => valueName(k) + ': ' + v).join(' · ');
-      const gatedCard = el('div', { class:'card' }, el('h3', { text: t('statsGatedDownloads') }),
-        el('p', { text: t('statsGatedTotal') + ': ' + String(gd.total || 0) + (gatedOsSummary ? (' (' + gatedOsSummary + ')') : '') }),
-        gd.byDay?.length
-          ? grow('stats-gated-dl', gd.byDay, (d) => {
-              const osParts = Object.entries(d.byOs || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => valueName(k) + '=' + v).join(', ');
-              return el('div', { class:'muted', text: d.day + ': ' + String(d.total) + (osParts ? (' (' + osParts + ')') : '') });
-            }, null, 14)
-          : el('p', { class:'muted', text: t('none') }));
-      const weekCard = el('div', { class:'card' }, el('h3', { text: t('statsNewWeek') }),
-        s.newPerWeek?.length ? grow('stats-week', s.newPerWeek, (w) => el('div', { class:'row' }, el('span', { text: w.week }), el('strong', { text: String(w.count) })), null, 12) : el('p', { class:'muted', text: t('none') }));
-      const hostsCard = el('div', { class:'card' }, el('h3', { text: t('statsHosts') }),
-        s.hosts?.length ? grow('stats-hosts', s.hosts, (h) => el('div', { class:'muted', text: (machineOf(h.machine) ? serverName(h.machine) : h.gameName === '(unnamed)' ? t('grantUnnamed') : h.gameName) + ' · ' + valueName(countryName(h.country)) + ' · ' + valueName(h.os) + ' · v' + valueName(h.version) + ' · ' + h.runDays + ' ' + t('statsRunDays') + ' (' + h.uptimeHours + ' h, ' + t('statPeak') + ' ' + h.peakPlayers + ')' + (h.silent ? ' · ' + t('statSilent') : '') }), (h) => JSON.stringify(h), 15) : el('p', { class:'muted', text: t('none') }));
-      wrap.replaceChildren(summary, mapCard('statsCountries', s.byCountry, (c) => valueName(countryName(c))), mapCard('statsOs', s.byOs, valueName), mapCard('statsVersions', s.byVersion, valueName), mapCard('statsSources', s.bySource, sourceName), weekCard, dlCard, gatedCard, hostsCard);
+    const fmt = (n) => Number(n || 0).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US');
+    const makeTable = (headers, rows) => {
+      const thead = el('thead', {}, el('tr', {}, ...headers.map((h) => el('th', { scope:'col', text: h }))));
+      const tbody = el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((cell) => el('td', { text: typeof cell === 'number' ? fmt(cell) : String(cell) })))));
+      return el('details', { class:'chart-data-details' },
+        el('summary', { text: t('statsViewData') }),
+        el('div', { class:'table-wrap' }, el('table', { class:'secrets-table' }, thead, tbody)));
+    };
+    const makeBarChart = (items, valueOf, labelOf, ariaOf, headers, tableRows, tzNote = false) => {
+      const maxVal = Math.max(1, ...items.map((x) => valueOf(x)));
+      const readout = el('p', { class:'muted chart-readout', 'aria-live':'polite', text: t('statsChartHint') });
+      const sparse = items.length >= 20;
+      const bars = el('div', { class:'stat-bars', role:'list' }, ...items.map((item, idx) => {
+        const val = valueOf(item);
+        const pct = Math.max(2, Math.round((val / maxVal) * 100));
+        const desc = ariaOf(item);
+        const lbl = (!sparse || idx % 3 === 0) ? labelOf(item) : '';
+        const bar = el('button', {
+          type:'button',
+          class:'stat-bar-btn',
+          'aria-label': desc,
+          on: {
+            focus: () => { readout.textContent = desc; },
+            click: () => { readout.textContent = desc; },
+          },
+        },
+          el('span', { class:'stat-bar-track' }, el('span', { class:'stat-bar-fill', style:'height:' + pct + '%' })),
+          el('span', { class:'stat-bar-lbl', text: lbl }));
+        return bar;
+      }));
+      const kids = [bars, readout];
+      if (tzNote) kids.push(el('p', { class:'muted', text: t('statsTzNote') }));
+      kids.push(makeTable(headers, tableRows));
+      return el('div', { class:'chart-block' }, ...kids);
+    };
+
+    let subView = 'servers';
+    let seasonFilter = 'all';
+    let rangeFilter = '24h';
+
+    cachedApi('stats', 'stats').then((s) => {
+      const draw = () => {
+        const subTabs = el('div', { class:'row stats-subtabs' },
+          el('button', { type:'button', class: subView === 'servers' ? 'primary' : '', 'aria-pressed': String(subView === 'servers'), on:{ click:() => { subView = 'servers'; draw(); } } }, t('statsViewServers')),
+          el('button', { type:'button', class: subView === 'growth' ? 'primary' : '', 'aria-pressed': String(subView === 'growth'), on:{ click:() => { subView = 'growth'; draw(); } } }, t('statsViewGrowth')),
+          el('span', { class:'muted', text: t('statsCallNote') }));
+
+        if (subView === 'growth') {
+          const g = s.growth || { newThisWeek: 0, newLastWeek: 0, totalDownloads: 0, activeRate: 0, weekly: [], funnel: { total: 0, active: 0, silent: 0, abandoned: 0 } };
+          const kpis = el('div', { class:'card stats' },
+            stat('statsActive', String(s.totalHosts || 0)),
+            stat('statsGrowthNewWeek', '+' + String(g.newThisWeek || 0)),
+            stat('statsGrowthDownloads', String(g.totalDownloads || 0)),
+            stat('statsGrowthActiveRate', String(g.activeRate || 0) + '%'));
+
+          const weekly = Array.isArray(g.weekly) ? g.weekly : [];
+          const growthChart = el('div', { class:'card' }, el('h3', { text: t('statsGrowth12w') }),
+            weekly.length
+              ? makeBarChart(
+                  weekly,
+                  (w) => (w.newHosts || 0) + (w.downloads || 0),
+                  (w) => w.week.slice(5),
+                  (w) => w.week + ': ' + t('statsColNewHosts') + ' ' + w.newHosts + ', ' + t('statsColDownloads') + ' ' + w.downloads,
+                  [t('statsColTime'), t('statsColNewHosts'), t('statsColDownloads')],
+                  weekly.map((w) => [w.week, w.newHosts, w.downloads]))
+              : el('p', { class:'muted', text: t('none') }));
+
+          const f = g.funnel || { total: 0, active: 0, silent: 0, abandoned: 0 };
+          const funnelRows = [
+            [t('hostsFilterAll'), f.total],
+            [t('statsStatusActive'), f.active],
+            [t('statsStatusSilent'), f.silent],
+            [t('statsStatusAbandoned'), f.abandoned],
+          ];
+          const funnelCard = el('div', { class:'card' }, el('h3', { text: t('statsFunnel') }),
+            makeTable([t('statsColStage'), t('statsColCount')], funnelRows));
+
+          const seasonRows = Object.entries(s.bySeason || {}).map(([sk, sv]) => [seasonLabel(sk), sv.hosts, sv.players]);
+          const seasonCard = el('div', { class:'card' }, el('h3', { text: t('statsSeasonSplit') }),
+            makeTable([t('statsColSeason'), t('statsColHosts'), t('statsAtLastReport')], seasonRows));
+
+          wrap.replaceChildren(subTabs, kpis, growthChart, funnelCard, seasonCard, mapCard('statsCountries', s.byCountry, (c) => valueName(countryName(c))), mapCard('statsVersions', s.byVersion, valueName));
+          return;
+        }
+
+        const servers = Array.isArray(s.servers) ? s.servers : [];
+        const filtered = seasonFilter === 'all' ? servers : servers.filter((sv) => Array.isArray(sv.seasons) && sv.seasons.includes(seasonFilter));
+        const lastReportText = s.lastReportAt ? when(s.lastReportAt) : t('statsNoReportYet');
+
+        const summaryKpis = el('div', { class:'card' },
+          el('h3', { text: t('statsPartSummary') }),
+          el('div', { class:'stats' },
+            stat('statsActive', t('statsActiveSummary').replace('{a}', fmt(s.activeHosts)).replace('{s}', fmt(s.silentHosts)).replace('{ab}', fmt(s.abandonedHosts || 0))),
+            stat('statsAtLastReport', fmt(s.playersAtLastReport ?? 0) + ' (' + lastReportText + ')'),
+            stat('statsPeak', fmt(s.highestPeak)),
+            stat('statsUptime', fmt(s.totalUptimeHours))));
+
+        const seasonPills = el('div', { class:'row season-pills' },
+          ...['all', 's6', 's9', 'arena', 'classic'].map((sk) => el('button', {
+            type:'button',
+            class: seasonFilter === sk ? 'primary' : '',
+            'aria-pressed': String(seasonFilter === sk),
+            on:{ click:() => { seasonFilter = sk; draw(); } },
+          }, sk === 'all' ? t('statsAllSeasons') : seasonLabel(sk))));
+
+        const renderServerRow = (srv) => {
+          const title = hostDisplayName(srv) + ' · ' + placeOf(srv);
+          const badges = el('span', { class:'chips' },
+            el('span', { class:'badge ' + statusBadgeClass(srv.status), text: statusLabel(srv.status) }),
+            ...(srv.seasons || []).map((sk) => el('span', { class:'chip', text: seasonLabel(sk) })));
+          const daysStrip = el('span', { class:'uptime-strip', 'aria-label': t('statsUptime14') },
+            ...(srv.uptimeDays14 || []).map((st) => el('span', { class:'uptime-dot ' + st })));
+          const meta = el('div', { class:'muted', text:
+            'v' + valueName(srv.version) + ' · ' + valueName(srv.os) +
+            ' · ' + t('statsLastReportTime') + ': ' + (srv.lastReportAt ? when(srv.lastReportAt) : when(srv.lastSeen)) +
+            ' · ' + t('statsColPlayers') + ': ' + fmt(srv.lastPlayers) + ' / ' + t('statsColPeak') + ' ' + fmt(srv.peakPlayers) +
+            ' · ' + t('statsUptimeHoursFmt').replace('{h}', fmt(srv.uptimeHours)) });
+          return el('div', { class:'line-row' },
+            el('div', {}, el('div', { class:'row' }, el('strong', { text: title }), badges), meta, daysStrip));
+        };
+
+        const serversBox = el('div', { class:'card' },
+          seasonPills,
+          filtered.length
+            ? grow('stats-servers-' + seasonFilter, filtered, renderServerRow, (srv) => hostDisplayName(srv) + ' ' + placeOf(srv) + ' ' + srv.version + ' ' + (srv.seasons || []).join(' '), 5)
+            : el('p', { class:'muted', text: t('none') }));
+
+        const part1 = part('stats-part-summary', t('statsPartSummary'), ['ok', String(filtered.length)], summaryKpis, serversBox);
+
+        const rangeButtons = el('div', { class:'row' },
+          ...(['24h', '7d', '30d']).map((rk) => el('button', {
+            type:'button',
+            class: rangeFilter === rk ? 'primary' : '',
+            'aria-pressed': String(rangeFilter === rk),
+            on:{ click:() => { rangeFilter = rk; draw(); } },
+          }, t('stats' + rk))));
+
+        let trendNode;
+        if (rangeFilter === '24h') {
+          const pts = s.series24h || [];
+          trendNode = makeBarChart(pts, (p) => p.players, (p) => p.label.slice(0, 2), (p) => p.label + ': ' + fmt(p.players) + ' ' + t('statsColPlayers'), [t('statsColTime'), t('statsColPlayers')], pts.map((p) => [p.label, p.players]), true);
+        } else if (rangeFilter === '7d') {
+          const pts = s.series7d || [];
+          trendNode = makeBarChart(pts, (p) => p.peak, (p) => p.day.slice(5), (p) => p.day + ': ' + t('statsColPeak') + ' ' + fmt(p.peak) + ', ' + t('statsColAvg') + ' ' + fmt(p.avg), [t('statsColTime'), t('statsColPeak'), t('statsColAvg')], pts.map((p) => [p.day, p.peak, p.avg]), true);
+        } else {
+          const pts = s.series30d || [];
+          trendNode = makeBarChart(pts, (p) => p.peak, (p) => p.day.slice(8), (p) => p.day + ': ' + t('statsColPeak') + ' ' + fmt(p.peak) + ', ' + t('statsColAvg') + ' ' + fmt(p.avg), [t('statsColTime'), t('statsColPeak'), t('statsColAvg')], pts.map((p) => [p.day, p.peak, p.avg]), true);
+        }
+        const trendCard = el('div', { class:'card' }, el('h3', { text: t('statsTrendTitle') }), rangeButtons, trendNode);
+
+        const dayNames = [t('statsDaysMon'), t('statsDaysTue'), t('statsDaysWed'), t('statsDaysThu'), t('statsDaysFri'), t('statsDaysSat'), t('statsDaysSun')];
+        const heatRows = s.heatmap7x24 || [];
+        const heatMax = Math.max(1, ...heatRows.flatMap((r) => r.hours || []));
+        const heatReadout = el('p', { class:'muted chart-readout', 'aria-live':'polite', text: t('statsChartHint') });
+        const heatGrid = el('div', { class:'heatmap-grid' }, ...heatRows.map((r) => {
+          const dLabel = dayNames[r.dayIndex] || String(r.dayIndex);
+          return el('div', { class:'heatmap-row' },
+            el('span', { class:'heatmap-day', text: dLabel }),
+            ...(r.hours || []).map((val, hr) => {
+              const lvl = val <= 0 ? 0 : Math.min(4, Math.ceil((val / heatMax) * 4));
+              const desc = dLabel + ' ' + String(hr).padStart(2, '0') + ':00 — ' + val + ' ' + t('statsColPlayers');
+              return el('button', {
+                type:'button',
+                class:'heat-cell lvl-' + lvl,
+                'aria-label': desc,
+                on: {
+                  focus: () => { heatReadout.textContent = desc; },
+                  click: () => { heatReadout.textContent = desc; },
+                },
+              });
+            }));
+        }));
+        const heatTableRows = heatRows.map((r) => {
+          const hrs = r.hours || [];
+          const peak = hrs.length ? Math.max(...hrs) : 0;
+          const avg = hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) : 0;
+          return [dayNames[r.dayIndex] || String(r.dayIndex), peak, avg];
+        });
+        const heatCard = el('div', { class:'card' }, el('h3', { text: t('statsHeatmapTitle') }), heatGrid, heatReadout, el('p', { class:'muted', text: t('statsTzNote') }), makeTable([t('statsColDay'), t('statsColPeak'), t('statsColAvg')], heatTableRows));
+
+        const s7 = s.series7d || [];
+        const loginsCard = el('div', { class:'card' }, el('h3', { text: t('statsLogins7d') }),
+          makeBarChart(s7, (p) => p.logins, (p) => p.day.slice(5), (p) => p.day + ': ' + t('statsColLogins') + ' ' + p.logins + ', ' + t('statsColNewChars') + ' ' + p.newCharacters, [t('statsColTime'), t('statsColLogins'), t('statsColNewChars')], s7.map((p) => [p.day, p.logins, p.newCharacters])));
+
+        const seasonSplitRows = Object.entries(s.bySeason || {}).map(([sk, sv]) => [seasonLabel(sk), sv.hosts, sv.players]);
+        const seasonSplitCard = el('div', { class:'card' }, el('h3', { text: t('statsSeasonSplit') }),
+          makeTable([t('statsColSeason'), t('statsColHosts'), t('statsAtLastReport')], seasonSplitRows));
+
+        const part2 = part('stats-part-charts', t('statsPartCharts'), null, trendCard, heatCard, loginsCard, seasonSplitCard);
+
+        const hl = s.health || { totalCrashes: 0, totalRestarts: 0, backupOkCount: 0, backupTotalCount: 0, warnings: [] };
+        const healthKpis = el('div', { class:'card stats' },
+          stat('statsCrashes', String(hl.totalCrashes || 0), hl.totalCrashes > 0 ? 'warn' : ''),
+          stat('statsRestarts', String(hl.totalRestarts || 0)),
+          stat('statsBackupsOk', String(hl.backupOkCount || 0) + ' / ' + String(hl.backupTotalCount || 0)));
+        const warnList = Array.isArray(hl.warnings) ? hl.warnings : [];
+        const warnCard = el('div', { class:'card' }, el('h3', { text: t('statsPartHealth') }),
+          warnList.length
+            ? grow('stats-warnings', warnList, (w) => {
+                const msg = w.kind === 'crashes' ? t('statsWarnCrashes').replace('{n}', String(w.value))
+                  : w.kind === 'backup' ? t('statsWarnBackup')
+                  : t('statsWarnSilent').replace('{n}', String(w.value));
+                return el('div', { class:'line-row' },
+                  el('div', {}, el('strong', { text: hostDisplayName(w) + ' · ' + placeOf(w) }), el('div', { class:'muted', text: msg })),
+                  el('span', { class:'badge ' + (w.kind === 'silent' ? 'warn' : 'bad'), text: msg }));
+              }, (w) => hostDisplayName(w) + ' ' + placeOf(w), 5)
+            : el('p', { class:'muted', text: t('statsNoWarnings') }));
+        const part3 = part('stats-part-health', t('statsPartHealth'), warnList.length ? ['warn', String(warnList.length)] : ['ok', '0'], healthKpis, warnCard);
+
+        const dlCard = el('div', { class:'card' }, el('h3', { text: t('statsDownloads') }),
+          el('p', { text: Object.entries(s.downloads?.total || {}).map(([k, v]) => sourceName(k) + ': ' + v).join(' · ') || t('none') }),
+          grow('stats-dl', s.downloads?.byDay || [], (d) => el('div', { class:'muted', text: d.day + ': ' + Object.entries(d.counts).filter(([, v]) => v > 0).map(([k, v]) => sourceName(k) + ' ' + v).join(', ') }), null, 5));
+        const gd = s.gatedDownloads || { total: 0, byOs: {}, byDay: [] };
+        const gatedOsSummary = Object.entries(gd.byOs || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => valueName(k) + ': ' + v).join(' · ');
+        const gatedCard = el('div', { class:'card' }, el('h3', { text: t('statsGatedDownloads') }),
+          el('p', { text: t('statsGatedTotal') + ': ' + String(gd.total || 0) + (gatedOsSummary ? (' (' + gatedOsSummary + ')') : '') }),
+          gd.byDay?.length
+            ? grow('stats-gated-dl', gd.byDay, (d) => {
+                const osParts = Object.entries(d.byOs || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => valueName(k) + '=' + v).join(', ');
+                return el('div', { class:'muted', text: d.day + ': ' + String(d.total) + (osParts ? (' (' + osParts + ')') : '') });
+              }, null, 5)
+            : el('p', { class:'muted', text: t('none') }));
+        const part4 = part('stats-part-dist', t('statsPartDist'), null, dlCard, gatedCard, mapCard('statsCountries', s.byCountry, (c) => valueName(countryName(c))), mapCard('statsOs', s.byOs, valueName), mapCard('statsVersions', s.byVersion, valueName), mapCard('statsSources', s.bySource, sourceName));
+
+        const fmtDur = (sec) => {
+          const total = Math.max(0, Math.round(sec || 0));
+          const h = Math.floor(total / 3600);
+          const m = Math.floor((total % 3600) / 60);
+          const ss = total % 60;
+          return h > 0 ? (h + 'h ' + m + 'm') : m > 0 ? (m + 'm ' + ss + 's') : (ss + 's');
+        };
+        const botRuns = Array.isArray(s.testBots) ? s.testBots : [];
+        const renderBotRun = (r) => {
+          const title = hostDisplayName(r) + ' · ' + placeOf(r);
+          const badges = el('span', { class:'chips' },
+            el('span', { class:'chip', text: seasonLabel(r.season) }),
+            el('span', { class:'chip', text: r.characterClass }),
+            el('span', { class:'chip', text: t('statsBotLevel').replace('{n}', fmt(r.levelReached)) }),
+            el('span', { class:'chip', text: fmtDur(r.durationSeconds) }));
+          const finds = Array.isArray(r.findings) ? r.findings : [];
+          const botFindingLabel = (msg) => (t('botFindings') && t('botFindings')[msg]) || msg;
+          const findBox = finds.length
+            ? el('ul', { class:'features' }, ...finds.map((f) => el('li', {
+                class:'muted',
+                text: t('statsBotFinding')
+                  .replace('{msg}', botFindingLabel(f.message))
+                  .replace('{count}', fmt(f.count))
+                  .replace('{first}', when(f.firstAt))
+                  .replace('{last}', when(f.lastAt)),
+              })))
+            : el('div', { class:'muted', text: t('statsBotNoFindings') });
+          return el('div', { class:'line-row' },
+            el('div', {}, el('div', { class:'row' }, el('strong', { text: title }), badges), el('div', { class:'muted', text: when(r.at) }), findBox));
+        };
+        const botBox = el('div', { class:'card' },
+          botRuns.length
+            ? grow('stats-testbots', botRuns, renderBotRun, (r) => hostDisplayName(r) + ' ' + seasonLabel(r.season) + ' ' + r.characterClass + ' ' + (r.findings || []).map((f) => f.message).join(' '), 5)
+            : el('p', { class:'muted', text: t('none') }));
+        const part5 = part('stats-part-testbots', t('statsPartTestBots'), botRuns.length ? ['ok', fmt(botRuns.length)] : null, botBox);
+
+        wrap.replaceChildren(subTabs, part1, part2, part3, part4, part5);
+      };
+      draw();
     }).catch((e) => wrap.replaceChildren(el('p', { class:'bad', text: String(e.message || e) })));
     return wrap;
   },
@@ -1287,7 +1599,7 @@ const VIEWS = {
               }).join(' · ')
             : t('downloadsAuditNoDiff');
           return el('div', { class:'line-row' }, el('div', {}, el('div', { text: diffText }), el('div', { class:'muted', text: (entry.timestamp ? when(entry.timestamp) : '') + ' · ' + t('downloadsAuditDevice') + ': ' + deviceName(entry.deviceId) })));
-        }, null, 10));
+        }, null, 5));
       }
       auditBox.replaceChildren(part('downloads-audit', t('downloadsAuditTitle'), null, ...kids));
     };
@@ -1339,7 +1651,7 @@ const VIEWS = {
     const headerCard = el('div', { class:'card' }, el('h2', { text: t('downloadsTitle') }), el('p', { class:'muted', text: t('downloadsHint') }), itemsBox, el('div', { class:'row' }, updatedLine, statusMsg));
     const techBox = part('downloads-tech', t('technical'), null, el('p', { text: t('downloadsCacheNote') }), el('p', { class:'muted', text: t('downloadsEdgeNote') }), el('p', { class:'muted', text: t('downloadsStatusUrl') + ': ' + location.origin + '/api/download-status' }));
     draw();
-    api('download-policy').then((fresh) => { dp = fresh; state.downloadPolicy = fresh; draw(); }).catch(() => {});
+    if (!state.downloadPolicy) api('download-policy').then((fresh) => { dp = fresh; state.downloadPolicy = fresh; draw(); }).catch(() => {});
     wrap.append(headerCard, auditBox, techBox);
     return wrap;
   },
@@ -1353,7 +1665,7 @@ const VIEWS = {
     const cardsBox = el('div');
     const auditBox = el('div', { class:'card' });
     let auditOpen = false;
-    let auditShown = 10;
+    let auditShown = 5;
     let seasonWriteSeq = 0;
     const dirtySeasons = new Set();
     const cardEls = new Map();
@@ -1560,7 +1872,7 @@ const VIEWS = {
           tbody
         )));
         if (rows.length > auditShown) {
-          inner.append(el('button', { type:'button', class:'more', text: t('hostsAuditMore').replace('{n}', String(Math.min(10, rows.length - auditShown))), on:{ click: () => { auditOpen = true; auditShown += 10; drawAudit(); } } }));
+          inner.append(el('button', { type:'button', class:'more', text: t('hostsAuditMore').replace('{n}', String(Math.min(5, rows.length - auditShown))), on:{ click: () => { auditOpen = true; auditShown += 5; drawAudit(); } } }));
         }
       }
       const hasAuditWarn = Boolean(seasonData.auditPending || seasonData.auditError || (Array.isArray(seasonData.warnings) && seasonData.warnings.includes('audit-pending')));
@@ -1623,6 +1935,7 @@ const VIEWS = {
         return out;
       };
 
+      let pickerLimit = 5;
       const drawPicker = () => {
         const q = searchInput.value.trim().toLowerCase();
         const items = candidateList().filter((item) => {
@@ -1634,7 +1947,7 @@ const VIEWS = {
           listBox.replaceChildren(el('p', { class:'muted', text: t('seasonsPickEmpty') }));
           return;
         }
-        listBox.replaceChildren(...items.map((item) => {
+        const nodes = items.slice(0, pickerLimit).map((item) => {
           const cb = el('input', { type:'checkbox' });
           cb.checked = selected.has(item.machine);
           cb.addEventListener('change', () => {
@@ -1646,10 +1959,14 @@ const VIEWS = {
           const title = item.offline ? t('seasonsUnknownHost') + ' · …' + item.machine.slice(-4) : serverNameId(item.machine);
           const meta = [item.hostName, item.version ? ('v' + item.version) : '', item.seasons.length ? seasonNames(item.seasons) : '', item.offline ? t('seasonsOfflineTag') : ''].filter(Boolean).join(' · ');
           return el('label', { class:'host-picker-item' }, cb, el('div', {}, el('div', { text: title }), meta ? el('div', { class:'muted', text: meta }) : null));
-        }));
+        });
+        if (items.length > pickerLimit) {
+          nodes.push(el('button', { type:'button', class:'more', text: t('more').replace('{n}', String(items.length - pickerLimit)), on:{ click: () => { pickerLimit += 5; drawPicker(); } } }));
+        }
+        listBox.replaceChildren(...nodes);
       };
       const clearBtn = el('button', { type:'button', text: t('seasonsPickClear'), on:{ click: () => { markDirty(); selected.clear(); drawPicker(); } } });
-      searchInput.addEventListener('input', drawPicker);
+      searchInput.addEventListener('input', () => { pickerLimit = 5; drawPicker(); });
       scopeSelect.addEventListener('change', () => {
         markDirty();
         currentScope = scopeSelect.value === 'hosts' ? 'hosts' : 'global';
@@ -1698,6 +2015,7 @@ const VIEWS = {
           const pendingAudit = Boolean(fresh && (fresh.auditPending || (Array.isArray(fresh.warnings) && fresh.warnings.includes('audit-pending'))));
           if (freshRev >= curRev) {
             seasonData = fresh;
+            tabCache.seasons = fresh;
             if (state.featurePolicy) {
               state.featurePolicy.revision = fresh.revision;
               state.featurePolicy.updatedAt = fresh.updatedAt;
@@ -1801,7 +2119,7 @@ const VIEWS = {
     drawCards();
     drawAudit();
     const getEpoch = seasonWriteSeq;
-    api('seasons').then((fresh) => {
+    cachedApi('seasons', 'seasons').then((fresh) => {
       if (getEpoch !== seasonWriteSeq) return;
       const freshRev = Number(fresh && fresh.revision) || 0;
       const curRev = Number(seasonData && seasonData.revision) || 0;
@@ -1981,6 +2299,7 @@ const VIEWS = {
               msg.textContent = '…';
               try {
                 const updated = await api('retire-release-publish-key', {});
+                tabCache['keys-secrets'] = updated;
                 msg.textContent = t('keysRetireDone');
                 draw(updated);
               } catch (err) {
@@ -2000,9 +2319,10 @@ const VIEWS = {
       drawAudit(data.audit);
     };
 
-    const refresh = async () => {
+    const refresh = async (force) => {
       try {
-        const fresh = await api('keys-secrets');
+        if (force) delete tabCache['keys-secrets'];
+        const fresh = await cachedApi('keys-secrets', 'keys-secrets');
         draw(fresh);
       } catch (err) {
         tableBox.replaceChildren(el('p', { class:'bad', style:'padding:1rem', text: String(err.message || err) }));
@@ -2012,14 +2332,14 @@ const VIEWS = {
     const headerCard = el('div', { class:'card' },
       el('div', { class:'host-head' },
         el('h2', { text: t('keysTitle') }),
-        el('button', { type:'button', text: t('reload'), on:{ click: () => { refresh(); } } })
+        el('button', { type:'button', text: t('reload'), on:{ click: () => { refresh(true); } } })
       ),
       el('p', { class:'muted', text: t('keysHint') }), sumLine,
       el('div', { class:'row' }, msg)
     );
 
     wrap.append(headerCard, tableBox, auditCard);
-    refresh();
+    refresh(false);
     return wrap;
   },
 };
@@ -2044,7 +2364,7 @@ function keyAuditList(key, rows, actionText) {
   const names = { hvr:'managedKeyPurposeHvr', 'admin-auth':'managedKeyPurposeAdminAuth', 'hvr-auth':'managedKeyPurposeHvrAuth', 'hub-link':'managedKeyPurposeHubLink', 'keys-secrets':'keysTitle' };
   if (!Array.isArray(rows) || !rows.length) return el('p', { class:'muted', text: t('managedKeyAuditEmpty') });
   return grow(key, rows, (a) => el('div', { class:'line-row' }, el('div', {}, el('div', { text: (names[a.purpose] ? t(names[a.purpose]) : a.purpose) + ': ' + actionText(a.action) }),
-    el('div', { class:'muted', text: when(a.timestamp) + ' · ' + t('managedKeyAuditDevice') + ': ' + deviceName(a.deviceId) + (a.keyId ? ' · ' + t('managedKeyKeyId') + ' ' + a.keyId : '') }))), null, 10);
+    el('div', { class:'muted', text: when(a.timestamp) + ' · ' + t('managedKeyAuditDevice') + ': ' + deviceName(a.deviceId) + (a.keyId ? ' · ' + t('managedKeyKeyId') + ' ' + a.keyId : '') }))), null, 5);
 }
 function stat(key, value, cls) { return el('div', {}, el('span', { class:'k', text: t(key) }), el('span', { class: cls || '', text: value })); }
 function swipeable(card, ask, run) {
@@ -2126,12 +2446,36 @@ function planDisplayText(plan, h, s) {
   if (s && s.licensee) return t('hostsPlanPaid') + ' · ' + s.licensee;
   return t('hostsPlanFree1');
 }
+/** The player limit that counts now (single-host switch, paid/trial licence, linked=10, offline=3 or kind switch). */
+function playerLimitFor(m, owner, plan) {
+  const rules = hostRules();
+  const hostSw = rules.hosts && rules.hosts[m.machine];
+  if (hostSw && hostSw.players !== null && hostSw.players !== undefined) return hostSw.players;
+  const h = m.host;
+  const activeLic = (state.licences || []).find(
+    (l) => !l.revoked && (!l.expires || l.expires >= state.today) && ((h && h.licenceId && l.id === h.licenceId) || l.machine === m.machine) && !l.featureAddonOnly,
+  );
+  if (plan && (plan.kind === 'paid' || plan.kind === 'trial')) {
+    if (plan.maxPlayers > 0) return plan.maxPlayers;
+    if (activeLic && activeLic.maxPlayers > 0) return activeLic.maxPlayers;
+  } else if (!plan && activeLic && activeLic.maxPlayers > 0) {
+    return activeLic.maxPlayers;
+  }
+  const linked = (owner && owner.kind !== 'offline') || (plan && plan.kind === 'free-all-seasons');
+  const kind = linked ? 'linked' : 'offline';
+  const kindSw = rules[kind];
+  if (kindSw && kindSw.players !== null && kindSw.players !== undefined) return kindSw.players;
+  const kindDefault = state.hostLimits && state.hostLimits[kind] && state.hostLimits[kind].players;
+  if (kindDefault !== null && kindDefault !== undefined) return kindDefault;
+  return linked ? 10 : 3;
+}
 /** What needs a look at a server: [colour, words]. */
-function machineFlags(m, owner) {
+function machineFlags(m, owner, plan) {
   const h = m.host, latest = h ? h.latest : null, p = latest ? latest.players : null, hl = latest ? latest.health : null;
+  const limit = playerLimitFor(m, owner, plan);
   return [
     h && h.licenceProblem ? ['bad', t('licenceProblems')[h.licenceProblem] || h.licenceProblem] : null,
-    p && p.peak > (p.limit || 10) ? ['bad', t('factOver')] : null,
+    p && p.peak > limit ? ['bad', t('factOver')] : null,
     hl && hl.integrity === 'modified' ? ['bad', t('factModified')] : null,
     hl && hl.crashes ? ['warn', hl.crashes === 1 ? t('factCrash') : t('factCrashes').replace('{n}', String(hl.crashes))] : null,
     owner && owner.disabledAt ? ['bad', t('factDisabled')] : null,
@@ -2151,16 +2495,19 @@ function machineCard(m, enriched, onOwnerChanged) {
   const version = (latest && latest.version) || (s && s.version) || '';
   const where = placeOf(m), machineIp = where.ip, machinePlace = where.place;
   const p = latest ? latest.players : null, hl = latest ? latest.health : null;
-  const limit = p ? (p.limit || 10) : 10;
+  const limit = playerLimitFor(m, owner, plan);
+  const reportedLimit = p && p.limit > 0 ? p.limit : null;
   const problem = h && h.licenceProblem ? (t('licenceProblems')[h.licenceProblem] || h.licenceProblem) : '';
   // What needs a look, already on the closed line.
-  const flags = machineFlags(m, owner);
+  const flags = machineFlags(m, owner, plan);
   const noName = t(owner.kind === 'offline' ? 'offlineNoName' : 'noHost');
   const facts = [givenHost ? '👤 ' + givenHost : noName, p ? p.peak + '/' + limit + ' ' + t('playersShort') : t('noReport'), seasonsText, h ? t('lastReportShort') + ' ' + short(h.lastSeen) : ''].filter(Boolean).join(' · ');
   const shell = fold('host-' + m.machine, [
     el('strong', { class:'grp-title host-name', text: hostName(m) }),
     isDefaultName(muName) ? el('span', { class:'badge', text: t('defaultName') }) : null,
     m.test ? el('span', { class:'badge warn', text: t('hostsFilterTest') }) : null,
+    testerOf(m.machine) ? el('span', { class:'badge ok', text: t('testerBadge') }) : null,
+    (m.host && m.host.developer) || (m.setup && m.setup.developer) ? el('span', { class:'badge ok', text: t('ownBadge') }) : null,
     el('span', { class:'badge ' + planCls, text: planText }),
     el('span', { class:'muted facts', text: facts }),
     flags.length ? el('span', { class:'facts chips' }, ...flags.map(([cls, text]) => el('span', { class:'badge ' + cls, text }))) : null], { class:'host-fold', 'data-machine': m.machine });
@@ -2186,6 +2533,7 @@ function machineCard(m, enriched, onOwnerChanged) {
   const info = [];
   if (h) {
     const f = latest.features;
+    if (reportedLimit !== null && reportedLimit !== limit) info.push(t('playersAtReport').replace('{n}', String(reportedLimit)));
     info.push(t('os') + ': ' + latest.os + ' · ' + t('uptime') + ' ' + latest.uptimeHours + ' h');
     info.push(t('features') + ': ' + [f.season9 ? 'Season 9' : '', f.classic ? 'Classic 0.97d' : '', f.arena ? 'Arena' : '', 'EXP ' + f.expRate, f.dropRate ? 'drop ' + f.dropRate : ''].filter(Boolean).join(' · ') + ' · ' + f.plugins.length + ' ' + t('plugins') + ' · ' + h.bugsSent + ' ' + t('reportsSent'));
   }
@@ -2297,6 +2645,12 @@ function machineCard(m, enriched, onOwnerChanged) {
       el('button', { type:'button', class:'primary', text: t('hostSave'), on:{ click: () => saveOv(ovEnInput.get(), ovDisInput.get(), ovNoteInput.value) } }),
       el('button', { type:'button', text: t('hostReset'), on:{ click: () => saveOv([], [], '') } }),
       ovStatus)));
+  const isTester = !!testerOf(m.machine), testerMsg = el('span', { class:'muted', role:'status' });
+  if (isTester || owner.linkActive) card.append(el('div', { class:'row' },
+    el('button', { type:'button', text: isTester ? t('testerOff') : t('testerOn'), on:{ click: async () => { try { await api('tester', { machine: m.machine, on: !isTester }); await load(); } catch (err) { testerMsg.textContent = testErrorText(err); } } } }), testerMsg));
+  const isOwn = !!((m.host && m.host.developer) || (m.setup && m.setup.developer)), ownMsg = el('span', { class:'muted', role:'status', text: isOwn ? t('ownOnHint') : '' });
+  card.append(el('div', { class:'row' },
+    el('button', { type:'button', text: isOwn ? t('ownOff') : t('ownOn'), on:{ click: async () => { if (!isOwn && !confirm(t('ownAsk'))) return; try { await api('developer-machine', { machine: m.machine, on: !isOwn }); await load(); } catch (err) { ownMsg.textContent = testErrorText(err); } } } }), ownMsg));
   card.append(el('div', { class:'row' },
     el('button', { type:'button', text: m.test ? t('markReal') : t('markTest'), on:{ click: async () => { await api('mark', { machine: m.machine, test: !m.test }); await load(); } } }),
     el('button', { type:'button', class:'danger', text: t('deleteMachine'), on:{ click: async () => { if (!confirm(t('deleteMachineAsk'))) return; await api('delete-machine', { machine: m.machine }); await load(); } } })));
@@ -2440,6 +2794,61 @@ function featureList(m, hf) {
   box.addEventListener('toggle', () => { openMem[key] = box.open; });
   return box;
 }
+const testErrorText = (err) => t({ held:'testErrHeld', 'not-uploaded':'testErrFiles', 'not-waiting':'testErrGone', 'not-linked':'testErrLink', storage:'testErrBusy', busy:'testErrBusy', superseded:'testErrGone' }[err && err.message] || '') || String((err && err.message) || err);
+const testerOf = (machine) => ((state.testRelease && state.testRelease.testers) || []).find((x) => x.machine === machine) || null;
+// The job after "Release to everyone" is started by hand: says that this step is left until the update check names the version.
+function releaseStepLine() {
+  const box = el('div', { 'data-card':'release-step', role:'status' });
+  const draw = async (force) => {
+    let step;
+    try {
+      if (force) delete tabCache['release-step'];
+      step = await cachedApi('release-step', 'release-step');
+    } catch { box.replaceChildren(); return; }
+    if (step.state === 'none') { box.replaceChildren(); return; }
+    const text = t({ done:'stepDone', left:'stepLeft', newer:'stepNewer' }[step.state] || 'stepUnknown').replace('{v}', step.released).replaceAll('{o}', step.offered ? 'HNMO ' + step.offered : t('stepNothing'));
+    const line = el('p', { class: step.state === 'done' ? 'muted' : 'warn', text });
+    box.replaceChildren(line);
+    if (step.state !== 'done') box.append(el('button', { type:'button', text: t('stepAgain'), on:{ click: () => draw(true) } }));
+  };
+  void draw(false);
+  return box;
+}
+// Testers for a new release (i366): what waits, who tests it, "Release to everyone" and "Withdraw".
+function testReleaseCard() {
+  const view = state.testRelease || { release: null, testers: [], active: 0, onTest: 0, log: [] };
+  const r = view.release, waiting = !!(r && r.waiting);
+  const card = el('div', { class:'card', 'data-card':'test-release' }, el('h2', { text: t('testTitle') }), el('p', { class:'muted', text: t('testHint') }));
+  card.append(releaseStepLine());
+  if (!waiting) card.append(el('p', { text: t('testNone') }));
+  else {
+    const msg = el('span', { class:'muted', role:'status' });
+    const press = (action, ask) => async () => {
+      if (!confirm(t(ask).replace('{v}', r.tag))) return;
+      try { await api('test-release', { action, tag: r.tag }); await load(); } catch (err) { msg.textContent = testErrorText(err); }
+    };
+    card.append(
+      el('p', { class:'ok' }, el('strong', { text: t('testWaits') + ' HNMO ' + r.tag }), el('span', { text: ' · ' + t('testStored') + ' ' + when(r.stored) + (r.hasMacos ? '' : ' · ' + t('testNoMac')) })),
+      el('p', { text: view.active ? t('testOnTest').replace('{n}', String(view.onTest)).replace('{total}', String(view.active)) : t('testNoTesters') }),
+      el('div', { class:'row' },
+        el('button', { type:'button', class:'primary', text: t('testRelease'), on:{ click: press('release', 'testReleaseAsk') } }),
+        el('button', { type:'button', class:'danger', text: t('testWithdraw'), on:{ click: press('withdraw', 'testWithdrawAsk') } }),
+        msg));
+  }
+  const nameOf = (machine) => { const m = machineOf(machine); return m ? hostName(m) : t('otherId') + ' ' + machine; };
+  // Who is who: the same lines as everywhere else, five at a time.
+  if (view.testers.length) {
+    withOwners(render);
+    const row = (x) => el('div', { class:'item' }, el('strong', { text: nameOf(x.machine) }), ...whoLines(x.machine),
+      el('div', { class: x.linked ? 'muted' : 'warn', text: x.linked ? (x.version ? 'v' + x.version + ' · ' + when(x.checkedAt) : t('testNotSeen')) : t('testNotLinked') }));
+    card.append(el('strong', { text: t('testTesters') + ' (' + view.testers.length + ')' }),
+      grow('testers', view.testers, row, (x) => nameOf(x.machine) + ' ' + whoLines(x.machine).map((l) => l.textContent).join(' ') + ' ' + x.machine, 5));
+  }
+  const actions = { stored:'testLogStored', released:'testReleased', withdrawn:'testWithdrawn', 'tester-on':'testLogOn', 'tester-off':'testLogOff' };
+  if (view.log.length) card.append(el('details', {}, el('summary', { text: t('testLog') + ' (' + view.log.length + ')' }),
+    grow('test-log', view.log, (x) => el('div', { class:'muted', text: when(x.timestamp) + ' · ' + (x.tag ? 'HNMO ' + x.tag : nameOf(x.machine)) + ' · ' + t(actions[x.action] || x.action) }), null, 5)));
+  return card;
+}
 function unifiedHostsView() {
   const wrap = el('div');
   const summaryLine = el('p', { style:'font-weight:700;margin-bottom:4px' });
@@ -2450,9 +2859,9 @@ function unifiedHostsView() {
 
   let enriched = state.hostsEnrichment || null;
 
-  // Collapsed by default (owner, 19 Dec): one summary line; open it for a compact table, 10 rows at a time.
+  // Collapsed by default (owner, 19 Dec): one summary line; open it for a compact table, 5 rows at a time.
   let auditOpen = false;
-  let auditShown = 10;
+  let auditShown = 5;
   const accountName = (id) => { for (const x of Object.values((enriched && enriched.byMachine) || {})) if (x.owner && x.owner.accountId === id) return x.owner.email || x.owner.displayName || id; return id; };
   const drawAudit = (entries) => {
     const rows = Array.isArray(entries) ? entries : [];
@@ -2476,7 +2885,7 @@ function unifiedHostsView() {
       const body = el('tbody');
       for (const a of rows.slice(0, auditShown)) {
         const dev = String(a.deviceId || '');
-        body.append(el('tr', { style:'border-top:1px solid rgba(255,255,255,.08)' },
+        body.append(el('tr', { style:'border-top:1px solid var(--line)' },
           el('td', { style:'padding:4px 8px;vertical-align:top;white-space:nowrap' }, when(a.timestamp)),
           el('td', { style:'padding:4px 8px;vertical-align:top' }, actionText(a)),
           el('td', { title: dev, class:'muted', style:'padding:4px 8px;vertical-align:top;font-family:monospace' }, dev.slice(0, 8))));
@@ -2484,8 +2893,8 @@ function unifiedHostsView() {
       table.append(body);
       box.append(el('div', { style:'overflow-x:auto' }, table));
       if (rows.length > auditShown) {
-        const more = el('button', { class:'more', type:'button', style:'margin-top:8px' }, t('hostsAuditMore').replace('{n}', String(Math.min(10, rows.length - auditShown))));
-        more.addEventListener('click', () => { auditShown += 10; drawAudit(rows); });
+        const more = el('button', { class:'more', type:'button', style:'margin-top:8px' }, t('hostsAuditMore').replace('{n}', String(Math.min(5, rows.length - auditShown))));
+        more.addEventListener('click', () => { auditShown += 5; drawAudit(rows); });
         box.append(more);
       }
     }
@@ -2611,10 +3020,15 @@ const planText = (l) => l ? t('grantPlayersN').replace('{n}', String(l.maxPlayer
 /** The machine with this id. Its own id counts first; an old id only when the Hub has proof of it, never when a server just claims it. */
 const machineOf = (id) => { const all = allMachines(); return all.find((x) => x.machine === id) || all.find((x) => provenOldId(x) === id) || null; };
 const provenOldId = (m) => (m.setup && m.setup.legacyMachine && m.setup.legacyMachineVerified === true ? m.setup.legacyMachine : null);
-const namedMachine = (machine) => { const name = serverName(machine); return name === machine ? machine : name + ' (' + machine + ')'; };
-const serverName = (machine) => { const m = machineOf(machine); return m ? hostName(m) : machine; };
+const serverName = (machine) => {
+  const m = machineOf(machine);
+  if (m) return hostName(m);
+  const id = String(machine || '');
+  return id ? (t('seasonsUnknownHost') + ' · …' + id.slice(-4)) : t('grantUnnamed');
+};
+const namedMachine = (machine) => { const name = serverName(machine); return machine ? name + ' (' + machine + ')' : name; };
 /** Name and the end of the id, where two servers with the same name must not be mixed up. */
-const serverNameId = (machine) => { const name = serverName(machine), end = '…' + machine.slice(-4); return name === machine || name.endsWith(end) ? name : name + ' · ' + end; };
+const serverNameId = (machine) => { const name = serverName(machine), end = '…' + String(machine || '').slice(-4); return name.endsWith(end) ? name : name + ' · ' + end; };
 /** The name every new server starts with; a server which still has it is told apart by its host, its town and its id. */
 const DEFAULT_GAME_NAME = 'HenryN Mu Online';
 const gameNameOf = (m) => (m.host && m.host.latest && m.host.latest.game && m.host.latest.game.name) || (m.setup && m.setup.game && m.setup.game.name) || '';
@@ -2694,7 +3108,7 @@ function newComputersSettings() {
   };
   return fold('new-computers', [el('strong', { class:'grp-title', text:t('pcSettings') }), el('span', { class:'muted facts', text:t(data.ownerOnly ? 'pcAlways' : 'pcSelf') })], { class:'item gap' },
     el('p', { class:'muted', text:t('pcHint') }), el('label', { class:'check' }, box, el('span', { text:t('pcSwitch') })), status,
-    data.audit.length ? el('section', { class:'host-group' }, el('strong', { text:t('pcHistory') }), ...data.audit.map(line)) : null);
+    data.audit.length ? el('section', { class:'host-group' }, el('strong', { text:t('pcHistory') }), grow('new-computers-audit', data.audit, line, null, 5)) : null);
 }
 const grantMem = { picked: new Set(), hideTest: true, plan: null, values: null, results: null };
 /** The Google or e-mail account of a server, once the list of the servers has been read. */
@@ -2719,7 +3133,7 @@ const lessLine = (now, grant) => {
   const all = ['s6', 's9', 'arena', 'classic'], out = [];
   if (grant.maxPlayers < now.maxPlayers) out.push(t('grantLessPlayers') + ' ' + now.maxPlayers + ' → ' + grant.maxPlayers);
   if (grant.expires && (!now.expires || grant.expires < now.expires)) out.push(t('grantLessEnds') + ' ' + (now.expires || t('grantNever')) + ' → ' + grant.expires);
-  if (grant.folders < (now.folders || 1)) out.push(t('grantLessFolders') + ' ' + now.folders + ' → ' + grant.folders);
+  if (grant.folders < (now.folders || 1)) out.push(t('grantLessFolders') + ' ' + (now.folders || 1) + ' → ' + grant.folders);
   const seasons = (now.seasons || all).filter((x) => !grant.seasons.includes(x));
   if (seasons.length) out.push(t('grantLessSeasons') + ' -' + seasonNames(seasons));
   const lost = (now.features || []).filter((x) => !grant.features.includes(x));
@@ -2738,7 +3152,7 @@ function grantForm() {
   for (const m of [...grantMem.picked]) if (!known.has(m)) grantMem.picked.delete(m);
   // The chosen ones first, so a server chosen elsewhere is always in sight.
   hosts.sort((a, b) => grantMem.picked.has(b.machine) - grantMem.picked.has(a.machine));
-  const nameOf = (machine) => { const h = hosts.find((x) => x.machine === machine); return h ? hostName(h) : machine; };
+  const nameOf = (machine) => { const h = hosts.find((x) => x.machine === machine); return h ? hostName(h) : serverName(machine); };
 
   const listBox = el('div');
   const button = el('button', { class:'primary', type:'submit' });
@@ -2793,8 +3207,8 @@ function grantForm() {
   const drawResults = () => resultBox.replaceChildren(...(grantMem.results || []).map((r) => el('div', { class:'pick-result' },
     el('span', { class:'badge ' + (r.state !== 'given' ? 'bad' : r.waiting ? 'warn' : 'ok'), text: t(r.state !== 'given' ? 'grantBad' : r.waiting ? 'grantWaiting' : 'grantGiven') }), el('span', { text: nameOf(r.machine) + (r.error === 'licence-changed' ? ': ' + t('grantChanged') : r.error ? ' (' + r.error + ')' : '') }))));
   const f = el('form', { class:'grant' }, el('p', { class:'muted', text: t('grantHint') }),
-    openPart('grant-part-hosts', t('grantHosts'), el('div', { class:'row' }, all, none, el('label', { class:'check' }, hide, el('span', { text: t('grantRealOnly') }))), listBox),
-    openPart('grant-part-plan', t('grantPackage'), el('div', { class:'row' }, keepNow),
+    part('grant-part-hosts', t('grantHosts'), null, el('div', { class:'row' }, all, none, el('label', { class:'check' }, hide, el('span', { text: t('grantRealOnly') }))), listBox),
+    part('grant-part-plan', t('grantPackage'), null, el('div', { class:'row' }, keepNow),
     el('div', { class:'grid' }, el('label', {}, el('span', { class:'muted', text: t('grantPackage').replace(/^2. /, '') }), planSelect), el('label', {}, el('span', { class:'muted', text: t('maxPlayers') }), players), el('label', {}, el('span', { class:'muted', text: t('expires') }), expires), el('label', {}, el('span', { class:'muted', text: t('grantFolders') }), folders)),
     el('div', { class:'pick-field' }, el('span', { class:'muted', text: t('grantSeasons') }), el('div', { class:'row' }, ...seasonBoxes.map((x) => x.node))),
     pickerField('issueFeatures', features),
@@ -2867,7 +3281,7 @@ function issueForm(start) {
 }
 document.getElementById('lang').addEventListener('click', () => { lang = lang === 'vi' ? 'en' : 'vi'; try { localStorage.setItem('hnmo-console-lang', lang); } catch {} if (state) render(); else labels(); });
 document.getElementById('footer-keys-link').addEventListener('click', () => { if (state) goTo('keys'); });
-document.getElementById('logout').addEventListener('click', async () => { await api('logout', {}).catch(() => {}); state = null; showLogin(); });
+document.getElementById('logout').addEventListener('click', doLogout);
 document.getElementById('login').addEventListener('submit', async (e) => {
   e.preventDefault();
   const error = document.getElementById('login-error'); error.textContent = '';
@@ -2935,8 +3349,8 @@ function openServer(target) {
   if (card) card.scrollIntoView({ block:'center' });
 }
 window.addEventListener('hashchange', applyHash);
-fetch(BASE + '/api/status', { credentials: 'same-origin' }).then((r) => r.json()).then((s) => {
-  if (!s.configured) { showSetup(); return; }
+function startConsole(configured) {
+  if (!configured) { showSetup(); return; }
   load().then(applyHash).catch(() => showLogin());
   // New requests, reports and servers show up when the tab is opened again after a while (a refresh asks the hub for
   // everything, so there is no timer), or when the Refresh button is pressed; never while a form has unsaved typing.
@@ -2944,7 +3358,9 @@ fetch(BASE + '/api/status', { credentials: 'same-origin' }).then((r) => r.json()
   const refresh = () => { if (document.visibilityState === 'visible' && !document.getElementById('app').hidden && !editing && Date.now() - lastLoad > 10 * 60000) load(true).catch(() => {}); };
   document.addEventListener('visibilitychange', refresh);
   document.getElementById('reload').addEventListener('click', () => { editing = false; load().catch(() => {}); });
-}).catch(() => showLogin());
+}
+if (CONFIGURED !== null) startConsole(CONFIGURED);
+else fetch(BASE + '/api/status', { credentials: 'same-origin' }).then((r) => r.json()).then((s) => startConsole(Boolean(s.configured))).catch(() => showLogin());
 </script>
 </body></html>`;
 }

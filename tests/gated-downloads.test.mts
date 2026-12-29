@@ -42,6 +42,7 @@ const ENV_DEFAULTS = {
   GOOGLE_CLIENT_SECRET: 'client-secret-gated',
   TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
   TURNSTILE_SECRET_KEY: 'turnstile-secret-gated',
+  EMAIL_SIGN_IN: 'on',
   EMAIL_API_KEY: 'email-key-gated',
   EMAIL_API_URL: 'https://email.example.test/send',
   UPDATES_URL: 'https://cdn.example/hnmo',
@@ -345,7 +346,7 @@ test('4. EN and VI copy across /privacy/, /downloads/, /, and /terms/ reflects h
   // /privacy/ drops old "Free downloads with no account" & explains stored download record + deletion in EN & VI
   assert.doesNotMatch(privacyHtml, /Free downloads with no account|Tải miễn phí không cần tài khoản/i);
   assert.match(privacyHtml, /Host server download records linked to your account/i);
-  assert.match(privacyHtml, /Bản ghi lượt tải máy chủ gắn với tài khoản của bạn/i);
+  assert.match(privacyHtml, /Bản ghi lượt tải server gắn với tài khoản của bạn/i);
   assert.match(privacyHtml, /To delete your Hub account and its stored IP addresses and download records, contact us via Support/i);
   assert.match(privacyHtml, /Để xóa tài khoản Hub cùng các địa chỉ IP và bản ghi lượt tải đã lưu, hãy liên hệ qua trang Hỗ trợ/i);
 

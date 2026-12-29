@@ -212,7 +212,7 @@ test('the same bug from two servers is one issue that counts both', () => {
   const b = { ...a, machine: 'bbbbbbbb', version: '1.1', licensee: null, bug: bug('twisting slash   shows no effect') };
   assert.equal(bugKey('skill', a.bug.text), bugKey('skill', b.bug.text));
   const issue = bugIssue(a, bugKey('skill', a.bug.text), addSeen(null, a));
-  assert.deepEqual(issue.labels, ['hnmo-report', 'bug', 'area:skill', 'licensed']);
+  assert.deepEqual(issue.labels, ['bug-report', 'bug', 'area:skill', 'licensed']);
   const body = withSeen(issue.body, addSeen(readSeen(issue.body), b));
   assert.match(body, /Seen 2 times on 2 servers/);
   assert.equal(noMention('ask @admin'), 'ask @​admin');

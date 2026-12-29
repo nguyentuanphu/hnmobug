@@ -52,11 +52,13 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
   const city = cityOf(context.geo);
   const linkedRec = (await store.get(`${HOST_LINK_PREFIX}${machine}`, { type: 'json' })) as HostLinkRecord | null;
   const linkedAccountId = linkedRec ? (!linkedRec.deleted ? linkedRec.accountId : null) : (previous?.accountId ?? null);
+  const folder = cleanFolder(body.folder);
   const record: SetupRecord = {
     machine,
     legacyMachine: legacyClean,
     ...(legacyClean ? { legacyMachineVerified } : {}),
     ...(linkedAccountId ? { accountId: linkedAccountId } : {}),
+    ...(folder ? { folder } : previous?.folder ? { folder: previous.folder } : {}),
     at: now,
     firstAt: previous?.firstAt ?? now,
     times: (previous?.times ?? 0) + 1,
@@ -87,7 +89,6 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
     }, new Date());
   }
   const entitlement = folderEntitlement(licence, issued, machine, legacy, today, keys);
-  const folder = cleanFolder(body.folder);
   await noteFolder(store, { machine, folder, legacyFolder: folder ? cleanFolder(body.legacyFolder) : '', ip, ...entitlement }, receivedAt);
   // The computer's automatic error key, the first time only (the server keeps it; it asks /api/licence for a new one).
   const autoErrorKey = await firstAutoErrorKey(store, machine);

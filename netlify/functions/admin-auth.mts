@@ -29,7 +29,7 @@ import {
 } from '../lib/admin-auth.mts';
 import { cookies } from '../lib/auth.mts';
 import { clientIp, hub, ipHash, json } from '../lib/hub.mts';
-import { issueAdminHostLinkOnExchange, readHostLinkStatus, verifyHostLinkReceiptProof } from '../lib/host-links.mts';
+import { issueAdminHostLinkOnExchange, readHostLinkStatus, readMachineOwnerHint, verifyHostLinkReceiptProof } from '../lib/host-links.mts';
 import { resolveHubLinkKey } from '../lib/hub-keys.mts';
 import { openText, sealText } from '../lib/keys.mts';
 import { mutate } from '../lib/ledger.mts';
@@ -450,7 +450,10 @@ export async function handleAdminAuth(
       now,
     );
     if (!linkOutcome.ok) {
-      return json({ error: linkOutcome.reason }, 403, NO_STORE_HEADERS);
+      const hint = linkOutcome.reason === 'machine-owned'
+        ? await readMachineOwnerHint(store, rec.machine)
+        : null;
+      return json({ error: linkOutcome.reason, ...(hint ?? {}) }, 403, NO_STORE_HEADERS);
     }
 
     const iat = Math.floor(now.getTime() / 1000);

@@ -196,7 +196,7 @@ export async function buildKeysAndSecretsInventory(
         : { en: 'Hub store (HKDF-wrapped Blob)', vi: 'Hub store (Blob bọc HKDF)' },
       purpose: {
         en: 'Signs Host-link unlimited-season receipts (HNMO-HOST-LINK-V1) published at /api/hub-link/key.',
-        vi: 'Ký biên nhận liên kết máy chủ mở toàn bộ season (HNMO-HOST-LINK-V1), công khai tại /api/hub-link/key.',
+        vi: 'Ký biên nhận liên kết server mở toàn bộ season (HNMO-HOST-LINK-V1), công khai tại /api/hub-link/key.',
       },
       dateKind: hubLinkInfo.blobMade ? 'rotated' : 'presence-only',
       timestamp: hubLinkInfo.made ?? hubLinkInfo.blobMade ?? null,
@@ -389,15 +389,17 @@ export async function buildKeysAndSecretsInventory(
       name: 'HUB_SALT',
       where: 'netlify',
       purpose: {
-        en: 'Optional salt override for ephemeral daily/rate-limit keys and pre-migration legacy IP/network comparisons (uses built-in default when unset; persisted records store normalized real IPs).',
-        vi: 'Muối băm tuỳ chọn cho khoá đếm/giới hạn tạm theo ngày và đối chiếu bản ghi IP cũ trước nâng cấp (dùng giá trị mặc định nếu không đặt; bản ghi lưu giữ IP thật chuẩn hoá).',
+        en: 'Salt for ephemeral daily/rate-limit keys and IP hashes (HKDF-derived from LICENCE_KEY_SECRET when unset; persisted records store normalized real IPs).',
+        vi: 'Muối băm cho khoá đếm/giới hạn tạm theo ngày và mã băm IP (tự suy xuất bằng HKDF từ LICENCE_KEY_SECRET nếu không đặt; bản ghi lưu giữ IP thật chuẩn hoá).',
       },
-      dateKind: 'presence-only',
+      dateKind: hasHubSaltOverride ? 'presence-only' : hasLicenceMaster ? 'derived' : 'presence-only',
       timestamp: null,
-      status: 'ok',
+      status: hasHubSaltOverride || hasLicenceMaster ? 'ok' : 'missing',
       statusDetail: hasHubSaltOverride
         ? { en: 'Env override', vi: 'Ghi đè bằng biến môi trường (Env override)' }
-        : { en: 'Built-in legacy default', vi: 'Mặc định có sẵn (Built-in legacy default)' },
+        : hasLicenceMaster
+          ? { en: 'Derived (HKDF-SHA256 from LICENCE_KEY_SECRET)', vi: 'Tự suy xuất (Derived, HKDF-SHA256 từ LICENCE_KEY_SECRET)' }
+          : undefined,
       leakSteps: {
         en: 'Set or rotate HUB_SALT env override in Netlify; ephemeral daily & rate-limit bucket keys reset cleanly without affecting stored real IPs.',
         vi: 'Đặt hoặc đổi biến ghi đè HUB_SALT trên Netlify; khoá đếm tạm theo ngày và giới hạn tốc độ sẽ làm mới mà không ảnh hưởng IP thật đã lưu.',
@@ -481,14 +483,14 @@ export async function buildKeysAndSecretsInventory(
       where: payosStored && !payosFromEnv ? 'hub-store' : 'netlify',
       purpose: {
         en: `Automated Server plan checkout: Stripe (${stripe ? (stripe.live ? 'live' : 'test') : 'not set'}) and PayOS (${payosFromEnv ? 'Netlify env' : payosStored ? 'Console encrypted' : 'not set'}).`,
-        vi: `Thanh toán Gói máy chủ: Stripe (${stripe ? (stripe.live ? 'chế độ thật' : 'chế độ thử') : 'chưa đặt'}) và PayOS (${payosFromEnv ? 'biến Netlify' : payosStored ? 'mã hoá trong Console' : 'chưa đặt'}).`,
+        vi: `Thanh toán Gói server: Stripe (${stripe ? (stripe.live ? 'chế độ thật' : 'chế độ thử') : 'chưa đặt'}) và PayOS (${payosFromEnv ? 'biến Netlify' : payosStored ? 'mã hoá trong Console' : 'chưa đặt'}).`,
       },
       dateKind: 'presence-only',
       timestamp: null,
       status: stripe || payosFromEnv || payosStored ? 'ok' : 'missing',
       leakSteps: {
         en: 'Roll Stripe restricted/webhook keys in Stripe Dashboard or regenerate PayOS API/Checksum keys in PayOS Portal & save updated values.',
-        vi: 'Tạo lại khoá API/webhook trong Stripe Dashboard hoặc PayOS Portal rồi cập nhật lại trên Netlify / mục Gói máy chủ.',
+        vi: 'Tạo lại khoá API/webhook trong Stripe Dashboard hoặc PayOS Portal rồi cập nhật lại trên Netlify / mục Gói server.',
       },
     },
     {

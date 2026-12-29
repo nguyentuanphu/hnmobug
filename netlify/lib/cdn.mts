@@ -21,7 +21,10 @@ export const CDN_HEADERS = (tag: string): Record<string, string> => {
   }
   return {
     'Cache-Control': 'public, max-age=0, must-revalidate',
-    'Netlify-CDN-Cache-Control': 'public, durable, max-age=86400, stale-while-revalidate=604800',
+    // The mark for the servers must not stay old for a day when a purge failed: at most 24 function calls a day for all.
+    'Netlify-CDN-Cache-Control': tag === 'host-mark'
+      ? 'public, durable, max-age=3600, stale-while-revalidate=0'
+      : 'public, durable, max-age=86400, stale-while-revalidate=604800',
     'Netlify-Cache-Tag': tag,
     'Cache-Tag': tag,
   };

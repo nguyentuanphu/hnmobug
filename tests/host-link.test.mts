@@ -89,6 +89,7 @@ function setupEnv(t: { after(fn: () => void): void }) {
     GOOGLE_CLIENT_SECRET: 'client-secret-hostlink',
     TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
     TURNSTILE_SECRET_KEY: 'turnstile-secret-hostlink',
+    EMAIL_SIGN_IN: 'on',
     EMAIL_API_KEY: 'email-key-hostlink',
     EMAIL_API_URL: 'https://email.example.test/send',
     HUB_LINK_SIGNING_PRIVATE_KEY_PEM: linkPair.privatePem,
@@ -842,7 +843,10 @@ test('security guards: CSRF rejects empty Bearer + cookie, receipt proof rejects
     folder: FOLDER_A,
   }), CTX);
   assert.equal(ownedReject.status, 403);
-  assert.deepEqual(await ownedReject.json(), { error: 'machine-owned' });
+  const ownedRejectJson = (await ownedReject.json()) as { error: string; maskedEmail?: string; signInMethods?: string[] };
+  assert.equal(ownedRejectJson.error, 'machine-owned');
+  assert.match(ownedRejectJson.maskedEmail ?? '', /^[^@]+\*\*\*@example\.com$/);
+  assert.deepEqual(ownedRejectJson.signInMethods, ['google']);
   const clientRecAfterOwned = (await store.get(`client-auth/${otherFlow.pollId}`, { type: 'json' })) as { status: string; authCodeHash?: string };
   assert.equal(clientRecAfterOwned.status, 'ready', 'machine-owned must NOT consume authCode');
   assert.ok(clientRecAfterOwned.authCodeHash);

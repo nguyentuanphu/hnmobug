@@ -25,6 +25,7 @@ import { readHostLink } from './host-links.mts';
 import { applyDonationPayosWebhook, applyDonationStripeEvent, rememberDonationEarlyRefund } from './donate.mts';
 import { countAllowedConcurrentBootsFromList, EXACT_MACHINE_RE, isLegacyEligible, pubKeysEqual } from './licence-concurrency.mts';
 import { cleanMachine } from './report.mts';
+import { markServers } from './host-mark.mts';
 import { mutate, mutateText, readVersioned } from './ledger.mts';
 import { clampFolders, mergeFeatureIds, normalizeFeatureIds, normalizeSeasons, openText, privatePem, sealText, signLicence, VALID_SEASONS, type LicenceBody, type SealedText, type Season, type StoredKey } from './keys.mts';
 
@@ -794,6 +795,9 @@ async function project(store: Store, ledger: Ledger, now = new Date()): Promise<
     if (!stored2 || stored2.projected >= ledger.rev) return { keep: undefined };
     return { next: { ...stored2, projected: ledger.rev }, result: undefined };
   });
+  // Bought, renewed, refunded, given or withdrawn: every change of a licence ends here, and its server fetches it at once.
+  const changed = [record.machine, ledger.dropMachine].filter((m): m is string => !!m);
+  if (changed.length) await markServers(store, [...new Set(changed)], now).catch((err: unknown) => console.error('host-mark', err));
 }
 
 async function readRequest(store: Store, id: string): Promise<RequestRecord | null> {
@@ -2185,7 +2189,7 @@ export interface TrialClaimContext {
 export async function startTrial(store: Store, request: RequestRecord, claim?: TrialClaimContext, now = new Date()): Promise<ShopLicenceRecord> {
   const trial = (await readCatalogue(store)).find(p => p.kind === 'trial' && p.active);
   if (!trial) throw new ShopError('no trial', 404);
-  const requireAccount = claim?.requireAccount ?? process.env.REQUIRE_TRIAL_ACCOUNT === '1';
+  const requireAccount = claim?.requireAccount ?? process.env.REQUIRE_TRIAL_ACCOUNT !== '0';
   if (!claim || (requireAccount && !claim.accountId)) throw new ShopError('account-required', 401);
 
   const folder = cleanFolder(claim.folder);

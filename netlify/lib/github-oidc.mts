@@ -37,6 +37,16 @@ export const GITHUB_OIDC_TARGETS = {
     workflowFile: '.github/workflows/ci.yml',
     allowedEvents: new Set(['push', 'workflow_dispatch']),
   },
+  reports: {
+    // Pinned by immutable private repository_id + owner_id without naming the private repository in public code.
+    repositoryId: '1500171765',
+    repositoryOwnerId: GITHUB_OWNER_ID,
+    repository: null as string | null,
+    repositoryOwner: GITHUB_OWNER_LOGIN,
+    environment: null as string | null,
+    workflowFile: '.github/workflows/reports-to-issues.yml',
+    allowedEvents: new Set(['schedule', 'workflow_dispatch']),
+  },
 } as const;
 
 export type GithubOidcTarget = keyof typeof GITHUB_OIDC_TARGETS;
@@ -72,6 +82,9 @@ export interface OidcMigrationState {
   dktxOidcLastUsedAt: string | null;
   dktxOidcLastRef: string | null;
   dktxOidcLastAction: string | null;
+  reportsOidcLastUsedAt: string | null;
+  reportsOidcLastRef: string | null;
+  reportsOidcLastAction: string | null;
 }
 
 const DEFAULT_MIGRATION_STATE: OidcMigrationState = {
@@ -85,6 +98,9 @@ const DEFAULT_MIGRATION_STATE: OidcMigrationState = {
   dktxOidcLastUsedAt: null,
   dktxOidcLastRef: null,
   dktxOidcLastAction: null,
+  reportsOidcLastUsedAt: null,
+  reportsOidcLastRef: null,
+  reportsOidcLastAction: null,
 };
 
 export interface GithubJwk {
@@ -122,15 +138,29 @@ function matchesTargetPolicy(target: GithubOidcTarget, claims: GithubOidcClaims)
   const spec = GITHUB_OIDC_TARGETS[target];
   if (String(claims.repository_id ?? '') !== spec.repositoryId) return false;
   if (String(claims.repository_owner_id ?? '') !== spec.repositoryOwnerId) return false;
-  if (claims.repository !== spec.repository) return false;
   if (claims.repository_owner !== spec.repositoryOwner) return false;
-  if (claims.environment !== spec.environment) return false;
+
+  const repo = typeof claims.repository === 'string' ? claims.repository : '';
+  if (spec.repository !== null) {
+    if (repo !== spec.repository) return false;
+  } else {
+    const prefix = `${spec.repositoryOwner}/`;
+    if (!repo.startsWith(prefix) || repo.length <= prefix.length || repo.slice(prefix.length).includes('/')) {
+      return false;
+    }
+  }
+
+  if (spec.environment === null) {
+    if (claims.environment !== undefined && claims.environment !== '') return false;
+  } else if (claims.environment !== spec.environment) {
+    return false;
+  }
 
   const eventName = typeof claims.event_name === 'string' ? claims.event_name : '';
   if (!spec.allowedEvents.has(eventName)) return false;
 
   const ref = typeof claims.ref === 'string' ? claims.ref : '';
-  if (target === 'hnmo') {
+  if (target === 'hnmo' || target === 'reports') {
     if (ref !== 'refs/heads/main') return false;
   } else {
     if (eventName === 'workflow_dispatch') {
@@ -142,7 +172,7 @@ function matchesTargetPolicy(target: GithubOidcTarget, claims: GithubOidcClaims)
     }
   }
 
-  const expectedWorkflowRef = `${spec.repository}/${spec.workflowFile}@${ref}`;
+  const expectedWorkflowRef = `${repo}/${spec.workflowFile}@${ref}`;
   if (claims.workflow_ref !== expectedWorkflowRef) return false;
   if (typeof claims.job_workflow_ref !== 'string' || claims.job_workflow_ref !== expectedWorkflowRef) return false;
   return true;
@@ -214,6 +244,9 @@ export async function readOidcMigrationStateSafe(store: Store): Promise<OidcMigr
       dktxOidcLastUsedAt: typeof raw.dktxOidcLastUsedAt === 'string' ? raw.dktxOidcLastUsedAt : null,
       dktxOidcLastRef: typeof raw.dktxOidcLastRef === 'string' ? raw.dktxOidcLastRef : null,
       dktxOidcLastAction: typeof raw.dktxOidcLastAction === 'string' ? raw.dktxOidcLastAction : null,
+      reportsOidcLastUsedAt: typeof raw.reportsOidcLastUsedAt === 'string' ? raw.reportsOidcLastUsedAt : null,
+      reportsOidcLastRef: typeof raw.reportsOidcLastRef === 'string' ? raw.reportsOidcLastRef : null,
+      reportsOidcLastAction: typeof raw.reportsOidcLastAction === 'string' ? raw.reportsOidcLastAction : null,
     };
   } catch {
     return { ...DEFAULT_MIGRATION_STATE };
@@ -393,6 +426,17 @@ export async function verifyGithubOidcToken(
           hnmoOidcLastUsedAt: at,
           hnmoOidcLastRef: claims.ref ?? null,
           hnmoOidcLastAction: actionLabel,
+        },
+        result: undefined,
+      };
+    }
+    if (target === 'reports') {
+      return {
+        next: {
+          ...base,
+          reportsOidcLastUsedAt: at,
+          reportsOidcLastRef: claims.ref ?? null,
+          reportsOidcLastAction: actionLabel,
         },
         result: undefined,
       };

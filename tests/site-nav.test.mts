@@ -67,6 +67,45 @@ for (const [file, current] of Object.entries(pages)) {
   });
 }
 
+test('home, game and admin panel pages name all four realms in English and Vietnamese (1.0.8, i310)', () => {
+  for (const file of ['index.html', 'game/index.html', 'panel/index.html']) {
+    const html = readFileSync(join(root, file), 'utf8');
+    assert.match(html, /Season 6\.3, Season 9, Arena and Classic 0\.97d/, `${file} (EN)`);
+    assert.match(html, /Season 6\.3, Season 9, Arena và Classic 0\.97d/, `${file} (VI)`);
+  }
+});
+
+test('no public page sends people to the old /control page (1.0.8, i310)', () => {
+  const htmlFiles = (dir: string): string[] => readdirSync(join(root, dir), { withFileTypes: true }).flatMap(entry => {
+    const path = dir ? `${dir}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) return path === 'demo' ? [] : htmlFiles(path);
+    return entry.name.endsWith('.html') ? [path] : [];
+  });
+  const files = htmlFiles('');
+  for (const file of Object.keys(pages)) assert.ok(files.includes(file), `${file} is checked`);
+  for (const file of files) {
+    const html = readFileSync(join(root, file), 'utf8');
+    // The admin panel's own "/server-control" page is fine; the bridge route "/control" is not.
+    assert.doesNotMatch(html, /(?:localhost|127\.0\.0\.1):8080\/control/i, file);
+    assert.doesNotMatch(html, /\/control(?![\w-])/i, file);
+  }
+  const portal = accountPortalPage({ turnstileSiteKey: '', googleEnabled: true });
+  assert.doesNotMatch(portal, /\/control(?![\w-])/i, '/account');
+});
+
+test('the guides lead with the 1.0.8 host window and need no API key for player registration (i310)', () => {
+  const setup = readFileSync(join(root, 'setup.html'), 'utf8');
+  assert.match(setup, /select Sign up in the host window/);
+  assert.match(setup, /bấm Đăng ký trong cửa sổ chủ máy/);
+  assert.match(setup, /select Back up now|Back up now to save a copy/);
+  assert.doesNotMatch(setup, /create an Administrator API key|vai trò Administrator/);
+  assert.doesNotMatch(setup, /Start HNMO \(window\)\.bat|postgresql-16|Save and start HNMO/);
+  assert.doesNotMatch(setup, /curl[^<]*hnmo\.au\/download/);
+  for (const ports of ['44406, 45901-45906, 45980', '44506, 46001-46006, 46080', '44606, 46101-46106, 46180', '44706, 46201-46206, 46280']) {
+    assert.ok(setup.includes(ports), `desktop game ports ${ports}`);
+  }
+});
+
 test('the menu never offers prices or licences (owner, 10 Dec 2026)', () => {
   for (const file of Object.keys(pages)) {
     const nav = mainNav(readFileSync(join(root, file), 'utf8'));

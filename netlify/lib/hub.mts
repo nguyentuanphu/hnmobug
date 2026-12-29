@@ -14,7 +14,7 @@
 //   account-sessions/<id>, server-sessions/<machine>   sign-ins of accounts, and which of them a linked server has
 //   limits/<day>/…      counters for the limits
 import { getStore } from '@netlify/blobs';
-import { createHash, createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 import { mutate } from './ledger.mts';
 import { buildKey } from './license.mts';
@@ -114,6 +114,7 @@ export interface SetupRecord {
   legacyMachine: string | null;
   legacyMachineVerified?: boolean;
   accountId?: string | null;
+  folder?: string | null;
   at: string;
   firstAt: string;
   times: number;
@@ -143,17 +144,23 @@ export const SEEN_DAYS = 30;
  */
 export async function noteLicenceUse(store: Store, licenceId: string, machine: string, legacy: string | null, now: Date): Promise<SeenComputer[]> {
   const key = `seen/${licenceId}`;
-  const record = ((await store.get(key, { type: 'json' })) as SeenRecord | null) ?? { licenceId, computers: [] };
   const ids = new Set([machine, legacy].filter((x): x is string => !!x));
   const at = now.toISOString();
-  const same = record.computers.filter((c) => ids.has(c.machine) || (c.legacy !== null && ids.has(c.legacy)));
-  const others = record.computers.filter((c) => !same.includes(c));
-  const oldId = legacy ?? same.map((c) => (c.machine !== machine ? c.machine : c.legacy)).find((x): x is string => !!x) ?? null;
-  const first = same.reduce((min, c) => (c.first < min ? c.first : min), at);
-  record.computers = [...others, { machine, legacy: oldId, first, last: at }];
-  await store.setJSON(key, record);
   const since = now.getTime() - SEEN_DAYS * 24 * 3600 * 1000;
-  return record.computers.filter((c) => Date.parse(c.last) >= since);
+  return mutate<SeenRecord | null, SeenComputer[]>(store, key, async (cur) => {
+    const record: SeenRecord = cur
+      ? { licenceId: cur.licenceId || licenceId, computers: Array.isArray(cur.computers) ? cur.computers : [] }
+      : { licenceId, computers: [] };
+    const same = record.computers.filter((c) => ids.has(c.machine) || (c.legacy !== null && ids.has(c.legacy)));
+    const others = record.computers.filter((c) => !same.includes(c));
+    const oldId = legacy ?? same.map((c) => (c.machine !== machine ? c.machine : c.legacy)).find((x): x is string => !!x) ?? null;
+    const first = same.reduce((min, c) => (c.first < min ? c.first : min), at);
+    const nextComputers = [...others, { machine, legacy: oldId, first, last: at }];
+    return {
+      next: { licenceId, computers: nextComputers },
+      result: nextComputers.filter((c) => Date.parse(c.last) >= since),
+    };
+  });
 }
 
 /**
@@ -181,7 +188,13 @@ export async function withdrawIfShared(store: Store, licence: LicenceRecord, com
 }
 
 /** The developer's mark on a computer (console): one of the developer's test machines, or a real host. */
-export interface MachineMark { machine: string; test: boolean; at: string }
+export interface MachineMark {
+  machine: string;
+  test: boolean;
+  at: string;
+  /** The developer's own computer: its signed policy lifts the folder limit and opens every function there (owner, 2026-12-21 and 26). Set only on a trusted device. */
+  developer?: boolean;
+}
 
 /** Whether a computer is a test machine: the developer's mark first, else what the server said (HNMO_TEST_HOST). */
 export const isTestMachine = (said: boolean | undefined, mark: MachineMark | undefined): boolean => mark ? mark.test : said === true;
@@ -289,7 +302,50 @@ export function hubSecretStatuses(env: NodeJS.ProcessEnv = process.env): Record<
   };
 }
 
-export const ipHash = (ip: string): string => createHash('sha256').update((process.env.HUB_SALT || 'hnmo') + ip).digest('hex').slice(0, 16);
+const IP_HASH_HKDF_INFO = 'hnmo-hub-ip-hash-v1';
+let cachedIpSaltMaster: string | null = null;
+let cachedIpSaltDerived: string | null = null;
+let ephemeralIpSalt: string | null = null;
+let warnedEphemeralIpSalt = false;
+
+const isProductionEnv = (env: NodeJS.ProcessEnv): boolean =>
+  env.NODE_ENV === 'production' || env.NETLIFY === 'true' || env.CONTEXT === 'production';
+
+/**
+ * Resolves the salt used by `ipHash` without any hardcoded fallback literal:
+ * 1. Explicit non-blank `HUB_SALT` env var (exact value preserved for existing deployments).
+ * 2. HKDF-SHA256 derivation from `LICENCE_KEY_SECRET` (>= 32 chars) for deterministic hashing across cold starts.
+ * 3. Fails closed in production/Netlify when neither is set; otherwise warns once and uses a process-random 256-bit salt.
+ */
+export function resolveIpHashSalt(env: NodeJS.ProcessEnv = process.env): string {
+  const explicit = env.HUB_SALT;
+  if (typeof explicit === 'string' && explicit.trim().length > 0) return explicit;
+  const master = masterLicenceSecret(env);
+  if (master) {
+    if (cachedIpSaltMaster === master && cachedIpSaltDerived) return cachedIpSaltDerived;
+    const derived = Buffer.from(
+      hkdfSync('sha256', Buffer.from(master, 'utf8'), Buffer.alloc(0), Buffer.from(IP_HASH_HKDF_INFO, 'utf8'), 32),
+    ).toString('hex');
+    cachedIpSaltMaster = master;
+    cachedIpSaltDerived = derived;
+    return derived;
+  }
+  if (isProductionEnv(env)) {
+    throw new Error('HUB_SALT (or LICENCE_KEY_SECRET >= 32 chars) is required for ipHash');
+  }
+  if (!ephemeralIpSalt) {
+    ephemeralIpSalt = randomBytes(32).toString('hex');
+    if (!warnedEphemeralIpSalt) {
+      warnedEphemeralIpSalt = true;
+      console.warn('[hub] HUB_SALT and LICENCE_KEY_SECRET are unset; using a process-random ephemeral salt for ipHash');
+    }
+  }
+  return ephemeralIpSalt;
+}
+
+/** Computes a 16-hex salted SHA-256 hash. */
+export const ipHash = (ip: string): string =>
+  createHash('sha256').update(resolveIpHashSalt() + ip).digest('hex').slice(0, 16);
 
 export async function licenceKey(store: Store): Promise<StoredKey | null> {
   return (await store.get('keys/licence', { type: 'json' })) as StoredKey | null;
@@ -582,7 +638,7 @@ const updateTokenSecret = (): Buffer => {
 };
 
 /** Mints a short-lived signed update token for one licence + machine + manifest version. */
-export function signUpdateToken(claims: { licenceId: string; machineId: string; legacyMachineId?: string | null; buildStamp: string; version: string; exp: number }): string {
+export function signUpdateToken(claims: { licenceId: string; machineId: string; legacyMachineId?: string | null; buildStamp: string; version: string; test?: boolean; exp: number }): string {
   const body = Buffer.from(JSON.stringify(claims)).toString('base64url');
   return `${body}.${createHmac('sha256', updateTokenSecret()).update(body).digest('base64url')}`;
 }

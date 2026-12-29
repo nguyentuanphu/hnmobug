@@ -493,7 +493,7 @@ test('2. Full HVR Hub Relay happy path (dktx #506 contract): public-key, GET sta
   assert.ok(confirmHtml.includes('https://box.tail1234.ts.net'), 'shows receiving host origin');
   assert.ok(confirmHtml.includes('VPS') && confirmHtml.includes('IP'), 'notes VPS IP in sign-in history (EN)');
   assert.ok(confirmHtml.includes('Lịch sử đăng nhập') && confirmHtml.includes('địa chỉ IP của VPS'), 'notes VPS IP in sign-in history (VI)');
-  assert.ok(confirmHtml.includes('Xác nhận đăng nhập vào máy chủ HVR'), 'includes Vietnamese title');
+  assert.ok(confirmHtml.includes('Xác nhận đăng nhập vào server HVR'), 'includes Vietnamese title');
   assert.equal(confirmHtml.includes(CTX.ip), false, 'confirmation page must never leak raw client IP');
   assert.equal(confirmHtml.includes('<script'), false, 'confirmation page contains zero script tags');
 
@@ -515,7 +515,7 @@ test('2. Full HVR Hub Relay happy path (dktx #506 contract): public-key, GET sta
   const relayCode = location.searchParams.get('code')!;
   assert.ok(relayCode.length >= 16);
   assert.match(confirmHtml, /the HNMO servers linked to your account/);
-  assert.match(confirmHtml, /các máy chủ HNMO đã liên kết với tài khoản/);
+  assert.match(confirmHtml, /các server HNMO đã liên kết với tài khoản/);
 
   // Four computers: a linked one, one whose link was ended, one of somebody else, and one which only names the account.
   const owner = await upsertVerifiedAccount(store, { email: 'hvr.operator+ops@gmail.com', displayName: null, method: 'google', googleSub: 'google-hvr-sub-001', ip: '192.0.2.9' }, new Date());

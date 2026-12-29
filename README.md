@@ -38,6 +38,11 @@ What HNMO servers send (never player accounts, e-mails or passwords; an IP only 
   `409 held` (the owner went back or unpublished in the console and has not resumed), `409 not-uploaded` with a generic
   `reason` (`archive-missing`, `manifest-missing`, `invalid-manifest`, `version-mismatch`, `files-missing`), `502 storage`
   (the storage failed or did not answer: retry), `503 busy` (6 lost races: retry, `Retry-After`).
+- The same request with `test: true`, signed over `publish-test-release\n<tag>\n<unix seconds>` (and the two optional
+  lines), stores a test release for the picked testers only. A public request for that version then answers 409
+  `waiting`: the console's "Release to everyone" offers it to everyone, "Withdraw" stops it.
+- `POST /api/update-check` also takes `hostLink` (the receipt of the host's link) and `version`. A tester's answer names
+  the test release and adds `testVersion: true` and `testClient` (where that version's desktop client is).
 - `config/latest` is one record: `tag` (what servers and `/download` get; empty when unpublished), `url`, `notes`,
   `published`, `highWaterTag`, `revision`, `frozen`, `manifestSha256` (the checked manifest, which the update check
   verifies before it uses or caches one). The first format (tag, url, notes, published) is still read. The console's
@@ -143,6 +148,7 @@ Configure these Netlify environment variables (replace placeholders with generat
   with authorized redirect URI `https://hnmo.au/api/auth/google/callback` (and `http://localhost:8888/api/auth/google/callback` for local dev).
 - `GOOGLE_CLIENT_SECRET` — OAuth 2.0 Web Client secret (`<your-google-client-secret>`).
 - `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` — Cloudflare Turnstile keys protecting web auth (`google/start`, `email/request`) and trial claims (`<your-turnstile-site-key>` / `<your-turnstile-secret-key>`).
+- `EMAIL_SIGN_IN` = `on` shows the 6-digit email codes on the sign-in pages. Leave it out until a test mail has arrived: the mail account needs a verified sender domain first.
 - `EMAIL_API_KEY`, `EMAIL_FROM` (e.g. `HNMO <noreply@hnmo.au>`), optional `EMAIL_API_URL` (defaults to `https://api.resend.com/emails`) for 6-digit email codes.
 - `REQUIRE_TRIAL_ACCOUNT` — rollout switch for `POST /api/licence-trial`: leave unset/`0` while live `1.0.7` hosts do not yet carry the `i122` account-claim UI (enforces computer + folder locks, and still verifies `accountClaim` whenever provided); set to `1` once `1.0.8` ships to require a verified Hub account for all 14-day trials (`401 account-required`).
 

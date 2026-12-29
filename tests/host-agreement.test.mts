@@ -308,7 +308,7 @@ test('the console page has the line for each host and one download, in both lang
      const el = (tag, attrs, ...kids) => [attrs.text, ...kids].filter(Boolean).join('|'); ${box}; agreementBox(${JSON.stringify(a)}, ${former}, ${linked})`);
   const a = { acceptedAt: 'T1', receivedAt: 'T2', version: VERSION, language: 'vi', via: 'command-line', opened: true, known: true };
   assert.equal(show('en', a), 'Host agreement: accepted T1|Version 2026-12-24, Vietnamese, on the command line|Opened the text|Received by the Hub T2');
-  assert.equal(show('vi', a), 'Cam kết của chủ máy chủ: đã đồng ý T1|Phiên bản 2026-12-24, tiếng Việt, bằng dòng lệnh|Đã mở xem nội dung|Hub nhận lúc T2');
+  assert.equal(show('vi', a), 'Cam kết của chủ server: đã đồng ý T1|Phiên bản 2026-12-24, tiếng Việt, bằng dòng lệnh|Đã mở xem nội dung|Hub nhận lúc T2');
   assert.match(show('en', { ...a, known: false }), /not one the Hub knows/);
   assert.match(show('en', { ...a, opened: false }), /Did not open the text/);
   assert.match(show('vi', { ...a, opened: undefined }), /Không rõ có mở xem nội dung hay không/);
@@ -339,5 +339,44 @@ test('the terms carry every line of the agreement in both languages; the privacy
   const privacy = section('privacy');
   const all = { en: privacy.map((x) => x.en).join('\n'), vi: privacy.map((x) => x.vi).join('\n') };
   for (const re of [/account, the server, the date and time, the language, the version/, /whether the text was opened/, /how it was accepted/, /evidence/, /sign-in name of the local admin account with the acceptance; that name is not sent to the Hub/, /own computer/, /HNMO Hub/, /only the owner/, /after the account or the server is deleted, for as long as it is needed to establish or defend legal claims/]) assert.match(all.en, re);
-  for (const re of [/tài khoản Hub, máy chủ, ngày giờ, ngôn ngữ, phiên bản/, /có mở xem nội dung/, /cách đồng ý/, /bằng chứng/, /tên đăng nhập của tài khoản admin .* không được gửi lên Hub/, /trên máy của chủ máy chủ/, /HNMO Hub/, /chỉ chủ sở hữu/, /cả sau khi tài khoản hoặc máy chủ bị xóa/, /yêu cầu pháp lý/]) assert.match(all.vi, re);
+  for (const re of [/tài khoản Hub, server, ngày giờ, ngôn ngữ, phiên bản/, /có mở xem nội dung/, /cách đồng ý/, /bằng chứng/, /tên đăng nhập của tài khoản admin .* không được gửi lên Hub/, /trên máy của chủ server/, /HNMO Hub/, /chỉ chủ sở hữu/, /cả sau khi tài khoản hoặc server bị xóa/, /yêu cầu pháp lý/]) assert.match(all.vi, re);
+});
+
+test('buildConsoleHostsEnrichment reads maxPlayers from stored LicenceRecord entries (paid and trial)', async () => {
+  const store = memoryStore();
+  const paidMachine = '1111111111111111';
+  const trialMachine = '2222222222222222';
+  await store.setJSON(`hosts/${paidMachine}`, { machine: paidMachine, lastSeen: '2026-12-28T09:00:00Z', licenceId: 'lic-paid' });
+  await store.setJSON(`hosts/${trialMachine}`, { machine: trialMachine, lastSeen: '2026-12-28T09:00:00Z', licenceId: 'lic-trial' });
+  const paidLicence: import('../netlify/lib/hub.mts').LicenceRecord & { package?: string } = {
+    id: 'lic-paid',
+    licensee: 'Paid Realm',
+    maxPlayers: 50,
+    expires: '2027-06-01',
+    machine: paidMachine,
+    issued: '2026-12-28T00:00:00Z',
+    requestId: null,
+    revoked: null,
+    file: 'fake',
+  };
+  const trialLicence: import('../netlify/lib/hub.mts').LicenceRecord & { package?: string } = {
+    id: 'lic-trial',
+    licensee: 'Trial Realm',
+    maxPlayers: 20,
+    expires: '2027-01-04',
+    machine: trialMachine,
+    issued: '2026-12-28T00:00:00Z',
+    requestId: null,
+    revoked: null,
+    file: 'fake',
+    package: 'trial-7d',
+  };
+  await store.setJSON('licences/lic-paid', paidLicence);
+  await store.setJSON('licences/lic-trial', trialLicence);
+
+  const enriched = await buildConsoleHostsEnrichment(store, '2026-12-28');
+  assert.equal(enriched.byMachine[paidMachine]?.plan.kind, 'paid');
+  assert.equal(enriched.byMachine[paidMachine]?.plan.maxPlayers, 50);
+  assert.equal(enriched.byMachine[trialMachine]?.plan.kind, 'trial');
+  assert.equal(enriched.byMachine[trialMachine]?.plan.maxPlayers, 20);
 });

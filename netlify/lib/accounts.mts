@@ -14,6 +14,7 @@ import {
   type JsonWebKey as CryptoJsonWebKey,
 } from 'node:crypto';
 import { cookies } from './auth.mts';
+import { isDemoPath } from './demo-pages.mts';
 import { hub, HUB_SECRET_SPECS, normalizeIp, resolveHubSecret, type Store } from './hub.mts';
 import { mutate } from './ledger.mts';
 
@@ -241,9 +242,21 @@ export function unsignAccountValue<T>(token: string | undefined, env: NodeJS.Pro
   }
 }
 
+export const ACCOUNT_SIGNED_IN_COOKIE = 'hnmo_signed_in';
+
 export function accountCookie(value: string, maxAgeSeconds: number, origin?: string): string {
   const isHttps = !origin || origin.startsWith('https://');
   return `${ACCOUNT_COOKIE}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; ${isHttps ? 'Secure; ' : ''}SameSite=Lax`;
+}
+
+export function accountSignedInHintCookie(signedIn: boolean, maxAgeSeconds: number, origin?: string): string {
+  const isHttps = !origin || origin.startsWith('https://');
+  return `${ACCOUNT_SIGNED_IN_COOKIE}=${signedIn ? '1' : ''}; Path=/; Max-Age=${signedIn ? maxAgeSeconds : 0}; ${isHttps ? 'Secure; ' : ''}SameSite=Lax`;
+}
+
+export function appendAccountCookies(headers: Headers, value: string, maxAgeSeconds: number, origin?: string): void {
+  headers.append('Set-Cookie', accountCookie(value, maxAgeSeconds, origin));
+  headers.append('Set-Cookie', accountSignedInHintCookie(Boolean(value && maxAgeSeconds > 0), maxAgeSeconds, origin));
 }
 
 export function canonicalHubOrigin(env: NodeJS.ProcessEnv = process.env): string {
@@ -267,7 +280,7 @@ export function sanitizeNextPath(raw: unknown): string | null {
   try {
     const parsed = new URL(trimmed, 'https://hnmo.au');
     if (parsed.origin !== 'https://hnmo.au') return null;
-    if (!ALLOWED_NEXT_PATHS.has(parsed.pathname)) return null;
+    if (!ALLOWED_NEXT_PATHS.has(parsed.pathname) && !isDemoPath(parsed.pathname)) return null;
     return `${parsed.pathname}${parsed.search}`;
   } catch {
     return null;

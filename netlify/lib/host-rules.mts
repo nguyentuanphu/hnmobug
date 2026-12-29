@@ -136,3 +136,20 @@ export function hostRulesFor(config: HostRulesConfig, machine: string, legacy?: 
   const rules = { offline: sent(config.offline), linked: sent(config.linked), host: sent(host) };
   return rules.offline || rules.linked || rules.host ? rules : undefined;
 }
+
+/**
+ * The switches of one of the developer's own computers: every function is open there without a Google account, and only
+ * the licence limits players (owner, 2026-12-26). What is switched for that computer by hand goes first.
+ */
+export function developerRules(rules: SignedHostRules | undefined): SignedHostRules {
+  const own = rules?.host;
+  return {
+    offline: rules?.offline ?? null,
+    linked: rules?.linked ?? null,
+    host: {
+      features: { ...Object.fromEntries(HOST_FUNCTION_KEYS.map((key) => [key, true])), ...own?.features },
+      players: own?.players ?? MAX_HOST_LIMIT,
+      bots: own?.bots ?? MAX_HOST_LIMIT,
+    },
+  };
+}

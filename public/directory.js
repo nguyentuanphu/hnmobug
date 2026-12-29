@@ -17,6 +17,7 @@
       players: 'players online',
       searchPlaceholder: 'Search server name or region…',
       allSeasons: 'All seasons',
+      showMore: 'Show more',
     },
     vi: {
       loading: 'Đang tải danh sách server công khai…',
@@ -28,12 +29,14 @@
       players: 'người đang chơi',
       searchPlaceholder: 'Tìm tên server hoặc khu vực…',
       allSeasons: 'Tất cả Season',
+      showMore: 'Xem thêm',
     },
   };
 
   let servers = [];
   let loaded = false;
   let failed = false;
+  let visibleLimit = 5;
 
   const lang = () => (document.documentElement.lang === 'vi' ? 'vi' : 'en');
 
@@ -63,7 +66,7 @@
 
     statusEl.textContent = hits.length ? '' : strings.empty;
     listEl.replaceChildren();
-    for (const item of hits) {
+    for (const item of hits.slice(0, visibleLimit)) {
       const card = document.createElement('article');
       const title = document.createElement('h2');
       title.textContent = item.name;
@@ -93,10 +96,21 @@
       card.append(title, desc, meta, actions);
       listEl.append(card);
     }
+    if (hits.length > visibleLimit) {
+      const moreBtn = document.createElement('button');
+      moreBtn.type = 'button';
+      moreBtn.className = 'button secondary';
+      moreBtn.textContent = `${strings.showMore} (${Math.min(5, hits.length - visibleLimit)})`;
+      moreBtn.addEventListener('click', () => {
+        visibleLimit += 5;
+        render();
+      });
+      listEl.append(moreBtn);
+    }
   }
 
-  searchEl?.addEventListener('input', render);
-  seasonEl?.addEventListener('change', render);
+  searchEl?.addEventListener('input', () => { visibleLimit = 5; render(); });
+  seasonEl?.addEventListener('change', () => { visibleLimit = 5; render(); });
   langBtn?.addEventListener('click', () => setTimeout(render, 0));
   render();
 

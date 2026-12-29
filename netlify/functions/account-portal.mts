@@ -1,9 +1,14 @@
 // Netlify Function: Hub Host Account Portal & Claim Linking (tracker i122).
 // Serves: GET /account, GET /account/claim, GET /api/account/me, POST /api/account/link-server,
 // GET /account?confirm=computer with GET/POST /api/account/confirm-computer, POST /api/account/trial-claim, GET /api/account/licence/:id, DELETE /api/account/me.
+import { HOST_POLICY_SECONDS, hostPolicy } from './host-policy.mts';
 import {
+  ACCOUNT_COOKIE,
+  ACCOUNT_SESSION_DAYS,
+  ACCOUNT_SIGNED_IN_COOKIE,
   RECENT_AUTH_WINDOW_MS,
-  accountCookie,
+  accountSignedInHintCookie,
+  appendAccountCookies,
   hubSiteOrigin,
   issueAccountClaimToken,
   maskEmail,
@@ -15,8 +20,9 @@ import {
   type AccountSession,
   type AuthenticatedAccount,
 } from '../lib/accounts.mts';
+import { cookies } from '../lib/auth.mts';
 import { sydneyDay } from '../lib/day.mts';
-import { accountPortalPage, claimServerPage, confirmComputerPage } from '../lib/account-pages.mts';
+import { accountPortalPage, claimServerPage, confirmComputerPage, type InitialPortalAccount } from '../lib/account-pages.mts';
 import { confirmComputer, confirmViews } from '../lib/computer-confirm.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { mutate, TransientError } from '../lib/ledger.mts';
@@ -26,6 +32,7 @@ import {
   isLinkedTo,
   issueAccountHostLinkReceipt,
   readHostLink,
+  readMachineOwnerHint,
   refreshHostLinkReceipt,
   revokeLinksForAccount,
   unlinkHostLink,
@@ -37,16 +44,14 @@ import { claimMachine, endedSessionAccount, isForOtherServer, renewSession } fro
 import { licenceForLinkedHost } from '../lib/shop.mts';
 import { turnstileSiteKey, verifyTurnstile } from '../lib/turnstile.mts';
 
-const html = (body: string, status = 200) =>
-  new Response(body, {
-    status,
-    headers: {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'no-store',
-      'X-Robots-Tag': 'noindex',
-      'Referrer-Policy': 'no-referrer',
-    },
-  });
+const html = (body: string, status = 200, extraHeaders?: HeadersInit) => {
+  const headers = new Headers(extraHeaders);
+  headers.set('Content-Type', 'text/html; charset=utf-8');
+  headers.set('Cache-Control', 'no-store');
+  headers.set('X-Robots-Tag', 'noindex');
+  headers.set('Referrer-Policy', 'no-referrer');
+  return new Response(body, { status, headers });
+};
 
 const CONFIRM_COMPUTER_PATH = '/account?confirm=computer';
 
@@ -99,12 +104,34 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     // The admin panel sends a host here when the server's computer changed (a new installation, a new part).
     if (url.searchParams.get('confirm') === 'computer') {
       const auth = await readAuthenticatedAccount(req, store, now);
-      if (!auth) return html(accountPortalPage({ turnstileSiteKey: turnstileSiteKey(), googleEnabled, nextPath: CONFIRM_COMPUTER_PATH }));
+      if (!auth) return html(accountPortalPage({ turnstileSiteKey: turnstileSiteKey(), googleEnabled, nextPath: CONFIRM_COMPUTER_PATH, initialAccount: { signedIn: false, account: null } }));
       const email = auth.account.emailSealed ? openAccountText(auth.account.emailSealed) : '';
       return html(confirmComputerPage({ maskedEmail: email ? maskEmail(email) : '' }));
     }
     const nextPath = sanitizeNextPath(url.searchParams.get('next')) ?? undefined;
-    return html(accountPortalPage({ turnstileSiteKey: turnstileSiteKey(), googleEnabled, nextPath }));
+    const reqCookies = cookies(req);
+    const hasSessionCookie = Boolean(reqCookies[ACCOUNT_COOKIE]);
+    const hasHint = reqCookies[ACCOUNT_SIGNED_IN_COOKIE] === '1';
+    const auth = hasSessionCookie ? await readAuthenticatedAccount(req, store, now) : null;
+    const initialAccount: InitialPortalAccount = auth
+      ? {
+          signedIn: true,
+          account: {
+            id: auth.account.id,
+            maskedEmail: (() => {
+              const emailText = auth.account.emailSealed ? openAccountText(auth.account.emailSealed) : '';
+              return emailText ? maskEmail(emailText) : '***';
+            })(),
+            authMethods: auth.account.verifiedMethods,
+          },
+        }
+      : { signedIn: false, account: null };
+    const headers = new Headers();
+    if (auth && !hasHint) headers.append('Set-Cookie', accountSignedInHintCookie(true, ACCOUNT_SESSION_DAYS * 86400, origin));
+    else if (!auth && (hasSessionCookie || hasHint)) {
+      appendAccountCookies(headers, '', 0, origin);
+    }
+    return html(accountPortalPage({ turnstileSiteKey: turnstileSiteKey(), googleEnabled, nextPath, initialAccount }), 200, headers);
   }
 
   if (path === '/account/claim' && req.method === 'GET') {
@@ -123,8 +150,18 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   }
 
   if (path === '/api/account/me' && req.method === 'GET') {
+    const reqCookies = cookies(req);
+    const hasSessionCookie = Boolean(reqCookies[ACCOUNT_COOKIE]);
+    const hasHint = reqCookies[ACCOUNT_SIGNED_IN_COOKIE] === '1';
     const auth = await readAuthenticatedAccount(req, store, now);
-    if (!auth) return json({ signedIn: false, account: null, licences: [] });
+    if (!auth) {
+      if (hasSessionCookie || hasHint) {
+        const headers = new Headers({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        appendAccountCookies(headers, '', 0, origin);
+        return new Response(JSON.stringify({ signedIn: false, account: null, licences: [] }), { status: 200, headers });
+      }
+      return json({ signedIn: false, account: null, licences: [] });
+    }
 
     const { account } = auth;
     const emailText = account.emailSealed ? openAccountText(account.emailSealed) : '';
@@ -144,7 +181,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         });
       }
     }
-    return json({
+    const mePayload = {
       signedIn: true,
       account: {
         id: account.id,
@@ -155,7 +192,11 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         trialUsedAt: trialRecord?.at ?? null,
       },
       licences,
-    });
+    };
+    if (!hasHint) {
+      return json(mePayload, 200, { 'Set-Cookie': accountSignedInHintCookie(true, ACCOUNT_SESSION_DAYS * 86400, origin) });
+    }
+    return json(mePayload);
   }
 
   if (path === '/api/account/confirm-computer' && (req.method === 'GET' || req.method === 'POST')) {
@@ -258,7 +299,9 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const answer = await licenceForLinkedHost(store, { machine, accountId: auth.account.id }, have, now);
     // The server keeps the new token, so its sign-in never ends while it asks at least every second week.
     const accountToken = await renewSession(store, auth, machine, now);
-    return json({ ok: true, ...answer, ...(accountToken ? { accountToken } : {}), retryAfterSeconds: 3300 });
+    // The console's switches come with it, so that one question brings both; the licence never waits for them.
+    const featurePolicy = await hostPolicy(store, machine, cleanMachine(body.legacyMachine), now).catch(() => null);
+    return json({ ok: true, ...answer, ...(accountToken ? { accountToken } : {}), ...(featurePolicy ? { featurePolicy } : {}), retryAfterSeconds: HOST_POLICY_SECONDS });
   }
 
   // A linked server hands in the evidence that its host accepted the host agreement (1.0.9).
@@ -356,7 +399,8 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       if (!issued.ok) {
         if (issued.reason === 'account-disabled') return json({ error: 'account-disabled' }, 403);
         if (issued.reason === 'machine-owned' && body.requireHostLink === true) {
-          return json({ error: 'machine-owned' }, 403);
+          const hint = await readMachineOwnerHint(store, machine, auth.account.id);
+          return json({ error: 'machine-owned', ...(hint ?? {}) }, 403);
         }
         if (issued.reason === 'key-unavailable' && body.requireHostLink === true) {
           return json({ error: 'host-link-unavailable' }, 503);
@@ -431,9 +475,9 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       if (s?.accountId === account.id) await store.delete(blob.key);
     }
     await revokeLinksForAccount(store, account.id, deletedAt, true);
-    return json({ ok: true, deletedAt: deleted.deletedAt }, 200, {
-      'Set-Cookie': accountCookie('', 0, origin),
-    });
+    const headers = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    appendAccountCookies(headers, '', 0, origin);
+    return new Response(JSON.stringify({ ok: true, deletedAt: deleted.deletedAt }), { status: 200, headers });
   }
 
   return json({ error: 'not-found' }, 404);

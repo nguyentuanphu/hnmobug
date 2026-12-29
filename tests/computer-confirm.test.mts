@@ -362,7 +362,7 @@ test('the page has both languages, no plan wording and no ids; the console shows
   assert.deepEqual(Object.keys(texts.en), Object.keys(texts.vi));
   for (const key of ['done', 'owner', 'refused']) assert.notEqual(texts.en[key], texts.vi[key]);
   const html = consolePage('/c/x');
-  assert.match(html, /el\('div', \{\}, newComputersBox\(\), el\('h2', \{ text: t\('requests'\)/);
+  assert.match(html, /el\('div', \{\}, newComputersBox\(\), [^\n]*'sec-requests', t\('requests'\)/);
   assert.ok(html.indexOf("say('homeComputers'") < html.indexOf("say('homeRequests'"));
 });
 

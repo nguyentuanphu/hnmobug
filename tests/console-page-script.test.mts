@@ -428,13 +428,13 @@ test('the console page script parses and keeps valid regex escapes and feature U
       vm.runInContext(`state.setups = [{ machine:'ff99', legacyMachine:'dd44', legacyMachineVerified:${proof}, at:'2099-01-01T00:00:00Z', firstAt:'2099-01-01T00:00:00Z', test:false, game:{ name:'Claimer', seasons:['s6'] }, host:{ name:'X' } }]; state.hosts = [mk('ee11', 'MU Two', null)];`, ctx);
       return vm.runInContext(`serverName('dd44')`, ctx);
     };
-    assert.equal(claim(false), 'dd44');
+    assert.equal(claim(false), '(unnamed server) · …dd44');
     assert.doesNotMatch((vm.runInContext(`VIEWS.owners()`, ctx) as FakeEl).textTree(), /1 licence/);
     assert.equal(claim(true), 'Claimer');
     assert.match((vm.runInContext(`VIEWS.owners()`, ctx) as FakeEl).textTree(), /1 licence/);
     vm.runInContext(`state.hosts.push(mk('dd44', 'MU One', null));`, ctx);
     assert.equal(vm.runInContext(`serverName('dd44')`, ctx), 'MU One', 'its own id counts first');
-    assert.equal(vm.runInContext(`serverNameId('a1b2c3d4dd44')`, ctx), 'a1b2c3d4dd44');
+    assert.equal(vm.runInContext(`serverNameId('a1b2c3d4dd44')`, ctx), '(unnamed server) · …dd44');
     vm.runInContext(`state.licences[0].expires = '2026-12-01';`, ctx);
     assert.doesNotMatch((vm.runInContext(`VIEWS.owners()`, ctx) as FakeEl).textTree(), /1 licence/, 'an expired licence does not count');
     vm.runInContext(`state.setups = [];`, ctx);
@@ -495,7 +495,7 @@ test('the console page script parses and keeps valid regex escapes and feature U
     const hostsViView = vm.runInContext(`VIEWS.hosts()`, ctx) as FakeEl;
     await new Promise((r) => setImmediate(r));
     const hostsViText = hostsViView.textTree();
-    assert.match(hostsViText, /3 máy chủ: 1 Google, 1 mã email, 1 offline/);
+    assert.match(hostsViText, /3 server: 1 Google, 1 mã email, 1 offline/);
     assert.match(hostsViText, /Miễn phí, tất cả season \(đã liên kết\)/);
     assert.match(hostsViText, /Vô hiệu hóa tài khoản/);
     assert.match(hostsViText, /Xóa tài khoản/);
@@ -542,4 +542,141 @@ test('every key of the inventory has a plain name on the console', () => {
   const ids = [...inventory.matchAll(/^\s+id: '([a-z0-9-]+)',/gm)].map((m) => m[1]);
   assert.ok(ids.length > 15);
   for (const id of ids) assert.ok(page.includes(`'${id}':['`), `no plain name for ${id}`);
+});
+
+test('machineCard and machineFlags use the current player limit, not the stale report limit (i531)', () => {
+  const html = consolePage('/c/test-console-slug-1234');
+  const scriptMatch = html.match(/<script>([\s\S]*)<\/script>/);
+  assert.ok(scriptMatch);
+
+  class FakeEl {
+    tagName: string;
+    children: FakeEl[] = [];
+    attributes: Record<string, string> = {};
+    className = '';
+    textContent = '';
+    open = false;
+    constructor(tag: string) { this.tagName = tag.toUpperCase(); }
+    append(...nodes: unknown[]) {
+      for (const n of nodes) {
+        if (n instanceof FakeEl) this.children.push(n);
+        else if (n !== null && n !== undefined && n !== false) {
+          const t = new FakeEl('#text'); t.textContent = String(n); this.children.push(t);
+        }
+      }
+    }
+    appendChild(n: FakeEl) { this.children.push(n); return n; }
+    setAttribute(k: string, v: string) { this.attributes[k] = String(v); }
+    addEventListener() {}
+    removeEventListener() {}
+    querySelector() { return null; }
+    querySelectorAll() { return []; }
+    replaceChildren(...nodes: unknown[]) { this.children = []; this.append(...nodes); }
+    textTree(): string { return [this.textContent, ...this.children.map((c) => c.textTree())].filter(Boolean).join(' '); }
+  }
+
+  const ctx = vm.createContext({
+    document: {
+      createElement: (tag: string) => new FakeEl(tag),
+      createTextNode: (t: string) => { const e = new FakeEl('#text'); e.textContent = String(t); return e; },
+      querySelector: () => new FakeEl('div'),
+      querySelectorAll: () => [],
+      getElementById: () => new FakeEl('div'),
+      documentElement: { lang: 'en', setAttribute() {}, dataset: {} },
+      body: new FakeEl('body'),
+      addEventListener() {},
+    },
+    window: { addEventListener() {}, location: { pathname: '/c/test', search: '', hash: '', origin: 'https://hub.example' }, navigator: { language: 'en' }, matchMedia: () => ({ matches: false, addEventListener() {} }) },
+    navigator: { language: 'en' },
+    location: { pathname: '/c/test', search: '', hash: '', origin: 'https://hub.example' },
+    history: { replaceState() {}, pushState() {} },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({}) }),
+    confirm: () => false,
+    setTimeout, clearTimeout, Date, Math, JSON, Object, Array, Map, Set, Number, String, Boolean, RegExp, Error, Promise, URLSearchParams, encodeURIComponent, decodeURIComponent,
+  });
+  vm.runInContext(scriptMatch[1], ctx);
+
+  vm.runInContext(`
+    lang = 'en';
+    state = {
+      today: '2026-12-28',
+      requests: [],
+      licences: [],
+      hostLimits: { offline: { players: 3, bots: 10 }, linked: { players: null, bots: null } },
+      featurePolicy: { hostRules: { offline: { features:{}, players:null, bots:null }, linked: { features:{}, players:null, bots:null }, hosts:{} } },
+    };
+  `, ctx);
+
+  const mkHost = (machine: string, peak: number, reportLimit: number) => ({
+    machine,
+    test: false,
+    setup: null,
+    host: {
+      lastSeen: '2026-12-28T09:00:00Z',
+      bugsSent: 0,
+      latest: {
+        version: '1.0.9',
+        os: 'Windows',
+        uptimeHours: 10,
+        players: { peak, limit: reportLimit, accounts: 5, characters: 8, online: peak },
+        health: { crashes: 0, errors: 0, integrity: 'ok' },
+        features: { plugins: [], expRate: 1 },
+      },
+    },
+  });
+
+  // 1. Linked after the report: stale report says 3, current limit is 10, peak 5 is NOT over.
+  const linkedCard = vm.runInContext(
+    `machineCard(${JSON.stringify(mkHost('aa00000000000001', 5, 3))}, { owner: { kind: 'google', accountId: 'acc1', email: 'a@example.com' }, plan: { kind: 'free-all-seasons' } })`,
+    ctx,
+  ) as FakeEl;
+  assert.match(linkedCard.textTree(), /5\/10 players/);
+  assert.match(linkedCard.textTree(), /5 \/ 10/);
+  assert.match(linkedCard.textTree(), /at the last report: 3/);
+  assert.doesNotMatch(linkedCard.textTree(), /too many players/);
+
+  // 2. Paid after the report: stale report says 3, paid plan has maxPlayers 50.
+  const paidCard = vm.runInContext(
+    `machineCard(${JSON.stringify(mkHost('aa00000000000002', 0, 3))}, { owner: { kind: 'google', accountId: 'acc2', email: 'b@example.com' }, plan: { kind: 'paid', licensee: 'B', expires: '2027-01-28', maxPlayers: 50 } })`,
+    ctx,
+  ) as FakeEl;
+  assert.match(paidCard.textTree(), /0\/50 players/);
+  assert.match(paidCard.textTree(), /at the last report: 3/);
+
+  // 3. Offline: stale report says 3, current limit is 3, peak 4 IS over, no redundant report-limit line.
+  const offlineCard = vm.runInContext(
+    `machineCard(${JSON.stringify(mkHost('aa00000000000003', 4, 3))}, { owner: { kind: 'offline' }, plan: { kind: 'free-1-season' } })`,
+    ctx,
+  ) as FakeEl;
+  assert.match(offlineCard.textTree(), /4\/3 players/);
+  assert.match(offlineCard.textTree(), /too many players/);
+  assert.doesNotMatch(offlineCard.textTree(), /at the last report:/);
+
+  // 4. Trial: uses trial licence maxPlayers (20).
+  const trialCard = vm.runInContext(
+    `machineCard(${JSON.stringify(mkHost('aa00000000000004', 0, 3))}, { owner: { kind: 'google', accountId: 'acc4', email: 't@example.com' }, plan: { kind: 'trial', trialDaysLeft: 7, maxPlayers: 20 } })`,
+    ctx,
+  ) as FakeEl;
+  assert.match(trialCard.textTree(), /0\/20 players/);
+  assert.match(trialCard.textTree(), /at the last report: 3/);
+
+  // 5. Single host switch overrides paid/linked/offline.
+  vm.runInContext(`state.featurePolicy.hostRules.hosts['aa00000000000002'] = { features:{}, players: 25, bots: null };`, ctx);
+  const switchCard = vm.runInContext(
+    `machineCard(${JSON.stringify(mkHost('aa00000000000002', 0, 3))}, { owner: { kind: 'google', accountId: 'acc2', email: 'b@example.com' }, plan: { kind: 'paid', licensee: 'B', expires: '2027-01-28', maxPlayers: 50 } })`,
+    ctx,
+  ) as FakeEl;
+  assert.match(switchCard.textTree(), /0\/25 players/);
+  assert.match(switchCard.textTree(), /at the last report: 3/);
+
+  // 6. Vietnamese copy renders cleanly.
+  vm.runInContext(`lang = 'vi';`, ctx);
+  const viCard = vm.runInContext(
+    `machineCard(${JSON.stringify(mkHost('aa00000000000001', 0, 3))}, { owner: { kind: 'google', accountId: 'acc1', email: 'a@example.com' }, plan: { kind: 'free-all-seasons' } })`,
+    ctx,
+  ) as FakeEl;
+  assert.match(viCard.textTree(), /0\/10 người chơi/);
+  assert.match(viCard.textTree(), /ở lần báo cáo trước: 3/);
 });

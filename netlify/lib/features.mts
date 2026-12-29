@@ -4,8 +4,8 @@
 //     (`addon: 'feature'`) tied to them are hidden/rejected so nobody pays for free features.
 //   - Independent Emergency Kill-Switch (`globalDisable`) & per-host overrides (`hostOverrides[machine]`) ALWAYS apply
 //     even while `enforceFeatureGates` is OFF; killing a feature globally also hides any shop add-on tied to it.
-import { hostRulesFor, isEmptySwitches, normalizeHostRules, TEST_BOTS_FEATURE_ID, type HostKind, type HostRulesConfig, type HostSwitches, type SignedHostRules } from './host-rules.mts';
-import { ensureLicenceKey, type Store } from './hub.mts';
+import { developerRules, hostRulesFor, isEmptySwitches, normalizeHostRules, TEST_BOTS_FEATURE_ID, type HostKind, type HostRulesConfig, type HostSwitches, type SignedHostRules } from './host-rules.mts';
+import { ensureLicenceKey, type MachineMark, type Store } from './hub.mts';
 import { mergeFeatureIds, normalizeFeatureIds, privatePem, signPayload, VALID_SEASONS, type Season } from './keys.mts';
 import { mutate } from './ledger.mts';
 import { readLimits } from './limits.mts';
@@ -22,7 +22,7 @@ export const MAX_SEASON_REASON_LENGTH = 300;
 export const MAX_SEASON_MACHINE_IDS = 500;
 export const SIGNED_SEASON_ACTOR = 'owner';
 export const GENERIC_RESTRICTED_REASON_EN = 'This realm is temporarily unavailable.';
-export const GENERIC_RESTRICTED_REASON_VI = 'Realm này tạm thời không khả dụng.';
+export const GENERIC_RESTRICTED_REASON_VI = 'Season này tạm thời không khả dụng.';
 const FEATURES_CONFIG_KEY = 'config/features';
 const DAY_MS = 24 * 3600 * 1000;
 const VALID_SEASON_SET = new Set<string>(VALID_SEASONS);
@@ -116,7 +116,7 @@ export const FEATURE_CATALOG: readonly FeatureMeta[] = [
   {
     id: 'whitelabel-classic',
     name: { en: 'White-Label Clients & Classic 0.97d', vi: 'Client riêng & Classic 0.97d' },
-    summary: { en: 'Branded PC/Android/iOS apps, Auto-Tunnel, standalone Classic 0.97d realm', vi: 'App Android/iOS/PC thương hiệu riêng, Auto-Tunnel, máy chủ Classic 0.97d' },
+    summary: { en: 'Branded PC/Android/iOS apps, Auto-Tunnel, standalone Classic 0.97d realm', vi: 'App Android/iOS/PC thương hiệu riêng, Auto-Tunnel, server Classic 0.97d' },
   },
   {
     id: 'directory',
@@ -165,6 +165,8 @@ export interface SignedFeaturePolicy extends FeatureEvaluation {
    * the unsigned `limits.enforce` beside it is for older servers. Optional when verifying older policies.
    */
   folderLimitEnforced?: boolean;
+  /** One of the developer's own computers: no folder limit there, whatever the switch says. Left out for every other host. */
+  developerMachine?: boolean;
   /** The switched functions and limits for this host (HNMO 1.0.9); left out when nothing is switched. */
   hostRules?: SignedHostRules;
   /** Base64 UTF-8 JSON of the signed claims above (omitted only if no hub licence key exists yet). */
@@ -890,7 +892,11 @@ export async function buildSignedFeaturePolicy(
   const cleanM = cleanMachine(machine) ?? '0'.repeat(16);
   const evaluated = evaluateHostFeatures(config, cleanM, licenceFeatures, legacy);
   const seasonSwitches = evaluateSeasonSwitches(config, cleanM, now, legacy);
-  const hostRules = hostRulesFor(config.hostRules, cleanM, legacy);
+  // Only the mark set in the console counts, never what a server says about itself.
+  const mark = (await store.get(`marks/${cleanM}`, { type: 'json' })) as MachineMark | null;
+  const developerMachine = mark?.developer === true;
+  const switched = hostRulesFor(config.hostRules, cleanM, legacy);
+  const hostRules = developerMachine ? developerRules(switched) : switched;
   // The test bots open only when the policy names them, also while the switch for sold features is off.
   const enabledFeatures = hostRules?.host?.features['test-bots'] === true && !isFeatureDisabledInSet(TEST_BOTS_FEATURE_ID, new Set(evaluated.disabledFeatures))
     ? mergeFeatureIds(evaluated.enabledFeatures, [TEST_BOTS_FEATURE_ID])
@@ -908,7 +914,8 @@ export async function buildSignedFeaturePolicy(
     issuedAt,
     expiresAt,
     seasonSwitches,
-    folderLimitEnforced: (await readLimits(store)).enforce,
+    folderLimitEnforced: !developerMachine && (await readLimits(store)).enforce,
+    ...(developerMachine ? { developerMachine } : {}),
     ...(hostRules ? { hostRules } : {}),
   };
 
@@ -924,6 +931,22 @@ export async function buildSignedFeaturePolicy(
     payload: payloadBytes.toString('base64'),
     signature,
   };
+}
+
+/** Whether the owner switched developer test bots on for this host (or marked it as a developer machine without switching them off). */
+export async function isTestBotsEnabledForHost(store: Store, machine: string): Promise<boolean> {
+  const cleanM = cleanMachine(machine);
+  if (!cleanM) return false;
+  const [config, mark] = await Promise.all([
+    readFeaturePolicy(store),
+    store.get(`marks/${cleanM}`, { type: 'json' }) as Promise<MachineMark | null>,
+  ]);
+  const evaluated = evaluateHostFeatures(config, cleanM);
+  const developerMachine = mark?.developer === true;
+  const switched = hostRulesFor(config.hostRules, cleanM);
+  const hostRules = developerMachine ? developerRules(switched) : switched;
+  return hostRules?.host?.features['test-bots'] === true
+    && !isFeatureDisabledInSet(TEST_BOTS_FEATURE_ID, new Set(evaluated.disabledFeatures));
 }
 
 const listsEqual = (a: unknown, b: readonly string[]): boolean =>
@@ -997,6 +1020,7 @@ export function verifySignedFeaturePolicy(
     if (!listsEqual(claims.disabledFeatures, policy.disabledFeatures)) return false;
     if (!seasonSwitchesEqual(claims.seasonSwitches, policy.seasonSwitches, policy.machine)) return false;
     if (claims.folderLimitEnforced !== policy.folderLimitEnforced) return false;
+    if (claims.developerMachine !== policy.developerMachine) return false;
     if (JSON.stringify(claims.hostRules) !== JSON.stringify(policy.hostRules)) return false;
     const exp = Date.parse(String(claims.expiresAt ?? ''));
     if (!Number.isFinite(exp) || exp <= now.getTime()) return false;

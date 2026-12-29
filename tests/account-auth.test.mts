@@ -38,6 +38,7 @@ const ENV_DEFAULTS = {
   GOOGLE_CLIENT_SECRET: 'client-secret-fixture',
   TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
   TURNSTILE_SECRET_KEY: 'turnstile-secret-fixture',
+  EMAIL_SIGN_IN: 'on',
   EMAIL_API_KEY: 'email-key-fixture',
   EMAIL_API_URL: 'https://email.example.test/send',
   REQUIRE_TRIAL_ACCOUNT: '1',
@@ -149,17 +150,22 @@ function setupEnv(t: { after(fn: () => void): void }) {
 
 test('1. Open free downloads work unauthenticated; unauthenticated /api/licence-trial fails 401', async (t) => {
   const { store } = setupEnv(t);
+  delete process.env.REQUIRE_TRIAL_ACCOUNT;
   assert.equal((await latestFn(new Request('https://hnmo.au/api/latest'))).status, 404); // empty store -> 404 without auth wall
   assert.equal((await shopFn(new Request('https://hnmo.au/api/licence-packages'))).status, 200);
   const reqRes = await requestFn(postJson('/api/request', { machine: MACHINE_A, name: 'H', players: 30, token: 't'.repeat(32) }), CTX);
   const { request } = (await reqRes.json()) as { request: string };
+  // Default (REQUIRE_TRIAL_ACCOUNT unset): signed-in account is required, with clear EN and VI guidance for offline / 1.0.8 hosts.
   const trialRes = await shopFn(postJson('/api/licence-trial', { machine: MACHINE_A, request, token: 't'.repeat(32), folder: FOLDER_A }), CTX);
   assert.equal(trialRes.status, 401);
-  assert.equal(((await trialRes.json()) as { error: string }).error, 'account-required');
+  const trialBody = (await trialRes.json()) as { error: string; message?: string; messageVi?: string };
+  assert.equal(trialBody.error, 'account-required');
+  assert.match(trialBody.message ?? '', /Google.*trial/i);
+  assert.match(trialBody.messageVi ?? '', /Google.*dùng thử/i);
   assert.equal((await portalFn(new Request('https://hnmo.au/api/account/link-server', { method: 'POST', headers: { Origin: 'https://hnmo.au' }, body: '{}' }), CTX)).status, 401);
 
-  // 1.0.7 rollout compatibility: when REQUIRE_TRIAL_ACCOUNT is unset, legacy clients without accountClaim still enforce machine/folder locks.
-  delete process.env.REQUIRE_TRIAL_ACCOUNT;
+  // Explicit opt-out (REQUIRE_TRIAL_ACCOUNT='0'): legacy clients without accountClaim still enforce machine/folder locks.
+  process.env.REQUIRE_TRIAL_ACCOUNT = '0';
   const legacyReq = await (await requestFn(postJson('/api/request', { machine: MACHINE_B, name: 'Legacy107', players: 30, token: 'u'.repeat(32) }), CTX)).json() as { request: string };
   const legacyTrial = await shopFn(postJson('/api/licence-trial', { machine: MACHINE_B, request: legacyReq.request, token: 'u'.repeat(32), folder: FOLDER_B }), CTX);
   assert.equal(legacyTrial.status, 200);
@@ -529,4 +535,28 @@ test('3c. A failed Google token exchange reports only Google\'s short error code
   assert.equal(await googleTokenErrorCode(Response.json({ error: 'invalid_client', error_description: 'Unauthorized' }, { status: 401 })), 'invalid_client');
   assert.equal(await googleTokenErrorCode(Response.json({ error: 'x<script>' }, { status: 400 })), 'unknown');
   assert.equal(await googleTokenErrorCode(new Response('not json', { status: 500 })), 'unknown');
+});
+
+test('without EMAIL_SIGN_IN the pages offer Google only and no code is asked for', async () => {
+  const { accountPortalPage, clientAuthPage } = await import('../netlify/lib/account-pages.mts');
+  const pages = () => [
+    accountPortalPage({ turnstileSiteKey: 'site-key', googleEnabled: true }),
+    clientAuthPage({ turnstileSiteKey: 'site-key', googleEnabled: true, pollId: 'p', clientState: 's', challenge: 'c' }),
+  ];
+  for (const page of pages()) assert.match(page, /id="email-request-form"/);
+  delete process.env.EMAIL_SIGN_IN;
+  useStoreForTests(memoryStore());
+  try {
+    for (const page of pages()) {
+      assert.doesNotMatch(page, /id="email-request-form"/);
+      assert.match(page, /id="google-btn"/);
+      assert.equal(page.match(/id="turnstile-widget"/g)?.length, 1);
+    }
+    const answer = await authFn(new Request('https://hnmo.au/api/auth/email/request', { method: 'POST', body: '{}' }), CTX);
+    assert.equal(answer.status, 503);
+    assert.deepEqual(await answer.json(), { error: 'email-unavailable' });
+  } finally {
+    useStoreForTests(null);
+    process.env.EMAIL_SIGN_IN = 'on';
+  }
 });

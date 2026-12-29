@@ -7,6 +7,7 @@ import { readDownloadPolicySafe } from '../lib/download-policy.mts';
 import { hub, json, verifyUpdateToken } from '../lib/hub.mts';
 import { compareTags, effectiveMacosMetadata, normalizeLatest, TAG } from '../lib/latest-state.mts';
 import { cleanMachine } from '../lib/report.mts';
+import { readTestRelease, testReleaseWaits } from '../lib/test-release.mts';
 import { isLicenceWithdrawn, resolveManifestFiles, updatesUrl } from '../lib/updates.mts';
 
 interface UpdateTokenClaims {
@@ -16,6 +17,8 @@ interface UpdateTokenClaims {
   buildStamp: string;
   target?: string;
   version: string;
+  /** A tester's token (lib/test-release.mts): good while that test release is offered. */
+  test?: boolean;
   exp: number;
 }
 
@@ -49,16 +52,20 @@ export async function handleUpdateFile(req: Request, _context: { ip?: string } =
   }
 
   const latest = normalizeLatest(await store.get('config/latest', { type: 'json' }));
-  if (!latest || !latest.tag) {
+  const test = claims.test === true ? await readTestRelease(store) : null;
+  const testOffered = testReleaseWaits(test, latest) && test.tag === claims.version;
+  if (!latest?.tag && !testOffered) {
     return json({ error: 'forbidden', reason: 'unpublished' }, 403);
   }
   const target = typeof claims.target === 'string' ? claims.target : undefined;
   const macMeta = effectiveMacosMetadata(latest);
-  if (target === 'macos') {
+  if (testOffered) {
+    // checked above
+  } else if (target === 'macos') {
     if (!macMeta.tag || (TAG.test(claims.version) && compareTags(claims.version, macMeta.tag) > 0)) {
       return json({ error: 'forbidden', reason: 'rolled_back' }, 403);
     }
-  } else if (TAG.test(claims.version) && TAG.test(latest.tag) && compareTags(claims.version, latest.tag) > 0) {
+  } else if (TAG.test(claims.version) && TAG.test(latest!.tag) && compareTags(claims.version, latest!.tag) > 0) {
     return json({ error: 'forbidden', reason: 'rolled_back' }, 403);
   }
 
@@ -67,10 +74,12 @@ export async function handleUpdateFile(req: Request, _context: { ip?: string } =
     return json({ error: 'forbidden', reason: 'missing_path' }, 403);
   }
 
-  const pinned = claims.version === latest.tag ? latest.manifestSha256 : null;
-  const targetPinned = target === 'macos'
+  const pinned = testOffered ? test.manifestSha256 : claims.version === latest?.tag ? latest.manifestSha256 : null;
+  const targetPinned = testOffered
+    ? (target === 'macos' ? test.macosManifestSha256 : target ? test.targetManifestSha256?.[target] : null)
+    : target === 'macos'
     ? (claims.version === macMeta.tag ? macMeta.manifestSha256 : null)
-    : (target && claims.version === latest.tag ? latest.targetManifestSha256?.[target] : null);
+    : (target && claims.version === latest?.tag ? latest.targetManifestSha256?.[target] : null);
   const manifestFiles = await resolveManifestFiles(store, claims.version, pinned, target, targetPinned);
   const entry = manifestFiles?.find((f) => f.path === requestedPath);
   if (!entry) {

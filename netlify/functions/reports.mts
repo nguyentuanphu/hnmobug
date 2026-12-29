@@ -1,12 +1,15 @@
-// GET /api/reports: the bug reports waiting to be filed (the daily GitHub Action reads them).
-// POST /api/reports {"done": [keys]}: they were filed; they move from pending/ to done/. Both need the hub key
-// (header X-Hub-Key = the site's HUB_KEY setting = the repository's HUB_KEY Actions secret).
-import { hub } from '../lib/hub.mts';
+// GET /api/reports: the bug reports waiting to be filed.
+// POST /api/reports {"done": [keys]}: they were filed; moves entries from pending/ to done/.
+// Accepts GitHub Actions OIDC Bearer JWT (target "reports") for keyless filing from the private repo,
+// plus transitional X-Hub-Key until legacy callers are retired.
 import { timingSafeEqual } from 'node:crypto';
+import { extractBearerJwt, verifyGithubOidcToken } from '../lib/github-oidc.mts';
+import { hub } from '../lib/hub.mts';
 
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const NO_STORE = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: NO_STORE });
 
-function allowed(req: Request): boolean {
+function allowedByKey(req: Request): boolean {
   const expected = process.env.HUB_KEY || '';
   const given = req.headers.get('x-hub-key') || '';
   if (expected.length < 20 || given.length !== expected.length) return false;
@@ -14,8 +17,18 @@ function allowed(req: Request): boolean {
 }
 
 export default async (req: Request) => {
-  if (!allowed(req)) return json({ error: 'key' }, 401);
   const store = hub();
+  const bearer = extractBearerJwt(req);
+  if (bearer.present) {
+    if (!bearer.token) return json({ error: 'bearer' }, 401);
+    const oidc = await verifyGithubOidcToken(bearer.token, store, 'reports', `reports:${req.method}`);
+    if (!oidc.ok) {
+      return json({ error: 'oidc', reason: oidc.reason }, oidc.reason === 'jwks-unavailable' ? 503 : 403);
+    }
+  } else if (!allowedByKey(req)) {
+    return json({ error: 'key' }, 401);
+  }
+
   if (req.method === 'GET') {
     const { blobs } = await store.list({ prefix: 'pending/' });
     const keys = blobs.map((b) => b.key).sort();

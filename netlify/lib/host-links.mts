@@ -118,6 +118,7 @@ export interface ConsoleHostPlanInfo {
   trialDaysLeft?: number;
   licensee?: string | null;
   expires?: string | null;
+  maxPlayers?: number | null;
 }
 
 export interface ConsoleHostEnrichedItem {
@@ -177,6 +178,49 @@ function checkHostLinkRecordAvailability(
     return 'machine-owned';
   }
   return null;
+}
+
+export interface MachineOwnerHint {
+  maskedEmail: string;
+  signInMethods: AuthMethod[];
+}
+
+/**
+ * Returns the masked e-mail and sign-in methods of the account that currently owns <paramref name="machine"/>,
+ * or <c>null</c> when unavailable. Never returns raw emails, display names, or account IDs.
+ */
+export async function readMachineOwnerHint(
+  store: Store,
+  machine: string,
+  excludeAccountId: string | null = null,
+): Promise<MachineOwnerHint | null> {
+  if (!machine) return null;
+  const [curHost, curSetup, curLink] = await Promise.all([
+    store.get(`hosts/${machine}`, { type: 'json' }) as Promise<HostRecord | null>,
+    store.get(`setups/${machine}`, { type: 'json' }) as Promise<SetupRecord | null>,
+    store.get(`${HOST_LINK_PREFIX}${machine}`, { type: 'json' }) as Promise<HostLinkRecord | null>,
+  ]);
+  const ownerId =
+    (curHost?.accountId && curHost.accountId !== excludeAccountId ? curHost.accountId : null) ??
+    (curSetup?.accountId && curSetup.accountId !== excludeAccountId ? curSetup.accountId : null) ??
+    (!curLink?.deleted && curLink?.accountId && curLink.accountId !== excludeAccountId ? curLink.accountId : null);
+  if (!ownerId) return null;
+
+  const owner = (await store.get(`accounts/${ownerId}`, { type: 'json' })) as AccountRecord | null;
+  if (!owner || owner.deletedAt) return null;
+
+  const emailText = owner.emailSealed ? openAccountText(owner.emailSealed) : '';
+  const maskedEmail = emailText ? maskEmail(emailText) : '';
+  if (!maskedEmail || maskedEmail === '***') return null;
+
+  const signInMethods: AuthMethod[] = [];
+  if (owner.googleSubHash || owner.verifiedMethods?.includes('google')) {
+    signInMethods.push('google');
+  }
+  if (owner.verifiedMethods?.includes('email')) {
+    signInMethods.push('email');
+  }
+  return { maskedEmail, signInMethods };
 }
 
 /** Pre-flight eligibility check so PKCE exchange does not burn authCode on disabled/owned machines. */
@@ -717,6 +761,7 @@ export async function appendHostAccountAudit(
 interface StoredShopLicenceFields {
   id: string;
   licensee: string;
+  maxPlayers?: number;
   expires: string | null;
   machine: string | null;
   revoked: string | null;
@@ -858,9 +903,11 @@ export async function buildConsoleHostsEnrichment(
       if (isTrial && activeLicence.expires) {
         const msLeft = Date.parse(`${activeLicence.expires}T23:59:59Z`) - now.getTime();
         const trialDaysLeft = Math.max(0, Math.ceil(msLeft / 86_400_000));
-        plan = { kind: 'trial', trialDaysLeft, licensee: activeLicence.licensee, expires: activeLicence.expires };
+        const maxPlayers = typeof activeLicence.maxPlayers === 'number' && activeLicence.maxPlayers > 0 ? activeLicence.maxPlayers : null;
+        plan = { kind: 'trial', trialDaysLeft, licensee: activeLicence.licensee, expires: activeLicence.expires, maxPlayers };
       } else {
-        plan = { kind: 'paid', licensee: activeLicence.licensee, expires: activeLicence.expires };
+        const maxPlayers = typeof activeLicence.maxPlayers === 'number' && activeLicence.maxPlayers > 0 ? activeLicence.maxPlayers : null;
+        plan = { kind: 'paid', licensee: activeLicence.licensee, expires: activeLicence.expires, maxPlayers };
       }
     } else if (!h?.licenceProblem && (h?.licensee || s?.licensee)) {
       plan = { kind: 'paid', licensee: h?.licensee ?? s?.licensee ?? null, expires: h?.licenceExpires ?? null };

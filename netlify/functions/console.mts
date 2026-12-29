@@ -35,8 +35,11 @@ import {
 import { consolePage, notFoundPage } from '../lib/console-page.mts';
 import { makeReleaseKey, publicReleaseKey, releaseKey, signNotes } from '../lib/release-sign.mts';
 import { purge } from '../lib/cdn.mts';
+import { changesServers, markServers } from '../lib/host-mark.mts';
 import { DOWNLOAD_POLICY_FIELDS, purgeDownloadPolicy, readDownloadPolicyAuditSafe, readDownloadPolicySafe, readLatestSafe, resolveDownloadStatus, saveDownloadPolicyWithAudit, type DownloadPolicy, type DownloadPolicyAuditEntry, type DownloadPolicyPatch } from '../lib/download-policy.mts';
-import { compareTags, computeNextMacosState, executePurgesWithPending, normalizeLatest, purgeLatest, shouldPurgeDownloadPolicy, updateLatest } from '../lib/latest-state.mts';
+import { releaseTestToEveryone } from '../lib/publish-release.mts';
+import { heldForTest, readTestRelease, setTester, testReleaseView, withdrawTestRelease } from '../lib/test-release.mts';
+import { compareTags, computeNextMacosState, executePurgesWithPending, normalizeLatest, purgeLatest, readLatest, shouldPurgeDownloadPolicy, TAG, updateLatest } from '../lib/latest-state.mts';
 import { resolveLegacyPriorMacos, verifyRelease } from '../lib/release-check.mts';
 import { publicHvrReleaseKey, purgeHvrLatest, readHvrLatest, resolveHvrSigningKey, updateHvrLatest, verifyHvrRelease, type HvrManifestDoc } from '../lib/hvr-latest.mts';
 import { retireHnmoHmacKey } from '../lib/github-oidc.mts';
@@ -60,7 +63,7 @@ import {
   listHostAccountAuditSafe,
 } from '../lib/host-links.mts';
 import { hostAgreementsCsv } from '../lib/host-agreement.mts';
-import { hvrStorage, releaseStorage, type LatestRelease } from '../lib/updates.mts';
+import { hvrStorage, offeredVersion, releaseStorage, type LatestRelease } from '../lib/updates.mts';
 import { deleteLicence, deleteMachine, listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
 import { cleanShortCode, type DirectoryEntry } from '../lib/directory.mts';
 import {
@@ -147,7 +150,26 @@ async function consoleDownloadPolicy(
   };
 }
 
+/** After a change that concerns servers their mark moves, so that they fetch it without asking all day. */
 export default async (req: Request, context: { ip?: string }) => {
+  const parts = new URL(req.url).pathname.split('/').filter(Boolean);
+  const marks = req.method === 'POST' && parts[2] === 'api' && changesServers(parts[3] ?? '');
+  const copy = marks ? req.clone() : null;
+  const answer = await handle(req, context);
+  if (!copy || !answer.ok) return answer;
+  try {
+    const body = (await copy.json().catch(() => null)) as { machine?: unknown; machines?: unknown; preview?: unknown } | null;
+    if (body?.preview === true) return answer;
+    const named = [body?.machine, ...(Array.isArray(body?.machines) ? body.machines : [])];
+    await markServers(hub(), named.map((m) => cleanMachine(m)).filter((m): m is string => !!m));
+  } catch (err) {
+    // The change is saved; the servers learn it with their daily question.
+    console.error('host-mark', err);
+  }
+  return answer;
+};
+
+async function handle(req: Request, context: { ip?: string }): Promise<Response> {
   const url = new URL(req.url);
   const slug = process.env.CONSOLE_SLUG || '';
   const parts = url.pathname.split('/').filter(Boolean); // c, slug, …
@@ -203,9 +225,8 @@ self.addEventListener('notificationclick', (event) => {
     });
   }
   const action = parts[2] === 'api' ? parts[3] ?? '' : '';
-  if (!action) return html(consolePage(base));
-
   const store = hub();
+  if (!action) return html(consolePage(base, (await consoleCredentials(store)) !== null));
   if (req.method === 'POST' && req.headers.get('x-console') !== '1') return json({ error: 'header' }, 403);
 
   const who = ipHash(clientIp(req, context) || 'unknown');
@@ -551,7 +572,7 @@ self.addEventListener('notificationclick', (event) => {
       licenceKey: key ? { publicPem: key.publicPem, made: key.made } : null,
       releaseKey: relKey ? publicReleaseKey(relKey) : null,
       releaseSigns,
-      hosts: hosts.sort((a, b) => b.lastSeen.localeCompare(a.lastSeen)).map((h) => ({ ...h, test: isTestMachine(h.latest.test, markOf(h.machine)), marked: !!markOf(h.machine) })),
+      hosts: hosts.sort((a, b) => b.lastSeen.localeCompare(a.lastSeen)).map((h) => ({ ...h, test: isTestMachine(h.latest.test, markOf(h.machine)), marked: !!markOf(h.machine), developer: markOf(h.machine)?.developer === true })),
       requests: requests.map(({ tokenHash: _hidden, ...r }) => ({ ...r, ...(r.accountId ? { accountEmail: askers.get(r.accountId) } : {}) })).sort((a, b) => b.at.localeCompare(a.at)),
       licences: licences.sort((a, b) => b.issued.localeCompare(a.issued)).map(({ file, clientPubKeySpki, ...l }) => {
         const allowedConcurrentBoots = countAllowedConcurrentBootsFromList(l.id, licences, today);
@@ -574,11 +595,13 @@ self.addEventListener('notificationclick', (event) => {
         ...s,
         test: isTestMachine(s.test, markOf(s.machine)),
         marked: !!markOf(s.machine),
+        developer: markOf(s.machine)?.developer === true,
       })),
       devices: devices.map((d) => ({ ...d, current: d.id === session.d })),
       pendingBugs: blobs.length,
       issuesUrl: process.env.ISSUES_URL || '',
       latest: latestRaw ?? null,
+      testRelease: await testReleaseView(store, normalizeLatest(latestRaw)),
       downloadPolicy,
       hvrLatest: await readHvrLatest(store),
       hvrReleaseKey: hvrKey ? publicHvrReleaseKey(hvrKey) : null,
@@ -594,6 +617,14 @@ self.addEventListener('notificationclick', (event) => {
       ipAudit: ipAudit.slice(0, 20),
       plans: (await readCatalogue(store)).filter((p) => p.kind !== 'addon').sort((a, b) => a.order - b.order),
     }, 200, renewal);
+  }
+
+  // After "Release to everyone" a job is started by hand (owner, 23 Dec 2026): the console says so until it has run.
+  if (action === 'release-step' && req.method === 'GET') {
+    const released = (await readLatest(store))?.tag ?? '';
+    if (!released) return json({ state: 'none', released: '', offered: '' });
+    const offered = await offeredVersion();
+    return json({ state: offered === null ? 'unknown' : offered === released ? 'done' : offered && compareTags(offered, released) > 0 ? 'newer' : 'left', released, offered: offered ?? '' });
   }
 
   if (req.method !== 'POST') return json({ error: 'unknown' }, 404);
@@ -803,7 +834,11 @@ self.addEventListener('notificationclick', (event) => {
       const out = await rotateManagedEd25519Key(store, purpose, trusted);
       const [keys, purged] = await Promise.all([
         listManagedKeysStatus(store),
-        purpose === 'hvr' ? purgeHvrLatest() : Promise.resolve(true),
+        purpose === 'hvr'
+          ? Promise.all([purgeHvrLatest(), purge('hvr-release-key')]).then(([a, b]) => a && b)
+          : purpose === 'hub-link'
+            ? purge('hub-link-key')
+            : Promise.resolve(true),
       ]);
       return json({
         ok: true,
@@ -832,6 +867,25 @@ self.addEventListener('notificationclick', (event) => {
   }
 
   // Owner-only Host Accounts actions: disable (revokes link receipts/host-links), enable, or delete (same PII cleanup as /api/account/me).
+  // Testers for a new release (i366): "Release to everyone", "Withdraw", and which linked hosts get it first.
+  if (action === 'test-release') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const tag = cleanText(body.tag, 40);
+    if (!TAG.test(tag)) return json({ error: 'tag' }, 400);
+    if (body.action === 'release') return releaseTestToEveryone(store, tag, trusted);
+    if (body.action !== 'withdraw') return json({ error: 'action' }, 400);
+    return await withdrawTestRelease(store, tag, await readLatest(store), trusted) ? json({ ok: true, tag }) : json({ error: 'not-waiting' }, 409);
+  }
+
+  if (action === 'tester') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const machine = cleanText(body.machine, 80).toLowerCase();
+    if (!/^[0-9a-f]{8,32}$/.test(machine) || typeof body.on !== 'boolean') return json({ error: 'machine' }, 400);
+    return await setTester(store, machine, body.on, trusted) === 'ok' ? json({ ok: true, machine, on: body.on }) : json({ error: 'not-linked' }, 409);
+  }
+
   if (action === 'host-account-action') {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
@@ -992,8 +1046,21 @@ self.addEventListener('notificationclick', (event) => {
     const machines = list.map((m) => cleanText(m, 32).toLowerCase()).filter((m) => /^[0-9a-f]{8,32}$/.test(m)).slice(0, 500);
     if (!machines.length || typeof body.test !== 'boolean') return json({ error: 'machine and test' }, 400);
     const at = new Date().toISOString();
-    for (const machine of machines) await store.setJSON(`marks/${machine}`, { machine, test: body.test, at } satisfies MachineMark);
+    for (const machine of machines) {
+      const developer = ((await store.get(`marks/${machine}`, { type: 'json' })) as MachineMark | null)?.developer === true;
+      await store.setJSON(`marks/${machine}`, { machine, test: body.test, at, ...(developer ? { developer } : {}) } satisfies MachineMark);
+    }
     return json({ ok: true, marked: machines.length });
+  }
+
+  // One of the developer's own computers: as many HNMO folders at once as he likes. It also counts as a test machine.
+  if (action === 'developer-machine') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const machine = cleanText(body.machine, 32).toLowerCase();
+    if (!EXACT_MACHINE_RE.test(machine) || typeof body.on !== 'boolean') return json({ error: 'machine' }, 400);
+    await store.setJSON(`marks/${machine}`, { machine, test: true, at: new Date().toISOString(), ...(body.on ? { developer: true } : {}) } satisfies MachineMark);
+    return json({ ok: true, machine, on: body.on });
   }
 
   // The newest HNMO release: what servers' update check and their website's download link get (/api/latest).
@@ -1002,6 +1069,9 @@ self.addEventListener('notificationclick', (event) => {
     const url = cleanText(body.url, 500);
     if (url && !/^https:\/\/[^\s]+$/.test(url)) return json({ error: 'The link starts with https://.' }, 400);
     if (tag && !/^\d+\.\d+\.\d+$/.test(tag)) return json({ error: 'The version is like 1.0.0.' }, 400);
+    if (tag && heldForTest(await readTestRelease(store), tag, (await readLatestSafe(store)).latest)) {
+      return json({ error: `HNMO ${tag} is a test version. Use "Release to everyone" in "Test a new release first"; a withdrawn version is not released.` }, 409);
+    }
     let manifestSha256: string | undefined;
     let hasMacos: boolean | undefined;
     let macosManifestSha256: string | undefined;
@@ -1267,6 +1337,6 @@ self.addEventListener('notificationclick', (event) => {
   }
 
   return json({ error: 'unknown' }, 404);
-};
+}
 
 export const config = { path: '/c/*' };

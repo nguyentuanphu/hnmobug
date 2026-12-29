@@ -5,12 +5,18 @@
 // answers stay on the CDN (tag `latest`, purged when the console publishes a release): one function call a day, not one
 // per visitor.
 import {
+  ACCOUNT_COOKIE,
+  ACCOUNT_SESSION_DAYS,
+  ACCOUNT_SIGNED_IN_COOKIE,
+  accountSignedInHintCookie,
+  appendAccountCookies,
   hubSiteOrigin,
   readAuthenticatedAccount,
   sanitizeNextPath,
   type AccountRecord,
   type AccountSession,
 } from '../lib/accounts.mts';
+import { cookies } from '../lib/auth.mts';
 import { CDN_HEADERS } from '../lib/cdn.mts';
 import { sydneyDay } from '../lib/day.mts';
 import {
@@ -159,13 +165,15 @@ export default async (req: Request) => {
           if (!auth) {
             const siteOrigin = hubSiteOrigin(req);
             const nextTarget = sanitizeNextPath(`${url.pathname}${url.search}`) || '/downloads/';
-            return new Response(null, {
-              status: 302,
-              headers: {
-                Location: `${siteOrigin}/account?next=${encodeURIComponent(nextTarget)}`,
-                'Cache-Control': 'no-store',
-              },
+            const headers = new Headers({
+              Location: `${siteOrigin}/account?next=${encodeURIComponent(nextTarget)}`,
+              'Cache-Control': 'no-store',
             });
+            const reqCookies = cookies(req);
+            if (reqCookies[ACCOUNT_COOKIE] || reqCookies[ACCOUNT_SIGNED_IN_COOKIE] === '1') {
+              appendAccountCookies(headers, '', 0, siteOrigin);
+            }
+            return new Response(null, { status: 302, headers });
           }
         }
         if (req.method === 'GET') {
@@ -200,7 +208,10 @@ export default async (req: Request) => {
         }
         // Never cached at the edge (14 Dec 2026): the answer depends on ?os and on which files the release holds, and a
         // shared cache entry was seen sending Linux arm64 / .tar.gz visitors to another build's file.
-        const headers: Record<string, string> = { Location: archive, 'Cache-Control': 'no-store' };
+        const headers = new Headers({ Location: archive, 'Cache-Control': 'no-store' });
+        if (!client && auth && cookies(req)[ACCOUNT_SIGNED_IN_COOKIE] !== '1') {
+          headers.append('Set-Cookie', accountSignedInHintCookie(true, ACCOUNT_SESSION_DAYS * 86400, hubSiteOrigin(req)));
+        }
         return new Response(null, { status: 302, headers });
       }
     }

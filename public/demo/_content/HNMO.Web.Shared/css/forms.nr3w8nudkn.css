@@ -1,0 +1,165 @@
+/* Form layout and validation styling: Blazor valid/invalid states, expandable details sections, info popups, sticky form actions, and the auto-form search field. */
+/* Blazor validation states mapped onto Bootstrap's default validation colors.
+   Note: Bootstrap's own validation visuals (is-valid/is-invalid icons and padding) are intentionally
+   unused - no markup applies those classes, so stock Bootstrap stays at its defaults. */
+.invalid.modified {
+  border-color: var(--bs-form-invalid-border-color);
+}
+
+.invalid.modified:focus {
+  border-color: var(--bs-form-invalid-border-color);
+  box-shadow: 0 0 0 0.25rem rgba(var(--bs-danger-rgb), 0.25);
+}
+
+.valid.modified {
+  border-color: var(--bs-form-valid-border-color);
+}
+
+.valid.modified:focus {
+  border-color: var(--bs-form-valid-border-color);
+  box-shadow: 0 0 0 0.25rem rgba(var(--bs-success-rgb), 0.25);
+}
+
+.form-check-input {
+  padding: 0;
+  width: 1em;
+  height: 1em;
+  min-width: 1em;
+  min-height: 1em;
+}
+
+details > summary {
+  list-style: none;
+}
+
+details > summary::-webkit-details-marker {
+  display: none;
+}
+
+details > summary::before {
+  font-family: Icons;
+  content: "\e07c";
+  margin-right: 0.25em;
+}
+
+details[open] > summary::before {
+  content: "\e039";
+}
+
+label > details.info-popup {
+  position: relative;
+  display: inline-block;
+}
+
+label > details[open] {
+  z-index: 5;
+}
+
+label > details.info-popup > div {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  margin-top: 0.25rem;
+  width: max-content;
+  max-width: min(600px, 90vw);
+  white-space: normal;
+}
+
+.form-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  background-color: var(--omu-surface-2);
+  padding: 1rem 1.5rem;
+  border-top: var(--bs-border-width) solid var(--omu-border);
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-start;
+  box-sizing: border-box;
+}
+
+.form-actions .btn-secondary {
+  margin-left: 1rem;
+}
+
+.auto-form-search-group {
+  position: relative;
+}
+
+.auto-form-search-group .form-control {
+  padding-left: 2.25rem;
+}
+
+.auto-form-search-group .search-icon {
+  position: absolute;
+  left: 0.75rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--omu-text-muted);
+  pointer-events: none;
+}
+
+/* Pages with one box per event (Components/EasyForm). */
+.event-grid { columns: 27rem; column-gap: 1rem; }
+.event-grid > * { break-inside: avoid; margin-bottom: 1rem; }
+.event-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10.5rem), 1fr)); gap: .9rem; align-items: start; }
+.event-fields > * { min-width: 0; }
+.event-fields .form-label { margin-bottom: .25rem; }
+.event-fields__wide { grid-column: span 2; }
+.event-fields__all { grid-column: 1 / -1; }
+.event-save { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+.exchange-tiers { display: grid; gap: .6rem; margin-top: 1rem; }
+.exchange-tiers__tier { display: grid; grid-template-columns: 5rem 1fr; gap: .5rem; align-items: center; padding-top: .6rem; border-top: 1px solid var(--omu-border); }
+.exchange-tiers__rewards { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
+.exchange-tiers__reward { display: inline-flex; align-items: center; gap: .5rem; min-width: 0; }
+.exchange-tiers__reward small { display: block; color: var(--omu-text-muted); }
+
+/* A list whose entries are one line each and open to edit (EditRow). */
+.edit-rows { display: grid; gap: .5rem; }
+.edit-row { min-width: 0; border: 1px solid var(--omu-border); border-radius: 8px; background: var(--omu-surface); }
+.edit-row--off > summary > .edit-row__text, .edit-row--off > summary > .edit-row__picture { opacity: .65; }
+.edit-row__head { display: flex; align-items: center; gap: .75rem; padding: .5rem .75rem; cursor: pointer; list-style: none; }
+.edit-row > .edit-row__head::before { content: none !important; }
+.edit-row__head:hover { background: var(--omu-surface-hover); }
+.edit-row__number { flex: 0 0 1.9rem; height: 1.9rem; display: grid; place-items: center; font-weight: 600; border-radius: 50%; background: var(--omu-surface-2); border: 1px solid var(--omu-border); }
+.edit-row__picture { flex: 0 0 56px; min-height: 56px; }
+.edit-row__text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.edit-row__text small { display: block; color: var(--omu-text-muted); }
+.edit-row__buttons { display: flex; flex-wrap: wrap; gap: .25rem; }
+.edit-row__body { padding: .9rem; border-top: 1px solid var(--omu-border); }
+.edit-row__texts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .6rem; }
+.edit-row__caption { grid-column: 1 / -1; }
+.coin-steps__list { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
+.coin-steps__item { display: inline-flex; align-items: center; gap: .35rem; }
+.coin-steps__item .form-control { width: 5.5rem; }
+.coin-steps__remove { padding: 0 .3rem; text-decoration: none; }
+
+/* Wide tables wrap long tokens and JSON instead of scrolling sideways or clipping row dropdowns on desktop/laptop. */
+.table th, .table td { overflow-wrap: anywhere; }
+.table pre { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 0; }
+@media (min-width: 768px) {
+  .table-responsive { overflow: visible; }
+}
+
+/* A table which becomes a list of boxes where its columns don't fit; each cell names itself with data-label. */
+.stack-table-sort { display: none; }
+@media (max-width: 767.98px) {
+  .event-fields__wide { grid-column: 1 / -1; }
+  .edit-row__head { flex-wrap: wrap; }
+  .edit-row__text { flex-basis: 55%; }
+  .edit-row__picture:empty { display: none; }
+  .edit-row__buttons { margin-left: auto; }
+  .stack-table-sort { display: block; margin-bottom: .5rem; min-height: 40px; }
+  .stack-table > thead > tr:not(.stack-table__filter) { display: none; }
+  .stack-table > thead > tr.stack-table__filter { display: block; }
+  .stack-table > thead > tr.stack-table__filter > th { display: block; width: 100% !important; padding: .25rem 0; border: 0; }
+  .stack-table, .stack-table > tbody, .stack-table > tbody > tr, .stack-table > tbody > tr > td, .stack-table > tbody > tr > th { display: block; width: 100% !important; max-width: none !important; min-width: 0 !important; }
+  .stack-table > tbody > tr { padding: .5rem 0; border-bottom: 1px solid var(--omu-border); }
+  .stack-table > tbody > tr > td, .stack-table > tbody > tr > th { padding: .2rem .5rem; border: 0; text-align: start !important; white-space: normal !important; overflow-wrap: anywhere; }
+  .stack-table > tbody > tr > td pre, .stack-table > tbody > tr > th pre { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 0; }
+  .stack-table > tbody > tr > td .btn-group { flex-wrap: wrap; }
+  .stack-table > tbody > tr > td:empty { display: none; }
+  .stack-table > tbody > tr > [data-label]:not([data-label=""]) { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .75rem; }
+  .stack-table > tbody > tr > [data-label]:not([data-label=""])::before { content: attr(data-label); flex: 0 0 auto; font-size: .8rem; font-weight: 600; color: var(--omu-text-muted); }
+  .stack-table > tbody > tr > td > input:not([type=checkbox]):not([type=radio]), .stack-table > tbody > tr > td > select, .stack-table > tbody > tr > td > textarea { width: 100% !important; max-width: none !important; }
+}

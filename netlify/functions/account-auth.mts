@@ -12,6 +12,7 @@ import {
   OTP_TTL_MS,
   accountCookie,
   accountHash,
+  appendAccountCookies,
   canonicalEmail,
   createSession,
   generateSixDigitCode,
@@ -31,11 +32,12 @@ import {
   type EmailChallengeRecord,
   type OAuthStateRecord,
 } from '../lib/accounts.mts';
-import { clientAuthPage, mobileReturnPage } from '../lib/account-pages.mts';
+import { clientAuthPage, emailSignInEnabled, mobileReturnPage } from '../lib/account-pages.mts';
 import { clientIp, hub, ipHash, json } from '../lib/hub.mts';
 import {
   checkAccountHostLinkAvailability,
   issueAccountHostLinkReceipt,
+  readMachineOwnerHint,
   type HostLinkReceiptEnvelope,
 } from '../lib/host-links.mts';
 import { resolveHubLinkKey } from '../lib/hub-keys.mts';
@@ -121,7 +123,7 @@ async function sendOtpEmail(
     ? `${code} là mã xác nhận HNMO của bạn`
     : `${code} is your HNMO verification code`;
   const text = lang === 'vi'
-    ? `Mã xác nhận tài khoản HNMO của bạn là: ${code}\n\nMã có hiệu lực trong 10 phút để đăng nhập quản lý Gói máy chủ tại hnmo.au. Nếu bạn không yêu cầu, hãy bỏ qua thư này.`
+    ? `Mã xác nhận tài khoản HNMO của bạn là: ${code}\n\nMã có hiệu lực trong 10 phút để đăng nhập quản lý Gói server tại hnmo.au. Nếu bạn không yêu cầu, hãy bỏ qua thư này.`
     : `Your HNMO verification code is: ${code}\n\nThis code expires in 10 minutes and signs you in to manage your Server plans on hnmo.au. If you did not request it, ignore this email.`;
   const res = await fetch(endpoint, {
     method: 'POST',
@@ -350,18 +352,17 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
     const nextTarget = sanitizeNextPath(state.nextPath) || '/account';
     const { cookieValue } = await createSession(store, account.id, 'web', ip, now);
-    return new Response(null, {
-      status: 302,
-      headers: {
-        Location: `${origin}${nextTarget}`,
-        'Set-Cookie': accountCookie(cookieValue, ACCOUNT_SESSION_DAYS * 86400, origin),
-        'Cache-Control': 'no-store',
-      },
+    const headers = new Headers({
+      Location: `${origin}${nextTarget}`,
+      'Cache-Control': 'no-store',
     });
+    appendAccountCookies(headers, cookieValue, ACCOUNT_SESSION_DAYS * 86400, origin);
+    return new Response(null, { status: 302, headers });
   }
 
   // 5. Email 6-Digit OTP Request
   if (path === '/api/auth/email/request' && req.method === 'POST') {
+    if (!emailSignInEnabled()) return json({ error: 'email-unavailable' }, 503);
     const body = await parseJson(req);
     if (!body) return json({ error: 'invalid-json' }, 400);
 
@@ -502,11 +503,9 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
     const nextTarget = sanitizeNextPath(outcome.record.nextPath) || sanitizeNextPath(body.next) || '/account';
     const { cookieValue } = await createSession(store, account.id, 'web', ip, now);
-    return json(
-      { ok: true, redirectUrl: nextTarget },
-      200,
-      { 'Set-Cookie': accountCookie(cookieValue, ACCOUNT_SESSION_DAYS * 86400, origin) },
-    );
+    const headers = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    appendAccountCookies(headers, cookieValue, ACCOUNT_SESSION_DAYS * 86400, origin);
+    return new Response(JSON.stringify({ ok: true, redirectUrl: nextTarget }), { status: 200, headers });
   }
 
   // 7. Native Client Poll (1 per 5s, max 60 per 5m)
@@ -597,7 +596,12 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     if (preAccount.disabledAt) return json({ error: 'account-disabled' }, 403);
     if (machine) {
       const availability = await checkAccountHostLinkAvailability(store, preAccount, machine);
-      if (!availability.ok) return json({ error: availability.reason }, 403);
+      if (!availability.ok) {
+        const hint = availability.reason === 'machine-owned'
+          ? await readMachineOwnerHint(store, machine, preAccount.id)
+          : null;
+        return json({ error: availability.reason, ...(hint ?? {}) }, 403);
+      }
     }
 
     const exchanged = await mutate<ClientAuthRecord, { ok: true; record: ClientAuthRecord } | { ok: false; error: 'invalid-auth-code' | 'invalid-nonce' }>(store, targetKey, async cur => {
@@ -629,7 +633,13 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         signingKey,
       });
       if (!issued.ok) {
-        return json({ error: issued.reason === 'key-unavailable' ? 'host-link-unavailable' : issued.reason }, issued.reason === 'key-unavailable' ? 503 : 403);
+        const hint = issued.reason === 'machine-owned'
+          ? await readMachineOwnerHint(store, machine, account.id)
+          : null;
+        return json(
+          { error: issued.reason === 'key-unavailable' ? 'host-link-unavailable' : issued.reason, ...(hint ?? {}) },
+          issued.reason === 'key-unavailable' ? 503 : 403,
+        );
       }
       hostLink = issued.hostLink;
     }
@@ -657,7 +667,9 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     if (!passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
     const auth = await readAuthenticatedAccount(req, store, now);
     if (auth) await store.delete(`account-sessions/${auth.session.id}`);
-    return json({ ok: true }, 200, { 'Set-Cookie': accountCookie('', 0, origin) });
+    const headers = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    appendAccountCookies(headers, '', 0, origin);
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
   }
 
   return json({ error: 'not-found' }, 404);

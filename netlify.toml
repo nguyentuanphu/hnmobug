@@ -11,6 +11,10 @@
   node_bundler = "esbuild"
   included_files = ["netlify/lib/hnmo-pub.pem"]
 
+# The admin panel demo needs a sign-in, so its pages are not in public/ (owner, 22 Dec 2026).
+[functions."demo"]
+  included_files = ["netlify/demo-pages/**"]
+
 # The hub's address is https://hnmo.au (owner, 9 Dec 2026). Pages and downloads opened at the old Netlify address are
 # sent there with a permanent 301. The API is NOT redirected: HNMO 1.0.5 and older call hnmobug.netlify.app/api/..., and
 # the server sends its automatic error reports with redirects turned off (the error key must not follow a redirect), so
