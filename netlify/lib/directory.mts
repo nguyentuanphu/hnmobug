@@ -15,10 +15,12 @@ const DIRECTORY_PREFIX = 'directory-codes/';
 const MACHINE_CODE_PREFIX = 'directory-machine/';
 
 export const RESERVED_CODES = new Set([
-  'api', 'admin', 'login', 'c', 'auth', 'account', 'panel', 'game', 'downloads', 'download',
+  'api', 'admin', 'console', 'billing', 'hnmo', 'official', 'login', 'c', 'auth', 'account', 'panel', 'game', 'downloads', 'download',
   'support', 'privacy', 'terms', 'packages', 'directory', 'demo', 'setup', 'images', 'j',
   'health', 'robots', 'sitemap', 'assets', 'www', 'mail', 'static',
 ]);
+
+const RESERVED_PREFIXES = ['admin', 'api', 'console', 'support', 'billing', 'hnmo', 'official'] as const;
 
 export type ServerVerificationTier = 'unverified' | 'account-linked' | 'owner-verified';
 export type ServerVerifiedBy = 'automatic-host-link' | 'owner-manual' | null;
@@ -67,7 +69,8 @@ export function cleanShortCode(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const code = raw.trim().toLowerCase();
   if (!/^[a-z0-9][a-z0-9-]{1,22}[a-z0-9]$/.test(code) && !/^[a-z0-9]{3,24}$/.test(code)) return null;
-  if (code.includes('--') || RESERVED_CODES.has(code)) return null;
+  if (code.startsWith('xn--') || code.includes('--') || RESERVED_CODES.has(code)) return null;
+  if (RESERVED_PREFIXES.some((prefix) => code.startsWith(`${prefix}-`))) return null;
   return code;
 }
 
