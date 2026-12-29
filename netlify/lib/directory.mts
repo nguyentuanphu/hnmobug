@@ -14,7 +14,7 @@ export const DIRECTORY_CODE_TTL_MS = 30 * 24 * 3600_000;
 const DIRECTORY_PREFIX = 'directory-codes/';
 const MACHINE_CODE_PREFIX = 'directory-machine/';
 
-const RESERVED_CODES = new Set([
+export const RESERVED_CODES = new Set([
   'api', 'admin', 'login', 'c', 'auth', 'account', 'panel', 'game', 'downloads', 'download',
   'support', 'privacy', 'terms', 'packages', 'directory', 'demo', 'setup', 'images', 'j',
   'health', 'robots', 'sitemap', 'assets', 'www', 'mail', 'static',
