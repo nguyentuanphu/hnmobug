@@ -1030,6 +1030,139 @@ export function verifySignedFeaturePolicy(
   }
 }
 
+export type FeaturePolicyEvalStatus =
+  | 'Valid'
+  | 'Missing'
+  | 'Malformed'
+  | 'UnsupportedVersion'
+  | 'InvalidSignature'
+  | 'EnvelopeMismatch'
+  | 'MachineMismatch'
+  | 'Expired'
+  | 'StaleRevision'
+  | 'ClockRollback';
+
+export interface FeaturePolicyEvalContext {
+  machineId: string;
+  legacyMachineId?: string | null;
+  nowUtc?: string;
+  persistedRevision?: number;
+  persistedIssuedAtUtc?: string | null;
+  persistedClockHighWaterUtc?: string | null;
+  lastVerifiedGlobalDisable?: string[];
+  lastVerifiedDisabledFeatures?: string[];
+  stateCorrupt?: boolean;
+}
+
+export interface FeaturePolicyEvalResult {
+  status: FeaturePolicyEvalStatus;
+  isVerified: boolean;
+  enforceFeatureGates: boolean;
+  globalDisable: string[];
+  disabledFeatures: string[];
+  isFeatureDisabled: (featureId: string) => boolean;
+}
+
+export function evaluateSignedFeaturePolicy(
+  policy: Partial<SignedFeaturePolicy> | null | undefined,
+  publicPems: string | string[],
+  ctx: FeaturePolicyEvalContext,
+): FeaturePolicyEvalResult {
+  const retainedGlobal = normalizeFeatureIds(ctx.lastVerifiedGlobalDisable ?? []);
+  const retainedDisabled = mergeFeatureIds(retainedGlobal, ctx.lastVerifiedDisabledFeatures ?? []);
+  const failClosed = (status: FeaturePolicyEvalStatus): FeaturePolicyEvalResult => ({
+    status,
+    isVerified: false,
+    enforceFeatureGates: false,
+    globalDisable: retainedGlobal,
+    disabledFeatures: retainedDisabled,
+    isFeatureDisabled: (featureId: string) => isFeatureDisabledInSet(featureId, new Set(retainedDisabled)),
+  });
+
+  if (ctx.stateCorrupt) return failClosed('Malformed');
+  if (!policy) return failClosed('Missing');
+  if (typeof policy.payload !== 'string' || !policy.payload || typeof policy.signature !== 'string' || !policy.signature) {
+    return failClosed('InvalidSignature');
+  }
+
+  const pems = Array.isArray(publicPems) ? publicPems : [publicPems];
+  let payloadBytes: Buffer;
+  try {
+    payloadBytes = Buffer.from(policy.payload, 'base64');
+  } catch {
+    return failClosed('Malformed');
+  }
+  const message = Buffer.concat([Buffer.from(FEATURE_POLICY_DOMAIN, 'utf8'), payloadBytes]);
+  if (!verifyWithPems(pems, message, policy.signature)) {
+    return failClosed('InvalidSignature');
+  }
+
+  let claims: Record<string, unknown>;
+  try {
+    claims = JSON.parse(payloadBytes.toString('utf8')) as Record<string, unknown>;
+  } catch {
+    return failClosed('Malformed');
+  }
+
+  if (claims.version !== 1 || (policy.version !== undefined && policy.version !== 1)) {
+    return failClosed('UnsupportedVersion');
+  }
+
+  if (
+    claims.enforceFeatureGates !== policy.enforceFeatureGates
+    || JSON.stringify(claims.hostRules) !== JSON.stringify(policy.hostRules)
+    || claims.machine !== policy.machine
+    || claims.revision !== policy.revision
+    || claims.issuedAt !== policy.issuedAt
+    || claims.expiresAt !== policy.expiresAt
+  ) {
+    return failClosed('EnvelopeMismatch');
+  }
+
+  const claimMachine = typeof claims.machine === 'string' ? claims.machine.toLowerCase() : '';
+  if (!claimMachine || claimMachine !== ctx.machineId.toLowerCase()) {
+    return failClosed('MachineMismatch');
+  }
+
+  const nowMs = ctx.nowUtc ? Date.parse(ctx.nowUtc) : Date.now();
+  if (ctx.persistedClockHighWaterUtc) {
+    const hwMs = Date.parse(ctx.persistedClockHighWaterUtc);
+    if (Number.isFinite(hwMs) && nowMs < hwMs) {
+      return failClosed('ClockRollback');
+    }
+  }
+
+  const issuedMs = Date.parse(String(claims.issuedAt ?? ''));
+  const expMs = Date.parse(String(claims.expiresAt ?? ''));
+  if (!Number.isFinite(issuedMs) || !Number.isFinite(expMs) || expMs <= nowMs || (expMs - issuedMs) > FEATURE_POLICY_TTL_DAYS * DAY_MS) {
+    return failClosed('Expired');
+  }
+
+  const claimRev = typeof claims.revision === 'number' ? claims.revision : -1;
+  const persistedRev = ctx.persistedRevision ?? 0;
+  if (claimRev < persistedRev) {
+    return failClosed('StaleRevision');
+  }
+  if (claimRev === persistedRev && ctx.persistedIssuedAtUtc) {
+    const prevIssuedMs = Date.parse(ctx.persistedIssuedAtUtc);
+    if (Number.isFinite(prevIssuedMs) && issuedMs <= prevIssuedMs) {
+      return failClosed('StaleRevision');
+    }
+  }
+
+  const globalDisable = normalizeFeatureIds(claims.globalDisable);
+  const disabledFeatures = mergeFeatureIds(globalDisable, Array.isArray(claims.disabledFeatures) ? claims.disabledFeatures as string[] : undefined);
+  const disabledSet = new Set(disabledFeatures);
+  return {
+    status: 'Valid',
+    isVerified: true,
+    enforceFeatureGates: claims.enforceFeatureGates === true,
+    globalDisable,
+    disabledFeatures,
+    isFeatureDisabled: (featureId: string) => isFeatureDisabledInSet(featureId, disabledSet),
+  };
+}
+
 interface StoredLicenceLike {
   id?: string;
   machine?: string | null;
