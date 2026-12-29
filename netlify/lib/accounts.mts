@@ -19,6 +19,7 @@ import { hub, HUB_SECRET_SPECS, normalizeIp, resolveHubSecret, type Store } from
 import { mutate } from './ledger.mts';
 
 export const ACCOUNT_COOKIE = 'hnmo_account';
+export const HOST_ACCOUNT_AUDIENCE = 'hnmo-host-account' as const;
 export const ACCOUNT_SESSION_DAYS = 30;
 export const RECENT_AUTH_WINDOW_MS = 15 * 60_000;
 export const OTP_TTL_MS = 10 * 60_000;
@@ -346,7 +347,7 @@ export async function createSession(
     lastSeenAt: createdAt,
     ip: normalizeIp(ip) || 'unknown',
   };
-  const signed = signAccountValue({ sid: id, aid: accountId, exp: Date.parse(expiresAt) }, env);
+  const signed = signAccountValue({ sid: id, aid: accountId, aud: HOST_ACCOUNT_AUDIENCE, exp: Date.parse(expiresAt) }, env);
   await store.setJSON(`account-sessions/${id}`, session);
   return { session, cookieValue: signed, bearerToken: signed };
 }
@@ -358,8 +359,8 @@ export function readAccountToken(
   env: NodeJS.ProcessEnv = process.env,
 ): { sid: string; aid: string; exp: number; bearer: boolean } | null {
   const { present, token } = parseBearerHeader(req);
-  const parsed = unsignAccountValue<{ sid?: string; aid?: string; exp?: number }>(present ? token : cookies(req)[ACCOUNT_COOKIE], env);
-  if (!parsed?.sid || !parsed.aid || typeof parsed.exp !== 'number' || parsed.exp <= now.getTime()) return null;
+  const parsed = unsignAccountValue<{ sid?: string; aid?: string; aud?: string; d?: unknown; exp?: number }>(present ? token : cookies(req)[ACCOUNT_COOKIE], env);
+  if (!parsed?.sid || !parsed.aid || parsed.d !== undefined || (parsed.aud !== undefined && parsed.aud !== HOST_ACCOUNT_AUDIENCE) || typeof parsed.exp !== 'number' || parsed.exp <= now.getTime()) return null;
   return { sid: parsed.sid, aid: parsed.aid, exp: parsed.exp, bearer: present };
 }
 

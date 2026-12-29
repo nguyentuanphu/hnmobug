@@ -7,6 +7,7 @@ import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypt
 
 export const SESSION_DAYS = 30;
 export const TRUST_DAYS = 365;
+export const OWNER_CONSOLE_AUDIENCE = 'hnmo-owner-console' as const;
 
 const secret = (): Buffer => {
   const s = process.env.SESSION_SECRET || '';

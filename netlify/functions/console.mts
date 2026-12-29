@@ -5,7 +5,7 @@
 // forget-device, mark (a test machine or a real host), latest (the newest release HNMO servers are told about). Every change needs the session cookie and the X-Console header (no cross-site requests).
 import { accountEmail, linkLicenceToAccount, type AccountRecord } from '../lib/accounts.mts';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { base32Encode, checkPassword, checkTotp, cookie, cookies, hashPassword, sign, unsign, SESSION_DAYS, TRUST_DAYS } from '../lib/auth.mts';
+import { base32Encode, checkPassword, checkTotp, cookie, cookies, hashPassword, OWNER_CONSOLE_AUDIENCE, sign, unsign, SESSION_DAYS, TRUST_DAYS } from '../lib/auth.mts';
 import { makeLicenceKey, mergeFeatureIds, normalizeFeatureIds, privatePem, signLicence, VALID_SEASONS, type LicenceBody } from '../lib/keys.mts';
 import { sydneyDay } from '../lib/day.mts';
 import {
@@ -108,20 +108,24 @@ import {
 } from '../lib/licence-concurrency.mts';
 import { licenceOrdersCsv, listLicenceOrders, parseLicenceOrderFilters } from '../lib/licence-orders.mts';
 
-interface Session { exp: number; d: string }
-interface Trust { exp: number; d: string }
+interface Session { exp: number; d: string; aud?: string; sid?: unknown; aid?: unknown }
+interface Trust { exp: number; d: string; aud?: string; sid?: unknown; aid?: unknown }
 
 const html = (body: string, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer' } });
 
 async function signedIn(req: Request, store: Store): Promise<Session | null> {
   const session = unsign<Session>(cookies(req).hnmo_session);
-  if (!session || session.exp < Date.now()) return null;
+  if (!session || session.exp < Date.now() || typeof session.d !== 'string' || !session.d) return null;
+  if (session.sid !== undefined || session.aid !== undefined) return null;
+  if (session.aud !== undefined && session.aud !== OWNER_CONSOLE_AUDIENCE) return null;
   return (await store.get(`devices/${session.d}`)) ? session : null;
 }
 
 async function trustedDevice(req: Request, store: Store): Promise<string | null> {
   const trust = unsign<Trust>(cookies(req).hnmo_device);
-  if (!trust || trust.exp < Date.now()) return null;
+  if (!trust || trust.exp < Date.now() || typeof trust.d !== 'string' || !trust.d) return null;
+  if (trust.sid !== undefined || trust.aid !== undefined) return null;
+  if (trust.aud !== undefined && trust.aud !== OWNER_CONSOLE_AUDIENCE) return null;
   return (await store.get(`devices/${trust.d}`)) ? trust.d : null;
 }
 
@@ -293,7 +297,7 @@ self.addEventListener('notificationclick', (event) => {
     const trustSeconds = TRUST_DAYS * 86400;
     const sessionSeconds = SESSION_DAYS * 86400;
     headers.append('Set-Cookie', cookie('hnmo_device', sign({ exp: now + trustSeconds * 1000, d: device }), base, trustSeconds));
-    headers.append('Set-Cookie', cookie('hnmo_session', sign({ exp: now + sessionSeconds * 1000, d: device }), base, sessionSeconds));
+    headers.append('Set-Cookie', cookie('hnmo_session', sign({ exp: now + sessionSeconds * 1000, d: device, aud: OWNER_CONSOLE_AUDIENCE }), base, sessionSeconds));
     return new Response(JSON.stringify({ ok: true }), { headers });
   }
 
