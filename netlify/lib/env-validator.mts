@@ -1,7 +1,6 @@
 // HUB-110: Deterministic Hub startup env & safe-default validator.
 // Never logs or echoes secret values in error messages.
 import { isUnsafeNonLoopbackHost } from './directory.mts';
-import { PRIVACY_TERMS_LINE_PUBLIC } from './i514-allowlist.mts';
 import { stripeSettings } from './shop.mts';
 
 export const MIN_SECRET_LENGTH = 32;
@@ -80,7 +79,7 @@ export function validateHubEnv(
 
   const enforceFeatureGates = options.enforceFeatureGates ?? false;
   const stripePaymentEnabled = stripeSettings(env) !== null;
-  const privacyTermsLinePublic = options.privacyTermsLinePublic ?? PRIVACY_TERMS_LINE_PUBLIC;
+  const privacyTermsLinePublic = options.privacyTermsLinePublic ?? (env.PRIVACY_TERMS_LINE_PUBLIC === '1');
 
   if (enforceFeatureGates !== false) {
     errors.push({
