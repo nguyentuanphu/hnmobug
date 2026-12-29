@@ -276,8 +276,8 @@ const ALLOWED_NEXT_PATHS = new Set(['/download', '/downloads', '/downloads/', '/
 export function sanitizeNextPath(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 256 || /[\s\r\n\0\\]/.test(trimmed)) return null;
-  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return null;
+  if (!trimmed || trimmed.length > 256 || /[\u0000-\u001f\u007f\s\\]/.test(trimmed) || trimmed.includes('..')) return null;
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/\\')) return null;
   try {
     const parsed = new URL(trimmed, 'https://hnmo.au');
     if (parsed.origin !== 'https://hnmo.au') return null;
