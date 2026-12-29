@@ -3,6 +3,7 @@
 // onlyIfNew when the record does not exist yet); on a conflict the state is read again and the decision made again, up to
 // 6 times. So two releases published at the same time, or a publish racing the console, cannot overwrite each other
 // from a stale read. See lib/updates.mts (LatestRelease) for the fields.
+import { randomInt } from 'node:crypto';
 import { purge } from './cdn.mts';
 import type { Store } from './hub.mts';
 import { SHA256, VALID_OS_TARGETS } from './release-files.mts';
@@ -369,7 +370,7 @@ export async function updateLatest<R>(
     };
     const written = await store.setJSON(LATEST_KEY, record, read ? { onlyIfMatch: read.etag } : { onlyIfNew: true });
     if (written.modified) return { busy: false, result, committed: record, previous: current };
-    if (attempt + 1 < MAX_ATTEMPTS) await new Promise((resolve) => setTimeout(resolve, Math.random() * (4 << Math.min(attempt, 4))));
+    if (attempt + 1 < MAX_ATTEMPTS) await new Promise((resolve) => setTimeout(resolve, randomInt(0, (4 << Math.min(attempt, 4)) + 1)));
   }
   return { busy: true };
 }

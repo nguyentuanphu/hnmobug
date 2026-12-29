@@ -1,7 +1,7 @@
 // HVR (HNMO VPS Remote) release state, dedicated HVR Ed25519 key resolution, and Cloudflare R2 verification.
 // Kept isolated under config/hvr-latest, keys/hvr (or HUB_HVR_SIGNING_PRIVATE_KEY_PEM), and <HVR_UPDATES_URL>/hvr/releases/<tag>/
 // (bucket `hnmo-hvr`) so HNMO game keys and updates stay completely untouched.
-import { createHash, createPublicKey, verify as edVerify } from 'node:crypto';
+import { createHash, createPublicKey, randomInt, verify as edVerify } from 'node:crypto';
 import { purge } from './cdn.mts';
 import { type Store } from './hub.mts';
 import {
@@ -302,7 +302,7 @@ export async function updateHvrLatest<R>(
     };
     const written = await store.setJSON(HVR_LATEST_KEY, record, read ? { onlyIfMatch: read.etag } : { onlyIfNew: true });
     if (written.modified) return { busy: false, result, committed: record };
-    if (attempt + 1 < MAX_ATTEMPTS) await new Promise((resolve) => setTimeout(resolve, Math.random() * (4 << Math.min(attempt, 4))));
+    if (attempt + 1 < MAX_ATTEMPTS) await new Promise((resolve) => setTimeout(resolve, randomInt(0, (4 << Math.min(attempt, 4)) + 1)));
   }
   return { busy: true };
 }

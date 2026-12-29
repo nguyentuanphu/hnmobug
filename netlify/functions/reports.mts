@@ -12,8 +12,10 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 function allowedByKey(req: Request): boolean {
   const expected = process.env.HUB_KEY || '';
   const given = req.headers.get('x-hub-key') || '';
-  if (expected.length < 20 || given.length !== expected.length) return false;
-  return timingSafeEqual(Buffer.from(given), Buffer.from(expected));
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  const givenBuf = Buffer.from(given, 'utf8');
+  if (expectedBuf.length < 20 || givenBuf.length !== expectedBuf.length) return false;
+  return timingSafeEqual(givenBuf, expectedBuf);
 }
 
 export default async (req: Request) => {

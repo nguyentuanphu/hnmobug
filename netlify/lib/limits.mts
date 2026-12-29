@@ -3,7 +3,7 @@
 // one public address, and flags what looks like more than allowed. A switch (off while the owner tests) is passed to
 // the servers in the weekly and update-check answers; only when it is on does a server hold a place per folder on its
 // computer. Flags are for the owner to read, never an automatic ban: many providers share one address between homes.
-import { createHash } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import { isIP } from 'node:net';
 import { checkLicence, type Licence } from './license.mts';
 import { mutate } from './ledger.mts';
@@ -117,7 +117,7 @@ async function updateRecord<T>(store: Store, key: string, update: (previous: T |
     const result = await store.setJSON(key, next, previous ? { onlyIfMatch: previous.etag } : { onlyIfNew: true });
     if (result.modified) return;
     if (attempt + 1 < WRITE_ATTEMPTS) {
-      await new Promise(resolve => setTimeout(resolve, Math.random() * (4 << Math.min(attempt, 4))));
+      await new Promise(resolve => setTimeout(resolve, randomInt(0, (4 << Math.min(attempt, 4)) + 1)));
     }
   }
   throw new Error('Concurrent folder-limit telemetry update did not settle');
