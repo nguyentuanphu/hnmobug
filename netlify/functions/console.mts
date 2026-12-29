@@ -48,6 +48,7 @@ import {
   withdrawPilotRelease,
 } from '../lib/canary-rollout.mts';
 import { consumeStepUpToken, issueConsoleCanaryStepUpToken } from '../lib/step-up.mts';
+import { exportHubBackup, readBackupAudit, restoreHubBackup, verifyHubBackup } from '../lib/hub-backup.mts';
 import { heldForTest, readTestRelease, setTester, testReleaseView, withdrawTestRelease } from '../lib/test-release.mts';
 import { compareTags, computeNextMacosState, executePurgesWithPending, normalizeLatest, purgeLatest, readLatest, shouldPurgeDownloadPolicy, TAG, updateLatest } from '../lib/latest-state.mts';
 import { resolveLegacyPriorMacos, verifyRelease } from '../lib/release-check.mts';
@@ -959,6 +960,44 @@ self.addEventListener('notificationclick', (event) => {
     const machine = cleanText(body.machine, 80).toLowerCase();
     if (!/^[0-9a-f]{8,32}$/.test(machine) || typeof body.on !== 'boolean') return json({ error: 'machine' }, 400);
     return await setTester(store, machine, body.on, trusted) === 'ok' ? json({ ok: true, machine, on: body.on }) : json({ error: 'not-linked' }, 409);
+  }
+
+  if (action === 'backup-step-up') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const manifestSha256 = cleanText(body.manifestSha256, 80).toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(manifestSha256)) return json({ error: 'manifestSha256' }, 400);
+    const issued = await issueConsoleCanaryStepUpToken(store, trusted, 'backup-restore', manifestSha256);
+    return json({ ok: true, stepUpToken: issued.stepUpToken, expiresAt: issued.expiresAt });
+  }
+
+  if (action === 'hub-backup') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const subAction = body.action;
+    if (subAction === 'export') {
+      const manifest = await exportHubBackup(store, trusted);
+      return json({ ok: true, manifest });
+    }
+    if (subAction === 'verify') {
+      const res = verifyHubBackup(body.manifest);
+      return res.ok ? json({ ok: true, manifestSha256: res.manifest.manifestSha256, entryCount: res.manifest.entryCount }) : json({ error: res.error }, 400);
+    }
+    if (subAction === 'restore') {
+      const dryRun = body.dryRun === true;
+      if (!dryRun) {
+        const targetSha = typeof (body.manifest as { manifestSha256?: unknown } | undefined)?.manifestSha256 === 'string'
+          ? (body.manifest as { manifestSha256: string }).manifestSha256
+          : '';
+        const stepUp = await consumeStepUpToken(store, trusted, body.stepUpToken, targetSha, new Date(), process.env, 'backup-restore');
+        if (!stepUp.ok) {
+          return json({ error: stepUp.reason === 'step-up-required' ? 'step-up-required' : 'step-up-invalid', reason: stepUp.reason }, 403);
+        }
+      }
+      const res = await restoreHubBackup(store, body.manifest, trusted, { dryRun });
+      return res.ok ? json({ ...res, audit: (await readBackupAudit(store)).slice(0, 10) }) : json({ error: res.error }, 400);
+    }
+    return json({ error: 'action' }, 400);
   }
 
   if (action === 'canary-step-up') {
