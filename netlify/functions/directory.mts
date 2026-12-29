@@ -15,7 +15,7 @@ import {
   type DirectoryEntry,
 } from '../lib/directory.mts';
 import { evaluateHostFeatures, isFeatureDisabledInSet, isKillSwitchActive, readFeaturePolicy, type FeaturePolicyConfig } from '../lib/features.mts';
-import { authenticRequest, clientIp, hub, ipHash, json } from '../lib/hub.mts';
+import { authenticRequest, clientIp, hub, ipHash, json, requireJsonContentType } from '../lib/hub.mts';
 import { notFoundPage } from '../lib/console-page.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { cleanMachine } from '../lib/report.mts';
@@ -153,6 +153,8 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   // 3. Server register / heartbeat / delist
   if (path === '/api/directory' && (req.method === 'POST' || req.method === 'DELETE')) {
     if (directoryKilled) return json({ error: 'feature-disabled', feature: 'directory' }, 403);
+    const ctErr = requireJsonContentType(req);
+    if (ctErr) return ctErr;
     const raw = await req.text();
     if (raw.length > 8192) return json({ error: 'too-big' }, 413);
     let body: Record<string, unknown>;

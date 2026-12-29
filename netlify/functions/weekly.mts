@@ -12,7 +12,7 @@ import { sydneyDay } from '../lib/day.mts';
 import { checkAutoErrorKey } from '../lib/shop.mts';
 import { cleanFolder, folderEntitlement, noteFolder, readLimits } from '../lib/limits.mts';
 import { HOST_LINK_PREFIX, readHostLinkStatus, type HostLinkRecord } from '../lib/host-links.mts';
-import { clientIp, countOnce, hub, ipHash, json, licenceKeys, noteCloneSighting, noteLicenceUse, withdrawIfShared, type HostRecord, type LicenceRecord } from '../lib/hub.mts';
+import { clientIp, countOnce, hub, ipHash, json, licenceKeys, methodNotAllowed, noteCloneSighting, noteLicenceUse, requireJsonContentType, withdrawIfShared, type HostRecord, type LicenceRecord } from '../lib/hub.mts';
 import { withdrawalsForReport } from '../lib/licence-withdrawals.mts';
 import { notifyCrashSpike, notifyIntegrityModified, notifySharedLicence } from '../lib/notify.mts';
 import { cityOf, countryOf, type Geo } from '../lib/geo.mts';
@@ -31,7 +31,9 @@ function mayForwardWithSetting(machine: string, supplied: unknown): boolean {
 }
 
 export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
-  if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
+  if (req.method !== 'POST') return methodNotAllowed('POST', 'POST only');
+  const ctErr = requireJsonContentType(req);
+  if (ctErr) return ctErr;
   const raw = await req.text();
   if (raw.length > 300_000) return json({ error: 'too big' }, 413);
   let body: Record<string, unknown>;

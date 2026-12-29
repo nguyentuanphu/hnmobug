@@ -4,7 +4,7 @@
 // No player names or player IPs are accepted or stored. Rejects unknown fields (400) and >64KB payloads (413).
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { verifyHostLinkReceiptProof } from '../lib/host-links.mts';
-import { hub, json } from '../lib/hub.mts';
+import { hub, json, methodNotAllowed, requireJsonContentType } from '../lib/hub.mts';
 import { checkAutoErrorKey } from '../lib/shop.mts';
 import { parseStatisticsPayload, recordStatisticsReport } from '../lib/statistics.mts';
 
@@ -20,7 +20,9 @@ function mayForwardWithSetting(machine: string, supplied: unknown): boolean {
 }
 
 export default async (req: Request) => {
-  if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
+  if (req.method !== 'POST') return methodNotAllowed('POST', 'POST only');
+  const ctErr = requireJsonContentType(req);
+  if (ctErr) return ctErr;
   const raw = await req.text();
   const now = new Date();
   const parsed = parseStatisticsPayload(raw, now);

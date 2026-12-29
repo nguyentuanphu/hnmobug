@@ -3,7 +3,7 @@
 // A linked server gets the same with its licence (/api/account/host-licence) and asks here only without that answer.
 import { activeMachineLicenceFeatures, buildSignedFeaturePolicy } from '../lib/features.mts';
 import { sydneyDay } from '../lib/day.mts';
-import { clientIp, countOnce, hub, ipHash, json } from '../lib/hub.mts';
+import { clientIp, countOnce, hub, ipHash, json, methodNotAllowed, requireJsonContentType } from '../lib/hub.mts';
 import { cleanMachine } from '../lib/report.mts';
 
 const PER_ADDRESS_AND_DAY = 300;
@@ -17,7 +17,9 @@ export async function hostPolicy(store: ReturnType<typeof hub>, machine: string,
 }
 
 export default async (req: Request, context: { ip?: string }) => {
-  if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
+  if (req.method !== 'POST') return methodNotAllowed('POST', 'POST only');
+  const ctErr = requireJsonContentType(req);
+  if (ctErr) return ctErr;
   const raw = await req.text();
   if (raw.length > 4096) return json({ error: 'too big' }, 413);
   let body: Record<string, unknown> | null;

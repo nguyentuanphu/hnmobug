@@ -8,12 +8,14 @@ import { cleanBug, cleanMachine, type Bug, type Stored } from '../lib/report.mts
 import { lastSentKey, readReportSettings } from '../lib/report-settings.mts';
 import { sydneyDay } from '../lib/day.mts';
 import { cleanFolder } from '../lib/limits.mts';
-import { clientIp, countOnce, hub, ipHash, json, licenceKeys, type HostRecord } from '../lib/hub.mts';
+import { clientIp, countOnce, hub, ipHash, json, licenceKeys, methodNotAllowed, requireJsonContentType, type HostRecord } from '../lib/hub.mts';
 
 const HOUR = 3600 * 1000;
 
 export default async (req: Request, context: { ip?: string }) => {
-  if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
+  if (req.method !== 'POST') return methodNotAllowed('POST', 'POST only');
+  const ctErr = requireJsonContentType(req);
+  if (ctErr) return ctErr;
   const raw = await req.text();
   if (raw.length > 300_000) return json({ error: 'too big' }, 413);
   let body: Record<string, unknown>;

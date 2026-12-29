@@ -3,12 +3,12 @@
 //      invoice extends it, a refund or dispute withdraws it.
 // POST /api/licence-payos: PayOS (bank transfer/VietQR; signature over the sorted data fields): code '00' for the
 //      order's amount issues the licence. PayOS checks the address with a test call when it is set up: answered 200.
-import { hub, json } from '../lib/hub.mts';
+import { hub, json, methodNotAllowed } from '../lib/hub.mts';
 import { appendInFlightWebhookAudit, isStripeCheckoutEnabled, readPaymentPolicy } from '../lib/payment-policy.mts';
 import { applyPayosWebhook, applyStripeEvent, authenticStripeEvent, detectStripeKeyMismatch, payosFor, stripeSettings } from '../lib/shop.mts';
 
 export default async (req: Request) => {
-  if (req.method !== 'POST') return json({ error: 'method' }, 405);
+  if (req.method !== 'POST') return methodNotAllowed('POST', 'method');
   const body = await req.text();
   if (body.length > 128_000) return json({ error: 'size' }, 413);
   const path = new URL(req.url).pathname;

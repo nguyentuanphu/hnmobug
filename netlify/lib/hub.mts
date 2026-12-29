@@ -403,6 +403,17 @@ export const json = (body: unknown, status = 200, headers: Record<string, string
     },
   });
 
+export const methodNotAllowed = (allow: string, error = 'method_not_allowed'): Response =>
+  json({ error }, 405, { Allow: allow });
+
+export function requireJsonContentType(req: Request): Response | null {
+  const ct = (req.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (ct !== 'application/json') {
+    return json({ error: 'unsupported_media_type' }, 415);
+  }
+  return null;
+}
+
 export const clientIp = (req: Request, context: { ip?: string }): string => {
   const raw = context.ip || req.headers.get('x-nf-client-connection-ip') || '';
   return normalizeIp(raw);
