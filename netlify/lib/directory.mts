@@ -5,6 +5,7 @@ import { hasProtoPollutionKey, type Store } from './hub.mts';
 import { CDN_HEADERS, purge } from './cdn.mts';
 import { evaluateHostFeatures, isFeatureDisabledInSet, type FeaturePolicyConfig } from './features.mts';
 import { normalizeSeasons, type Season } from './keys.mts';
+import { mutate } from './ledger.mts';
 import { cleanFolder } from './limits.mts';
 
 // Option A (HUB-110-01): 24h hide TTL + 1x/12h sign-of-life; normal stop removes immediately; 7d grace for owner-verified.
@@ -171,88 +172,92 @@ export async function upsertDirectoryEntry(
   legacyMachine?: string | null,
 ): Promise<{ ok: true; entry: DirectoryEntry } | { ok: false; error: string; status: number }> {
   const codeKey = `${DIRECTORY_PREFIX}${input.code}`;
-  const existing = (await store.get(codeKey, { type: 'json' })) as DirectoryEntry | null;
-  if (existing && existing.machine !== machine) {
-    const staleCode = now.getTime() - Date.parse(existing.updatedAt) > DIRECTORY_CODE_TTL_MS;
-    if (!staleCode) return { ok: false, error: 'code-taken', status: 409 };
-  }
-  if (existing?.blocked) {
-    return { ok: false, error: 'code-blocked', status: 403 };
-  }
-
   const prevCode = (await store.get(`${MACHINE_CODE_PREFIX}${machine}`, { type: 'text' })) as string | null;
   let prev: DirectoryEntry | null = null;
   if (prevCode && prevCode !== input.code) {
     prev = (await store.get(`${DIRECTORY_PREFIX}${prevCode}`, { type: 'json' })) as DirectoryEntry | null;
-    if (prev && prev.machine === machine) {
-      await store.delete(`${DIRECTORY_PREFIX}${prevCode}`);
-    }
   }
 
   const cleanLegacy = legacyMachine && legacyMachine !== machine ? legacyMachine : undefined;
-  const existingLegacy = existing?.machine === machine && existing.legacyMachine && existing.legacyMachine !== machine
-    ? existing.legacyMachine : undefined;
   const prevLegacy = prev?.machine === machine && prev.legacyMachine && prev.legacyMachine !== machine
     ? prev.legacyMachine : undefined;
-  const persistedLegacy = cleanLegacy ?? existingLegacy ?? prevLegacy;
-
   const at = now.toISOString();
-  const sameMachineExisting = existing?.machine === machine ? existing : prev;
-  let nextOrigin = '';
-  try { nextOrigin = new URL(input.connectUrl).origin; } catch {}
-  const prevOrigin = sameMachineExisting?.ownerVerifiedOrigin
-    || (() => {
-      try { return sameMachineExisting?.connectUrl ? new URL(sameMachineExisting.connectUrl).origin : ''; } catch { return ''; }
-    })();
-  const originChanged = Boolean(sameMachineExisting && prevOrigin && nextOrigin && prevOrigin !== nextOrigin);
-  const linkStatus = await readHostLinkStatus(store, machine);
-  const legacyStatus = !linkStatus.active && persistedLegacy ? await readHostLinkStatus(store, persistedLegacy) : null;
-  const isAccountLinked = linkStatus.active || Boolean(legacyStatus?.active);
-  const wasOwnerVerified = sameMachineExisting?.verificationTier === 'owner-verified' && sameMachineExisting?.verifiedBy === 'owner-manual';
-  const keepOwnerVerified = wasOwnerVerified && isAccountLinked && !originChanged;
+  const outcome = await mutate<
+    DirectoryEntry,
+    { ok: true; entry: DirectoryEntry } | { ok: false; error: string; status: number }
+  >(store, codeKey, async (existing) => {
+    if (existing && existing.machine !== machine) {
+      const staleCode = now.getTime() - Date.parse(existing.updatedAt) > DIRECTORY_CODE_TTL_MS;
+      if (!staleCode) return { keep: { ok: false, error: 'code-taken', status: 409 } };
+    }
+    if (existing?.blocked) {
+      return { keep: { ok: false, error: 'code-blocked', status: 403 } };
+    }
+    const existingLegacy = existing?.machine === machine && existing.legacyMachine && existing.legacyMachine !== machine
+      ? existing.legacyMachine : undefined;
+    const persistedLegacy = cleanLegacy ?? existingLegacy ?? prevLegacy;
+    const sameMachineExisting = existing?.machine === machine ? existing : prev;
+    let nextOrigin = '';
+    try { nextOrigin = new URL(input.connectUrl).origin; } catch {}
+    const prevOrigin = sameMachineExisting?.ownerVerifiedOrigin
+      || (() => {
+        try { return sameMachineExisting?.connectUrl ? new URL(sameMachineExisting.connectUrl).origin : ''; } catch { return ''; }
+      })();
+    const originChanged = Boolean(sameMachineExisting && prevOrigin && nextOrigin && prevOrigin !== nextOrigin);
+    const linkStatus = await readHostLinkStatus(store, machine);
+    const legacyStatus = !linkStatus.active && persistedLegacy ? await readHostLinkStatus(store, persistedLegacy) : null;
+    const isAccountLinked = linkStatus.active || Boolean(legacyStatus?.active);
+    const wasOwnerVerified = sameMachineExisting?.verificationTier === 'owner-verified' && sameMachineExisting?.verifiedBy === 'owner-manual';
+    const keepOwnerVerified = wasOwnerVerified && isAccountLinked && !originChanged;
 
-  let verificationTier: ServerVerificationTier = 'unverified';
-  let verifiedBy: ServerVerifiedBy = null;
-  let revocationReason: string | null = null;
-  if (keepOwnerVerified) {
-    verificationTier = 'owner-verified';
-    verifiedBy = 'owner-manual';
-  } else if (isAccountLinked) {
-    verificationTier = 'account-linked';
-    verifiedBy = 'automatic-host-link';
-    if (wasOwnerVerified && originChanged) revocationReason = 'url-changed';
-  } else if (linkStatus.revoked) {
-    revocationReason = linkStatus.reason === 'unlinked' ? 'account-unlinked' : (linkStatus.reason ?? 'account-unlinked');
-  } else if (sameMachineExisting?.revocationReason) {
-    revocationReason = sameMachineExisting.revocationReason;
+    let verificationTier: ServerVerificationTier = 'unverified';
+    let verifiedBy: ServerVerifiedBy = null;
+    let revocationReason: string | null = null;
+    if (keepOwnerVerified) {
+      verificationTier = 'owner-verified';
+      verifiedBy = 'owner-manual';
+    } else if (isAccountLinked) {
+      verificationTier = 'account-linked';
+      verifiedBy = 'automatic-host-link';
+      if (wasOwnerVerified && originChanged) revocationReason = 'url-changed';
+    } else if (linkStatus.revoked) {
+      revocationReason = linkStatus.reason === 'unlinked' ? 'account-unlinked' : (linkStatus.reason ?? 'account-unlinked');
+    } else if (sameMachineExisting?.revocationReason) {
+      revocationReason = sameMachineExisting.revocationReason;
+    }
+
+    const entry: DirectoryEntry = {
+      code: input.code,
+      machine,
+      ...(persistedLegacy ? { legacyMachine: persistedLegacy } : {}),
+      ...(input.folder ? { folder: input.folder } : {}),
+      name: input.name,
+      description: input.description,
+      connectUrl: input.connectUrl,
+      region: input.region,
+      seasons: input.seasons,
+      onlinePlayers: input.onlinePlayers,
+      maxPlayers: input.maxPlayers,
+      listed: input.listed,
+      verificationTier,
+      verifiedBy,
+      revocationReason,
+      ...(keepOwnerVerified && sameMachineExisting?.ownerVerifiedOrigin ? { ownerVerifiedOrigin: sameMachineExisting.ownerVerifiedOrigin } : {}),
+      ...(keepOwnerVerified && sameMachineExisting?.ownerVerifiedAt ? { ownerVerifiedAt: sameMachineExisting.ownerVerifiedAt } : {}),
+      lastHeartbeatAt: at,
+      createdAt: existing?.createdAt ?? at,
+      updatedAt: at,
+    };
+    return { next: entry, result: { ok: true, entry } };
+  });
+
+  if (!outcome.ok) return outcome;
+  if (prev && prev.machine === machine && prevCode && prevCode !== input.code) {
+    await store.delete(`${DIRECTORY_PREFIX}${prevCode}`);
   }
-
-  const entry: DirectoryEntry = {
-    code: input.code,
-    machine,
-    ...(persistedLegacy ? { legacyMachine: persistedLegacy } : {}),
-    ...(input.folder ? { folder: input.folder } : {}),
-    name: input.name,
-    description: input.description,
-    connectUrl: input.connectUrl,
-    region: input.region,
-    seasons: input.seasons,
-    onlinePlayers: input.onlinePlayers,
-    maxPlayers: input.maxPlayers,
-    listed: input.listed,
-    verificationTier,
-    verifiedBy,
-    revocationReason,
-    ...(keepOwnerVerified && sameMachineExisting?.ownerVerifiedOrigin ? { ownerVerifiedOrigin: sameMachineExisting.ownerVerifiedOrigin } : {}),
-    ...(keepOwnerVerified && sameMachineExisting?.ownerVerifiedAt ? { ownerVerifiedAt: sameMachineExisting.ownerVerifiedAt } : {}),
-    lastHeartbeatAt: at,
-    createdAt: existing?.createdAt ?? at,
-    updatedAt: at,
-  };
-  await store.setJSON(codeKey, entry);
   await store.set(`${MACHINE_CODE_PREFIX}${machine}`, input.code);
   await purge('directory');
-  return { ok: true, entry };
+  return outcome;
 }
 
 export async function resolveDirectoryVerification(

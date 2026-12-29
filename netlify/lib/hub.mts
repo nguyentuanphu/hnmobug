@@ -16,7 +16,7 @@
 import { getStore } from '@netlify/blobs';
 import { createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
-import { mutate } from './ledger.mts';
+import { mutate, mutateText } from './ledger.mts';
 import { buildKey } from './license.mts';
 import { makeLicenceKey, type StoredKey } from './keys.mts';
 import type { Setup, Weekly } from './report.mts';
@@ -368,10 +368,11 @@ export async function licenceKeys(store: Store): Promise<string[]> {
 
 /** Counts one more for a limit; false when it was reached. */
 export async function countOnce(store: Store, key: string, limit: number): Promise<boolean> {
-  const count = Number((await store.get(key)) ?? 0);
-  if (count >= limit) return false;
-  await store.set(key, String(count + 1));
-  return true;
+  return mutateText<boolean>(store, key, async (current) => {
+    const count = Number(current ?? 0);
+    if (count >= limit) return { keep: false };
+    return { next: String(count + 1), result: true };
+  });
 }
 
 /** How many records are read at once: one at a time made the console slow as hosts and requests grew (owner, 21 Nov). */
