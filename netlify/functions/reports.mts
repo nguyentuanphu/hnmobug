@@ -6,7 +6,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { extractBearerJwt, verifyGithubOidcToken } from '../lib/github-oidc.mts';
 import { hub } from '../lib/hub.mts';
 
-const NO_STORE = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+const NO_STORE = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: NO_STORE });
 
 function allowedByKey(req: Request): boolean {
