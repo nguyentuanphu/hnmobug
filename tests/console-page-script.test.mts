@@ -313,7 +313,7 @@ test('the console page script parses and keeps valid regex escapes and feature U
     assert.match(dlText, /Game for players/);
     assert.match(dlText, /Updates of servers in use/);
     const buttons = downloadsView.findAll((n) => n.tagName === 'BUTTON');
-    assert.equal(buttons.length, 6);
+    assert.equal(buttons.length, 9);
     await Promise.resolve((buttons[0].listeners.click ?? [])[0]?.({ preventDefault: () => {} }));
     const toggleCall = apiCalls.find((c) => c.action === 'download-policy' && c.body !== undefined);
     assert.ok(toggleCall);
@@ -335,7 +335,7 @@ test('the console page script parses and keeps valid regex escapes and feature U
     assert.match(pendingText, /Game for players: ON → OFF/);
     assert.match(pendingText, /<img src=x onerror=alert\(1\)>/);
     assert.equal(macPendingView.findAll((n) => n.tagName === 'IMG').length, 0);
-    assert.equal(macPendingView.findAll((n) => n.tagName === 'BUTTON' && n.attrs.class !== 'more').length, 6);
+    assert.equal(macPendingView.findAll((n) => n.tagName === 'BUTTON' && n.attrs.class !== 'more').length, 9);
 
     // Exercise Security view auto-created managed keys (Rotate-only, zero Create or HVR_PUBLISH_KEY) and XSS-safe audit.
     vm.runInContext(
