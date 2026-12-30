@@ -4,7 +4,7 @@
 // API under /c/<slug>/api/: status, setup, login, logout, state, make-key, make-release-key, issue, decline, revoke,
 // forget-device, mark (a test machine or a real host), latest (the newest release HNMO servers are told about). Every change needs the session cookie and the X-Console header (no cross-site requests).
 import { accountEmail, isCrossSiteMutation, linkLicenceToAccount, type AccountRecord } from '../lib/accounts.mts';
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, randomUUID, sign as cryptoSign, timingSafeEqual } from 'node:crypto';
 import { ABSOLUTE_SESSION_DAYS, base32Encode, checkPassword, checkTotp, cookie, cookies, hashPassword, MAX_CLOCK_SKEW_MS, OWNER_CONSOLE_AUDIENCE, sign, unsign, SESSION_DAYS, TRUST_DAYS } from '../lib/auth.mts';
 import { makeLicenceKey, mergeFeatureIds, normalizeFeatureIds, privatePem, signLicence, VALID_SEASONS, type LicenceBody } from '../lib/keys.mts';
 import { sydneyDay } from '../lib/day.mts';
@@ -253,7 +253,14 @@ self.addEventListener('notificationclick', (event) => {
   }
   const action = parts[2] === 'api' ? parts[3] ?? '' : '';
   const store = hub();
-  if (!action) return html(consolePage(base, (await consoleCredentials(store)) !== null));
+  if (!action) {
+    const pageHtml = consolePage(base, (await consoleCredentials(store)) !== null);
+    const devQaScript = '<script src="/console/dev-qa.js" defer></script>';
+    const withDevQa = pageHtml.includes('</body>')
+      ? pageHtml.replace('</body>', `${devQaScript}\n</body>`)
+      : `${pageHtml}\n${devQaScript}`;
+    return html(withDevQa);
+  }
   if ((req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE') && isCrossSiteMutation(req)) {
     return json({ error: 'csrf_origin_rejected' }, 403);
   }
@@ -530,6 +537,14 @@ self.addEventListener('notificationclick', (event) => {
     }));
     const extra = { shopOrders: shop, bank, providers: payWith, payStatus, donate, donations };
     return url.searchParams.has('page') ? json({ packages, ...orderPage, ...extra }) : json({ packages, orders: orderPage.orders, ...extra });
+  }
+
+  if (req.method === 'GET' && action === 'dev-qa') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    return json(await readDevQaConsoleState(store));
   }
 
   if (action === 'state' && req.method === 'GET') {
@@ -1615,7 +1630,352 @@ self.addEventListener('notificationclick', (event) => {
     return saved ? json({ ok: true, ...saved }) : json({ error: 'settings' }, 400);
   }
 
+  if (action === 'dev-qa-toggle') {
+    const guard = await requireTrustedDevice(req, store, session);
+    if (guard instanceof Response) return guard;
+    if (typeof body.enabled !== 'boolean') return json({ error: 'invalid_enabled' }, 400);
+    const policy = await saveDevQaPolicy(store, body.enabled);
+    return json({ ok: true, ...policy });
+  }
+
+  if (action === 'dev-qa-issue') {
+    const guard = await requireTrustedDevice(req, store, session);
+    if (guard instanceof Response) return guard;
+    const issued = await issueDevQaLease(store, body);
+    if ('error' in issued) return json({ error: issued.error }, 400);
+    return json({ ok: true, ...issued });
+  }
+
+  if (action === 'dev-qa-revoke') {
+    const guard = await requireTrustedDevice(req, store, session);
+    if (guard instanceof Response) return guard;
+    const leaseId = cleanText(body.leaseId, 40);
+    if (!/^dqb_[0-9a-f]{16}$/.test(leaseId)) return json({ error: 'invalid_lease_id' }, 400);
+    const revoked = await revokeDevQaLease(store, leaseId);
+    if (!revoked) return json({ error: 'lease_not_found' }, 404);
+    return json({ ok: true, ...revoked });
+  }
+
   return json({ error: 'unknown' }, 404);
+}
+
+const DEV_QA_LEASE_DOMAIN = 'HNMO-DEV-QA-LEASE-V1';
+const DEV_QA_POLICY_KEY = 'dev-qa/policy';
+const DEV_QA_KEY_BLOB = 'dev-qa/signing-key';
+const DEV_QA_REVOKED_KEY = 'dev-qa/revoked';
+const DEV_QA_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DEV_QA_HOST_ID_RE = /^[0-9a-f]{16}$/i;
+const DEV_QA_IP_CIDR_RE = /^(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?$/;
+
+interface DevQaPolicyRecord {
+  featureSwitchEnabled: boolean;
+  policyRevision: number;
+  updatedAtUtc: string;
+}
+
+interface DevQaSigningKeyRecord {
+  kid: string;
+  privateKeyPem: string;
+  publicKeyPem: string;
+  createdAtUtc: string;
+}
+
+interface DevQaLeasePayload {
+  leaseId: string;
+  featureSwitch: 'dev-qa:bot-studio';
+  devGoogleIdHash: string;
+  targetHostId?: string;
+  targetOriginHash?: string;
+  ttlSeconds: 86400 | 604800;
+  revision: number;
+  issuedAtUtc: string;
+  expiresAtUtc: string;
+  nonce: string;
+  maxVisibleBots: number;
+  maxSwarmBots: number;
+  allowIsolatedTestSpeedMultiplier: boolean;
+  revoked: boolean;
+}
+
+interface DevQaLeaseEnvelope {
+  schemaVersion: 1;
+  domain: 'HNMO-DEV-QA-LEASE-V1';
+  kid: string;
+  signatureBase64Url: string;
+  payload: DevQaLeasePayload;
+}
+
+interface DevQaStoredLease {
+  envelope: DevQaLeaseEnvelope;
+  devGoogleMasked: string;
+  targetOriginLabel: string;
+  createdAtUtc: string;
+  revokedAtUtc?: string;
+}
+
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(',')}]`;
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj).filter((k) => obj[k] !== undefined).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(obj[k])}`).join(',')}}`;
+}
+
+function sha256Hex(input: string): string {
+  return createHash('sha256').update(input, 'utf8').digest('hex');
+}
+
+function maskEmailAddress(email: string): string {
+  const at = email.indexOf('@');
+  if (at <= 0) return '***';
+  const local = email.slice(0, at);
+  const domain = email.slice(at + 1);
+  return `${local[0]}***@${domain}`;
+}
+
+function scrubReportText(input: unknown, maxLen = 400): string {
+  const text = cleanText(input, maxLen);
+  return text
+    .replace(/https?:\/\/(?:www\.)?github\.com[^\s)"']*/gi, '[redacted-link]')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[redacted-email]');
+}
+
+async function readDevQaPolicy(store: Store): Promise<DevQaPolicyRecord> {
+  const existing = (await store.get(DEV_QA_POLICY_KEY, { type: 'json' })) as Partial<DevQaPolicyRecord> | null;
+  return {
+    featureSwitchEnabled: existing?.featureSwitchEnabled === true,
+    policyRevision: typeof existing?.policyRevision === 'number' && existing.policyRevision >= 0 ? existing.policyRevision : 0,
+    updatedAtUtc: typeof existing?.updatedAtUtc === 'string' ? existing.updatedAtUtc : new Date(0).toISOString(),
+  };
+}
+
+async function saveDevQaPolicy(store: Store, enabled: boolean): Promise<DevQaPolicyRecord> {
+  const current = await readDevQaPolicy(store);
+  const next: DevQaPolicyRecord = {
+    featureSwitchEnabled: enabled,
+    policyRevision: current.policyRevision + 1,
+    updatedAtUtc: new Date().toISOString(),
+  };
+  await store.setJSON(DEV_QA_POLICY_KEY, next);
+  return next;
+}
+
+async function ensureDevQaSigningKey(store: Store): Promise<DevQaSigningKeyRecord> {
+  const existing = (await store.get(DEV_QA_KEY_BLOB, { type: 'json' })) as Partial<DevQaSigningKeyRecord> | null;
+  if (existing?.kid && existing.privateKeyPem && existing.publicKeyPem) {
+    return existing as DevQaSigningKeyRecord;
+  }
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+  const created: DevQaSigningKeyRecord = {
+    kid: 'hub-ed25519-2026-q4',
+    privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+    publicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+    createdAtUtc: new Date().toISOString(),
+  };
+  await store.setJSON(DEV_QA_KEY_BLOB, created);
+  return created;
+}
+
+function normalizeDevQaTargetOrigin(raw: string): { normalized: string; label: string } | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (DEV_QA_IP_CIDR_RE.test(trimmed)) return { normalized: trimmed, label: trimmed };
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return null;
+    const origin = parsed.origin.toLowerCase();
+    return { normalized: origin, label: origin };
+  } catch {
+    return null;
+  }
+}
+
+async function issueDevQaLease(
+  store: Store,
+  body: Record<string, unknown>,
+): Promise<{ lease: DevQaStoredLease; envelope: DevQaLeaseEnvelope; policyRevision: number } | { error: string }> {
+  const rawEmail = cleanText(body.devGoogleEmail, 160).toLowerCase();
+  if (!DEV_QA_EMAIL_RE.test(rawEmail)) return { error: 'invalid_dev_google_email' };
+
+  const rawHostId = cleanText(body.targetHostId, 32);
+  let targetHostId: string | undefined;
+  if (rawHostId) {
+    if (!DEV_QA_HOST_ID_RE.test(rawHostId)) return { error: 'invalid_target_host_id' };
+    targetHostId = rawHostId.toLowerCase();
+  }
+
+  const rawOrigin = cleanText(body.targetOrigin, 240);
+  let targetOriginHash: string | undefined;
+  let targetOriginLabel = '';
+  if (rawOrigin) {
+    const norm = normalizeDevQaTargetOrigin(rawOrigin);
+    if (!norm) return { error: 'invalid_target_origin' };
+    targetOriginHash = sha256Hex(norm.normalized);
+    targetOriginLabel = norm.label;
+  }
+
+  if (!targetHostId && !targetOriginHash) return { error: 'missing_target_binding' };
+
+  const ttlRaw = body.ttl ?? body.ttlSeconds;
+  const ttlSeconds: 86400 | 604800 | null =
+    ttlRaw === '24h' || ttlRaw === 86400 ? 86400 : ttlRaw === '7d' || ttlRaw === 604800 ? 604800 : null;
+  if (!ttlSeconds) return { error: 'invalid_ttl' };
+
+  const maxVisibleRaw = body.maxVisibleBots === undefined ? 5 : Number(body.maxVisibleBots);
+  if (!Number.isInteger(maxVisibleRaw) || maxVisibleRaw < 1 || maxVisibleRaw > 5) {
+    return { error: 'invalid_max_visible_bots' };
+  }
+
+  const maxSwarmRaw = body.maxSwarmBots === undefined ? 50 : Number(body.maxSwarmBots);
+  if (!Number.isInteger(maxSwarmRaw) || maxSwarmRaw < 10 || maxSwarmRaw > 50) {
+    return { error: 'invalid_max_swarm_bots' };
+  }
+
+  const allowSpeed = body.allowIsolatedTestSpeedMultiplier === true;
+  const policy = await readDevQaPolicy(store);
+  const nextRevision = policy.policyRevision + 1;
+  const now = new Date();
+  const expires = new Date(now.getTime() + ttlSeconds * 1000);
+  const leaseId = `dqb_${randomBytes(8).toString('hex')}`;
+  const nonce = `q_${randomBytes(8).toString('hex')}`;
+
+  const payload: DevQaLeasePayload = {
+    leaseId,
+    featureSwitch: 'dev-qa:bot-studio',
+    devGoogleIdHash: sha256Hex(rawEmail),
+    ...(targetHostId ? { targetHostId } : {}),
+    ...(targetOriginHash ? { targetOriginHash } : {}),
+    ttlSeconds,
+    revision: nextRevision,
+    issuedAtUtc: now.toISOString(),
+    expiresAtUtc: expires.toISOString(),
+    nonce,
+    maxVisibleBots: maxVisibleRaw,
+    maxSwarmBots: maxSwarmRaw,
+    allowIsolatedTestSpeedMultiplier: allowSpeed,
+    revoked: false,
+  };
+
+  const keyRec = await ensureDevQaSigningKey(store);
+  const signingBytes = Buffer.from(`${DEV_QA_LEASE_DOMAIN}\n${canonicalJson(payload)}`, 'utf8');
+  const signatureBase64Url = cryptoSign(null, signingBytes, createPrivateKey(keyRec.privateKeyPem)).toString('base64url');
+  const envelope: DevQaLeaseEnvelope = {
+    schemaVersion: 1,
+    domain: DEV_QA_LEASE_DOMAIN,
+    kid: keyRec.kid,
+    signatureBase64Url,
+    payload,
+  };
+
+  const stored: DevQaStoredLease = {
+    envelope,
+    devGoogleMasked: maskEmailAddress(rawEmail),
+    targetOriginLabel,
+    createdAtUtc: payload.issuedAtUtc,
+  };
+
+  await store.setJSON(`dev-qa/leases/${leaseId}`, stored);
+  await store.setJSON(DEV_QA_POLICY_KEY, {
+    ...policy,
+    policyRevision: nextRevision,
+    updatedAtUtc: payload.issuedAtUtc,
+  });
+
+  return { lease: stored, envelope, policyRevision: nextRevision };
+}
+
+async function revokeDevQaLease(store: Store, leaseId: string): Promise<{ leaseId: string; policyRevision: number } | null> {
+  const existing = (await store.get(`dev-qa/leases/${leaseId}`, { type: 'json' })) as DevQaStoredLease | null;
+  if (!existing) return null;
+  const nowIso = new Date().toISOString();
+  const updated: DevQaStoredLease = {
+    ...existing,
+    revokedAtUtc: existing.revokedAtUtc ?? nowIso,
+    envelope: {
+      ...existing.envelope,
+      payload: {
+        ...existing.envelope.payload,
+        revoked: true,
+      },
+    },
+  };
+  await store.setJSON(`dev-qa/leases/${leaseId}`, updated);
+
+  const revokedRec = ((await store.get(DEV_QA_REVOKED_KEY, { type: 'json' })) as { leaseIds?: string[] } | null) ?? {};
+  const set = new Set(Array.isArray(revokedRec.leaseIds) ? revokedRec.leaseIds : []);
+  set.add(leaseId);
+  await store.setJSON(DEV_QA_REVOKED_KEY, { leaseIds: [...set], updatedAtUtc: nowIso });
+
+  const policy = await readDevQaPolicy(store);
+  const nextRevision = policy.policyRevision + 1;
+  await store.setJSON(DEV_QA_POLICY_KEY, { ...policy, policyRevision: nextRevision, updatedAtUtc: nowIso });
+  return { leaseId, policyRevision: nextRevision };
+}
+
+function sanitizeDevQaReport(raw: Record<string, unknown>): Record<string, unknown> {
+  const rawFindings = Array.isArray(raw.findings) ? raw.findings : [];
+  const findings = rawFindings.slice(0, 100).map((item) => {
+    const f = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+    const sev = f.severity === 'P0' || f.severity === 'P1' || f.severity === 'P2' ? f.severity : 'P2';
+    const packets = Array.isArray(f.lastPacketsRedacted) ? f.lastPacketsRedacted.slice(0, 10) : [];
+    const screenshotRef = typeof f.screenshotRef === 'string' && !/github\.com/i.test(f.screenshotRef)
+      ? f.screenshotRef.slice(0, 512)
+      : undefined;
+    return {
+      severity: sev,
+      code: scrubReportText(f.code, 80),
+      messageEn: scrubReportText(f.messageEn, 300),
+      messageVi: scrubReportText(f.messageVi, 300),
+      mapId: typeof f.mapId === 'number' ? f.mapId : 0,
+      coords: f.coords && typeof f.coords === 'object' ? f.coords : { x: 0, y: 0 },
+      ...(screenshotRef ? { screenshotRef } : {}),
+      lastPacketsRedacted: packets,
+    };
+  });
+  return {
+    reportId: cleanText(raw.reportId, 80),
+    leaseId: cleanText(raw.leaseId, 40),
+    scenarioId: cleanText(raw.scenarioId, 80),
+    clientKind: raw.clientKind === 'desktop' ? 'desktop' : 'web',
+    seasonCode: cleanText(raw.seasonCode, 32),
+    buildVersion: cleanText(raw.buildVersion, 40),
+    startedAtUtc: cleanText(raw.startedAtUtc, 40),
+    endedAtUtc: cleanText(raw.endedAtUtc, 40),
+    status: raw.status === 'FAIL' ? 'FAIL' : 'PASS',
+    counts: raw.counts && typeof raw.counts === 'object' ? raw.counts : { total: 0, passed: 0, failed: 0, p0: 0, p1: 0, p2: 0 },
+    findings,
+  };
+}
+
+async function readDevQaConsoleState(store: Store) {
+  const [policy, keyRec, revokedRec, leaseRows, reportRowsA, reportRowsB] = await Promise.all([
+    readDevQaPolicy(store),
+    ensureDevQaSigningKey(store),
+    store.get(DEV_QA_REVOKED_KEY, { type: 'json' }) as Promise<{ leaseIds?: string[] } | null>,
+    listJson<DevQaStoredLease>(store, 'dev-qa/leases/'),
+    listJson<Record<string, unknown>>(store, 'dev-qa/reports/'),
+    listJson<Record<string, unknown>>(store, 'qa-reports/'),
+  ]);
+  const leases = [...leaseRows]
+    .sort((a, b) => String(b.createdAtUtc ?? '').localeCompare(String(a.createdAtUtc ?? '')));
+  const reports = [...reportRowsA, ...reportRowsB]
+    .map((r) => sanitizeDevQaReport(r))
+    .sort((a, b) => String(b.endedAtUtc ?? b.startedAtUtc ?? '').localeCompare(String(a.endedAtUtc ?? a.startedAtUtc ?? '')));
+  const publicKeyDer = createPublicKey(keyRec.publicKeyPem).export({ type: 'spki', format: 'der' });
+  return {
+    ok: true,
+    featureSwitchEnabled: policy.featureSwitchEnabled,
+    policyRevision: policy.policyRevision,
+    updatedAtUtc: policy.updatedAtUtc,
+    keyInfo: {
+      kid: keyRec.kid,
+      publicKeyPem: keyRec.publicKeyPem,
+      publicKeyBase64Url: Buffer.from(publicKeyDer).toString('base64url'),
+    },
+    leases,
+    revokedLeaseIds: Array.isArray(revokedRec?.leaseIds) ? revokedRec.leaseIds : [],
+    reports,
+  };
 }
 
 export const config = { path: '/c/*' };
