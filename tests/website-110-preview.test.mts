@@ -1,11 +1,20 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import {
+  MANIFEST_SIGN_DOMAIN,
+  sha256Hex,
+  signPackManifest,
+  verifyPackManifest,
+} from '../netlify/lib/manifest-signing.mts';
 import {
   isAllowedCommunityLinkUrl,
   renderCommunityLinksBanner,
   renderCrossHostArenaLeaderboardCard,
   renderFeatureHighlightsSection,
+  renderServerPresetShowcaseSection,
   renderWebsite110PreviewSection,
+  SERVER_PRESET_SHOWCASE,
   type CrossHostArenaPreviewState,
   type HubCommunityLinksConfig,
 } from '../netlify/lib/website-110-preview.mts';
@@ -156,5 +165,73 @@ describe('Website 1.1.0 Preview (Feature Highlights, Community Links, Cross-Host
       crossHostArena: { enabled: false, hubMasterGateState: 'off', entries: [] },
     });
     assert.equal(offPreview.crossHostDisclaimerHtml, '');
+  });
+
+  it('renders EN & VI 1-Click Server Presets Showcase (Easy, Medium, Hard + Original +0 Shops) with zero GitHub refs', () => {
+    assert.equal(SERVER_PRESET_SHOWCASE.length, 3);
+    const enPresets = renderServerPresetShowcaseSection('en');
+    const viPresets = renderServerPresetShowcaseSection('vi');
+
+    assert.ok(enPresets.includes('Easy / Fun'));
+    assert.ok(enPresets.includes('Medium / Balanced'));
+    assert.ok(enPresets.includes('Hard / Classic Grind'));
+    assert.ok(enPresets.includes('Original +0 Shops'));
+    assert.ok(viPresets.includes('Bộ Preset Máy Chủ 1-Click (Bao gồm Shop Original +0)'));
+    assert.ok(viPresets.includes('Shop Original +0 (Chưa cộng)'));
+    assert.equal(/github/i.test(enPresets + viPresets), false);
+  });
+
+  it('verifies Ed25519 signed Preset Pack payloads under HNMO-BRAIN-MANIFEST-V2 and rejects tampered/expired packs', () => {
+    assert.equal(MANIFEST_SIGN_DOMAIN, 'HNMO-BRAIN-MANIFEST-V2\n');
+    const kp1 = generateKeyPairSync('ed25519', {
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    });
+    const kp2 = generateKeyPairSync('ed25519', {
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    });
+
+    const presetPackPayload = JSON.stringify({
+      presetId: 'hard-classic-original-shops',
+      expRate: '10x',
+      shopsPlusLevel: 0,
+      autoPlayTier: 'Classic',
+    });
+    const nowMs = Date.parse('2026-12-30T01:00:00.000Z');
+    const envelope = signPackManifest(
+      {
+        version: 2,
+        kind: 'preset-pack',
+        packId: 'hard-classic-original-shops',
+        contentSha256: sha256Hex(presetPackPayload),
+        issuedAt: new Date(nowMs).toISOString(),
+        expiresAt: new Date(nowMs + 3600_000).toISOString(),
+        kid: 'brain-preset-k2',
+        metadata: { shopsPlusZero: true, difficulty: 'hard' },
+      },
+      kp2.privateKey,
+    );
+
+    const keyring = { 'brain-preset-k1': kp1.publicKey, 'brain-preset-k2': kp2.publicKey };
+    const okRes = verifyPackManifest(envelope, keyring, { nowMs: nowMs + 60_000 });
+    assert.equal(okRes.ok, true);
+
+    // Tampered preset payload fails contentSha256 check
+    const tamperedPayload = presetPackPayload.replace('"10x"', '"999x"');
+    assert.notEqual(sha256Hex(tamperedPayload), envelope.manifest.contentSha256);
+
+    // Tampered manifest fails signature verification
+    const tamperedManifest = { ...envelope, manifest: { ...envelope.manifest, packId: 'tampered-pack' } };
+    assert.deepEqual(verifyPackManifest(tamperedManifest, keyring, { nowMs: nowMs + 60_000 }), {
+      ok: false,
+      reason: 'bad_signature',
+    });
+
+    // Expired manifest fails closed
+    assert.deepEqual(verifyPackManifest(envelope, keyring, { nowMs: nowMs + 3600_001 }), {
+      ok: false,
+      reason: 'expired',
+    });
   });
 });

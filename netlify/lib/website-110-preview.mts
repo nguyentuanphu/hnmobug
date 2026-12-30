@@ -233,27 +233,99 @@ export function renderCrossHostArenaDisclaimer(
   return `<aside class="hnmo-cross-host-disclaimer" lang="${locale}"><h4>${escapeHtml(copy.heading)}</h4><ul>${items}</ul></aside>`;
 }
 
+export interface ServerPresetShowcaseItem {
+  id: 'easy' | 'medium' | 'hard';
+  recommended?: boolean;
+  titleEn: string;
+  titleVi: string;
+  expRange: string;
+  shopsLabelEn: string;
+  shopsLabelVi: string;
+  summaryEn: string;
+  summaryVi: string;
+}
+
+export const SERVER_PRESET_SHOWCASE: readonly ServerPresetShowcaseItem[] = [
+  {
+    id: 'easy',
+    titleEn: 'Easy / Fun',
+    titleVi: 'Dễ / Giải trí (Easy)',
+    expRange: '150x-300x',
+    shopsLabelEn: 'Shops +7 w/ Luck & Options',
+    shopsLabelVi: 'Shop +7 có Luck & Option',
+    summaryEn: 'Starter +7 + 500k Zen, Chaos +10..+15 (85%->60%), AutoPlay Ultimate, Endgame Bots.',
+    summaryVi: 'Khởi đầu +7 + 500k Zen, Chaos +10..+15 (85%->60%), AutoPlay Ultimate, Bot Endgame.',
+  },
+  {
+    id: 'medium',
+    recommended: true,
+    titleEn: 'Medium / Balanced',
+    titleVi: 'Trung bình / Cân bằng (Khuyên dùng)',
+    expRange: '30x-50x',
+    shopsLabelEn: 'Shops +3..+5 (No Jewels/Exl)',
+    shopsLabelVi: 'Shop +3..+5 (Không Ngọc/Exl)',
+    summaryEn: 'Starter +3 + 50k Zen, Chaos +10..+15 (70%->45%), AutoPlay Standard, Lively Bots.',
+    summaryVi: 'Khởi đầu +3 + 50k Zen, Chaos +10..+15 (70%->45%), AutoPlay Standard, Bot Sống động.',
+  },
+  {
+    id: 'hard',
+    titleEn: 'Hard / Classic Grind',
+    titleVi: 'Khó / Cày cuốc Cổ điển',
+    expRange: '5x-15x',
+    shopsLabelEn: 'Original +0 Shops',
+    shopsLabelVi: 'Shop Original +0 (Chưa cộng)',
+    summaryEn: 'Starter +0 + 5k Zen, Original +0 Shops, Chaos 55%->30%, AutoPlay Classic (OFF), Fresh Launch Bots.',
+    summaryVi: 'Khởi đầu +0 + 5k Zen, Shop Original +0 (chưa cộng), Chaos 55%->30%, AutoPlay Classic (Tắt), Bot Mới mở.',
+  },
+] as const;
+
+export function renderServerPresetShowcaseSection(
+  locale: WebsiteLocale,
+  presets: readonly ServerPresetShowcaseItem[] = SERVER_PRESET_SHOWCASE,
+): string {
+  const heading =
+    locale === 'vi'
+      ? 'Bộ Preset Máy Chủ 1-Click (Bao gồm Shop Original +0)'
+      : '1-Click Server Presets Showcase (Includes Original +0 Shops)';
+  const cards = presets
+    .map((p) => {
+      const title = escapeHtml(locale === 'vi' ? p.titleVi : p.titleEn);
+      const shops = escapeHtml(locale === 'vi' ? p.shopsLabelVi : p.shopsLabelEn);
+      const summary = escapeHtml(locale === 'vi' ? p.summaryVi : p.summaryEn);
+      const recBadge = p.recommended
+        ? `<span class="hnmo-preset-rec">${escapeHtml(locale === 'vi' ? 'Khuyên dùng' : 'Recommended')}</span>`
+        : '';
+      return `<article class="hnmo-preset-card" data-preset-id="${escapeHtml(p.id)}">${recBadge}<h3>${title}</h3><p class="hnmo-preset-meta">EXP ${escapeHtml(p.expRange)} · ${shops}</p><p>${summary}</p></article>`;
+    })
+    .join('');
+  return `<section class="hnmo-preset-showcase" lang="${locale}"><h2>${escapeHtml(heading)}</h2><div class="hnmo-preset-grid">${cards}</div></section>`;
+}
+
 export function renderWebsite110PreviewSection(options: {
   locale: WebsiteLocale;
   communityLinks?: HubCommunityLinksConfig | null;
   crossHostArena?: CrossHostArenaPreviewState | null;
   highlights?: readonly FeatureHighlightItem[];
+  presets?: readonly ServerPresetShowcaseItem[];
 }): {
   featureHighlightsHtml: string;
+  presetShowcaseHtml: string;
   communityBannerHtml: string;
   crossHostArenaCardHtml: string;
   crossHostDisclaimerHtml: string;
   html: string;
 } {
   const featureHighlightsHtml = renderFeatureHighlightsSection(options.locale, options.highlights);
+  const presetShowcaseHtml = renderServerPresetShowcaseSection(options.locale, options.presets);
   const communityBannerHtml = renderCommunityLinksBanner(options.communityLinks, options.locale, 'web-portal');
   const crossHostArenaCardHtml = renderCrossHostArenaLeaderboardCard(options.crossHostArena, options.locale);
   const crossHostDisclaimerHtml = renderCrossHostArenaDisclaimer(options.crossHostArena, options.locale);
   return {
     featureHighlightsHtml,
+    presetShowcaseHtml,
     communityBannerHtml,
     crossHostArenaCardHtml,
     crossHostDisclaimerHtml,
-    html: `${featureHighlightsHtml}${crossHostArenaCardHtml}${crossHostDisclaimerHtml}${communityBannerHtml}`,
+    html: `${featureHighlightsHtml}${presetShowcaseHtml}${crossHostArenaCardHtml}${crossHostDisclaimerHtml}${communityBannerHtml}`,
   };
 }
