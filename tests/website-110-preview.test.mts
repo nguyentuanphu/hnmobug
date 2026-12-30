@@ -142,7 +142,19 @@ describe('Website 1.1.0 Preview (Feature Highlights, Community Links, Cross-Host
     assert.ok(enPreview.crossHostArenaCardHtml.includes('Cross-Host Arena Leaderboard'));
     assert.ok(enPreview.crossHostArenaCardHtml.includes('BladeKnight01 [VN-HOST1]'));
     assert.ok(enPreview.crossHostArenaCardHtml.includes('Pilot &lt;S1&gt;'));
+    assert.ok(enPreview.crossHostDisclaimerHtml.includes('Cross-Host Arena Fair-Play &amp; Liability Disclaimer'));
+    assert.ok(enPreview.crossHostDisclaimerHtml.includes('no items or Zen can be brought back to the origin server'));
     assert.ok(viPreview.crossHostArenaCardHtml.includes('Bảng xếp hạng Giao Lưu Liên Host'));
     assert.ok(viPreview.crossHostArenaCardHtml.includes('12 thắng · 2400 điểm'));
+    assert.ok(viPreview.crossHostDisclaimerHtml.includes('Tuyên bố miễn trừ trách nhiệm &amp; Công bằng Giao Lưu Liên Host'));
+    assert.ok(viPreview.crossHostDisclaimerHtml.includes('không thể mang vật phẩm hay Zen quay về máy chủ gốc'));
+
+    // Disclaimer is strictly hidden when crossHostArena is disabled or off
+    const offPreview = renderWebsite110PreviewSection({
+      locale: 'en',
+      communityLinks: makeCommunityConfig(),
+      crossHostArena: { enabled: false, hubMasterGateState: 'off', entries: [] },
+    });
+    assert.equal(offPreview.crossHostDisclaimerHtml, '');
   });
 });

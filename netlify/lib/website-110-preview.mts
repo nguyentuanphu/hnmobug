@@ -198,6 +198,41 @@ export function renderCrossHostArenaLeaderboardCard(
   return `<section class="hnmo-cross-host-arena-card" lang="${locale}"><header><h3>${escapeHtml(title)}</h3>${seasonHtml}<small>${escapeHtml(note)}</small></header>${rowsHtml}</section>`;
 }
 
+export const CROSS_HOST_ARENA_DISCLAIMER = {
+  en: {
+    heading: 'Cross-Host Arena Fair-Play & Liability Disclaimer',
+    points: [
+      'Temporary read-only clone only: matches, PK, deaths, and consumables do not affect your origin character, and no items or Zen can be brought back to the origin server.',
+      'Fair-play & anti-cheat: stats/gear may be equalized; tampering, Passport forgery, exploits, or harassment result in immediate suspension from Cross-Host venues.',
+      'As-is community venue: default OFF and may be paused or ended at any time without compensation; HNMO is not liable for origin DB data, network latency, disconnects, or off-game trades/disputes.',
+    ],
+  },
+  vi: {
+    heading: 'Tuyên bố miễn trừ trách nhiệm & Công bằng Giao Lưu Liên Host',
+    points: [
+      'Bản sao tạm thời chỉ đọc: kết quả trận đấu, PK, tử vong hay vật phẩm tiêu hao không ảnh hưởng nhân vật gốc; không thể mang vật phẩm hay Zen quay về máy chủ gốc.',
+      'Công bằng & chống gian lận: chỉ số/trang bị có thể được cân bằng (Equalized); mọi hành vi can thiệp, giả mạo Passport, lợi dụng lỗi hoặc quấy rối sẽ bị đình chỉ ngay khỏi đấu trường Liên Host.',
+      'Tính năng cộng đồng thử nghiệm (as-is): mặc định TẮT, có thể tạm dừng hoặc kết thúc bất kỳ lúc nào không bồi thường; HNMO không chịu trách nhiệm về dữ liệu máy chủ gốc, độ trễ mạng, mất kết nối hay giao dịch/tranh chấp ngoài game.',
+    ],
+  },
+} as const;
+
+/**
+ * Renders the EN/VI Cross-Host Arena Fair-Play & Liability Disclaimer.
+ * MANDATORY DEFAULT OFF: returns '' whenever enabled !== true or hubMasterGateState === 'off'.
+ */
+export function renderCrossHostArenaDisclaimer(
+  state: CrossHostArenaPreviewState | null | undefined,
+  locale: WebsiteLocale,
+): string {
+  if (!state || state.enabled !== true || state.hubMasterGateState === 'off') {
+    return '';
+  }
+  const copy = CROSS_HOST_ARENA_DISCLAIMER[locale];
+  const items = copy.points.map((pt) => `<li>${escapeHtml(pt)}</li>`).join('');
+  return `<aside class="hnmo-cross-host-disclaimer" lang="${locale}"><h4>${escapeHtml(copy.heading)}</h4><ul>${items}</ul></aside>`;
+}
+
 export function renderWebsite110PreviewSection(options: {
   locale: WebsiteLocale;
   communityLinks?: HubCommunityLinksConfig | null;
@@ -207,15 +242,18 @@ export function renderWebsite110PreviewSection(options: {
   featureHighlightsHtml: string;
   communityBannerHtml: string;
   crossHostArenaCardHtml: string;
+  crossHostDisclaimerHtml: string;
   html: string;
 } {
   const featureHighlightsHtml = renderFeatureHighlightsSection(options.locale, options.highlights);
   const communityBannerHtml = renderCommunityLinksBanner(options.communityLinks, options.locale, 'web-portal');
   const crossHostArenaCardHtml = renderCrossHostArenaLeaderboardCard(options.crossHostArena, options.locale);
+  const crossHostDisclaimerHtml = renderCrossHostArenaDisclaimer(options.crossHostArena, options.locale);
   return {
     featureHighlightsHtml,
     communityBannerHtml,
     crossHostArenaCardHtml,
-    html: `${featureHighlightsHtml}${crossHostArenaCardHtml}${communityBannerHtml}`,
+    crossHostDisclaimerHtml,
+    html: `${featureHighlightsHtml}${crossHostArenaCardHtml}${crossHostDisclaimerHtml}${communityBannerHtml}`,
   };
 }
