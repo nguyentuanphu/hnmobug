@@ -145,18 +145,20 @@
       playLink.href = shortPath;
       playLink.style.minHeight = '44px';
       playLink.textContent = strings.play;
-      const clientHost = typeof item.host === 'string' && /^[A-Za-z0-9.-]{1,253}$/.test(item.host.trim()) && !item.host.trim().startsWith('-') ? item.host.trim() : '';
-      const clientPort = typeof item.port === 'number' && Number.isInteger(item.port) && item.port >= 1 && item.port <= 65535 ? item.port : 44406;
-      const joinParams = new URLSearchParams({ code: String(item.code || '') });
-      if (clientHost) {
-        joinParams.set('host', clientHost);
-        joinParams.set('port', String(clientPort));
-      }
-      const clientLink = document.createElement('a');
-      clientLink.className = 'button secondary';
-      clientLink.href = `hnmo://join?${joinParams.toString()}`;
-      clientLink.style.minHeight = '44px';
-      clientLink.textContent = strings.openClient;
+      // The launcher opens a link only with a host; it asks the website for the port and the realms.
+      let clientLink = null;
+      try {
+        if (item.connectUrl) {
+          const website = new URL(item.connectUrl);
+          const joinParams = new URLSearchParams({ host: website.hostname, name: String(item.name || website.hostname), url: website.origin });
+          if (item.seasons?.length) joinParams.set('season', item.seasons[0]);
+          clientLink = document.createElement('a');
+          clientLink.className = 'button secondary';
+          clientLink.href = `hnmo://join?${joinParams.toString()}`;
+          clientLink.style.minHeight = '44px';
+          clientLink.textContent = strings.openClient;
+        }
+      } catch {}
       const copyBtn = document.createElement('button');
       copyBtn.type = 'button';
       copyBtn.className = 'button secondary';
@@ -168,7 +170,8 @@
           copyBtn.textContent = strings.copied;
         } catch {}
       });
-      actions.append(playLink, clientLink, copyBtn);
+      if (clientLink) actions.append(playLink, clientLink, copyBtn);
+      else actions.append(playLink, copyBtn);
       card.append(title, badge, desc, meta, actions);
       listEl.append(card);
     }

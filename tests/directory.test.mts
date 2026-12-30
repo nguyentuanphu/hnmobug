@@ -133,6 +133,9 @@ test('A5 directory lifecycle: opt-in register, /j/:code 302 & preview, ownership
   assert.match(previewHtml, /Dragon MU/);
   assert.match(previewHtml, /S6 · S9 · CLASSIC/);
   assert.match(previewHtml, /hnmo:\/\/join/);
+  const appLink = new URL(/href="(hnmo:[^"]+)"/.exec(previewHtml)![1]!.replaceAll('&amp;', '&'));
+  assert.ok(appLink.searchParams.get('host'), 'the launcher refuses a link without a host');
+  assert.equal(appLink.searchParams.get('host'), new URL(appLink.searchParams.get('url')!).hostname);
   assert.match(previewHtml, /<meta name="description"/);
   assert.match(previewHtml, /data-vi="Chơi trên trình duyệt"/);
 

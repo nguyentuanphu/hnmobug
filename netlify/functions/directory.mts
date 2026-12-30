@@ -37,7 +37,7 @@ function joinPreviewPage(entry: DirectoryEntry, safeUrl: string): string {
   const safeAttrName = escapeAttr(entry.name);
   const safeDesc = escapeHtml(entry.description || '');
   const safeHref = escapeAttr(safeUrl);
-  const appHref = escapeAttr(`hnmo://join?${new URLSearchParams({ url: safeUrl, name: entry.name }).toString()}`);
+  const appHref = escapeAttr(`hnmo://join?${new URLSearchParams({ host: new URL(safeUrl).hostname, name: entry.name, url: safeUrl }).toString()}`);
   return `<!doctype html>
 <html lang="en">
 <head>
