@@ -51,6 +51,8 @@
       screenshotTitle: 'Failure Screenshot (Canvas Only)',
       packetsTitle: 'Redacted Packet Tail (max 10)',
       noPackets: 'No redacted packets attached.',
+      hostPickerLabel: 'Registered Host (auto-fill)',
+      hostPickerManual: 'Enter manually…',
       errGeneric: 'Action failed. Check inputs and try again.',
       refreshBtn: 'Refresh',
       langToggle: 'EN / VI',
@@ -104,6 +106,8 @@
       screenshotTitle: 'Ảnh chụp lỗi (Chỉ trong khung game)',
       packetsTitle: 'Chuỗi gói tin đã che dữ liệu nhạy cảm (tối đa 10)',
       noPackets: 'Không có gói tin đính kèm.',
+      hostPickerLabel: 'Máy chủ đã đăng ký (tự điền)',
+      hostPickerManual: 'Nhập thủ công…',
       errGeneric: 'Thao tác thất bại. Kiểm tra lại dữ liệu.',
       refreshBtn: 'Làm mới',
       langToggle: 'EN / VI',
@@ -254,6 +258,7 @@
     var lastIssuedEnvelope = null;
     var loadError = '';
     var stateData = opts.initialState || null;
+    var registeredHosts = Array.isArray(opts.initialHosts) ? opts.initialHosts : [];
 
     var requestApi = opts.api || function (action, body) {
       if (typeof root.api === 'function') return root.api(action, body);
@@ -369,9 +374,22 @@
       ]));
 
       // Issue Lease form
+      var hostPickerSelect = makeEl(doc, 'select', { 'data-testid': 'dqb-host-picker' }, [
+        makeEl(doc, 'option', { value: '', text: str(lang, 'hostPickerManual') }),
+      ].concat(registeredHosts.map(function (h) {
+        var label = (h.serverName || h.hostId || h.machineId || 'Host') + ' (' + String(h.machineId || h.hostId || '') + ') · ' + String(h.status || 'offline');
+        return makeEl(doc, 'option', { value: String(h.machineId || h.hostId || ''), text: label });
+      })));
       var emailInput = makeEl(doc, 'input', { type: 'email', required: 'true', placeholder: str(lang, 'emailPlaceholder'), 'data-testid': 'dqb-email' });
       var hostInput = makeEl(doc, 'input', { type: 'text', placeholder: str(lang, 'hostIdPlaceholder'), maxlength: '16', 'data-testid': 'dqb-hostid' });
       var originInput = makeEl(doc, 'input', { type: 'text', placeholder: str(lang, 'originPlaceholder'), 'data-testid': 'dqb-origin' });
+      hostPickerSelect.addEventListener('change', function () {
+        var chosen = registeredHosts.find(function (h) { return String(h.machineId || h.hostId || '') === hostPickerSelect.value; });
+        if (!chosen) return;
+        hostInput.value = String(chosen.machineId || chosen.hostId || '');
+        if (chosen.websiteOrigin) originInput.value = String(chosen.websiteOrigin);
+        if (chosen.ownerEmail) emailInput.value = String(chosen.ownerEmail);
+      });
       var ttlSelect = makeEl(doc, 'select', { 'data-testid': 'dqb-ttl' }, [
         makeEl(doc, 'option', { value: '24h', text: str(lang, 'ttl24h') }),
         makeEl(doc, 'option', { value: '7d', text: str(lang, 'ttl7d') }),
@@ -384,6 +402,7 @@
 
       var form = makeEl(doc, 'form', { class: 'dqb-card' }, [
         makeEl(doc, 'h3', { text: str(lang, 'issueTitle'), style: 'margin:0 0 10px 0' }),
+        makeEl(doc, 'label', { class: 'dqb-field', style: 'margin-bottom:10px' }, [str(lang, 'hostPickerLabel'), hostPickerSelect]),
         makeEl(doc, 'div', { class: 'dqb-grid' }, [
           makeEl(doc, 'label', { class: 'dqb-field' }, [str(lang, 'emailLabel'), emailInput]),
           makeEl(doc, 'label', { class: 'dqb-field' }, [str(lang, 'hostIdLabel'), hostInput]),
@@ -595,9 +614,17 @@
     }
 
     function reload() {
-      return requestApi('dev-qa').then(function (res) {
+      return Promise.all([
+        requestApi('dev-qa'),
+        typeof fetch === 'function'
+          ? fetch('/api/console/host-picker', { credentials: 'same-origin', headers: { 'X-Console': '1' } })
+              .then(function (r) { return r.ok ? r.json() : null; })
+              .catch(function () { return null; })
+          : Promise.resolve(null),
+      ]).then(function (results) {
         loadError = '';
-        stateData = res;
+        stateData = results[0];
+        if (results[1] && Array.isArray(results[1].hosts)) registeredHosts = results[1].hosts;
         draw();
       }).catch(function (err) {
         loadError = err && err.message ? err.message : str(lang, 'errGeneric');

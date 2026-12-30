@@ -33,6 +33,8 @@
       noAudit: 'No canary download audit entries yet.',
       refreshBtn: 'Refresh',
       langToggle: 'EN / VI',
+      hostPickerLabel: 'Registered Host (auto-fill)',
+      hostPickerManual: 'Enter manually…',
       errGeneric: 'Action failed. Check inputs and try again.',
     },
     vi: {
@@ -66,6 +68,8 @@
       noAudit: 'Chưa có nhật ký tải canary nào.',
       refreshBtn: 'Làm mới',
       langToggle: 'EN / VI',
+      hostPickerLabel: 'Máy chủ đã đăng ký (tự điền)',
+      hostPickerManual: 'Nhập thủ công…',
       errGeneric: 'Thao tác thất bại. Kiểm tra lại dữ liệu.',
     },
   };
@@ -139,6 +143,7 @@
     var opts = options || {};
     var lang = getLang(opts.lang);
     var stateData = opts.initialState || null;
+    var registeredHosts = Array.isArray(opts.initialHosts) ? opts.initialHosts : [];
     var statusMsg = '';
 
     var requestApi = opts.api || function (action, body) {
@@ -257,11 +262,24 @@
       ]));
 
       // Assign tester form
+      var hostPickerSelect = makeEl(doc, 'select', { 'data-testid': 'cnr-host-picker', style: 'min-height:44px;padding:8px 10px;border-radius:8px;border:1px solid rgba(128,128,128,.35);width:100%' }, [
+        makeEl(doc, 'option', { value: '', text: str(lang, 'hostPickerManual') }),
+      ].concat(registeredHosts.map(function (h) {
+        var label = (h.serverName || h.hostId || h.machineId || 'Host') + ' (' + String(h.machineId || h.hostId || '') + ') · ' + String(h.status || 'offline');
+        return makeEl(doc, 'option', { value: String(h.machineId || h.hostId || ''), text: label });
+      })));
       var mInput = makeEl(doc, 'input', { type: 'text', maxlength: '16', required: 'true', placeholder: '0123456789abcdef', 'data-testid': 'cnr-machine-input' });
       var eInput = makeEl(doc, 'input', { type: 'email', placeholder: 'tester@example.com', 'data-testid': 'cnr-email-input' });
+      hostPickerSelect.addEventListener('change', function () {
+        var chosen = registeredHosts.find(function (h) { return String(h.machineId || h.hostId || '') === hostPickerSelect.value; });
+        if (!chosen) return;
+        mInput.value = String(chosen.machineId || chosen.hostId || '');
+        if (chosen.ownerEmail) eInput.value = String(chosen.ownerEmail);
+      });
       var addBtn = makeEl(doc, 'button', { type: 'submit', class: 'cnr-btn cnr-btn-primary', 'data-testid': 'cnr-add-btn', text: str(lang, 'addTesterBtn') });
       var assignForm = makeEl(doc, 'form', { class: 'cnr-card' }, [
         makeEl(doc, 'h3', { text: str(lang, 'assignTitle'), style: 'margin:0 0 10px 0' }),
+        makeEl(doc, 'label', { class: 'cnr-field', style: 'margin-bottom:10px' }, [str(lang, 'hostPickerLabel'), hostPickerSelect]),
         makeEl(doc, 'div', { class: 'cnr-grid' }, [
           makeEl(doc, 'label', { class: 'cnr-field' }, [str(lang, 'machineIdLabel'), mInput]),
           makeEl(doc, 'label', { class: 'cnr-field' }, [str(lang, 'emailLabel'), eInput]),
@@ -373,8 +391,16 @@
     }
 
     function reload() {
-      return requestApi('canary-state').then(function (res) {
-        stateData = res;
+      return Promise.all([
+        requestApi('canary-state'),
+        typeof fetch === 'function'
+          ? fetch('/api/console/host-picker', { credentials: 'same-origin', headers: { 'X-Console': '1' } })
+              .then(function (r) { return r.ok ? r.json() : null; })
+              .catch(function () { return null; })
+          : Promise.resolve(null),
+      ]).then(function (results) {
+        stateData = results[0];
+        if (results[1] && Array.isArray(results[1].hosts)) registeredHosts = results[1].hosts;
         draw();
       }).catch(function (err) {
         statusMsg = err && err.message ? err.message : str(lang, 'errGeneric');

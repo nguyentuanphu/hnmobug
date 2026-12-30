@@ -67,6 +67,12 @@
         </article>
       </div>
 
+      <div role="tablist" aria-label="Download categories" data-vi-label="Danh mục tải xuống" style="display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:1.25rem">
+        <button type="button" role="tab" class="button primary" data-dl-tab="server" aria-selected="true" style="min-height:44px" data-vi="🖥️ Tải Server">🖥️ Server Downloads</button>
+        <button type="button" role="tab" class="button secondary" data-dl-tab="client" aria-selected="false" style="min-height:44px" data-vi="🎮 Tải Client &amp; Launcher">🎮 Client Launcher Downloads</button>
+      </div>
+
+      <div data-dl-panel="server">
       <h3 data-vi="Gói tải cho Chủ Server">Server Host Downloads</h3>
       <div class="player-note" id="download-auth-banner" data-account-download-banner style="margin-bottom:1.25rem">
         <strong data-vi="Đăng nhập để tải">Sign in to download</strong>
@@ -79,70 +85,70 @@
         <article data-download-switch="windows_server_available">
           <h3>Windows Server</h3>
           <p class="download-spec">64-bit · .zip</p>
-          <p data-vi="Giải nén HNMO-windows-x64.zip vào C:\HNMO-Server rồi bấm đúp Start HNMO.bat. Cơ sở dữ liệu có sẵn trong gói.">Extract HNMO-windows-x64.zip into <code>C:\HNMO-Server</code> and double-click Start HNMO.bat. The database is included.</p>
+          <p data-vi="Giải nén vào C:\HNMO-Server và mở Start HNMO.bat. Kèm sẵn PostgreSQL &amp; Web Admin.">Extract into <code>C:\HNMO-Server</code> and run Start HNMO.bat. Includes database &amp; Web Admin.</p>
           <p class="tour-note download-status-note" data-download-notice="windows" hidden></p>
-          <a class="button primary" href="/download?os=windows" style="min-height:44px" data-vi="Tải cho Windows">Download for Windows</a>
+          <a class="button primary" href="/download?os=windows" style="min-height:44px;width:100%" data-vi="Tải Windows Server">Download Windows Server</a>
+          <p class="download-variants"><span data-vi="Hướng dẫn:">Guide:</span> <a href="/setup.html#local" data-vi="Cách cài Windows">Windows setup</a></p>
         </article>
         <article data-download-card="macos" data-download-switch="macos_server_available">
           <h3>macOS Server</h3>
           <p class="download-spec">Apple Silicon · Intel · .zip</p>
-          <p data-vi="Giải nén HNMO-macos.zip rồi mở Start HNMO.app. Nếu lần đầu macOS chặn, mở Cài đặt hệ thống, chọn Quyền riêng tư &amp; Bảo mật rồi bấm Vẫn mở. Cơ sở dữ liệu có sẵn trong gói.">Extract HNMO-macos.zip and open Start HNMO.app. If macOS blocks it the first time, open System Settings, choose Privacy &amp; Security, then select Open Anyway. The database is included.</p>
+          <p data-vi="Giải nén HNMO-macos.zip và mở Start HNMO.app. Kèm sẵn PostgreSQL &amp; Web Admin.">Extract HNMO-macos.zip and open Start HNMO.app. Includes database &amp; Web Admin.</p>
           <p class="tour-note download-status-note" data-download-notice="macos" hidden></p>
-          <div class="actions" data-macos-actions style="display:flex;flex-wrap:wrap;gap:.5rem">
-            <a class="button primary" href="/download?os=macos" data-macos-arch="arm64" style="min-height:44px" data-vi="Tải macOS (Apple Silicon)">Download macOS (Apple Silicon)</a>
-            <a class="button secondary" href="/download?os=macos-intel" data-macos-arch="x64" style="min-height:44px" data-vi="Tải macOS (Intel)">Download macOS (Intel)</a>
-          </div>
-          <p class="tour-note" data-macos-checksums style="font-size:.8rem;margin-top:.5rem" data-vi="Kiểm tra SHA-256 trong bản phát hành mới nhất trước khi mở.">Verify SHA-256 checksums from the latest release manifest before opening.</p>
+          <a class="button primary" href="/download?os=macos" data-macos-arch="arm64" style="min-height:44px;width:100%" data-vi="Tải macOS (Apple Silicon)">Download macOS (Apple Silicon)</a>
+          <p class="download-variants" data-macos-actions><span data-vi="Bản khác:">Other:</span> <a href="/download?os=macos-intel" data-macos-arch="x64" data-vi="macOS Intel (.zip)">macOS Intel (.zip)</a> · <span data-macos-checksums data-vi="Kiểm tra SHA-256">Verify SHA-256</span></p>
         </article>
         <article data-download-switch="linux_server_available">
           <h3>Linux Server</h3>
           <p class="download-spec">x64 · ARM64 · .deb / .tar.gz</p>
-          <p data-vi="Cài gói .deb trên Ubuntu hoặc Debian. Trên các bản Linux khác, giải nén tệp .tar.gz. Cơ sở dữ liệu có sẵn trong gói.">Install the .deb package on Ubuntu or Debian. On other Linux systems, extract the .tar.gz file. The database is included.</p>
-          <p class="download-variants"><span data-vi="Bản khác:">Other versions:</span>
+          <p data-vi="Cài gói .deb trên Ubuntu/Debian hoặc giải nén .tar.gz. Kèm sẵn cơ sở dữ liệu.">Install .deb on Ubuntu/Debian or extract .tar.gz. Database included.</p>
+          <p class="tour-note download-status-note" data-download-notice="linux" hidden></p>
+          <a class="button primary" href="/download?os=linux" style="min-height:44px;width:100%" data-vi="Tải Linux Server">Download Linux Server</a>
+          <p class="download-variants"><span data-vi="Bản khác:">Other:</span>
             <a href="/download?os=linux-tar" data-vi="x64 (.tar.gz)">x64 (.tar.gz)</a> ·
             <a href="/download?os=linux-arm64" data-vi="ARM64 (.deb)">ARM64 (.deb)</a> ·
             <a href="/download?os=linux-arm64-tar" data-vi="ARM64 (.tar.gz)">ARM64 (.tar.gz)</a>
           </p>
-          <p class="tour-note download-status-note" data-download-notice="linux" hidden></p>
-          <a class="button primary" href="/download?os=linux" style="min-height:44px" data-vi="Tải cho Linux">Download for Linux</a>
         </article>
       </div>
       <p class="tour-note"><a href="/setup.html#local" data-vi="Hướng dẫn cài đặt từng bước cho cả ba hệ điều hành">Step-by-step setup guide for all three systems</a> · <a href="/setup.html#video-guides" data-vi="Video Hướng dẫn (30 clip)">Video Guides (30 clips)</a></p>
+      </div>
     </section>
 
-    <section class="shell section" id="players" aria-labelledby="players-title" style="padding-top:0">
-      <h2 id="players-title" data-vi="Cho người chơi: tải Client &amp; Di động">For players: Desktop Client &amp; Mobile</h2>
+    <section class="shell section" id="players" data-dl-panel="client" aria-labelledby="players-title" style="padding-top:0" hidden>
+      <h2 id="players-title" data-vi="Cho người chơi: tải Client &amp; Launcher">For players: Client Launcher &amp; Mobile</h2>
       <div class="download-grid">
         <article data-download-switch="windows_client_available">
           <h3 data-vi="Client Windows (PC)">Desktop Client (Windows)</h3>
           <p class="download-spec">64-bit · .zip</p>
-          <p data-vi="Tải HNMO-client.zip, giải nén vào thư mục riêng C:\HNMO-Client (không giải nén vào thư mục Server) rồi mở HNMO.exe.">Download HNMO-client.zip, extract into separate <code>C:\HNMO-Client</code> (never mix with Server), and open HNMO.exe.</p>
+          <p data-vi="Giải nén vào thư mục riêng C:\HNMO-Client (không trộn với Server) rồi mở HNMO.exe.">Extract into separate <code>C:\HNMO-Client</code> (never mix with Server) and open HNMO.exe.</p>
           <p class="tour-note download-status-note" data-download-notice="client" hidden></p>
-          <div class="actions" style="display:flex;flex-wrap:wrap;gap:.5rem">
-            <a class="button primary" href="/download?os=client" style="min-height:44px" data-vi="Tải Client Windows">Download Windows Client</a>
-            <a class="button secondary" href="/setup.html#desktop-client" style="min-height:44px" data-vi="Cách cài">How to install</a>
-          </div>
+          <a class="button primary" href="/download?os=client" style="min-height:44px;width:100%" data-vi="Tải Client Windows">Download Windows Client</a>
+          <p class="download-variants"><a href="/setup.html#desktop-client" data-vi="Cách cài đặt">How to install</a></p>
         </article>
         <article data-download-switch="macos_client_available">
           <h3 data-vi="Client macOS (.dmg)">Desktop Client (macOS)</h3>
           <p class="download-spec">Apple Silicon · Intel · .dmg</p>
-          <p data-vi="Trong lúc chờ bản .dmg 1.1.0, bạn có thể chơi ngay trên Safari / Chrome Web Game.">While 1.1.0 .dmg is being finalized, you can play right away via Safari / Chrome Web Game.</p>
+          <p data-vi="Trong lúc chờ bản .dmg 1.1.0, bạn có thể chơi ngay trên Safari / Chrome Web Game.">While 1.1.0 .dmg is finalized, play right away via Safari / Chrome Web Game.</p>
           <p class="tour-note download-status-note" data-download-notice="macos_client_available" data-vi="Sắp ra mắt">Coming soon</p>
-          <a class="button secondary is-disabled" aria-disabled="true" tabindex="-1" data-coming-soon-btn="macos_client_available" style="min-height:44px" data-vi="Sắp ra mắt">Coming soon</a>
+          <a class="button secondary is-disabled" aria-disabled="true" tabindex="-1" data-coming-soon-btn="macos_client_available" style="min-height:44px;width:100%" data-vi="Sắp ra mắt">Coming soon</a>
+          <p class="download-variants"><a href="/game/" data-vi="Chơi Web Game">Play Web Game</a></p>
         </article>
         <article data-download-switch="ios_available">
           <h3>iOS (iPhone / iPad)</h3>
           <p class="download-spec">iOS App</p>
-          <p data-vi="Ứng dụng iOS đang hoàn thiện. Hiện tại bạn đã có thể chơi ngay trên Safari Web Game!">The iOS app is in progress. Meanwhile, you can already play via Safari Web Game!</p>
+          <p data-vi="Ứng dụng iOS đang hoàn thiện. Hiện tại bạn đã có thể chơi ngay trên Safari Web Game!">The iOS app is in progress. Play right now via Safari Web Game!</p>
           <p class="tour-note download-status-note" data-download-notice="ios_available" data-vi="Sắp ra mắt">Coming soon</p>
-          <a class="button secondary is-disabled" aria-disabled="true" tabindex="-1" data-coming-soon-btn="ios_available" style="min-height:44px" data-vi="Sắp ra mắt">Coming soon</a>
+          <a class="button secondary is-disabled" aria-disabled="true" tabindex="-1" data-coming-soon-btn="ios_available" style="min-height:44px;width:100%" data-vi="Sắp ra mắt">Coming soon</a>
+          <p class="download-variants"><a href="/game/" data-vi="Mở Safari Web Game">Open Safari Web Game</a></p>
         </article>
         <article data-download-switch="android_available">
           <h3>Android</h3>
           <p class="download-spec">Android APK</p>
-          <p data-vi="Ứng dụng Android đang hoàn thiện. Hiện tại bạn đã có thể chơi ngay trên Chrome Web Game!">The Android app is in progress. Meanwhile, you can already play via Chrome Web Game!</p>
+          <p data-vi="Ứng dụng Android đang hoàn thiện. Hiện tại bạn đã có thể chơi ngay trên Chrome Web Game!">The Android app is in progress. Play right now via Chrome Web Game!</p>
           <p class="tour-note download-status-note" data-download-notice="android_available" data-vi="Sắp ra mắt">Coming soon</p>
-          <a class="button secondary is-disabled" aria-disabled="true" tabindex="-1" data-coming-soon-btn="android_available" style="min-height:44px" data-vi="Sắp ra mắt">Coming soon</a>
+          <a class="button secondary is-disabled" aria-disabled="true" tabindex="-1" data-coming-soon-btn="android_available" style="min-height:44px;width:100%" data-vi="Sắp ra mắt">Coming soon</a>
+          <p class="download-variants"><a href="/game/" data-vi="Mở Chrome Web Game">Open Chrome Web Game</a></p>
         </article>
       </div>
     </section>
