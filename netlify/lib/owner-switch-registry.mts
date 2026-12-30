@@ -29,6 +29,9 @@ export const OWNER_SWITCH_REGISTRY: readonly OwnerSwitchDefinition[] = [
   { key: 'crossHostArena', tab: 2, defaultValue: false, titleEn: 'Cross-Host Arena', titleVi: 'Đấu trường Liên-Server', signingDomain: 'HNMO-CROSS-HOST-PASSPORT-V1\n' },
   { key: 'classicPlus15TransparentEffect.enabled', tab: 2, defaultValue: false, titleEn: 'Classic +15 Transparent', titleVi: 'Hiệu ứng +15 Trong suốt', signingDomain: 'HNMO-FEATURE-POLICY-V1\n' },
   { key: 'transmog.enabled', tab: 2, defaultValue: false, titleEn: 'Transmog Wardrobe', titleVi: 'Tủ đồ Thời trang', signingDomain: 'HNMO-FEATURE-POLICY-V1\n' },
+  { key: 'classic_097d_quirks', tab: 2, defaultValue: false, titleEn: 'Classic 0.97d Quirks', titleVi: 'Tùy chọn Classic 0.97d', signingDomain: 'HNMO-FEATURE-POLICY-V1\n' },
+  { key: 's6_s9_quirks_and_rules', tab: 2, defaultValue: false, titleEn: 'S6.3 & S9 Quirks & Rules', titleVi: 'Quy tắc Tùy chỉnh S6.3 & S9', signingDomain: 'HNMO-FEATURE-POLICY-V1\n' },
+  { key: 'fun_lucky_dupe_mode', tab: 2, defaultValue: false, titleEn: 'Fun / Lucky x2 Mode', titleVi: 'Chế độ Vui / May Mắn x2', signingDomain: 'HNMO-FEATURE-POLICY-V1\n' },
 
   // Tab 3 — Hub Studio & Content Packs
   { key: 'map-studio:enabled', tab: 3, defaultValue: false, titleEn: 'Hub Map Studio', titleVi: 'Map Studio Hub', signingDomain: 'HNMO-MAP-OVERRIDE-V1\n' },

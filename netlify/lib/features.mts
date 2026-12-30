@@ -247,6 +247,24 @@ export const DEFAULT_OFF_FEATURE_CATALOG: readonly FeatureMeta[] = [
     summary: { en: 'Live event timetable HUD with 5m/1m pre-event reminders (default OFF)', vi: 'Bảng lịch sự kiện & nhắc trước 5 phút/1 phút (mặc định TẮT)' },
     defaultOff: true,
   },
+  {
+    id: 'classic_097d_quirks',
+    name: { en: 'Classic 0.97d Quirks (1.1.0)', vi: 'Tùy chọn Classic 0.97d Cổ điển (1.1.0)' },
+    summary: { en: 'Opt-in 6 Classic 0.97d quirks toggles (default OFF)', vi: '6 tùy chọn hành vi Classic 0.97d cổ điển (mặc định TẮT)' },
+    defaultOff: true,
+  },
+  {
+    id: 's6_s9_quirks_and_rules',
+    name: { en: 'S6.3 & S9 Quirks & Custom Rules (1.1.0)', vi: 'Quy tắc Tùy chỉnh S6.3 & S9 (1.1.0)' },
+    summary: { en: 'Opt-in 10 S6.3/S9 combat & item custom rules (default OFF)', vi: '10 tùy chọn chiến đấu & vật phẩm S6.3/S9 (mặc định TẮT)' },
+    defaultOff: true,
+  },
+  {
+    id: 'fun_lucky_dupe_mode',
+    name: { en: 'Fun / Lucky x2 Mode (1.1.0)', vi: 'Chế độ Vui / May Mắn x2 (1.1.0)' },
+    summary: { en: 'Opt-in Lucky x2 / GM /dup with FunCloneTag & purge (default OFF)', vi: 'Nhân đôi may mắn /dup gắn thẻ FunCloneTag & dọn sạch (mặc định TẮT)' },
+    defaultOff: true,
+  },
 ];
 
 export const ALL_CATALOG_FEATURE_IDS = FEATURE_CATALOG.map((f) => f.id);
