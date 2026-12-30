@@ -265,6 +265,12 @@ export const DEFAULT_OFF_FEATURE_CATALOG: readonly FeatureMeta[] = [
     summary: { en: 'Opt-in Lucky x2 / GM /dup with FunCloneTag & purge (default OFF)', vi: 'Nhân đôi may mắn /dup gắn thẻ FunCloneTag & dọn sạch (mặc định TẮT)' },
     defaultOff: true,
   },
+  {
+    id: 'public_item_trail',
+    name: { en: 'Public Item Trail / Soi Server (1.1.0)', vi: 'Tra cứu Vật phẩm Công khai / Soi Server (1.1.0)' },
+    summary: { en: 'Opt-in public high-value item trail & provenance (default OFF)', vi: 'Tra cứu lịch sử & nguồn gốc vật phẩm công khai (mặc định TẮT)' },
+    defaultOff: true,
+  },
 ];
 
 export const ALL_CATALOG_FEATURE_IDS = FEATURE_CATALOG.map((f) => f.id);

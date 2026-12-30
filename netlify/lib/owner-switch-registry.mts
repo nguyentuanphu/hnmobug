@@ -32,6 +32,7 @@ export const OWNER_SWITCH_REGISTRY: readonly OwnerSwitchDefinition[] = [
   { key: 'classic_097d_quirks', tab: 2, defaultValue: false, titleEn: 'Classic 0.97d Quirks', titleVi: 'Tùy chọn Classic 0.97d', signingDomain: 'HNMO-FEATURE-POLICY-V1\n' },
   { key: 's6_s9_quirks_and_rules', tab: 2, defaultValue: false, titleEn: 'S6.3 & S9 Quirks & Rules', titleVi: 'Quy tắc Tùy chỉnh S6.3 & S9', signingDomain: 'HNMO-FEATURE-POLICY-V1\n' },
   { key: 'fun_lucky_dupe_mode', tab: 2, defaultValue: false, titleEn: 'Fun / Lucky x2 Mode', titleVi: 'Chế độ Vui / May Mắn x2', signingDomain: 'HNMO-FEATURE-POLICY-V1\n' },
+  { key: 'public_item_trail', tab: 2, defaultValue: false, titleEn: 'Public Item Trail (Soi Server)', titleVi: 'Soi Server / Tra cứu Vật phẩm', signingDomain: 'HNMO-FEATURE-POLICY-V1\n' },
   { key: 'inspect_equipment', tab: 2, defaultValue: false, titleEn: 'Equipment Inspect', titleVi: 'Xem trang bị', signingDomain: 'HNMO-FEATURE-POLICY-V1\n' },
   { key: 'events_table_reminders', tab: 2, defaultValue: false, titleEn: 'Events Table & Reminders', titleVi: 'Bảng & Nhắc lịch Sự kiện', signingDomain: 'HNMO-FEATURE-POLICY-V1\n' },
 
