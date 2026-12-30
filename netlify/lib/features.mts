@@ -229,6 +229,12 @@ export const DEFAULT_OFF_FEATURE_CATALOG: readonly FeatureMeta[] = [
     summary: { en: 'PvM-only rank badges & safezone fun transform rings (default OFF)', vi: 'Huy hiệu PvM & nhẫn biến hình (mặc định TẮT)' },
     defaultOff: true,
   },
+  {
+    id: 'dev-qa:bot-studio',
+    name: { en: 'Dev/QA Client Bot Studio', vi: 'Studio Bot Dev/QA' },
+    summary: { en: 'Ed25519-leased Dev/QA client bot runner & private reports (default OFF)', vi: 'Chạy bot QA/Dev ký số Ed25519 & báo cáo riêng tư (mặc định TẮT)' },
+    defaultOff: true,
+  },
 ];
 
 export const ALL_CATALOG_FEATURE_IDS = FEATURE_CATALOG.map((f) => f.id);
