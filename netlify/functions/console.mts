@@ -3,9 +3,9 @@
 // starts a new trust period. The first visit uses the hub key to set the password and create the authenticator key.
 // API under /c/<slug>/api/: status, setup, login, logout, state, make-key, make-release-key, issue, decline, revoke,
 // forget-device, mark (a test machine or a real host), latest (the newest release HNMO servers are told about). Every change needs the session cookie and the X-Console header (no cross-site requests).
-import { accountEmail, linkLicenceToAccount, type AccountRecord } from '../lib/accounts.mts';
+import { accountEmail, isCrossSiteMutation, linkLicenceToAccount, type AccountRecord } from '../lib/accounts.mts';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { base32Encode, checkPassword, checkTotp, cookie, cookies, hashPassword, OWNER_CONSOLE_AUDIENCE, sign, unsign, SESSION_DAYS, TRUST_DAYS } from '../lib/auth.mts';
+import { ABSOLUTE_SESSION_DAYS, base32Encode, checkPassword, checkTotp, cookie, cookies, hashPassword, MAX_CLOCK_SKEW_MS, OWNER_CONSOLE_AUDIENCE, sign, unsign, SESSION_DAYS, TRUST_DAYS } from '../lib/auth.mts';
 import { makeLicenceKey, mergeFeatureIds, normalizeFeatureIds, privatePem, signLicence, VALID_SEASONS, type LicenceBody } from '../lib/keys.mts';
 import { sydneyDay } from '../lib/day.mts';
 import {
@@ -113,17 +113,23 @@ import {
 } from '../lib/licence-concurrency.mts';
 import { licenceOrdersCsv, listLicenceOrders, parseLicenceOrderFilters } from '../lib/licence-orders.mts';
 
-interface Session { exp: number; d: string; aud?: string; sid?: unknown; aid?: unknown }
+interface Session { exp: number; d: string; aud?: string; sid?: unknown; aid?: unknown; sv?: number; iat?: number; absExp?: number }
 interface Trust { exp: number; d: string; aud?: string; sid?: unknown; aid?: unknown }
+type StoredDevice = Device & { sessionVersion?: number };
 
 const html = (body: string, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer' } });
 
-async function signedIn(req: Request, store: Store): Promise<Session | null> {
+async function signedIn(req: Request, store: Store, now = Date.now()): Promise<Session | null> {
   const session = unsign<Session>(cookies(req).hnmo_session);
-  if (!session || session.exp < Date.now() || typeof session.d !== 'string' || !session.d) return null;
+  if (!session || session.exp < now || typeof session.d !== 'string' || !session.d) return null;
   if (session.sid !== undefined || session.aid !== undefined) return null;
   if (session.aud !== undefined && session.aud !== OWNER_CONSOLE_AUDIENCE) return null;
-  return (await store.get(`devices/${session.d}`)) ? session : null;
+  if (typeof session.absExp === 'number' && session.absExp <= now) return null;
+  if (typeof session.iat === 'number' && session.iat > now + MAX_CLOCK_SKEW_MS) return null;
+  const dev = (await store.get(`devices/${session.d}`, { type: 'json' })) as StoredDevice | null;
+  if (!dev) return null;
+  if (typeof dev.sessionVersion === 'number' && session.sv !== dev.sessionVersion) return null;
+  return session;
 }
 
 async function trustedDevice(req: Request, store: Store): Promise<string | null> {
@@ -248,6 +254,9 @@ self.addEventListener('notificationclick', (event) => {
   const action = parts[2] === 'api' ? parts[3] ?? '' : '';
   const store = hub();
   if (!action) return html(consolePage(base, (await consoleCredentials(store)) !== null));
+  if ((req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE') && isCrossSiteMutation(req)) {
+    return json({ error: 'csrf_origin_rejected' }, 403);
+  }
   if (req.method === 'POST' && req.headers.get('x-console') !== '1') return json({ error: 'header' }, 403);
 
   const who = ipHash(clientIp(req, context) || 'unknown');
@@ -266,7 +275,7 @@ self.addEventListener('notificationclick', (event) => {
   // First use: the hub key (which only the developer has) proves it's them; the password is set and an authenticator
   // key is made, shown once to add to the app. Refused once a sign-in exists.
   if (action === 'setup' && req.method === 'POST') {
-    if (await tooMany()) return json({ error: 'wait' }, 429);
+    if (await tooMany()) return json({ error: 'wait' }, 429, { 'Retry-After': '3600' });
     if (await consoleCredentials(store)) return json({ error: 'already set' }, 409);
     const body = (await req.json().catch(() => ({}))) as { hubKey?: string; password?: string };
     const expected = Buffer.from(process.env.HUB_KEY || '');
@@ -280,29 +289,32 @@ self.addEventListener('notificationclick', (event) => {
   }
 
   if (action === 'login' && req.method === 'POST') {
-    if (await tooMany()) return json({ error: 'wait', message: 'Too many tries; wait an hour.' }, 429);
+    if (await tooMany()) return json({ error: 'wait', message: 'Too many tries; wait an hour.' }, 429, { 'Retry-After': '3600' });
     const credentials = await consoleCredentials(store);
     if (!credentials) return json({ error: 'not set' }, 409);
     const body = (await req.json().catch(() => ({}))) as { password?: string; code?: string };
     if (!checkPassword(body.password ?? '', credentials.passwordHash)) return fail();
     let device = await trustedDevice(req, store);
     const headers = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    let sessionVersion = 1;
     if (!device) {
       if (!body.code) return json({ needCode: true });
       if (!checkTotp(body.code, Date.now(), credentials.totpSecret)) return fail();
       device = randomUUID();
       const now = new Date().toISOString();
-      const record: Device = { id: device, name: cleanText(req.headers.get('user-agent'), 160) || 'browser', added: now, lastSeen: now };
+      const record: StoredDevice = { id: device, name: cleanText(req.headers.get('user-agent'), 160) || 'browser', added: now, lastSeen: now, sessionVersion };
       await store.setJSON(`devices/${device}`, record);
     } else {
-      const record = (await store.get(`devices/${device}`, { type: 'json' })) as Device | null;
-      if (record) await store.setJSON(`devices/${device}`, { ...record, lastSeen: new Date().toISOString() });
+      const record = (await store.get(`devices/${device}`, { type: 'json' })) as StoredDevice | null;
+      sessionVersion = (record?.sessionVersion ?? 0) + 1;
+      if (record) await store.setJSON(`devices/${device}`, { ...record, lastSeen: new Date().toISOString(), sessionVersion });
     }
     const now = Date.now();
     const trustSeconds = TRUST_DAYS * 86400;
     const sessionSeconds = SESSION_DAYS * 86400;
+    const absExp = now + ABSOLUTE_SESSION_DAYS * 86400 * 1000;
     headers.append('Set-Cookie', cookie('hnmo_device', sign({ exp: now + trustSeconds * 1000, d: device }), base, trustSeconds));
-    headers.append('Set-Cookie', cookie('hnmo_session', sign({ exp: now + sessionSeconds * 1000, d: device, aud: OWNER_CONSOLE_AUDIENCE }), base, sessionSeconds));
+    headers.append('Set-Cookie', cookie('hnmo_session', sign({ exp: now + sessionSeconds * 1000, d: device, aud: OWNER_CONSOLE_AUDIENCE, sv: sessionVersion, iat: now, absExp }), base, sessionSeconds));
     return new Response(JSON.stringify({ ok: true }), { headers });
   }
 
@@ -310,6 +322,10 @@ self.addEventListener('notificationclick', (event) => {
   if (!session) return json({ error: 'sign in' }, 401);
 
   if (action === 'logout') {
+    const dev = (await store.get(`devices/${session.d}`, { type: 'json' })) as StoredDevice | null;
+    if (dev) {
+      await store.setJSON(`devices/${session.d}`, { ...dev, sessionVersion: (dev.sessionVersion ?? 0) + 1 });
+    }
     return new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json', 'Set-Cookie': cookie('hnmo_session', '', base, 0) } });
   }
 
@@ -521,9 +537,13 @@ self.addEventListener('notificationclick', (event) => {
     if (headerErr) return headerErr;
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
-    // The session is renewed while the console is in use (the page asks for this every few minutes).
-    const renewal: Record<string, string> = session.exp - Date.now() < (SESSION_DAYS - 1) * 86400_000
-      ? { 'Set-Cookie': cookie('hnmo_session', sign({ exp: Date.now() + SESSION_DAYS * 86400_000, d: session.d }), base, SESSION_DAYS * 86400) }
+    // The session is renewed while the console is in use, clamped to its absolute max lifetime.
+    const nowMs = Date.now();
+    const absCap = session.absExp ?? (nowMs + ABSOLUTE_SESSION_DAYS * 86400_000);
+    const nextExp = Math.min(nowMs + SESSION_DAYS * 86400_000, absCap);
+    const nextMaxAge = Math.max(0, Math.floor((nextExp - nowMs) / 1000));
+    const renewal: Record<string, string> = session.exp - nowMs < (SESSION_DAYS - 1) * 86400_000 && nextExp > session.exp && nextMaxAge > 0
+      ? { 'Set-Cookie': cookie('hnmo_session', sign({ exp: nextExp, d: session.d, ...(session.sv !== undefined ? { sv: session.sv } : {}), ...(session.iat !== undefined ? { iat: session.iat } : {}), absExp: absCap }), base, nextMaxAge) }
       : {};
     const key = await licenceKey(store);
     const [relKey, releaseSigns, hvrKey, hubLinkKey, managedKeys, managedKeyAudit] = await Promise.all([
@@ -967,7 +987,11 @@ self.addEventListener('notificationclick', (event) => {
       });
     } catch (error) {
       if (error instanceof ManagedKeyError) {
-        return json({ error: error.code, message: error.message }, error.status);
+        const safeMessage =
+          error.code === 'config'
+            ? 'Signing key configuration unavailable.'
+            : 'Managed key operation failed.';
+        return json({ error: error.code, message: safeMessage }, error.status);
       }
       throw error;
     }

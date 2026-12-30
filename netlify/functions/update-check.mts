@@ -88,7 +88,7 @@ export default async (req: Request, context: { ip?: string }) => {
   const today = sydneyDay(now);
   const ip = clientIp(req, context);
   if (!(await countOnce(store, `limits/${today}/update-check/ip-${ipHash(ip || 'unknown')}`, 120))) {
-    return json({ error: 'limit' }, 429);
+    return json({ error: 'limit' }, 429, { 'Retry-After': '3600' });
   }
 
   const machineId = cleanMachine(body.machineId);

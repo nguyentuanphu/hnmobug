@@ -19,6 +19,7 @@ import { isStripeCheckoutEnabled } from './payment-policy.mts';
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { accountEmail, linkLicenceToAccount, type AccountRecord } from './accounts.mts';
 import { sydneyDay } from './day.mts';
+import { acceptOrderedWebhookEvent } from './webhook-replay.mts';
 import { hostDisabledFeatures, isFeatureDisabledInSet, readFeaturePolicy, type FeaturePolicyConfig } from './features.mts';
 import { cleanFolder } from './limits.mts';
 import { ensureLicenceKey, listJson, type LicenceRecord, type RequestRecord, type Store } from './hub.mts';
@@ -384,7 +385,7 @@ export function forSale(
 
 // ---------- providers ----------
 
-export interface StripeSettings { apiKey: string; webhookKey: string; publishableKey?: string | null; live: boolean }
+export interface StripeSettings { apiKey: string; webhookKey: string; previousWebhookKey?: string; publishableKey?: string | null; live: boolean }
 export interface PayosSettings { clientId: string; apiKey: string; checksumKey: string }
 
 export function detectStripeKeyMismatch(env: NodeJS.ProcessEnv = process.env): 'mode_mismatch' | null {
@@ -406,16 +407,28 @@ export function detectStripeKeyMismatch(env: NodeJS.ProcessEnv = process.env): '
  */
 export function stripeSettings(env: NodeJS.ProcessEnv = process.env): StripeSettings | null {
   if (detectStripeKeyMismatch(env)) return null;
-  const live = { apiKey: env.STRIPE_SECRET_KEY ?? '', webhookKey: env.STRIPE_WEBHOOK_SECRET ?? '' };
+  const live = { apiKey: env.STRIPE_SECRET_KEY ?? '', webhookKey: env.STRIPE_WEBHOOK_SECRET ?? '', previous: env.STRIPE_WEBHOOK_SECRET_PREVIOUS ?? '' };
   if (/^(sk|rk)_live_[A-Za-z0-9]+$/.test(live.apiKey) && /^whsec_[A-Za-z0-9]+$/.test(live.webhookKey)) {
     const pub = (env.STRIPE_PUBLISHABLE_KEY ?? '').trim();
-    return { ...live, publishableKey: /^pk_live_[A-Za-z0-9]+$/.test(pub) ? pub : null, live: true };
+    return {
+      apiKey: live.apiKey,
+      webhookKey: live.webhookKey,
+      ...(/^whsec_[A-Za-z0-9]+$/.test(live.previous) ? { previousWebhookKey: live.previous } : {}),
+      publishableKey: /^pk_live_[A-Za-z0-9]+$/.test(pub) ? pub : null,
+      live: true,
+    };
   }
   if (env.HNMO_ALLOW_TEST_PAYMENTS !== '1') return null;
-  const test = { apiKey: env.LICENCE_STRIPE_TEST_KEY ?? '', webhookKey: env.LICENCE_STRIPE_WEBHOOK_SECRET ?? '' };
+  const test = { apiKey: env.LICENCE_STRIPE_TEST_KEY ?? '', webhookKey: env.LICENCE_STRIPE_WEBHOOK_SECRET ?? '', previous: env.LICENCE_STRIPE_WEBHOOK_SECRET_PREVIOUS ?? '' };
   if (/^(sk|rk)_test_[A-Za-z0-9]+$/.test(test.apiKey) && /^whsec_[A-Za-z0-9]+$/.test(test.webhookKey)) {
     const pub = (env.STRIPE_PUBLISHABLE_KEY ?? '').trim();
-    return { ...test, publishableKey: /^pk_test_[A-Za-z0-9]+$/.test(pub) ? pub : null, live: false };
+    return {
+      apiKey: test.apiKey,
+      webhookKey: test.webhookKey,
+      ...(/^whsec_[A-Za-z0-9]+$/.test(test.previous) ? { previousWebhookKey: test.previous } : {}),
+      publishableKey: /^pk_test_[A-Za-z0-9]+$/.test(pub) ? pub : null,
+      live: false,
+    };
   }
   return null;
 }
@@ -524,15 +537,22 @@ export const providers = async (store: Store, env: NodeJS.ProcessEnv = process.e
 export const TRANSFER_DAYS = 7;
 export const TRANSFER_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
-export function authenticStripeEvent(raw: string, header: string, key: string, now = Date.now(), maxSkewSeconds = 300): boolean {
+export function authenticStripeEvent(raw: string, header: string, keys: string | readonly string[], now = Date.now(), maxSkewSeconds = 300): boolean {
+  const keyList = (Array.isArray(keys) ? keys : [keys]).filter((k): k is string => typeof k === 'string' && k.length > 0);
+  if (keyList.length === 0) return false;
   const parts = header.split(',').map(part => part.trim().split('=', 2));
   const stamps = parts.filter(([name]) => name === 't').map(([, value]) => value);
   if (stamps.length !== 1 || !/^\d{1,12}$/.test(stamps[0])) return false;
   const maxSkew = Math.min(300, Math.max(30, Math.floor(maxSkewSeconds)));
   if (Math.abs(Math.floor(now / 1000) - Number(stamps[0])) > maxSkew) return false;
-  const hmac = createHmac('sha256', key).update(stamps[0] + '.' + raw).digest();
-  return parts.some(([name, value]) => name === 'v1' && /^[a-f0-9]{64}$/i.test(value ?? '')
-    && timingSafeEqual(hmac, Buffer.from(value, 'hex')));
+  const v1Sigs = parts
+    .filter(([name, value]) => name === 'v1' && /^[a-f0-9]{64}$/i.test(value ?? ''))
+    .map(([, value]) => Buffer.from(value, 'hex'));
+  if (v1Sigs.length === 0) return false;
+  return keyList.some((key) => {
+    const hmac = createHmac('sha256', key).update(stamps[0] + '.' + raw).digest();
+    return v1Sigs.some((sig) => timingSafeEqual(hmac, sig));
+  });
 }
 
 /** PayOS's signature: HMAC-SHA256 of the fields sorted by name as key=value&…, null and undefined as ''. */
@@ -1875,10 +1895,22 @@ async function guarded<T extends string>(work: () => Promise<T>): Promise<T | 'r
  */
 export async function applyStripeEvent(store: Store, event: unknown, settings: StripeSettings, now = new Date(), send: typeof fetch = fetch): Promise<'applied' | 'ignored' | 'retry'> {
   if (!event || typeof event !== 'object') return 'ignored';
-  const e = event as { id?: string; type?: string; livemode?: boolean; data?: { object?: StripeObject } };
+  const e = event as { id?: string; type?: string; created?: number; livemode?: boolean; data?: { object?: StripeObject } };
   if (typeof e.id !== 'string' || !/^evt_[A-Za-z0-9_]+$/.test(e.id) || e.livemode !== settings.live) return 'ignored';
   const object = e.data?.object;
   if (!object) return 'ignored';
+  const eventCreated = typeof e.created === 'number' && Number.isFinite(e.created) ? e.created : null;
+  const orderEntityKey = typeof object.subscription === 'string'
+    ? `sub_${object.subscription}`
+    : typeof object.payment_intent === 'string'
+      ? `pi_${object.payment_intent}`
+      : typeof object.id === 'string'
+        ? `obj_${object.id}`
+        : null;
+  if (eventCreated !== null && orderEntityKey) {
+    const accepted = await acceptOrderedWebhookEvent(store, orderEntityKey, eventCreated);
+    if (!accepted) return 'ignored';
+  }
 
   const eventKey = `stripe-events/${e.id}`;
   const claimed = await store.setJSON(eventKey, { id: e.id, type: e.type ?? null, livemode: e.livemode, status: 'in-flight', at: now.toISOString() }, { onlyIfNew: true });

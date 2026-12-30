@@ -21,6 +21,8 @@ import { mutate } from './ledger.mts';
 export const ACCOUNT_COOKIE = 'hnmo_account';
 export const HOST_ACCOUNT_AUDIENCE = 'hnmo-host-account' as const;
 export const ACCOUNT_SESSION_DAYS = 30;
+export const ACCOUNT_ABSOLUTE_DAYS = 365;
+export const ACCOUNT_MAX_CLOCK_SKEW_MS = 5 * 60_000;
 export const RECENT_AUTH_WINDOW_MS = 15 * 60_000;
 export const OTP_TTL_MS = 10 * 60_000;
 export const OAUTH_STATE_TTL_MS = 10 * 60_000;
@@ -276,8 +278,8 @@ const ALLOWED_NEXT_PATHS = new Set(['/download', '/downloads', '/downloads/', '/
 export function sanitizeNextPath(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 256 || /[\s\r\n\0\\]/.test(trimmed)) return null;
-  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return null;
+  if (!trimmed || trimmed.length > 256 || /[\u0000-\u001f\u007f\s\\]/.test(trimmed) || trimmed.includes('..')) return null;
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/\\')) return null;
   try {
     const parsed = new URL(trimmed, 'https://hnmo.au');
     if (parsed.origin !== 'https://hnmo.au') return null;
@@ -312,16 +314,26 @@ function parseBearerHeader(req: Request): { present: boolean; token: string } {
   return { present: true, token: (match[1] ?? '').trim() };
 }
 
+/** Returns true when a browser request carries a cross-site Origin or Sec-Fetch-Site header. */
+export function isCrossSiteMutation(req: Request, env: NodeJS.ProcessEnv = process.env): boolean {
+  const fetchSite = (req.headers.get('sec-fetch-site') || '').trim().toLowerCase();
+  if (fetchSite === 'cross-site' || fetchSite === 'same-site') return true;
+  const origin = req.headers.get('origin');
+  if (origin && origin !== hubSiteOrigin(req, env)) return true;
+  return false;
+}
+
 /** Verifies browser same-origin CSRF boundary or non-empty Bearer + X-HNMO-Account on mutating endpoints. */
 export function passesAccountCsrf(req: Request, env: NodeJS.ProcessEnv = process.env): boolean {
   const { token } = parseBearerHeader(req);
   if (token && req.headers.get('x-hnmo-account') === '1') {
     return true;
   }
+  const fetchSite = (req.headers.get('sec-fetch-site') || '').trim().toLowerCase();
+  if (fetchSite === 'cross-site' || fetchSite === 'same-site') return false;
   const expected = hubSiteOrigin(req, env);
   const origin = req.headers.get('origin');
   if (origin) return origin === expected;
-  const fetchSite = req.headers.get('sec-fetch-site');
   return fetchSite === 'same-origin';
 }
 
@@ -374,7 +386,12 @@ export async function readAuthenticatedAccount(
   if (!parsed) return null;
 
   const session = (await store.get(`account-sessions/${parsed.sid}`, { type: 'json' })) as AccountSession | null;
-  if (!session || session.endedAt || session.accountId !== parsed.aid || Date.parse(session.expiresAt) <= now.getTime()) return null;
+  const nowMs = now.getTime();
+  if (!session || session.endedAt || session.accountId !== parsed.aid || Date.parse(session.expiresAt) <= nowMs) return null;
+  const createdMs = Date.parse(session.createdAt);
+  if (!Number.isFinite(createdMs) || createdMs > nowMs + ACCOUNT_MAX_CLOCK_SKEW_MS || nowMs >= createdMs + ACCOUNT_ABSOLUTE_DAYS * 86_400_000) {
+    return null;
+  }
 
   const account = (await store.get(`accounts/${session.accountId}`, { type: 'json' })) as AccountRecord | null;
   if (!account || account.deletedAt || account.disabledAt) return null;
@@ -410,6 +427,13 @@ export async function upsertVerifiedAccount(
   if (existingId) {
     const updated = await mutate<AccountRecord, AccountRecord | null>(store, `accounts/${existingId}`, async current => {
       if (!current || current.deletedAt) return { keep: null };
+      if (gHash && current.googleSubHash) {
+        const expectedBuf = Buffer.from(current.googleSubHash, 'utf8');
+        const givenBuf = Buffer.from(gHash, 'utf8');
+        if (expectedBuf.length !== givenBuf.length || !timingSafeEqual(expectedBuf, givenBuf)) {
+          throw new Error('google_sub_mismatch');
+        }
+      }
       const methods = current.verifiedMethods.includes(input.method)
         ? current.verifiedMethods
         : [...current.verifiedMethods, input.method];
@@ -567,7 +591,7 @@ export async function verifyGoogleIdTokenWithMatcher(
   const [rawHeader, rawPayload, rawSig] = segments;
 
   let header: { alg?: string; kid?: string };
-  let claims: { iss?: unknown; aud?: unknown; sub?: unknown; email?: unknown; email_verified?: unknown; nonce?: unknown; exp?: unknown; name?: unknown };
+  let claims: { iss?: unknown; aud?: unknown; sub?: unknown; email?: unknown; email_verified?: unknown; nonce?: unknown; exp?: unknown; iat?: unknown; nbf?: unknown; name?: unknown };
   try {
     header = JSON.parse(Buffer.from(rawHeader, 'base64url').toString('utf8'));
     claims = JSON.parse(Buffer.from(rawPayload, 'base64url').toString('utf8'));
@@ -607,7 +631,9 @@ export async function verifyGoogleIdTokenWithMatcher(
   if (claims.aud !== expectedClientId) return null;
   if (claims.email_verified !== true) return null;
   if (typeof claims.sub !== 'string' || !claims.sub.trim() || typeof claims.email !== 'string') return null;
-  if (typeof claims.exp !== 'number' || claims.exp <= nowSec - 60) return null;
+  if (typeof claims.exp !== 'number' || !Number.isFinite(claims.exp) || claims.exp <= nowSec - 60) return null;
+  if (claims.iat !== undefined && (typeof claims.iat !== 'number' || !Number.isFinite(claims.iat) || claims.iat > nowSec + 60)) return null;
+  if (claims.nbf !== undefined && (typeof claims.nbf !== 'number' || !Number.isFinite(claims.nbf) || claims.nbf > nowSec + 60)) return null;
   if (typeof claims.nonce !== 'string' || !matchesNonce(claims.nonce)) return null;
 
   const email = normalizeEmail(claims.email);

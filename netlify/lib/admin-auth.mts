@@ -180,8 +180,9 @@ export function adminDigest(kind: string, value: string, env: NodeJS.ProcessEnv 
 }
 
 export function safeEqualUtf8(a: string, b: string): boolean {
-  if (a.length === 0 || a.length !== b.length) return false;
-  return timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  return bufA.length > 0 && bufA.length === bufB.length && timingSafeEqual(bufA, bufB);
 }
 
 export function signAdminCookieValue(payload: object, env: NodeJS.ProcessEnv = process.env): string {

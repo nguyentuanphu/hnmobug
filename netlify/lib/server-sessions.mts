@@ -2,6 +2,7 @@
 // that one. `server-sessions/<machine>` lists them, so that a new sign-in of a folder or unlinking the computer can end the
 // older ones without reading every session.
 import {
+  ACCOUNT_ABSOLUTE_DAYS,
   ACCOUNT_SESSION_DAYS,
   createSession,
   readAccountToken,
@@ -174,12 +175,15 @@ export async function renewSession(
   const isFresh = (exp: number): boolean => exp - now.getTime() >= SESSION_MS / 2;
   if (!auth.bearer || auth.session.clientType === 'web' || isFresh(auth.tokenExp)) return null;
   try {
+    const absCapMs = Date.parse(auth.session.createdAt) + ACCOUNT_ABSOLUTE_DAYS * 86_400_000;
     const exp = await mutate<AccountSession, number | null>(store, sessionKey(auth.session.id), async current => {
       if (!current || current.endedAt || current.accountId !== auth.session.accountId || current.machine !== machine) return { keep: null };
+      const nowMs = now.getTime();
       const end = Date.parse(current.expiresAt);
-      if (end <= now.getTime()) return { keep: null };
+      if (end <= nowMs || nowMs >= absCapMs) return { keep: null };
       if (isFresh(end)) return { keep: end };
-      const next = now.getTime() + SESSION_MS;
+      const next = Math.min(nowMs + SESSION_MS, absCapMs);
+      if (next <= end) return { keep: null };
       return { next: { ...current, expiresAt: new Date(next).toISOString(), lastSeenAt: now.toISOString() }, result: next };
     });
     return exp === null ? null : signAccountValue({ sid: auth.session.id, aid: auth.session.accountId, exp }, env);

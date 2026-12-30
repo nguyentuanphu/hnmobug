@@ -16,7 +16,7 @@
 import { getStore } from '@netlify/blobs';
 import { createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
-import { mutate } from './ledger.mts';
+import { mutate, mutateText } from './ledger.mts';
 import { buildKey } from './license.mts';
 import { makeLicenceKey, type StoredKey } from './keys.mts';
 import type { Setup, Weekly } from './report.mts';
@@ -368,10 +368,11 @@ export async function licenceKeys(store: Store): Promise<string[]> {
 
 /** Counts one more for a limit; false when it was reached. */
 export async function countOnce(store: Store, key: string, limit: number): Promise<boolean> {
-  const count = Number((await store.get(key)) ?? 0);
-  if (count >= limit) return false;
-  await store.set(key, String(count + 1));
-  return true;
+  return mutateText<boolean>(store, key, async (current) => {
+    const count = Number(current ?? 0);
+    if (count >= limit) return { keep: false };
+    return { next: String(count + 1), result: true };
+  });
 }
 
 /** How many records are read at once: one at a time made the console slow as hosts and requests grew (owner, 21 Nov). */
@@ -402,6 +403,30 @@ export const json = (body: unknown, status = 200, headers: Record<string, string
       ...headers,
     },
   });
+
+export const methodNotAllowed = (allow: string, error = 'method_not_allowed'): Response =>
+  json({ error }, 405, { Allow: allow });
+
+export function requireJsonContentType(req: Request): Response | null {
+  const ct = (req.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (ct !== 'application/json') {
+    return json({ error: 'unsupported_media_type' }, 415);
+  }
+  return null;
+}
+
+const PROTO_POLLUTION_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** Returns true if an object graph contains own prototype-pollution keys (`__proto__`, `constructor`, `prototype`). */
+export function hasProtoPollutionKey(value: unknown, depth = 0): boolean {
+  if (depth > 16 || !value || typeof value !== 'object') return false;
+  if (Array.isArray(value)) return value.some((item) => hasProtoPollutionKey(item, depth + 1));
+  for (const key of Object.keys(value as Record<string, unknown>)) {
+    if (PROTO_POLLUTION_KEYS.has(key)) return true;
+    if (hasProtoPollutionKey((value as Record<string, unknown>)[key], depth + 1)) return true;
+  }
+  return false;
+}
 
 export const clientIp = (req: Request, context: { ip?: string }): string => {
   const raw = context.ip || req.headers.get('x-nf-client-connection-ip') || '';
@@ -649,6 +674,13 @@ const updateTokenSecret = (): Buffer => {
 export function signUpdateToken(claims: { licenceId: string; machineId: string; legacyMachineId?: string | null; buildStamp: string; version: string; test?: boolean; exp: number }): string {
   const body = Buffer.from(JSON.stringify(claims)).toString('base64url');
   return `${body}.${createHmac('sha256', updateTokenSecret()).update(body).digest('base64url')}`;
+}
+
+/** Constant-time UTF-8 string comparison with byte-length pre-check. */
+export function safeEqualUtf8(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  return bufA.length > 0 && bufA.length === bufB.length && timingSafeEqual(bufA, bufB);
 }
 
 /** Verifies a short-lived signed update token and returns its claims if unexpired. */

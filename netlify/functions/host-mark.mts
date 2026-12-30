@@ -2,10 +2,10 @@
 // console, so a server's look every half hour runs no function.
 import { CDN_HEADERS } from '../lib/cdn.mts';
 import { readHostMark } from '../lib/host-mark.mts';
-import { hub, json } from '../lib/hub.mts';
+import { hub, json, methodNotAllowed } from '../lib/hub.mts';
 
 export default async (req: Request) => {
-  if (req.method !== 'GET' && req.method !== 'HEAD') return json({ error: 'GET only' }, 405);
+  if (req.method !== 'GET' && req.method !== 'HEAD') return methodNotAllowed('GET, HEAD', 'GET only');
   return json(await readHostMark(hub()), 200, CDN_HEADERS('host-mark'));
 };
 
