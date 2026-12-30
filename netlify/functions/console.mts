@@ -261,11 +261,11 @@ self.addEventListener('notificationclick', (event) => {
   const store = hub();
   if (!action) {
     const pageHtml = consolePage(base, (await consoleCredentials(store)) !== null);
-    const devQaScript = '<script src="/console/dev-qa.js" defer></script>';
-    const withDevQa = pageHtml.includes('</body>')
-      ? pageHtml.replace('</body>', `${devQaScript}\n</body>`)
-      : `${pageHtml}\n${devQaScript}`;
-    return html(withDevQa);
+    const extraScripts = '<script src="/console/dev-qa.js" defer></script>\n<script src="/console/canary.js" defer></script>';
+    const withScripts = pageHtml.includes('</body>')
+      ? pageHtml.replace('</body>', `${extraScripts}\n</body>`)
+      : `${pageHtml}\n${extraScripts}`;
+    return html(withScripts);
   }
   if ((req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE') && isCrossSiteMutation(req)) {
     return json({ error: 'csrf_origin_rejected' }, 403);
@@ -551,6 +551,14 @@ self.addEventListener('notificationclick', (event) => {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
     return json(await readDevQaConsoleState(store));
+  }
+
+  if (req.method === 'GET' && action === 'canary-state') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    return json(await readCanaryConsoleState(store));
   }
 
   if (action === 'state' && req.method === 'GET') {
@@ -1677,6 +1685,30 @@ self.addEventListener('notificationclick', (event) => {
     return json({ ok: true, ...revoked });
   }
 
+  if (action === 'canary-tester') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const machineId = cleanText(body.machineId, 32).toLowerCase();
+    const op = cleanText(body.op, 20);
+    if (!/^[0-9a-f]{16}$/.test(machineId)) return json({ error: 'invalid_machine_id' }, 400);
+    if (op !== 'add' && op !== 'remove' && op !== 'revoke') return json({ error: 'invalid_op' }, 400);
+    const res = await updateCanaryTester(store, trusted, machineId, op, cleanText(body.accountEmail, 160).toLowerCase());
+    if ('error' in res) return json({ error: res.error }, res.status);
+    return json({ ok: true, ...res });
+  }
+
+  if (action === 'canary-promote') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    if (body.confirmPromote !== true) return json({ error: 'confirm_promote_required' }, 400);
+    const pilot = await readPilotRelease(store);
+    if (!pilot) return json({ error: 'no_pilot_release' }, 404);
+    const expectedRevision = typeof body.expectedRevision === 'number' ? body.expectedRevision : pilot.revision;
+    const promoted = await promotePilotToLatest(store, pilot.tag, trusted, new Date(), expectedRevision);
+    if (!promoted.ok) return json({ error: promoted.error }, promoted.status);
+    return json({ ok: true, pilot: promoted.pilot, latest: promoted.latest });
+  }
+
   return json({ error: 'unknown' }, 404);
 }
 
@@ -1997,6 +2029,148 @@ async function readDevQaConsoleState(store: Store) {
     revokedLeaseIds: Array.isArray(revokedRec?.leaseIds) ? revokedRec.leaseIds : [],
     reports,
   };
+}
+
+const CANARY_LEASE_CFG_KEY = 'config/canary-leases';
+const CANARY_DL_AUDIT_KEY = 'audit/canary-downloads';
+
+function hashMachineHex(machineId: string): string {
+  return createHash('sha256').update(machineId.trim().toLowerCase(), 'utf8').digest('hex');
+}
+
+function maskTesterEmail(raw: string): string {
+  const at = raw.indexOf('@');
+  if (at <= 0) return raw ? `${raw[0]}***` : 'linked';
+  return `${raw[0]}***@${raw.slice(at + 1)}`;
+}
+
+async function readCanaryLeaseCfg(store: Store) {
+  const raw = (await store.get(CANARY_LEASE_CFG_KEY, { type: 'json' })) as {
+    revision?: number;
+    revokedLeaseIds?: string[];
+    revokedMachineHashes?: string[];
+    updatedAt?: string | null;
+  } | null;
+  return {
+    revision: typeof raw?.revision === 'number' && raw.revision >= 1 ? raw.revision : 1,
+    revokedLeaseIds: Array.isArray(raw?.revokedLeaseIds) ? raw.revokedLeaseIds : [],
+    revokedMachineHashes: Array.isArray(raw?.revokedMachineHashes) ? raw.revokedMachineHashes : [],
+    updatedAt: typeof raw?.updatedAt === 'string' ? raw.updatedAt : null,
+  };
+}
+
+async function readCanaryConsoleState(store: Store) {
+  const [pilot, latest, leaseCfg, downloadAudit, pilotAudit, linkRows, accountRows] = await Promise.all([
+    readPilotRelease(store),
+    readLatest(store),
+    readCanaryLeaseCfg(store),
+    store.get(CANARY_DL_AUDIT_KEY, { type: 'json' }) as Promise<unknown[] | null>,
+    readCanaryAudit(store),
+    listJson<{ machine?: string; accountId?: string; revokedAt?: string | null; linkedAt?: string }>(store, 'host-links/'),
+    listJson<AccountRecord>(store, 'accounts/'),
+  ]);
+  const accountById = new Map<string, AccountRecord>();
+  for (const acc of accountRows) {
+    if (acc && typeof acc.id === 'string') accountById.set(acc.id, acc);
+  }
+  const activeLinks = new Map<string, { accountId: string; maskedAccount: string; linkedAt: string }>();
+  for (const link of linkRows) {
+    if (!link?.machine || !link.accountId || link.revokedAt) continue;
+    const acc = accountById.get(link.accountId);
+    const email = acc ? accountEmail(acc) : '';
+    activeLinks.set(link.machine.toLowerCase(), {
+      accountId: link.accountId,
+      maskedAccount: email ? maskTesterEmail(email) : link.accountId.slice(0, 8),
+      linkedAt: link.linkedAt ?? '',
+    });
+  }
+  const allowlist = Array.isArray(pilot?.testMachineIds) ? pilot.testMachineIds : [];
+  const revokedSet = new Set(leaseCfg.revokedMachineHashes);
+  const testers = allowlist.map((machineId) => {
+    const mHash = hashMachineHex(machineId);
+    const link = activeLinks.get(machineId.toLowerCase());
+    return {
+      machineId,
+      machineIdHash: mHash,
+      linkedAccount: link?.maskedAccount ?? null,
+      googleLinked: Boolean(link),
+      leaseRevoked: revokedSet.has(mHash),
+    };
+  });
+  return {
+    ok: true,
+    pilot,
+    latestTag: latest?.tag ?? null,
+    testers,
+    leaseConfig: leaseCfg,
+    downloadAudit: Array.isArray(downloadAudit) ? downloadAudit.slice(0, 100) : [],
+    pilotAudit: Array.isArray(pilotAudit) ? pilotAudit.slice(0, 30) : [],
+  };
+}
+
+async function updateCanaryTester(
+  store: Store,
+  actor: string,
+  machineId: string,
+  op: 'add' | 'remove' | 'revoke',
+  accountEmailFilter: string,
+): Promise<{ testMachineIds: string[]; revision: number; leaseRevision: number } | { error: string; status: number }> {
+  const pilot = await readPilotRelease(store);
+  const currentIds = Array.isArray(pilot?.testMachineIds) ? [...pilot.testMachineIds] : [];
+  const leaseCfg = await readCanaryLeaseCfg(store);
+  const mHash = hashMachineHex(machineId);
+
+  if (op === 'add') {
+    const link = (await store.get(`host-links/${machineId}`, { type: 'json' })) as { accountId?: string; revokedAt?: string | null } | null;
+    if (!link?.accountId || link.revokedAt) {
+      return { error: 'host_not_google_linked', status: 409 };
+    }
+    if (accountEmailFilter) {
+      const acc = (await store.get(`accounts/${link.accountId}`, { type: 'json' })) as AccountRecord | null;
+      const email = acc ? accountEmail(acc).toLowerCase() : '';
+      if (!email || email !== accountEmailFilter) {
+        return { error: 'google_account_mismatch', status: 409 };
+      }
+    }
+    const nextIds = currentIds.includes(machineId) ? currentIds : [...currentIds, machineId];
+    const updated = await setPilotTestMachineIds(store, nextIds, actor, new Date(), pilot?.revision);
+    if (!updated.ok) return { error: updated.error, status: updated.status };
+    // Clear any prior revocation hash on explicit re-add
+    const nextRevoked = leaseCfg.revokedMachineHashes.filter((h) => h !== mHash);
+    if (nextRevoked.length !== leaseCfg.revokedMachineHashes.length) {
+      await store.setJSON(CANARY_LEASE_CFG_KEY, {
+        ...leaseCfg,
+        revision: leaseCfg.revision + 1,
+        revokedMachineHashes: nextRevoked,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+    return { testMachineIds: updated.pilot.testMachineIds, revision: updated.pilot.revision, leaseRevision: leaseCfg.revision };
+  }
+
+  const nextIds = currentIds.filter((id) => id !== machineId);
+  let pilotRev = pilot?.revision ?? 0;
+  if (pilot && nextIds.length !== currentIds.length) {
+    const updated = await setPilotTestMachineIds(store, nextIds, actor, new Date(), pilot.revision);
+    if (!updated.ok) return { error: updated.error, status: updated.status };
+    pilotRev = updated.pilot.revision;
+  }
+
+  let leaseRev = leaseCfg.revision;
+  if (op === 'revoke') {
+    const nextRevoked = leaseCfg.revokedMachineHashes.includes(mHash)
+      ? leaseCfg.revokedMachineHashes
+      : [...leaseCfg.revokedMachineHashes, mHash];
+    leaseRev = leaseCfg.revision + 1;
+    await store.setJSON(CANARY_LEASE_CFG_KEY, {
+      ...leaseCfg,
+      revision: leaseRev,
+      revokedMachineHashes: nextRevoked,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  return { testMachineIds: nextIds, revision: pilotRev, leaseRevision: leaseRev };
 }
 
 export const config = { path: '/c/*' };

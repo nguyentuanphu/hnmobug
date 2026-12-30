@@ -78,6 +78,8 @@ export const MASTER_6TAB_OWNER_SWITCH_REGISTRY: readonly MasterRegistryTabSpec[]
       { key: 'hub-brain:mobile-host-dashboard', defaultOff: true, labelEn: 'Mobile Host Remote Dashboard', labelVi: 'Bảng điều khiển Host Di động' },
       { key: 'crossHostArena', defaultOff: true, labelEn: 'Cross-Host Arena (4-Layer Gate)', labelVi: 'Đấu trường Giao Lưu Liên Host' },
       { key: 'botsPresets.hub_pro_ai_gm_assistant', defaultOff: true, labelEn: 'Hub Pro AI GM Assistant', labelVi: 'Trợ lý AI GM Hub Pro' },
+      { key: 'inspect_equipment', defaultOff: true, labelEn: 'Equipment Inspect', labelVi: 'Xem trang bị' },
+      { key: 'events_table_reminders', defaultOff: true, labelEn: 'Events Table & Reminders', labelVi: 'Bảng & Nhắc lịch Sự kiện' },
     ],
   },
   {
