@@ -253,6 +253,19 @@ export default async (req: Request) => {
       macos_available: statusView.macos,
       macos_coming_soon: statusView.macosComingSoon,
       macos_message: statusView.macosMessage ?? '',
+      windows_server_available: statusView.windowsServer,
+      windows_client_available: statusView.windowsClient,
+      linux_server_available: statusView.linuxServer,
+      macos_server_available: statusView.macosServer,
+      macos_client_available: statusView.macosClient,
+      macos_client_coming_soon: statusView.macosClientComingSoon,
+      macos_client_message: statusView.macosClientMessage ?? '',
+      ios_available: statusView.ios,
+      ios_coming_soon: statusView.iosComingSoon,
+      ios_message: statusView.iosMessage ?? '',
+      android_available: statusView.android,
+      android_coming_soon: statusView.androidComingSoon,
+      android_message: statusView.androidMessage ?? '',
     }, 200, latestHeaders);
   }
 
@@ -275,6 +288,19 @@ export default async (req: Request) => {
     macos_available: statusView.macos,
     macos_coming_soon: statusView.macosComingSoon,
     macos_message: statusView.macosMessage ?? '',
+    windows_server_available: statusView.windowsServer,
+    windows_client_available: statusView.windowsClient,
+    linux_server_available: statusView.linuxServer,
+    macos_server_available: statusView.macosServer,
+    macos_client_available: statusView.macosClient,
+    macos_client_coming_soon: statusView.macosClientComingSoon,
+    macos_client_message: statusView.macosClientMessage ?? '',
+    ios_available: statusView.ios,
+    ios_coming_soon: statusView.iosComingSoon,
+    ios_message: statusView.iosMessage ?? '',
+    android_available: statusView.android,
+    android_coming_soon: statusView.androidComingSoon,
+    android_message: statusView.androidMessage ?? '',
   }, 200, latestHeaders);
 };
 

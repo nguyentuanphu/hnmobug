@@ -173,6 +173,12 @@ async function consoleDownloadPolicy(
     macosTag: status.macosTag,
     latestTag: status.latestTag,
     macosEffective: status.macos,
+    macosClientComingSoon: status.macosClientComingSoon,
+    macosClientMessage: status.macosClientMessage,
+    iosComingSoon: status.iosComingSoon,
+    iosMessage: status.iosMessage,
+    androidComingSoon: status.androidComingSoon,
+    androidMessage: status.androidMessage,
     audit,
   };
 }
@@ -719,6 +725,21 @@ self.addEventListener('notificationclick', (event) => {
   if (action === 'download-policy') {
     const patch: DownloadPolicyPatch = {};
     let hasField = false;
+    const aliases: Record<string, keyof DownloadPolicyPatch> = {
+      windows_server_available: 'windows',
+      windows_client_available: 'client',
+      linux_server_available: 'linux',
+      macos_server_available: 'macos',
+      macos_client_available: 'macosClient',
+      ios_available: 'ios',
+      android_available: 'android',
+    };
+    for (const [aliasKey, field] of Object.entries(aliases)) {
+      if (body?.[aliasKey] === undefined) continue;
+      if (typeof body[aliasKey] !== 'boolean') return json({ error: aliasKey }, 400);
+      patch[field] = body[aliasKey] as boolean;
+      hasField = true;
+    }
     for (const field of DOWNLOAD_POLICY_FIELDS) {
       if (body?.[field] === undefined) continue;
       if (typeof body[field] !== 'boolean') return json({ error: field }, 400);
