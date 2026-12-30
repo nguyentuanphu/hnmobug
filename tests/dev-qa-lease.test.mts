@@ -280,3 +280,31 @@ test('DQB-AF-01: POST /api/dev-qa/reports fails closed when disabled, enforces c
   assert.equal(saved.findings[0].messageVi.includes('secret123'), false);
   assert.equal(saved.findings[0].lastPacketsRedacted[0].redactedHexPreview.includes('abc'), false);
 });
+
+test('DQB-AF-01: console.mts uses shared doc-* documents signing key (no hub-ed25519-2026-q4)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { keyIdOf } = await import('../netlify/lib/keys.mts');
+  const consoleSrc = readFileSync(join(process.cwd(), 'netlify', 'functions', 'console.mts'), 'utf8');
+  assert.equal(consoleSrc.includes('hub-ed25519-2026-q4'), false);
+  assert.match(consoleSrc, /ensureLicenceKey\(store\)/);
+
+  const key = makeLicenceKey();
+  const signed = signDevQaLease({
+    input: {
+      devGoogleIdHash: hashDevGoogleId(DEV_EMAIL),
+      targetHostId: HOST_ID,
+      ttlSeconds: DEV_QA_LEASE_TTL_24H_SEC,
+      maxVisibleBots: 2,
+      maxSwarmBots: 10,
+      revision: 1,
+    },
+    privateKeyPem: privatePem(key),
+    publicKeyPem: key.publicPem,
+  });
+  assert.equal(signed.ok, true);
+  if (signed.ok) {
+    assert.match(signed.envelope.kid, /^[a-f0-9]{16}$/);
+    assert.equal(signed.envelope.kid, keyIdOf(key.publicPem));
+  }
+});

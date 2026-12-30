@@ -6,7 +6,7 @@
 import { accountEmail, isCrossSiteMutation, linkLicenceToAccount, type AccountRecord } from '../lib/accounts.mts';
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, randomUUID, sign as cryptoSign, timingSafeEqual } from 'node:crypto';
 import { ABSOLUTE_SESSION_DAYS, base32Encode, checkPassword, checkTotp, cookie, cookies, hashPassword, MAX_CLOCK_SKEW_MS, OWNER_CONSOLE_AUDIENCE, sign, unsign, SESSION_DAYS, TRUST_DAYS } from '../lib/auth.mts';
-import { makeLicenceKey, mergeFeatureIds, normalizeFeatureIds, privatePem, signLicence, VALID_SEASONS, type LicenceBody } from '../lib/keys.mts';
+import { keyIdOf, makeLicenceKey, mergeFeatureIds, normalizeFeatureIds, privatePem, signLicence, VALID_SEASONS, type LicenceBody } from '../lib/keys.mts';
 import { sydneyDay } from '../lib/day.mts';
 import {
   appendClientKeyResetAudit,
@@ -14,6 +14,7 @@ import {
   clientIp,
   consoleCredentials,
   countOnce,
+  ensureLicenceKey,
   hub,
   ipHash,
   json,
@@ -1814,19 +1815,14 @@ async function saveDevQaPolicy(store: Store, enabled: boolean): Promise<DevQaPol
 }
 
 async function ensureDevQaSigningKey(store: Store): Promise<DevQaSigningKeyRecord> {
-  const existing = (await store.get(DEV_QA_KEY_BLOB, { type: 'json' })) as Partial<DevQaSigningKeyRecord> | null;
-  if (existing?.kid && existing.privateKeyPem && existing.publicKeyPem) {
-    return existing as DevQaSigningKeyRecord;
-  }
-  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
-  const created: DevQaSigningKeyRecord = {
-    kid: 'hub-ed25519-2026-q4',
-    privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
-    publicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+  // Align Bot Studio leases with the shared documents signing key (`doc-*`) used by canary-lease / SignedHubDocument.
+  const key = await ensureLicenceKey(store);
+  return {
+    kid: keyIdOf(key.publicPem),
+    privateKeyPem: privatePem(key),
+    publicKeyPem: key.publicPem,
     createdAtUtc: new Date().toISOString(),
   };
-  await store.setJSON(DEV_QA_KEY_BLOB, created);
-  return created;
 }
 
 function normalizeDevQaTargetOrigin(raw: string): { normalized: string; label: string } | null {
