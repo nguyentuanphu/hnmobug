@@ -5,7 +5,7 @@
 // forget-device, mark (a test machine or a real host), latest (the newest release HNMO servers are told about). Every change needs the session cookie and the X-Console header (no cross-site requests).
 import { accountEmail, linkLicenceToAccount, type AccountRecord } from '../lib/accounts.mts';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { base32Encode, checkPassword, checkTotp, cookie, cookies, hashPassword, sign, unsign, SESSION_DAYS, TRUST_DAYS } from '../lib/auth.mts';
+import { base32Encode, checkPassword, checkTotp, cookie, cookies, hashPassword, OWNER_CONSOLE_AUDIENCE, sign, unsign, SESSION_DAYS, TRUST_DAYS } from '../lib/auth.mts';
 import { makeLicenceKey, mergeFeatureIds, normalizeFeatureIds, privatePem, signLicence, VALID_SEASONS, type LicenceBody } from '../lib/keys.mts';
 import { sydneyDay } from '../lib/day.mts';
 import {
@@ -38,6 +38,22 @@ import { purge } from '../lib/cdn.mts';
 import { changesServers, markServers } from '../lib/host-mark.mts';
 import { DOWNLOAD_POLICY_FIELDS, purgeDownloadPolicy, readDownloadPolicyAuditSafe, readDownloadPolicySafe, readLatestSafe, resolveDownloadStatus, saveDownloadPolicyWithAudit, type DownloadPolicy, type DownloadPolicyAuditEntry, type DownloadPolicyPatch } from '../lib/download-policy.mts';
 import { releaseTestToEveryone } from '../lib/publish-release.mts';
+import {
+  promotePilotToLatest,
+  readCanaryAudit,
+  readPilotRelease,
+  setPilotTestMachineIds,
+  stagePilotRelease,
+  startPilotRelease,
+  withdrawPilotRelease,
+} from '../lib/canary-rollout.mts';
+import { consumeStepUpToken, issueConsoleCanaryStepUpToken } from '../lib/step-up.mts';
+import { exportHubBackup, readBackupAudit, restoreHubBackup, verifyHubBackup } from '../lib/hub-backup.mts';
+import { verifyAllHubAuditChains } from '../lib/audit-chain.mts';
+import { readConsoleDiagnostics } from '../lib/diagnostics.mts';
+import { readAbuseMetricsSummary } from '../lib/abuse-metrics.mts';
+import { readMaintenanceMode, saveMaintenanceMode } from '../lib/maintenance-mode.mts';
+import { defaultSloTracker } from '../lib/slo-budget.mts';
 import { heldForTest, readTestRelease, setTester, testReleaseView, withdrawTestRelease } from '../lib/test-release.mts';
 import { compareTags, computeNextMacosState, executePurgesWithPending, normalizeLatest, purgeLatest, readLatest, shouldPurgeDownloadPolicy, TAG, updateLatest } from '../lib/latest-state.mts';
 import { resolveLegacyPriorMacos, verifyRelease } from '../lib/release-check.mts';
@@ -65,7 +81,8 @@ import {
 import { hostAgreementsCsv } from '../lib/host-agreement.mts';
 import { hvrStorage, offeredVersion, releaseStorage, type LatestRelease } from '../lib/updates.mts';
 import { deleteLicence, deleteMachine, listLimitFlags, readLimits, saveLimits, setFlagAside } from '../lib/limits.mts';
-import { cleanShortCode, type DirectoryEntry } from '../lib/directory.mts';
+import { PaymentPolicyError, readPaymentPolicy, readPaymentPolicyAudit, savePaymentPolicyWithAudit } from '../lib/payment-policy.mts';
+import { cleanShortCode, resolveDirectoryVerification, validatePublicServerUrl, type DirectoryEntry } from '../lib/directory.mts';
 import {
   buildConsoleSeasonView,
   evaluateHostFeatures,
@@ -96,20 +113,24 @@ import {
 } from '../lib/licence-concurrency.mts';
 import { licenceOrdersCsv, listLicenceOrders, parseLicenceOrderFilters } from '../lib/licence-orders.mts';
 
-interface Session { exp: number; d: string }
-interface Trust { exp: number; d: string }
+interface Session { exp: number; d: string; aud?: string; sid?: unknown; aid?: unknown }
+interface Trust { exp: number; d: string; aud?: string; sid?: unknown; aid?: unknown }
 
 const html = (body: string, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer' } });
 
 async function signedIn(req: Request, store: Store): Promise<Session | null> {
   const session = unsign<Session>(cookies(req).hnmo_session);
-  if (!session || session.exp < Date.now()) return null;
+  if (!session || session.exp < Date.now() || typeof session.d !== 'string' || !session.d) return null;
+  if (session.sid !== undefined || session.aid !== undefined) return null;
+  if (session.aud !== undefined && session.aud !== OWNER_CONSOLE_AUDIENCE) return null;
   return (await store.get(`devices/${session.d}`)) ? session : null;
 }
 
 async function trustedDevice(req: Request, store: Store): Promise<string | null> {
   const trust = unsign<Trust>(cookies(req).hnmo_device);
-  if (!trust || trust.exp < Date.now()) return null;
+  if (!trust || trust.exp < Date.now() || typeof trust.d !== 'string' || !trust.d) return null;
+  if (trust.sid !== undefined || trust.aid !== undefined) return null;
+  if (trust.aud !== undefined && trust.aud !== OWNER_CONSOLE_AUDIENCE) return null;
   return (await store.get(`devices/${trust.d}`)) ? trust.d : null;
 }
 
@@ -281,7 +302,7 @@ self.addEventListener('notificationclick', (event) => {
     const trustSeconds = TRUST_DAYS * 86400;
     const sessionSeconds = SESSION_DAYS * 86400;
     headers.append('Set-Cookie', cookie('hnmo_device', sign({ exp: now + trustSeconds * 1000, d: device }), base, trustSeconds));
-    headers.append('Set-Cookie', cookie('hnmo_session', sign({ exp: now + sessionSeconds * 1000, d: device }), base, sessionSeconds));
+    headers.append('Set-Cookie', cookie('hnmo_session', sign({ exp: now + sessionSeconds * 1000, d: device, aud: OWNER_CONSOLE_AUDIENCE }), base, sessionSeconds));
     return new Response(JSON.stringify({ ok: true }), { headers });
   }
 
@@ -304,6 +325,37 @@ self.addEventListener('notificationclick', (event) => {
     if (req.headers.get('x-console') !== '1') return json({ error: 'header' }, 403);
     if (!(await trustedDevice(req, store))) return json({ error: 'device' }, 403);
     return json({ audit: await listIpViewAuditSafe(store, 50) });
+  }
+  if (req.method === 'GET' && action === 'verify-audit') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const report = await verifyAllHubAuditChains(store);
+    return json({ ok: true, ...report });
+  }
+  if (req.method === 'GET' && action === 'diagnostics') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const diagnostics = await readConsoleDiagnostics(store);
+    return json({ ok: true, diagnostics });
+  }
+  if (req.method === 'GET' && action === 'abuse-metrics') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const summary = await readAbuseMetricsSummary(store);
+    return json({ ok: true, ...summary });
+  }
+  if (req.method === 'GET' && action === 'slo-budget') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    return json({ ok: true, ...defaultSloTracker.summary() });
   }
   if (req.method === 'GET' && action === 'features') {
     const headerErr = requireConsoleHeader(req);
@@ -602,6 +654,10 @@ self.addEventListener('notificationclick', (event) => {
       issuesUrl: process.env.ISSUES_URL || '',
       latest: latestRaw ?? null,
       testRelease: await testReleaseView(store, normalizeLatest(latestRaw)),
+      pilotRelease: await readPilotRelease(store),
+      pilotAudit: await readCanaryAudit(store),
+      paymentPolicy: await readPaymentPolicy(store),
+      paymentPolicyAudit: await readPaymentPolicyAudit(store),
       downloadPolicy,
       hvrLatest: await readHvrLatest(store),
       hvrReleaseKey: hvrKey ? publicHvrReleaseKey(hvrKey) : null,
@@ -746,6 +802,38 @@ self.addEventListener('notificationclick', (event) => {
       return json({ ok: true, removed: true });
     }
     const next: DirectoryEntry = { ...entry, blocked: body?.blocked === true };
+    if (body?.blocked === true) {
+      next.verificationTier = 'unverified';
+      next.verifiedBy = null;
+      next.revocationReason = typeof body?.reasonCode === 'string' && body.reasonCode.trim() ? body.reasonCode.trim().slice(0, 64) : 'blocked';
+    } else if (body?.verify === true) {
+      const safeUrl = validatePublicServerUrl(entry.connectUrl);
+      if (!safeUrl) return json({ error: 'invalid-connect-url' }, 400);
+      const current = await resolveDirectoryVerification(store, entry, new Date());
+      if (current.verificationTier === 'unverified') return json({ error: 'account-link-required' }, 409);
+      next.verificationTier = 'owner-verified';
+      next.verifiedBy = 'owner-manual';
+      next.revocationReason = null;
+      next.ownerVerifiedOrigin = new URL(safeUrl).origin;
+      next.ownerVerifiedAt = new Date().toISOString();
+    } else if (body?.verify === false) {
+      const current = await resolveDirectoryVerification(store, { ...entry, verificationTier: 'account-linked', verifiedBy: 'automatic-host-link' }, new Date());
+      next.verificationTier = current.verificationTier;
+      next.verifiedBy = current.verifiedBy;
+      next.revocationReason = typeof body?.reasonCode === 'string' && body.reasonCode.trim() ? body.reasonCode.trim().slice(0, 64) : 'owner-revoked';
+      delete next.ownerVerifiedOrigin;
+      delete next.ownerVerifiedAt;
+    }
+    if (body?.verify !== undefined || body?.blocked !== undefined) {
+      const audit = ((await store.get('audit/directory-verify', { type: 'json' })) as unknown[] | null) ?? [];
+      audit.unshift({
+        timestamp: new Date().toISOString(),
+        code,
+        action: body?.blocked === true ? 'block' : body?.verify === true ? 'owner-verify' : body?.verify === false ? 'owner-revoke' : 'unblock',
+        reasonCode: next.revocationReason ?? null,
+      });
+      await store.setJSON('audit/directory-verify', audit.slice(0, 100));
+    }
     await store.setJSON(`directory-codes/${code}`, next);
     await purge('directory');
     return json({ ok: true, entry: next });
@@ -758,6 +846,34 @@ self.addEventListener('notificationclick', (event) => {
     if (typeof body?.key !== 'string' || typeof body.fingerprint !== 'string') return json({ error: 'flag' }, 400);
     if (!(await setFlagAside(store, body.key, new Date(), body.fingerprint))) return json({ error: 'flag changed' }, 409);
     return json({ ok: true });
+  }
+
+  if (action === 'payment-policy') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const enabledInput = typeof body?.enabled === 'boolean' ? body.enabled : body?.stripeEnabled;
+    if (typeof enabledInput !== 'boolean') return json({ error: 'stripeEnabled' }, 400);
+    if (body?.mode !== undefined && body.mode !== 'test' && body.mode !== 'live') {
+      return json({ error: 'invalid_mode' }, 400);
+    }
+    if (body?.expectedRevision !== undefined && (!Number.isInteger(body.expectedRevision) || (body.expectedRevision as number) < 0)) {
+      return json({ error: 'invalid_expected_revision' }, 400);
+    }
+    try {
+      const saved = await savePaymentPolicyWithAudit(store, enabledInput, trusted, new Date(), {
+        mode: body?.mode as 'test' | 'live' | undefined,
+        expectedRevision: body?.expectedRevision as number | undefined,
+        confirmModeSwitch: typeof body?.confirmModeSwitch === 'string' ? body.confirmModeSwitch : null,
+        webhookReplayWindowSeconds: body?.webhookReplayWindowSeconds as number | undefined,
+      });
+      await purge('licence-packages');
+      return json({ ok: true, paymentPolicy: saved.policy, audit: saved.audit.slice(0, 20) });
+    } catch (err) {
+      if (err instanceof PaymentPolicyError) {
+        return json({ error: err.code }, err.status);
+      }
+      throw err;
+    }
   }
 
   // PayOS keys typed in the console (null clears them); the answer never repeats the keys.
@@ -884,6 +1000,145 @@ self.addEventListener('notificationclick', (event) => {
     const machine = cleanText(body.machine, 80).toLowerCase();
     if (!/^[0-9a-f]{8,32}$/.test(machine) || typeof body.on !== 'boolean') return json({ error: 'machine' }, 400);
     return await setTester(store, machine, body.on, trusted) === 'ok' ? json({ ok: true, machine, on: body.on }) : json({ error: 'not-linked' }, 409);
+  }
+
+  if (action === 'verify-audit') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const report = await verifyAllHubAuditChains(store);
+    return json({ ok: true, ...report });
+  }
+
+  if (action === 'maintenance-step-up') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const target = body.enabled === true ? 'enable' : 'disable';
+    const issued = await issueConsoleCanaryStepUpToken(store, trusted, 'maintenance-toggle', target);
+    return json({ ok: true, stepUpToken: issued.stepUpToken, expiresAt: issued.expiresAt });
+  }
+
+  if (action === 'maintenance-mode') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    if (typeof body.enabled !== 'boolean') return json({ error: 'enabled' }, 400);
+    const target = body.enabled ? 'enable' : 'disable';
+    const stepUp = await consumeStepUpToken(store, trusted, body.stepUpToken, target, new Date(), process.env, 'maintenance-toggle');
+    if (!stepUp.ok) {
+      return json({ error: stepUp.reason === 'step-up-required' ? 'step-up-required' : 'step-up-invalid', reason: stepUp.reason }, 403);
+    }
+    const res = await saveMaintenanceMode(store, {
+      enabled: body.enabled,
+      retryAfterSeconds: typeof body.retryAfterSeconds === 'number' ? body.retryAfterSeconds : undefined,
+      expectedRevision: typeof body.expectedRevision === 'number' ? body.expectedRevision : undefined,
+    }, trusted);
+    return res.ok ? json({ ok: true, maintenance: res.policy }) : json({ error: res.error, currentRevision: res.currentRevision }, 409);
+  }
+
+  if (action === 'backup-step-up') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const manifestSha256 = cleanText(body.manifestSha256, 80).toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(manifestSha256)) return json({ error: 'manifestSha256' }, 400);
+    const issued = await issueConsoleCanaryStepUpToken(store, trusted, 'backup-restore', manifestSha256);
+    return json({ ok: true, stepUpToken: issued.stepUpToken, expiresAt: issued.expiresAt });
+  }
+
+  if (action === 'hub-backup') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const subAction = body.action;
+    if (subAction === 'export') {
+      const manifest = await exportHubBackup(store, trusted);
+      return json({ ok: true, manifest });
+    }
+    if (subAction === 'verify') {
+      const res = verifyHubBackup(body.manifest);
+      return res.ok ? json({ ok: true, manifestSha256: res.manifest.manifestSha256, entryCount: res.manifest.entryCount }) : json({ error: res.error }, 400);
+    }
+    if (subAction === 'restore') {
+      const dryRun = body.dryRun === true;
+      if (!dryRun) {
+        const targetSha = typeof (body.manifest as { manifestSha256?: unknown } | undefined)?.manifestSha256 === 'string'
+          ? (body.manifest as { manifestSha256: string }).manifestSha256
+          : '';
+        const stepUp = await consumeStepUpToken(store, trusted, body.stepUpToken, targetSha, new Date(), process.env, 'backup-restore');
+        if (!stepUp.ok) {
+          return json({ error: stepUp.reason === 'step-up-required' ? 'step-up-required' : 'step-up-invalid', reason: stepUp.reason }, 403);
+        }
+      }
+      const res = await restoreHubBackup(store, body.manifest, trusted, { dryRun });
+      return res.ok ? json({ ...res, audit: (await readBackupAudit(store)).slice(0, 10) }) : json({ error: res.error }, 400);
+    }
+    return json({ error: 'action' }, 400);
+  }
+
+  if (action === 'canary-step-up') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const purpose = body.purpose;
+    if (purpose !== 'canary-promote' && purpose !== 'canary-withdraw') return json({ error: 'purpose' }, 400);
+    const tag = cleanText(body.tag, 40);
+    if (!TAG.test(tag)) return json({ error: 'tag' }, 400);
+    const issued = await issueConsoleCanaryStepUpToken(store, trusted, purpose, tag);
+    return json({ ok: true, stepUpToken: issued.stepUpToken, expiresAt: issued.expiresAt });
+  }
+
+  if (action === 'pilot-release') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const subAction = body.action;
+    const expectedRevision = typeof body.expectedRevision === 'number' && Number.isInteger(body.expectedRevision)
+      ? body.expectedRevision
+      : undefined;
+    if (subAction === 'stage') {
+      const res = await stagePilotRelease(store, {
+        tag: cleanText(body.tag, 40),
+        manifestSha256: cleanText(body.manifestSha256, 80),
+        targetManifestSha256: body.targetManifestSha256 as Record<string, string> | undefined,
+        signatureVerified: body.signatureVerified === true,
+        signatureKeyId: typeof body.signatureKeyId === 'string' ? body.signatureKeyId : null,
+        notes: typeof body.notes === 'string' ? body.notes : undefined,
+        notesVi: typeof body.notesVi === 'string' ? body.notesVi : undefined,
+        testMachineIds: body.testMachineIds,
+        expectedRevision,
+        by: trusted,
+      });
+      return res.ok ? json({ ok: true, pilot: res.pilot }) : json({ error: res.error, currentRevision: res.currentRevision, currentStatus: res.currentStatus }, res.status);
+    }
+    if (subAction === 'allowlist' || subAction === 'set-testers') {
+      const res = await setPilotTestMachineIds(store, body.testMachineIds, trusted, new Date(), expectedRevision);
+      return res.ok ? json({ ok: true, pilot: res.pilot }) : json({ error: res.error, currentRevision: res.currentRevision, currentStatus: res.currentStatus }, res.status);
+    }
+    if (subAction === 'start-pilot') {
+      const res = await startPilotRelease(store, cleanText(body.tag, 40), trusted, new Date(), expectedRevision);
+      return res.ok ? json({ ok: true, pilot: res.pilot }) : json({ error: res.error, currentRevision: res.currentRevision, currentStatus: res.currentStatus }, res.status);
+    }
+    if (subAction === 'promote') {
+      const tag = cleanText(body.tag, 40);
+      const stepUp = await consumeStepUpToken(store, trusted, body.stepUpToken, tag, new Date(), process.env, 'canary-promote');
+      if (!stepUp.ok) {
+        return json({ error: stepUp.reason === 'step-up-required' ? 'step-up-required' : 'step-up-invalid', reason: stepUp.reason }, 403);
+      }
+      const res = await promotePilotToLatest(store, tag, trusted, new Date(), expectedRevision);
+      return res.ok
+        ? json({ ok: true, latest: res.latest, pilot: res.pilot })
+        : json({ error: res.error, currentRevision: res.currentRevision, currentStatus: res.currentStatus }, res.status);
+    }
+    if (subAction === 'withdraw') {
+      const currentPilot = await readPilotRelease(store);
+      const tag = cleanText(body.tag, 40) || currentPilot?.tag || '';
+      const stepUp = await consumeStepUpToken(store, trusted, body.stepUpToken, tag, new Date(), process.env, 'canary-withdraw');
+      if (!stepUp.ok) {
+        return json({ error: stepUp.reason === 'step-up-required' ? 'step-up-required' : 'step-up-invalid', reason: stepUp.reason }, 403);
+      }
+      const res = await withdrawPilotRelease(store, trusted, new Date(), expectedRevision, typeof body.reason === 'string' ? body.reason : undefined);
+      return res.ok
+        ? json({ ok: true, tag: res.tag, pilot: res.pilot })
+        : json({ error: res.error, currentRevision: res.currentRevision, currentStatus: res.currentStatus }, res.status);
+    }
+    return json({ error: 'action' }, 400);
   }
 
   if (action === 'host-account-action') {

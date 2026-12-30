@@ -15,6 +15,7 @@
 //   trials/<machine>          the trial a computer had (one each)
 //   autoerror-keys/<machine>  the sha256 of a computer's automatic error key
 //   config/bank               the owner's bank account for VietQR transfers (not a secret; set in the console)
+import { isStripeCheckoutEnabled } from './payment-policy.mts';
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { accountEmail, linkLicenceToAccount, type AccountRecord } from './accounts.mts';
 import { sydneyDay } from './day.mts';
@@ -383,19 +384,39 @@ export function forSale(
 
 // ---------- providers ----------
 
-export interface StripeSettings { apiKey: string; webhookKey: string; live: boolean }
+export interface StripeSettings { apiKey: string; webhookKey: string; publishableKey?: string | null; live: boolean }
 export interface PayosSettings { clientId: string; apiKey: string; checksumKey: string }
 
+export function detectStripeKeyMismatch(env: NodeJS.ProcessEnv = process.env): 'mode_mismatch' | null {
+  const liveSec = (env.STRIPE_SECRET_KEY ?? '').trim();
+  const testSec = (env.LICENCE_STRIPE_TEST_KEY ?? '').trim();
+  const pub = (env.STRIPE_PUBLISHABLE_KEY ?? '').trim();
+  if (/^(sk|rk)_test_[A-Za-z0-9]+$/.test(liveSec)) return 'mode_mismatch';
+  if (/^(sk|rk)_live_[A-Za-z0-9]+$/.test(testSec)) return 'mode_mismatch';
+  if (/^(sk|rk)_live_[A-Za-z0-9]+$/.test(liveSec) && /^pk_test_[A-Za-z0-9]+$/.test(pub)) return 'mode_mismatch';
+  if (env.HNMO_ALLOW_TEST_PAYMENTS === '1' && /^(sk|rk)_test_[A-Za-z0-9]+$/.test(testSec) && /^pk_live_[A-Za-z0-9]+$/.test(pub)) {
+    return 'mode_mismatch';
+  }
+  return null;
+}
+
 /**
- * Live keys (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET) first. The test keys count only where HNMO_ALLOW_TEST_PAYMENTS is 1:
+ * Live keys (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, optional STRIPE_PUBLISHABLE_KEY) first. The test keys count only where HNMO_ALLOW_TEST_PAYMENTS is 1:
  * a test payment costs nothing and still gives a real licence, so the public site must never have that setting.
  */
 export function stripeSettings(env: NodeJS.ProcessEnv = process.env): StripeSettings | null {
+  if (detectStripeKeyMismatch(env)) return null;
   const live = { apiKey: env.STRIPE_SECRET_KEY ?? '', webhookKey: env.STRIPE_WEBHOOK_SECRET ?? '' };
-  if (/^(sk|rk)_live_[A-Za-z0-9]+$/.test(live.apiKey) && /^whsec_[A-Za-z0-9]+$/.test(live.webhookKey)) return { ...live, live: true };
+  if (/^(sk|rk)_live_[A-Za-z0-9]+$/.test(live.apiKey) && /^whsec_[A-Za-z0-9]+$/.test(live.webhookKey)) {
+    const pub = (env.STRIPE_PUBLISHABLE_KEY ?? '').trim();
+    return { ...live, publishableKey: /^pk_live_[A-Za-z0-9]+$/.test(pub) ? pub : null, live: true };
+  }
   if (env.HNMO_ALLOW_TEST_PAYMENTS !== '1') return null;
   const test = { apiKey: env.LICENCE_STRIPE_TEST_KEY ?? '', webhookKey: env.LICENCE_STRIPE_WEBHOOK_SECRET ?? '' };
-  if (/^(sk|rk)_test_[A-Za-z0-9]+$/.test(test.apiKey) && /^whsec_[A-Za-z0-9]+$/.test(test.webhookKey)) return { ...test, live: false };
+  if (/^(sk|rk)_test_[A-Za-z0-9]+$/.test(test.apiKey) && /^whsec_[A-Za-z0-9]+$/.test(test.webhookKey)) {
+    const pub = (env.STRIPE_PUBLISHABLE_KEY ?? '').trim();
+    return { ...test, publishableKey: /^pk_test_[A-Za-z0-9]+$/.test(pub) ? pub : null, live: false };
+  }
   return null;
 }
 
@@ -483,23 +504,32 @@ export async function paymentStatus(store: Store, env: NodeJS.ProcessEnv = proce
   const payos = await payosFor(store, env);
   return {
     stripe: stripe ? (stripe.live ? 'live' : 'test') : null,
+    stripeEnabled: stripe ? await isStripeCheckoutEnabled(store, stripe) : false,
+    stripePublishableKeyPresent: Boolean(stripe?.publishableKey),
     payos: payos ? (payosSettings(env) ? 'site' : 'console') : null,
     payosClientTail: payos ? payos.clientId.slice(-4) : null,
   };
 }
 
-export const providers = async (store: Store, env: NodeJS.ProcessEnv = process.env) =>
-  ({ stripe: !!stripeSettings(env), payos: !!(await payosFor(store, env)), bank: !!(await bankSettings(store)) });
+export const providers = async (store: Store, env: NodeJS.ProcessEnv = process.env) => {
+  const stripe = stripeSettings(env);
+  return {
+    stripe: await isStripeCheckoutEnabled(store, stripe),
+    payos: !!(await payosFor(store, env)),
+    bank: !!(await bankSettings(store)),
+  };
+};
 
 /** A bank transfer stays open this long; then it expires. */
 export const TRANSFER_DAYS = 7;
 export const TRANSFER_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
-export function authenticStripeEvent(raw: string, header: string, key: string, now = Date.now()): boolean {
+export function authenticStripeEvent(raw: string, header: string, key: string, now = Date.now(), maxSkewSeconds = 300): boolean {
   const parts = header.split(',').map(part => part.trim().split('=', 2));
   const stamps = parts.filter(([name]) => name === 't').map(([, value]) => value);
   if (stamps.length !== 1 || !/^\d{1,12}$/.test(stamps[0])) return false;
-  if (Math.abs(Math.floor(now / 1000) - Number(stamps[0])) > 300) return false;
+  const maxSkew = Math.min(300, Math.max(30, Math.floor(maxSkewSeconds)));
+  if (Math.abs(Math.floor(now / 1000) - Number(stamps[0])) > maxSkew) return false;
   const hmac = createHmac('sha256', key).update(stamps[0] + '.' + raw).digest();
   return parts.some(([name, value]) => name === 'v1' && /^[a-f0-9]{64}$/i.test(value ?? '')
     && timingSafeEqual(hmac, Buffer.from(value, 'hex')));
@@ -1249,10 +1279,15 @@ export async function startCheckout(store: Store, input: CheckoutInput, send: ty
     throw new ShopError('addon-provider', 400);
   }
 
-  const stripe = stripeSettings(env);
+  if (provider === 'stripe') {
+    if (detectStripeKeyMismatch(env)) throw new ShopError('mode_mismatch', 400);
+    const stripe = stripeSettings(env);
+    if (!stripe) throw new ShopError('offline', 503);
+    if (!(await isStripeCheckoutEnabled(store, stripe))) throw new ShopError('stripe_disabled', 503);
+  }
   const payos = await payosFor(store, env);
   const bank = provider === 'bank' ? await bankSettings(store) : null;
-  if ((provider === 'stripe' && !stripe) || (provider === 'payos' && !payos) || (provider === 'bank' && !bank)) throw new ShopError('offline', 503);
+  if ((provider === 'payos' && !payos) || (provider === 'bank' && !bank)) throw new ShopError('offline', 503);
 
   // The same intent again (a retry after a timeout, a second click) gets the same order and the same payment.
   const hash = intentHash(input, item, currency, provider);
@@ -1841,10 +1876,20 @@ async function guarded<T extends string>(work: () => Promise<T>): Promise<T | 'r
 export async function applyStripeEvent(store: Store, event: unknown, settings: StripeSettings, now = new Date(), send: typeof fetch = fetch): Promise<'applied' | 'ignored' | 'retry'> {
   if (!event || typeof event !== 'object') return 'ignored';
   const e = event as { id?: string; type?: string; livemode?: boolean; data?: { object?: StripeObject } };
-  if (typeof e.id !== 'string' || !/^evt_[A-Za-z0-9]+$/.test(e.id) || e.livemode !== settings.live) return 'ignored';
+  if (typeof e.id !== 'string' || !/^evt_[A-Za-z0-9_]+$/.test(e.id) || e.livemode !== settings.live) return 'ignored';
   const object = e.data?.object;
   if (!object) return 'ignored';
 
+  const eventKey = `stripe-events/${e.id}`;
+  const claimed = await store.setJSON(eventKey, { id: e.id, type: e.type ?? null, livemode: e.livemode, status: 'in-flight', at: now.toISOString() }, { onlyIfNew: true });
+  if (!claimed.modified) {
+    const existing = (await store.get(eventKey, { type: 'json' })) as { status?: string } | null;
+    if (existing?.status === 'applied') return 'applied';
+    if (existing?.status === 'ignored') return 'ignored';
+    return 'retry';
+  }
+
+  const outcome = await (async (): Promise<'applied' | 'ignored' | 'retry'> => {
   if (e.type === 'checkout.session.completed' || e.type === 'checkout.session.async_payment_succeeded') {
     return guarded(async () => {
       if (typeof object.metadata?.hnmo_donation === 'string') {
@@ -1931,6 +1976,14 @@ export async function applyStripeEvent(store: Store, event: unknown, settings: S
     });
   }
   return 'ignored';
+  })();
+
+  if (outcome === 'applied') {
+    await store.setJSON(eventKey, { id: e.id, type: e.type ?? null, livemode: e.livemode, status: 'applied', at: now.toISOString() });
+  } else {
+    await store.delete(eventKey);
+  }
+  return outcome;
 }
 
 /** A PayOS webhook: verified by its signature; code '00' for the right order code and amount records the payment and issues once. */

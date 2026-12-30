@@ -49,6 +49,20 @@ function priced(): Package[] {
 /** A fresh store, the env for the providers, a stubbed fetch, and the purges recorded. */
 function setup(t: { after(fn: () => void): void }, env: Record<string, string> = {}) {
   const store = memoryStore();
+  store.data.set('config/payment-policy', JSON.stringify({
+    schemaVersion: 1,
+    scope: 'hub',
+    stripeEnabled: true,
+    enabled: true,
+    mode: 'test',
+    explicit: true,
+    enforceFeatureGates: false,
+    webhookReplayWindowSeconds: 300,
+    revision: 1,
+    updatedAt: '2026-12-29T00:00:00.000Z',
+    updatedBy: 'test-setup',
+    inFlightWebhookHandling: 'verify-and-record',
+  }));
   useStoreForTests(store);
   const saved = { ...process.env };
   Object.assign(process.env, { HNMO_ALLOW_TEST_PAYMENTS: '1', LICENCE_STRIPE_TEST_KEY: STRIPE_KEY, LICENCE_STRIPE_WEBHOOK_SECRET: STRIPE_HOOK, ...PAYOS, ...env });

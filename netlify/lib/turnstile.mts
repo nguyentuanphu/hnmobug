@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import type { Store } from './hub.mts';
 
-export type TurnstileAction = 'auth_email' | 'auth_google' | 'trial_claim';
+export type TurnstileAction = 'auth_email' | 'auth_google' | 'trial_claim' | 'server_vote';
 
 /** The action the sign-in widget is rendered with (`data-action`): one widget serves both Google and email sign-in. */
 export const SIGN_IN_WIDGET_ACTION = 'hub_auth';
