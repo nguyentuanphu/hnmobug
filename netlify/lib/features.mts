@@ -151,6 +151,48 @@ export const DEFAULT_OFF_FEATURE_CATALOG: readonly FeatureMeta[] = [
     summary: { en: 'Opt-in host referral exclusive unlocks (default OFF until owner-enabled)', vi: 'Mở khóa độc quyền khi giới thiệu Host (mặc định TẮT cho đến khi bật)' },
     defaultOff: true,
   },
+  {
+    id: 'hub-brain:preset-library',
+    name: { en: 'Hub Preset Library', vi: 'Thư viện Preset Hub' },
+    summary: { en: 'Ed25519-signed preset packs (default OFF)', vi: 'Gói preset ký số Ed25519 (mặc định TẮT)' },
+    defaultOff: true,
+  },
+  {
+    id: 'hub-brain:cloud-brand-studio',
+    name: { en: 'Cloud Brand Studio', vi: 'Cloud Brand Studio' },
+    summary: { en: 'Signed brand pack uploader & optimizer (default OFF)', vi: 'Tải lên và tối ưu gói thương hiệu ký số (mặc định TẮT)' },
+    defaultOff: true,
+  },
+  {
+    id: 'hub-brain:public-directory',
+    name: { en: 'Public Server Directory', vi: 'Danh sách Server Công khai' },
+    summary: { en: 'Double opt-in hnmo.au/servers listing (default OFF)', vi: 'Danh sách công khai hnmo.au/servers (mặc định TẮT)' },
+    defaultOff: true,
+  },
+  {
+    id: 'hub-brain:anticheat-reputation-feed',
+    name: { en: 'Global Anti-Cheat Reputation Feed', vi: 'Bảng Tin Tín Nhiệm Chống Gian Lận' },
+    summary: { en: 'Signed anonymized reputation advisory feed (default OFF)', vi: 'Bảng tin tín nhiệm ẩn danh ký số (mặc định TẮT)' },
+    defaultOff: true,
+  },
+  {
+    id: 'hub-brain:smart-diagnostics',
+    name: { en: 'Hub Smart Diagnostics', vi: 'Chẩn Đoán Thông Minh Hub' },
+    summary: { en: 'On-demand redacted < 10 KB diagnostics & health score (default OFF)', vi: 'Chẩn đoán ẩn danh < 10 KB theo yêu cầu (mặc định TẮT)' },
+    defaultOff: true,
+  },
+  {
+    id: 'hub-brain:holiday-scheduler',
+    name: { en: 'Holiday & Seasonal Scheduler', vi: 'Lịch Sự Kiện Lễ Hội' },
+    summary: { en: 'Signed seasonal/holiday preset packs (default OFF)', vi: 'Gói sự kiện lễ hội ký số (mặc định TẮT)' },
+    defaultOff: true,
+  },
+  {
+    id: 'hub-brain:mobile-host-dashboard',
+    name: { en: 'Mobile Host Dashboard Relay', vi: 'Bảng Điều Khiển Di Động' },
+    summary: { en: 'Mobile host remote relay actions (default OFF)', vi: 'Điều khiển từ xa trên di động (mặc định TẮT)' },
+    defaultOff: true,
+  },
 ];
 
 export const ALL_CATALOG_FEATURE_IDS = FEATURE_CATALOG.map((f) => f.id);
