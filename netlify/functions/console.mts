@@ -261,7 +261,7 @@ self.addEventListener('notificationclick', (event) => {
   const store = hub();
   if (!action) {
     const pageHtml = consolePage(base, (await consoleCredentials(store)) !== null);
-    const extraScripts = '<script src="/console/dev-qa.js" defer></script>\n<script src="/console/canary.js" defer></script>';
+    const extraScripts = '<script src="/console/dev-qa.js" defer></script>\n<script src="/console/canary.js" defer></script>\n<script src="/console/incidents.js" defer></script>';
     const withScripts = pageHtml.includes('</body>')
       ? pageHtml.replace('</body>', `${extraScripts}\n</body>`)
       : `${pageHtml}\n${extraScripts}`;
@@ -559,6 +559,14 @@ self.addEventListener('notificationclick', (event) => {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
     return json(await readCanaryConsoleState(store));
+  }
+
+  if (req.method === 'GET' && action === 'incidents') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    return json(await readIncidentTelemetryState(store));
   }
 
   if (action === 'state' && req.method === 'GET') {
@@ -1709,7 +1717,113 @@ self.addEventListener('notificationclick', (event) => {
     return json({ ok: true, pilot: promoted.pilot, latest: promoted.latest });
   }
 
+  if (action === 'incidents-action') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const fingerprint = cleanText(body.errorFingerprint, 64).toLowerCase();
+    const op = cleanText(body.op, 16);
+    if (!/^[0-9a-f]{64}$/.test(fingerprint)) return json({ error: 'invalid_fingerprint' }, 400);
+    if (op !== 'resolve' && op !== 'mute' && op !== 'reopen') return json({ error: 'invalid_op' }, 400);
+    const updated = await updateIncidentStatus(store, fingerprint, op === 'resolve' ? 'resolved' : op === 'mute' ? 'muted' : 'open', trusted);
+    if (!updated) return json({ error: 'incident_not_found' }, 404);
+    return json({ ok: true, incident: updated });
+  }
+
   return json({ error: 'unknown' }, 404);
+}
+
+const INCIDENT_TELEMETRY_PREFIX = 'telemetry/incidents/';
+const FORBIDDEN_TELEMETRY_KEY_RE = /(?:giftcode|referral|cashshop|cash_shop|revenue|payment|stripe|payos|password|token|ticket|cookie|email)/i;
+const INCIDENT_CATEGORIES = new Set(['crash', 'network_protocol', 'gameplay_bug', 'security_anomaly']);
+
+function sanitizeIncidentContext(raw: unknown): Record<string, unknown> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (FORBIDDEN_TELEMETRY_KEY_RE.test(k)) continue;
+    if (typeof v === 'string') {
+      out[k] = scrubReportText(v, 200).replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[redacted-ip]');
+    } else if (typeof v === 'number' || typeof v === 'boolean' || v === null) {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+function normalizeIncidentRecord(raw: Record<string, unknown>) {
+  const ctx = sanitizeIncidentContext(raw.contextRedacted);
+  const category = typeof raw.category === 'string' && INCIDENT_CATEGORIES.has(raw.category) ? raw.category : 'gameplay_bug';
+  const severity = raw.severity === 'P0' || raw.severity === 'P1' || raw.severity === 'P2' ? raw.severity : 'P2';
+  const status = raw.status === 'resolved' || raw.status === 'muted' ? raw.status : 'open';
+  const gpu = cleanText(raw.gpu ?? ctx.gpu, 80) || 'unknown';
+  return {
+    errorFingerprint: cleanText(raw.errorFingerprint, 64).toLowerCase(),
+    category,
+    severity,
+    component: cleanText(raw.component, 64),
+    version: cleanText(raw.version, 40),
+    channel: cleanText(raw.channel, 24) || 'ga',
+    season: cleanText(raw.season, 24),
+    platform: cleanText(raw.platform, 48) || 'unknown',
+    gpu,
+    code: scrubReportText(raw.code, 80),
+    occurrenceCount: typeof raw.occurrenceCount === 'number' && raw.occurrenceCount >= 1 ? Math.floor(raw.occurrenceCount) : 1,
+    firstSeenUtc: cleanText(raw.firstSeenUtc ?? raw.occurredAtUtc, 40),
+    lastSeenUtc: cleanText(raw.lastSeenUtc ?? raw.occurredAtUtc, 40),
+    status,
+    summaryRedacted: scrubReportText(raw.summaryRedacted, 400).replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[redacted-ip]'),
+    contextRedacted: ctx,
+  };
+}
+
+async function readIncidentTelemetryState(store: Store) {
+  const rows = await listJson<Record<string, unknown>>(store, INCIDENT_TELEMETRY_PREFIX);
+  const incidents = rows
+    .filter((r) => r && typeof r === 'object' && typeof r.errorFingerprint === 'string' && /^[0-9a-f]{64}$/i.test(r.errorFingerprint))
+    .map((r) => normalizeIncidentRecord(r))
+    .sort((a, b) => String(b.lastSeenUtc || '').localeCompare(String(a.lastSeenUtc || '')));
+
+  const categoryCounts = { crash: 0, network_protocol: 0, gameplay_bug: 0, security_anomaly: 0 };
+  const versions = new Set<string>();
+  const platforms = new Set<string>();
+  const gpus = new Set<string>();
+  for (const inc of incidents) {
+    if (inc.category in categoryCounts) {
+      categoryCounts[inc.category as keyof typeof categoryCounts] += inc.occurrenceCount;
+    }
+    if (inc.version) versions.add(inc.version);
+    if (inc.platform) platforms.add(inc.platform);
+    if (inc.gpu) gpus.add(inc.gpu);
+  }
+  return {
+    ok: true,
+    incidents,
+    categoryCounts,
+    facets: {
+      versions: [...versions].sort(),
+      platforms: [...platforms].sort(),
+      gpus: [...gpus].sort(),
+    },
+  };
+}
+
+async function updateIncidentStatus(
+  store: Store,
+  fingerprint: string,
+  status: 'open' | 'resolved' | 'muted',
+  actor: string,
+) {
+  const key = `${INCIDENT_TELEMETRY_PREFIX}${fingerprint}`;
+  const existing = (await store.get(key, { type: 'json' })) as Record<string, unknown> | null;
+  if (!existing) return null;
+  const updated = {
+    ...existing,
+    status,
+    updatedBy: actor,
+    updatedAtUtc: new Date().toISOString(),
+  };
+  await store.setJSON(key, updated);
+  return normalizeIncidentRecord(updated);
 }
 
 const DEV_QA_LEASE_DOMAIN = 'HNMO-DEV-QA-LEASE-V1';
