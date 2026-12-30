@@ -25,7 +25,15 @@ export type DisclaimerConsentResult =
 
 export type HostOptInCheckResult =
   | { ok: true; hostId: string; consentVersion: string }
-  | { ok: false; status: 403; error: 'hub_arena_disabled' | 'disclaimer_consent_required' };
+  | {
+      ok: false;
+      status: 403;
+      error:
+        | 'hub_arena_disabled'
+        | 'verified_google_login_required'
+        | 'max_servers_per_google_account_exceeded'
+        | 'disclaimer_consent_required';
+    };
 
 export interface VpsVenueOperatorConfig {
   systemdServiceName: string;
@@ -87,9 +95,23 @@ export function canHostOptInToCrossHostArena(params: {
   hostId: string;
   consent: HostArenaDisclaimerConsent | null;
   arenaPolicy: CrossHostArenaPolicyState;
+  googleAccountId?: string | null;
+  googleEmailVerified?: boolean;
+  linkedServersForGoogleAccount?: number;
 }): HostOptInCheckResult {
   if (!params.arenaPolicy.enabled || params.arenaPolicy.hubMasterGateState === 'off') {
     return { ok: false, status: 403, error: 'hub_arena_disabled' };
+  }
+  const acct = typeof params.googleAccountId === 'string' ? params.googleAccountId.trim() : '';
+  if (!acct || params.googleEmailVerified !== true) {
+    return { ok: false, status: 403, error: 'verified_google_login_required' };
+  }
+  const maxServers = params.arenaPolicy.antiSpam?.maxServersPerGoogleAccount ?? 3;
+  if (
+    typeof params.linkedServersForGoogleAccount === 'number' &&
+    params.linkedServersForGoogleAccount > maxServers
+  ) {
+    return { ok: false, status: 403, error: 'max_servers_per_google_account_exceeded' };
   }
   const hostId = params.hostId.trim().toLowerCase();
   if (

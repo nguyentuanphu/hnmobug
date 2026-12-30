@@ -91,6 +91,11 @@ test('HUB-110-CROSS-HOST-ARENA-POLICY: defaults OFF fail-closed, validates venue
   const issued = issueCharacterPassport({
     state: policy,
     venueId: 'venue-vps-1',
+    googleAccountId: 'google-sub-123',
+    googleEmailVerified: true,
+    linkedServersForGoogleAccount: 1,
+    recentPassportsForGoogleAccount: 0,
+    activeVenuePlayers: 10,
     snapshot: {
       originHostId: HOST_ID,
       characterName: 'DarkKnight01',
@@ -184,6 +189,8 @@ test('HUB-110-CROSS-HOST-ARENA-POLICY: enforces signed caps in capped_open mode 
   const overCap = issueCharacterPassport({
     state: policy,
     venueId: 'venue-host-1',
+    googleAccountId: 'google-sub-123',
+    googleEmailVerified: true,
     snapshot: {
       originHostId: HOST_ID,
       characterName: 'Elf01',
@@ -197,4 +204,60 @@ test('HUB-110-CROSS-HOST-ARENA-POLICY: enforces signed caps in capped_open mode 
   });
   assert.equal(overCap.ok, false);
   if (!overCap.ok) assert.equal(overCap.error, 'exceeds_signed_caps');
+
+  // Anti-spam addendum checks: unverified Google login, >3 servers/account, passport rate limit, venue player cap
+  const baseSnap = {
+    originHostId: HOST_ID,
+    characterName: 'Elf01',
+    characterClass: 'MuseElf',
+    totalStatPoints: 3000,
+    maxItemLevel: 13,
+    maxExcellentOptions: 2,
+  };
+  const noGoogle = issueCharacterPassport({
+    state: policy,
+    venueId: 'venue-host-1',
+    googleAccountId: null,
+    googleEmailVerified: false,
+    snapshot: baseSnap,
+    now: t0,
+  });
+  assert.equal(noGoogle.ok, false);
+  if (!noGoogle.ok) assert.equal(noGoogle.error, 'verified_google_login_required');
+
+  const tooManyServers = issueCharacterPassport({
+    state: policy,
+    venueId: 'venue-host-1',
+    googleAccountId: 'google-sub-123',
+    googleEmailVerified: true,
+    linkedServersForGoogleAccount: 4,
+    snapshot: baseSnap,
+    now: t0,
+  });
+  assert.equal(tooManyServers.ok, false);
+  if (!tooManyServers.ok) assert.equal(tooManyServers.error, 'max_servers_per_google_account_exceeded');
+
+  const rateLimited = issueCharacterPassport({
+    state: policy,
+    venueId: 'venue-host-1',
+    googleAccountId: 'google-sub-123',
+    googleEmailVerified: true,
+    recentPassportsForGoogleAccount: 10,
+    snapshot: baseSnap,
+    now: t0,
+  });
+  assert.equal(rateLimited.ok, false);
+  if (!rateLimited.ok) assert.equal(rateLimited.error, 'passport_rate_limit_exceeded');
+
+  const venueFull = issueCharacterPassport({
+    state: policy,
+    venueId: 'venue-host-1',
+    googleAccountId: 'google-sub-123',
+    googleEmailVerified: true,
+    activeVenuePlayers: 200,
+    snapshot: baseSnap,
+    now: t0,
+  });
+  assert.equal(venueFull.ok, false);
+  if (!venueFull.ok) assert.equal(venueFull.error, 'venue_player_cap_reached');
 });

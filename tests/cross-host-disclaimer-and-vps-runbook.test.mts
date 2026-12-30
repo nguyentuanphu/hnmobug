@@ -60,10 +60,34 @@ test('HUB-110-CROSS-HOST-HOST-DISCLAIMER: requires EN+VI checkbox consent + acti
   assert.equal(enabledRes.ok, true);
   if (!enabledRes.ok) return;
 
+  const noGoogle = canHostOptInToCrossHostArena({
+    hostId: HOST_ID,
+    consent: recorded.consent,
+    arenaPolicy: enabledRes.state,
+    googleAccountId: null,
+    googleEmailVerified: false,
+  });
+  assert.equal(noGoogle.ok, false);
+  if (!noGoogle.ok) assert.equal(noGoogle.error, 'verified_google_login_required');
+
+  const tooManyServers = canHostOptInToCrossHostArena({
+    hostId: HOST_ID,
+    consent: recorded.consent,
+    arenaPolicy: enabledRes.state,
+    googleAccountId: 'google-sub-123',
+    googleEmailVerified: true,
+    linkedServersForGoogleAccount: 4,
+  });
+  assert.equal(tooManyServers.ok, false);
+  if (!tooManyServers.ok) assert.equal(tooManyServers.error, 'max_servers_per_google_account_exceeded');
+
   const noConsent = canHostOptInToCrossHostArena({
     hostId: HOST_ID,
     consent: null,
     arenaPolicy: enabledRes.state,
+    googleAccountId: 'google-sub-123',
+    googleEmailVerified: true,
+    linkedServersForGoogleAccount: 1,
   });
   assert.equal(noConsent.ok, false);
   if (!noConsent.ok) assert.equal(noConsent.error, 'disclaimer_consent_required');
@@ -72,6 +96,9 @@ test('HUB-110-CROSS-HOST-HOST-DISCLAIMER: requires EN+VI checkbox consent + acti
     hostId: HOST_ID,
     consent: recorded.consent,
     arenaPolicy: enabledRes.state,
+    googleAccountId: 'google-sub-123',
+    googleEmailVerified: true,
+    linkedServersForGoogleAccount: 3,
   });
   assert.equal(allowed.ok, true);
 });

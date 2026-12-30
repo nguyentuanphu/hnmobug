@@ -6,6 +6,9 @@ import { randomUUID } from 'node:crypto';
 
 export const MIN_PASSPORT_TTL_MS = 5 * 60 * 1000;
 export const MAX_PASSPORT_TTL_MS = 10 * 60 * 1000;
+export const DEFAULT_MAX_SERVERS_PER_GOOGLE_ACCOUNT = 3;
+export const DEFAULT_MAX_PASSPORTS_PER_ACCOUNT_PER_MINUTE = 10;
+export const DEFAULT_MAX_CONCURRENT_VENUE_PLAYERS = 200;
 const HOST_ID_RE = /^[0-9a-f]{16}$/;
 const KEY_ID_RE = /^[0-9a-f]{16}$/;
 
@@ -23,6 +26,13 @@ export interface ArenaVenueRecord {
   endpointHost: string;
   verified: boolean;
   ownerApproved: boolean;
+  maxConcurrentVenuePlayers?: number;
+}
+
+export interface CrossHostAntiSpamPolicy {
+  requireVerifiedGoogleLogin: true;
+  maxServersPerGoogleAccount: number;
+  maxPassportsPerGoogleAccountPerMinute: number;
 }
 
 export interface SignedArenaStatCaps {
@@ -42,6 +52,7 @@ export interface CrossHostArenaPolicyState {
   clientMenuVisible: boolean;
   balanceMode: ArenaBalanceMode;
   signedCaps: SignedArenaStatCaps | null;
+  antiSpam?: CrossHostAntiSpamPolicy;
   venues: ArenaVenueRecord[];
 }
 
@@ -87,9 +98,13 @@ export type PassportIssueResult =
   | { ok: true; passport: CharacterPassport }
   | {
       ok: false;
-      status: 400 | 403;
+      status: 400 | 403 | 429;
       error:
         | 'arena_disabled'
+        | 'verified_google_login_required'
+        | 'max_servers_per_google_account_exceeded'
+        | 'passport_rate_limit_exceeded'
+        | 'venue_player_cap_reached'
         | 'venue_not_found_or_unapproved'
         | 'invalid_host_id'
         | 'missing_signed_caps'
@@ -114,6 +129,11 @@ export function defaultCrossHostArenaPolicy(): CrossHostArenaPolicyState {
     clientMenuVisible: false,
     balanceMode: 'equalized',
     signedCaps: null,
+    antiSpam: {
+      requireVerifiedGoogleLogin: true,
+      maxServersPerGoogleAccount: DEFAULT_MAX_SERVERS_PER_GOOGLE_ACCOUNT,
+      maxPassportsPerGoogleAccountPerMinute: DEFAULT_MAX_PASSPORTS_PER_ACCOUNT_PER_MINUTE,
+    },
     venues: [],
   };
 }
@@ -215,17 +235,49 @@ export function issueCharacterPassport(params: {
   state: CrossHostArenaPolicyState;
   venueId: string;
   snapshot: CharacterSnapshotInput;
+  googleAccountId?: string | null;
+  googleEmailVerified?: boolean;
+  linkedServersForGoogleAccount?: number;
+  recentPassportsForGoogleAccount?: number;
+  activeVenuePlayers?: number;
   ttlMs?: number;
   now?: Date;
 }): PassportIssueResult {
   if (!isCrossHostArenaActive(params.state)) {
     return { ok: false, status: 403, error: 'arena_disabled' };
   }
+  const antiSpam = params.state.antiSpam ?? {
+    requireVerifiedGoogleLogin: true,
+    maxServersPerGoogleAccount: DEFAULT_MAX_SERVERS_PER_GOOGLE_ACCOUNT,
+    maxPassportsPerGoogleAccountPerMinute: DEFAULT_MAX_PASSPORTS_PER_ACCOUNT_PER_MINUTE,
+  };
+  if (antiSpam.requireVerifiedGoogleLogin) {
+    const acct = typeof params.googleAccountId === 'string' ? params.googleAccountId.trim() : '';
+    if (!acct || params.googleEmailVerified !== true) {
+      return { ok: false, status: 403, error: 'verified_google_login_required' };
+    }
+  }
+  if (
+    typeof params.linkedServersForGoogleAccount === 'number' &&
+    params.linkedServersForGoogleAccount > antiSpam.maxServersPerGoogleAccount
+  ) {
+    return { ok: false, status: 403, error: 'max_servers_per_google_account_exceeded' };
+  }
+  if (
+    typeof params.recentPassportsForGoogleAccount === 'number' &&
+    params.recentPassportsForGoogleAccount >= antiSpam.maxPassportsPerGoogleAccountPerMinute
+  ) {
+    return { ok: false, status: 429, error: 'passport_rate_limit_exceeded' };
+  }
   const venue = params.state.venues.find(
     (v) => v.venueId === params.venueId && v.verified && v.ownerApproved,
   );
   if (!venue) {
     return { ok: false, status: 403, error: 'venue_not_found_or_unapproved' };
+  }
+  const maxPlayers = venue.maxConcurrentVenuePlayers ?? DEFAULT_MAX_CONCURRENT_VENUE_PLAYERS;
+  if (typeof params.activeVenuePlayers === 'number' && params.activeVenuePlayers >= maxPlayers) {
+    return { ok: false, status: 429, error: 'venue_player_cap_reached' };
   }
   const originHostId = params.snapshot.originHostId.trim().toLowerCase();
   if (!HOST_ID_RE.test(originHostId)) {
