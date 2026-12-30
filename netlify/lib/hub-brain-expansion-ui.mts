@@ -83,6 +83,7 @@ export const MASTER_6TAB_OWNER_SWITCH_REGISTRY: readonly MasterRegistryTabSpec[]
       { key: 'classic_097d_quirks', defaultOff: true, labelEn: 'Classic 0.97d Nostalgia / Quirks', labelVi: 'Tùy chỉnh Hoài cổ Classic 0.97d' },
       { key: 's6_s9_quirks_and_rules', defaultOff: true, labelEn: 'S6.3 / S9 Quirks & Custom Rules', labelVi: 'Luật Tùy chỉnh & Hoài cổ S6.3 / S9' },
       { key: 'fun_lucky_dupe_mode', defaultOff: true, labelEn: 'Fun / Lucky x2 Mode & [Fun/Clone]', labelVi: 'Chế độ Vui / May mắn x2 & [Vui/Bản sao]' },
+      { key: 'public_item_trail', defaultOff: true, labelEn: 'Public Item Trail (Soi Server)', labelVi: 'Soi Server / Tra cứu Vật phẩm' },
     ],
   },
   {
