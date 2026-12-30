@@ -104,6 +104,28 @@ if (releaseNotes.length) {
   }).catch(() => {});
 }
 
+const dlTabs = [...document.querySelectorAll('[data-dl-tab]')];
+const dlPanels = [...document.querySelectorAll('[data-dl-panel]')];
+if (dlTabs.length && dlPanels.length) {
+  const activateDlTab = target => {
+    for (const tabBtn of dlTabs) {
+      const active = tabBtn.getAttribute('data-dl-tab') === target;
+      tabBtn.setAttribute('aria-selected', active ? 'true' : 'false');
+      if (tabBtn.classList) {
+        tabBtn.classList.toggle('primary', active);
+        tabBtn.classList.toggle('secondary', !active);
+      }
+    }
+    for (const panel of dlPanels) {
+      panel.hidden = panel.getAttribute('data-dl-panel') !== target;
+    }
+  };
+  for (const tabBtn of dlTabs) {
+    tabBtn.addEventListener('click', () => activateDlTab(tabBtn.getAttribute('data-dl-tab')));
+  }
+  if (location.hash === '#players') activateDlTab('client');
+}
+
 const detectedOsEl = document.querySelector('[data-detected-os]');
 if (detectedOsEl && typeof navigator !== 'undefined') {
   const ua = navigator.userAgent || '';
