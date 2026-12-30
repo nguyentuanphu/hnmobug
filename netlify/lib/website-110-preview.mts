@@ -364,6 +364,46 @@ export function renderReleaseHighlightsAndUpgradeGuideSection(
   return `<section class="hnmo-upgrade-guide-110" lang="${locale}"><h2>${escapeHtml(heading)}</h2><p class="hnmo-upgrade-subtitle">${escapeHtml(subtitle)}</p><ol class="hnmo-upgrade-steps">${listHtml}</ol></section>`;
 }
 
+export function renderSecurityAndFairplaySummaryCard(
+  locale: WebsiteLocale,
+  crossHostArena?: CrossHostArenaPreviewState | null,
+): string {
+  const crossHostActive = Boolean(
+    crossHostArena && crossHostArena.enabled === true && crossHostArena.hubMasterGateState !== 'off',
+  );
+
+  const heading =
+    locale === 'vi'
+      ? 'Bảo mật Hub, Chống Spam Google Sign-In & Công bằng Giao Lưu'
+      : 'Hub Security, Verified Google Sign-In Anti-Spam & Fair-Play';
+
+  const points: string[] =
+    locale === 'vi'
+      ? [
+          'Bắt buộc đăng nhập Google đã xác minh (PKCE + Turnstile) để chống spam và bảo vệ tài khoản.',
+          'Chữ ký Ed25519 tách biệt từng miền (Brain v2, Host Link, Passport) và từ chối an toàn khi hết hạn hoặc sai chữ ký.',
+          ...(crossHostActive
+            ? [
+                'Đấu trường Giao Lưu Liên Host mặc định chế độ Cân bằng (Equalized) giữ nguyên ngoại hình/cánh, thi đấu công bằng.',
+                'Bản sao chỉ đọc một chiều (read-only): không bao giờ ghi ngược vật phẩm, Zen hay chỉ số về máy chủ gốc.',
+              ]
+            : []),
+        ]
+      : [
+          'Verified Google Sign-In (PKCE + Turnstile) required to prevent spam and protect host/player accounts.',
+          'Strict Ed25519 key-domain isolation across Brain v2, Host Link, and Passport tokens with fail-closed expiry/tamper checks.',
+          ...(crossHostActive
+            ? [
+                'Cross-Host Arena defaults to Equalized fair-play, preserving your character cosmetics and wing visuals.',
+                'Strictly 1-way read-only snapshot: zero write-back of items, Zen, or stats to any origin server database.',
+              ]
+            : []),
+        ];
+
+  const listHtml = points.map((p) => `<li>${escapeHtml(p)}</li>`).join('');
+  return `<section class="hnmo-security-fairplay-summary" lang="${locale}" data-cross-host-visible="${crossHostActive ? 'true' : 'false'}"><h3>${escapeHtml(heading)}</h3><ul>${listHtml}</ul></section>`;
+}
+
 export function renderWebsite110PreviewSection(options: {
   locale: WebsiteLocale;
   communityLinks?: HubCommunityLinksConfig | null;
@@ -375,6 +415,7 @@ export function renderWebsite110PreviewSection(options: {
   featureHighlightsHtml: string;
   presetShowcaseHtml: string;
   upgradeGuideHtml: string;
+  securityFairplayHtml: string;
   communityBannerHtml: string;
   crossHostArenaCardHtml: string;
   crossHostDisclaimerHtml: string;
@@ -383,6 +424,7 @@ export function renderWebsite110PreviewSection(options: {
   const featureHighlightsHtml = renderFeatureHighlightsSection(options.locale, options.highlights);
   const presetShowcaseHtml = renderServerPresetShowcaseSection(options.locale, options.presets);
   const upgradeGuideHtml = renderReleaseHighlightsAndUpgradeGuideSection(options.locale, options.upgradeSteps);
+  const securityFairplayHtml = renderSecurityAndFairplaySummaryCard(options.locale, options.crossHostArena);
   const communityBannerHtml = renderCommunityLinksBanner(options.communityLinks, options.locale, 'web-portal');
   const crossHostArenaCardHtml = renderCrossHostArenaLeaderboardCard(options.crossHostArena, options.locale);
   const crossHostDisclaimerHtml = renderCrossHostArenaDisclaimer(options.crossHostArena, options.locale);
@@ -390,9 +432,10 @@ export function renderWebsite110PreviewSection(options: {
     featureHighlightsHtml,
     presetShowcaseHtml,
     upgradeGuideHtml,
+    securityFairplayHtml,
     communityBannerHtml,
     crossHostArenaCardHtml,
     crossHostDisclaimerHtml,
-    html: `${featureHighlightsHtml}${presetShowcaseHtml}${upgradeGuideHtml}${crossHostArenaCardHtml}${crossHostDisclaimerHtml}${communityBannerHtml}`,
+    html: `${featureHighlightsHtml}${presetShowcaseHtml}${upgradeGuideHtml}${securityFairplayHtml}${crossHostArenaCardHtml}${crossHostDisclaimerHtml}${communityBannerHtml}`,
   };
 }

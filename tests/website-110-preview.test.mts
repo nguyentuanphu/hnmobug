@@ -13,6 +13,7 @@ import {
   renderCrossHostArenaLeaderboardCard,
   renderFeatureHighlightsSection,
   renderReleaseHighlightsAndUpgradeGuideSection,
+  renderSecurityAndFairplaySummaryCard,
   renderServerPresetShowcaseSection,
   renderWebsite110PreviewSection,
   SERVER_PRESET_SHOWCASE,
@@ -254,5 +255,23 @@ describe('Website 1.1.0 Preview (Feature Highlights, Community Links, Cross-Host
     assert.ok(viGuide.includes('không cần GitHub, Netlify hay Tailscale'));
 
     assert.equal(/https?:\/\/github\./i.test(enGuide + viGuide), false);
+  });
+
+  it('renders EN & VI Security & Fair-Play summary and hides Cross-Host details when enabled=false', () => {
+    const offEn = renderSecurityAndFairplaySummaryCard('en', { enabled: false, hubMasterGateState: 'off', entries: [] });
+    const offVi = renderSecurityAndFairplaySummaryCard('vi', { enabled: false, hubMasterGateState: 'off', entries: [] });
+    assert.ok(offEn.includes('Verified Google Sign-In (PKCE + Turnstile) required'));
+    assert.ok(offEn.includes('data-cross-host-visible="false"'));
+    assert.equal(offEn.includes('Cross-Host Arena'), false);
+    assert.ok(offVi.includes('Bắt buộc đăng nhập Google đã xác minh'));
+    assert.equal(offVi.includes('Đấu trường Giao Lưu Liên Host'), false);
+
+    const onEn = renderSecurityAndFairplaySummaryCard('en', { enabled: true, hubMasterGateState: 'on', entries: [] });
+    const onVi = renderSecurityAndFairplaySummaryCard('vi', { enabled: true, hubMasterGateState: 'on', entries: [] });
+    assert.ok(onEn.includes('data-cross-host-visible="true"'));
+    assert.ok(onEn.includes('Equalized fair-play'));
+    assert.ok(onEn.includes('zero write-back'));
+    assert.ok(onVi.includes('Cân bằng (Equalized)'));
+    assert.ok(onVi.includes('không bao giờ ghi ngược'));
   });
 });
