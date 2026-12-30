@@ -1,0 +1,237 @@
+// HBX-AD-01..03: Cloud Brand Studio UI (Tier 1), Public Server Directory (hnmo.au/servers, double fail-closed OFF),
+// Mobile Host Remote Dashboard (hnmo.au/my-servers, 390x844), and Master 6-Tab Owner Switch Registry UI (0 HVR tab).
+
+export type HbxLocale = 'en' | 'vi';
+
+export interface CloudBrandStudioUiState {
+  enabled: boolean; // DEFAULT OFF
+  googleAuthenticated: boolean;
+  referralTier: 0 | 1 | 2 | 3 | 4;
+  qualifiedHostsCount: number;
+  serverName?: string;
+}
+
+export interface PublicDirectoryServerEntry {
+  slug: string;
+  serverName: string;
+  taglineEn?: string;
+  taglineVi?: string;
+  seasonCode: string;
+  difficultyTag: 'easy' | 'medium' | 'hard';
+  realPlayersOnline: number;
+  maxPlayers?: number;
+  directoryOptIn: boolean; // Per-host opt-in (must also be true alongside global switch)
+  verifiedPartnerBadge: boolean;
+  featured?: boolean;
+  playOnWebUrl?: string | null;
+}
+
+export interface MobileHostRemoteServerItem {
+  hostId: string;
+  serverName: string;
+  realmKey: string;
+  onlinePlayers: number;
+  status: 'online' | 'reloading' | 'offline';
+}
+
+export interface MasterRegistrySwitchItem {
+  key: string;
+  defaultOff: boolean;
+  lockedFalse?: boolean;
+  labelEn: string;
+  labelVi: string;
+}
+
+export interface MasterRegistryTabSpec {
+  tabOrder: 1 | 2 | 3 | 4 | 5 | 6;
+  tabId:
+    | 'releases_rollout'
+    | 'features_killswitches'
+    | 'hub_studio_packs'
+    | 'referrals_directory'
+    | 'security_diagnostics'
+    | 'billing_parked';
+  titleEn: string;
+  titleVi: string;
+  switches: readonly MasterRegistrySwitchItem[];
+}
+
+export const MASTER_6TAB_OWNER_SWITCH_REGISTRY: readonly MasterRegistryTabSpec[] = [
+  {
+    tabOrder: 1,
+    tabId: 'releases_rollout',
+    titleEn: 'Releases & Rollout',
+    titleVi: 'Phát hành & Triển khai',
+    switches: [
+      { key: 'hub-canary-rollout', defaultOff: false, labelEn: 'Canary Rollout', labelVi: 'Phát hành Canary' },
+      { key: 'communityLinks.masterEnabled', defaultOff: true, labelEn: 'Community Links (Discord/Zalo)', labelVi: 'Liên kết Cộng đồng' },
+      { key: 'guides-manifest', defaultOff: false, labelEn: 'Video Guides (30 clips)', labelVi: 'Video Hướng dẫn (30 clip)' },
+    ],
+  },
+  {
+    tabOrder: 2,
+    tabId: 'features_killswitches',
+    titleEn: 'Features & Kill-Switches',
+    titleVi: 'Tính năng & Công tắc Ngắt',
+    switches: [
+      { key: 'remote-admin', defaultOff: true, labelEn: 'Outbound Remote Admin Relay', labelVi: 'Remote Admin Relay' },
+      { key: 'hub-brain:mobile-host-dashboard', defaultOff: true, labelEn: 'Mobile Host Remote Dashboard', labelVi: 'Bảng điều khiển Host Di động' },
+      { key: 'crossHostArena', defaultOff: true, labelEn: 'Cross-Host Arena (4-Layer Gate)', labelVi: 'Đấu trường Giao Lưu Liên Host' },
+      { key: 'botsPresets.hub_pro_ai_gm_assistant', defaultOff: true, labelEn: 'Hub Pro AI GM Assistant', labelVi: 'Trợ lý AI GM Hub Pro' },
+    ],
+  },
+  {
+    tabOrder: 3,
+    tabId: 'hub_studio_packs',
+    titleEn: 'Hub Studio & Content Packs',
+    titleVi: 'Hub Studio & Gói Nội dung',
+    switches: [
+      { key: 'map-studio:enabled', defaultOff: true, labelEn: 'HNMO Map Studio (Tier 2)', labelVi: 'HNMO Map Studio (Bậc 2)' },
+      { key: 'hub-brain:cloud-brand-studio', defaultOff: true, labelEn: 'Cloud Brand Studio (Tier 1)', labelVi: 'Cloud Brand Studio (Bậc 1)' },
+      { key: 'hub-brain:preset-library', defaultOff: true, labelEn: 'Hub Preset Library', labelVi: 'Thư viện Preset Hub' },
+    ],
+  },
+  {
+    tabOrder: 4,
+    tabId: 'referrals_directory',
+    titleEn: 'Referrals, Engagement & Public Directory',
+    titleVi: 'Giới thiệu, Tương tác & Danh bạ Công khai',
+    switches: [
+      { key: 'referral:host-program', defaultOff: true, labelEn: 'Host Referral Program', labelVi: 'Chương trình Giới thiệu Host' },
+      { key: 'hub-brain:public-directory', defaultOff: true, labelEn: 'Public Server Directory (hnmo.au/servers)', labelVi: 'Danh bạ Máy chủ Công khai' },
+      { key: 'engagement:daily-quests-pass', defaultOff: true, labelEn: 'Daily Quests & Free Pass', labelVi: 'Nhiệm vụ ngày & Pass miễn phí' },
+    ],
+  },
+  {
+    tabOrder: 5,
+    tabId: 'security_diagnostics',
+    titleEn: 'Security, Privacy, Alerts & Diagnostics',
+    titleVi: 'Bảo mật, Riêng tư, Cảnh báo & Chẩn đoán',
+    switches: [
+      { key: 'hub-brain:anticheat-reputation-feed', defaultOff: true, labelEn: 'Anti-Cheat Reputation Feed', labelVi: 'Nguồn Tín hiệu Chống Gian lận' },
+      { key: 'hubBrainV2.worldHeatmapTelemetry', defaultOff: true, labelEn: 'World Heatmap Telemetry', labelVi: 'Thống kê Bản đồ Thế giới' },
+      { key: 'ownerAlerts', defaultOff: true, labelEn: 'Owner Instant Alerts', labelVi: 'Cảnh báo tức thì Owner' },
+    ],
+  },
+  {
+    tabOrder: 6,
+    tabId: 'billing_parked',
+    titleEn: 'Billing & Parked Gates',
+    titleVi: 'Thanh toán & Cổng Tạm khóa',
+    switches: [
+      { key: 'stripeEnabled', defaultOff: true, labelEn: 'Stripe Checkout (Off by Default)', labelVi: 'Thanh toán Stripe (Mặc định Tắt)' },
+      { key: 'enforceFeatureGates', defaultOff: true, lockedFalse: true, labelEn: 'Enforce Paid Feature Gates (Locked FALSE)', labelVi: 'Khóa Tính năng Trả phí (Luôn FALSE)' },
+      { key: 'EMAIL_SIGN_IN', defaultOff: true, lockedFalse: true, labelEn: 'Email OTP Sign-In (Locked FALSE · Google Only)', labelVi: 'Đăng nhập Email OTP (Luôn FALSE · Chỉ Google)' },
+    ],
+  },
+] as const;
+
+const SAFE_PUBLIC_HTTPS_RE = /^https:\/\/(?!localhost(?::|\/|$))(?!127\.0\.0\.1)(?!192\.168\.)(?!10\.)[A-Za-z0-9.-]+(?::\d{1,5})?(?:\/[^\s<>"']*)?$/i;
+const FORBIDDEN_CODE_HOST_RE = /(?:github\.com|github\.io|gitlab\.com|bitbucket\.org)/i;
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/** 1. Cloud Brand Studio UI (Tier 1, DEFAULT OFF) */
+export function renderCloudBrandStudioUi(
+  state: CloudBrandStudioUiState | null | undefined,
+  locale: HbxLocale = 'en',
+): string {
+  if (!state || state.enabled !== true) return '';
+  if (!state.googleAuthenticated) {
+    return `<section class="hnmo-brand-studio-locked" lang="${locale}" data-gate="auth_required"><p>${escapeHtml(locale === 'vi' ? 'Vui lòng đăng nhập Google để mở Cloud Brand Studio.' : 'Sign in with Google to access Cloud Brand Studio.')}</p></section>`;
+  }
+  if (state.referralTier < 1) {
+    return `<section class="hnmo-brand-studio-locked" lang="${locale}" data-gate="tier_1_required"><p>${escapeHtml(locale === 'vi' ? `Cần Referral Bậc 1 (1 host đủ điều kiện). Hiện tại: ${state.qualifiedHostsCount}/1.` : `Requires Referral Tier 1 (1 qualified host). Progress: ${state.qualifiedHostsCount}/1.`)}</p></section>`;
+  }
+  const heading = locale === 'vi' ? 'Cloud Brand Studio (Giới thiệu Bậc 1)' : 'Cloud Brand Studio (Referral Tier 1)';
+  const rules =
+    locale === 'vi'
+      ? 'Chỉ nhận PNG, WebP, ICO (tối đa 2 MB, xóa EXIF, logo <= 512x512, nền <= 1920x1080). Ký HNMO-BRAND-PACK-V1.'
+      : 'Accepts PNG, WebP, ICO only (<= 2 MB total, EXIF stripped, logo <= 512x512, bg <= 1920x1080). Signed under HNMO-BRAND-PACK-V1.';
+  return `<section class="hnmo-cloud-brand-studio" lang="${locale}" data-domain="HNMO-BRAND-PACK-V1"><h2>${escapeHtml(heading)}</h2><p>${escapeHtml(rules)}</p><button type="button" data-action="upload-brand-pack" style="min-height:44px">${escapeHtml(locale === 'vi' ? 'Tải lên & Ký Gói Thương hiệu' : 'Upload & Sign Brand Pack')}</button></section>`;
+}
+
+/** 2. Public Server Directory (hnmo.au/servers, double fail-closed OFF) */
+export function renderPublicServerDirectoryPage(
+  options: {
+    globalDirectoryEnabled: boolean;
+    servers: readonly PublicDirectoryServerEntry[];
+  },
+  locale: HbxLocale = 'en',
+): string {
+  if (options.globalDirectoryEnabled !== true) {
+    return '';
+  }
+  const visible = options.servers.filter((s) => s.directoryOptIn === true);
+  const heading = locale === 'vi' ? 'Danh bạ Máy chủ Công khai (hnmo.au/servers)' : 'Public Server Directory (hnmo.au/servers)';
+  if (visible.length === 0) {
+    return `<section class="hnmo-public-directory" lang="${locale}"><h2>${escapeHtml(heading)}</h2><p class="hnmo-directory-empty">${escapeHtml(locale === 'vi' ? 'Chưa có máy chủ nào bật hiển thị công khai.' : 'No servers have opted into the public directory yet.')}</p></section>`;
+  }
+
+  const cards = visible
+    .map((s) => {
+      const name = escapeHtml(s.serverName.slice(0, 40));
+      const taglineRaw = locale === 'vi' ? s.taglineVi : s.taglineEn;
+      const taglineHtml = taglineRaw ? `<p>${escapeHtml(taglineRaw.slice(0, 80))}</p>` : '';
+      const badgeHtml = s.verifiedPartnerBadge
+        ? `<span class="hnmo-partner-badge">${escapeHtml(locale === 'vi' ? 'Đối tác Xác minh' : 'Verified Partner')}</span>`
+        : '';
+      const playHref =
+        s.playOnWebUrl && SAFE_PUBLIC_HTTPS_RE.test(s.playOnWebUrl) && !FORBIDDEN_CODE_HOST_RE.test(s.playOnWebUrl)
+          ? `<a class="button primary" href="${escapeHtml(s.playOnWebUrl)}" rel="noopener noreferrer" style="min-height:44px">${escapeHtml(locale === 'vi' ? 'Chơi trên Web' : 'Play on Web')}</a>`
+          : '';
+      return `<article class="hnmo-directory-card" data-slug="${escapeHtml(s.slug)}"><h3>${name}</h3>${badgeHtml}${taglineHtml}<small>${escapeHtml(s.seasonCode)} · ${escapeHtml(s.difficultyTag)} · ${Math.max(0, Math.floor(s.realPlayersOnline))} online</small>${playHref}</article>`;
+    })
+    .join('');
+
+  return `<section class="hnmo-public-directory" lang="${locale}" aria-label="${escapeHtml(heading)}"><h2>${escapeHtml(heading)}</h2><div class="hnmo-directory-grid">${cards}</div></section>`;
+}
+
+/** 3. Mobile Host Remote Dashboard (hnmo.au/my-servers, 390x844) */
+export function renderMobileHostRemoteDashboard(
+  options: {
+    enabled: boolean; // DEFAULT OFF
+    googleAuthenticated: boolean;
+    servers: readonly MobileHostRemoteServerItem[];
+  },
+  locale: HbxLocale = 'en',
+): string {
+  if (options.enabled !== true || !options.googleAuthenticated) {
+    return '';
+  }
+  const heading = locale === 'vi' ? 'Quản lý Server từ xa (hnmo.au/my-servers)' : 'Mobile Host Remote Dashboard (hnmo.au/my-servers)';
+  const cards = options.servers
+    .map((srv) => {
+      return `<article class="hnmo-mobile-host-card" data-host-id="${escapeHtml(srv.hostId)}" style="max-width:100%"><h3>${escapeHtml(srv.serverName)}</h3><p>${escapeHtml(srv.realmKey)} · ${escapeHtml(srv.status)} · ${Math.max(0, Math.floor(srv.onlinePlayers))} online</p><div class="hnmo-mobile-actions" style="display:flex;flex-wrap:wrap;gap:.5rem"><button type="button" data-remote-action="reload-configs" style="min-height:44px;min-width:44px">${escapeHtml(locale === 'vi' ? 'Nạp lại Cấu hình' : 'Reload Configs')}</button><button type="button" data-remote-action="backup-now" style="min-height:44px;min-width:44px">${escapeHtml(locale === 'vi' ? 'Sao lưu ngay' : 'Backup Now')}</button></div></article>`;
+    })
+    .join('');
+  return `<section class="hnmo-mobile-host-dashboard" lang="${locale}" aria-label="${escapeHtml(heading)}" style="max-width:390px;overflow-x:hidden"><h2>${escapeHtml(heading)}</h2>${cards}</section>`;
+}
+
+/** 4. Master 6-Tab Owner Switch Registry UI (locks enforceFeatureGates=false, EMAIL_SIGN_IN=false, 0 HVR tab) */
+export function renderMaster6TabOwnerSwitchRegistryUi(locale: HbxLocale = 'en'): string {
+  const nav = MASTER_6TAB_OWNER_SWITCH_REGISTRY.map(
+    (tab) =>
+      `<button type="button" role="tab" id="reg-tab-${tab.tabId}" aria-controls="reg-panel-${tab.tabId}" aria-selected="${tab.tabOrder === 1 ? 'true' : 'false'}" tabindex="${tab.tabOrder === 1 ? '0' : '-1'}" style="min-height:44px;white-space:nowrap">${tab.tabOrder}. ${escapeHtml(locale === 'vi' ? tab.titleVi : tab.titleEn)}</button>`,
+  ).join('');
+
+  const panels = MASTER_6TAB_OWNER_SWITCH_REGISTRY.map((tab) => {
+    const items = tab.switches
+      .map((sw) => {
+        const label = escapeHtml(locale === 'vi' ? sw.labelVi : sw.labelEn);
+        const lockedAttr = sw.lockedFalse ? ' data-locked-false="true"' : '';
+        return `<li data-switch-key="${escapeHtml(sw.key)}" data-default-off="${sw.defaultOff ? 'true' : 'false'}"${lockedAttr}>${label}</li>`;
+      })
+      .join('');
+    return `<section role="tabpanel" id="reg-panel-${tab.tabId}" aria-labelledby="reg-tab-${tab.tabId}" tabindex="0"${tab.tabOrder === 1 ? '' : ' hidden'}><h3>${escapeHtml(locale === 'vi' ? tab.titleVi : tab.titleEn)}</h3><ul>${items}</ul></section>`;
+  }).join('');
+
+  return `<div class="hnmo-master-switch-registry" lang="${locale}"><nav role="tablist" aria-label="${escapeHtml(locale === 'vi' ? 'Đăng ký Công tắc Owner 6 Tab' : 'Master 6-Tab Owner Switch Registry')}" style="display:flex;gap:.5rem;overflow-x:auto">${nav}</nav>${panels}</div>`;
+}
