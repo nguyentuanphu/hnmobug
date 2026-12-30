@@ -58,12 +58,16 @@
           <p class="tour-note download-status-note" data-download-notice="windows" hidden></p>
           <a class="button primary" href="/download?os=windows" data-vi="Tải cho Windows">Download for Windows</a>
         </article>
-        <article>
+        <article data-download-card="macos">
           <h3>macOS</h3>
           <p class="download-spec">Apple Silicon · Intel · .zip</p>
           <p data-vi="Giải nén HNMO-macos.zip rồi mở Start HNMO.app. Nếu lần đầu macOS chặn, mở Cài đặt hệ thống, chọn Quyền riêng tư &amp; Bảo mật rồi bấm Vẫn mở. Cơ sở dữ liệu có sẵn trong gói.">Extract HNMO-macos.zip and open Start HNMO.app. If macOS blocks it the first time, open System Settings, choose Privacy &amp; Security, then select Open Anyway. The database is included.</p>
           <p class="tour-note download-status-note" data-download-notice="macos" hidden></p>
-          <a class="button primary" href="/download?os=macos" data-vi="Tải cho macOS">Download for macOS</a>
+          <div class="actions" data-macos-actions style="display:flex;flex-wrap:wrap;gap:.5rem">
+            <a class="button primary" href="/download?os=macos" data-macos-arch="arm64" style="min-height:44px" data-vi="Tải macOS (Apple Silicon)">Download macOS (Apple Silicon)</a>
+            <a class="button secondary" href="/download?os=macos-intel" data-macos-arch="x64" style="min-height:44px" data-vi="Tải macOS (Intel)">Download macOS (Intel)</a>
+          </div>
+          <p class="tour-note" data-macos-checksums style="font-size:.8rem;margin-top:.5rem" data-vi="Kiểm tra SHA-256 trong bản phát hành mới nhất trước khi mở.">Verify SHA-256 checksums from the latest release manifest before opening.</p>
         </article>
         <article>
           <h3>Linux</h3>

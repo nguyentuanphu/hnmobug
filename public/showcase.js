@@ -108,7 +108,7 @@ if (downloadLinks.length || downloadNotices.length) {
       if (os === 'client-manifest' || os === 'client-signature') return null;
       if (os === 'client') return 'client';
       if (os === 'all') return 'server';
-      if (os === 'macos' || os === 'mac') return 'macos';
+      if (os === 'macos' || os === 'mac' || os === 'macos-arm64' || os === 'macos-intel') return 'macos';
       if (os === 'linux' || os === 'deb' || os === 'linux-tar' || os === 'linux-arm64' || os === 'linux-arm64-tar') {
         return 'linux';
       }
