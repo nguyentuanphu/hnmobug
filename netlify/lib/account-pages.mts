@@ -63,6 +63,10 @@ const turnstileHtml = (siteKey: string): string =>
 const authCardHtml = (opts: { turnstileSiteKey: string; clientPollId?: string; clientState?: string; googleEnabled: boolean }) => `
   <div class="card" style="background:var(--panel);border:1px solid var(--line);border-radius:.65rem;padding:1.5rem;max-width:30rem" id="auth-card">
     <button type="button" id="google-btn" class="button primary" style="width:100%;cursor:pointer"${opts.googleEnabled ? '' : ' disabled'} data-vi="Tiếp tục với Google">Continue with Google</button>
+    <details id="google-cookie-help" style="margin:.6rem 0 0;font-size:.82rem;color:var(--muted)">
+      <summary style="cursor:pointer" data-vi="Gặp lỗi &quot;Cookie bị vô hiệu hóa&quot;?">Seeing &quot;Cookies are disabled&quot;?</summary>
+      <p style="margin:.4rem 0 0;line-height:1.45" data-vi="Hãy mở bằng cửa sổ Chrome hoặc Edge thông thường (không dùng Ẩn danh/InPrivate), bật cho phép cookie cho accounts.google.com và hnmo.au, rồi bấm lại &quot;Tiếp tục với Google&quot;.">Open in a regular Chrome or Edge window (not Incognito/InPrivate), allow cookies for <code>accounts.google.com</code> and <code>hnmo.au</code>, then click &quot;Continue with Google&quot; again to retry.</p>
+    </details>
     <p style="text-align:center;color:var(--muted);margin:.55rem 0 0;font-size:.82rem"><a href="/privacy/" data-vi="Chính sách quyền riêng tư">Privacy Policy</a></p>
     ${emailSignInEnabled() ? `<p style="text-align:center;color:var(--muted);margin:1rem 0;font-size:.9rem" data-vi="hoặc dùng email của bạn">or use your email</p>
     <form id="email-request-form" style="display:grid;gap:.75rem">
