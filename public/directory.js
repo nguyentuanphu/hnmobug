@@ -12,7 +12,8 @@
       loading: 'Loading public servers…',
       empty: 'No public servers are listed right now.',
       error: 'Could not load the server directory. Please try again.',
-      play: 'Play now',
+      play: 'Play Web',
+      openClient: 'Open in Client',
       copy: 'Copy short link',
       copied: 'Copied',
       players: 'players online',
@@ -32,7 +33,8 @@
       loading: 'Đang tải danh sách server công khai…',
       empty: 'Hiện chưa có server công khai nào đang liệt kê.',
       error: 'Không tải được danh sách server. Vui lòng thử lại.',
-      play: 'Vào chơi',
+      play: 'Chơi Web',
+      openClient: 'Mở bằng Client',
       copy: 'Chép link ngắn',
       copied: 'Đã chép',
       players: 'người đang chơi',
@@ -141,10 +143,24 @@
       const playLink = document.createElement('a');
       playLink.className = 'button primary';
       playLink.href = shortPath;
+      playLink.style.minHeight = '44px';
       playLink.textContent = strings.play;
+      const clientHost = typeof item.host === 'string' && /^[A-Za-z0-9.-]{1,253}$/.test(item.host.trim()) && !item.host.trim().startsWith('-') ? item.host.trim() : '';
+      const clientPort = typeof item.port === 'number' && Number.isInteger(item.port) && item.port >= 1 && item.port <= 65535 ? item.port : 44406;
+      const joinParams = new URLSearchParams({ code: String(item.code || '') });
+      if (clientHost) {
+        joinParams.set('host', clientHost);
+        joinParams.set('port', String(clientPort));
+      }
+      const clientLink = document.createElement('a');
+      clientLink.className = 'button secondary';
+      clientLink.href = `hnmo://join?${joinParams.toString()}`;
+      clientLink.style.minHeight = '44px';
+      clientLink.textContent = strings.openClient;
       const copyBtn = document.createElement('button');
       copyBtn.type = 'button';
       copyBtn.className = 'button secondary';
+      copyBtn.style.minHeight = '44px';
       copyBtn.textContent = strings.copy;
       copyBtn.addEventListener('click', async () => {
         try {
@@ -152,7 +168,7 @@
           copyBtn.textContent = strings.copied;
         } catch {}
       });
-      actions.append(playLink, copyBtn);
+      actions.append(playLink, clientLink, copyBtn);
       card.append(title, badge, desc, meta, actions);
       listEl.append(card);
     }

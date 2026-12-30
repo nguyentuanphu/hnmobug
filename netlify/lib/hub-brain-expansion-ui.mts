@@ -24,6 +24,8 @@ export interface PublicDirectoryServerEntry {
   verifiedPartnerBadge: boolean;
   featured?: boolean;
   playOnWebUrl?: string | null;
+  host?: string;
+  port?: number;
 }
 
 export interface MobileHostRemoteServerItem {
@@ -32,6 +34,7 @@ export interface MobileHostRemoteServerItem {
   realmKey: string;
   onlinePlayers: number;
   status: 'online' | 'reloading' | 'offline';
+  directoryOptIn?: boolean;
 }
 
 export interface MasterRegistrySwitchItem {
@@ -164,6 +167,19 @@ export function renderCloudBrandStudioUi(
   return `<section class="hnmo-cloud-brand-studio" lang="${locale}" data-domain="HNMO-BRAND-PACK-V1"><h2>${escapeHtml(heading)}</h2><p>${escapeHtml(rules)}</p><button type="button" data-action="upload-brand-pack" style="min-height:44px">${escapeHtml(locale === 'vi' ? 'Tải lên & Ký Gói Thương hiệu' : 'Upload & Sign Brand Pack')}</button></section>`;
 }
 
+const SAFE_JOIN_HOST_RE = /^[A-Za-z0-9.-]{1,253}$/;
+
+export function buildSafeClientJoinUri(host?: string, port?: number, code?: string): string | null {
+  const cleanHost = typeof host === 'string' ? host.trim() : '';
+  if (!cleanHost || cleanHost.startsWith('-') || !SAFE_JOIN_HOST_RE.test(cleanHost)) return null;
+  const cleanPort = typeof port === 'number' && Number.isInteger(port) && port >= 1 && port <= 65535 ? port : 44406;
+  const params = new URLSearchParams({ host: cleanHost, port: String(cleanPort) });
+  if (typeof code === 'string' && /^[a-z0-9-]{2,32}$/i.test(code.trim())) {
+    params.set('code', code.trim());
+  }
+  return `hnmo://join?${params.toString()}`;
+}
+
 /** 2. Public Server Directory (hnmo.au/servers, double fail-closed OFF) */
 export function renderPublicServerDirectoryPage(
   options: {
@@ -191,13 +207,20 @@ export function renderPublicServerDirectoryPage(
         : '';
       const playHref =
         s.playOnWebUrl && SAFE_PUBLIC_HTTPS_RE.test(s.playOnWebUrl) && !FORBIDDEN_CODE_HOST_RE.test(s.playOnWebUrl)
-          ? `<a class="button primary" href="${escapeHtml(s.playOnWebUrl)}" rel="noopener noreferrer" style="min-height:44px">${escapeHtml(locale === 'vi' ? 'Chơi trên Web' : 'Play on Web')}</a>`
+          ? `<a class="button primary" href="${escapeHtml(s.playOnWebUrl)}" rel="noopener noreferrer" style="min-height:44px;display:inline-flex;align-items:center">${escapeHtml(locale === 'vi' ? 'Chơi trên Web' : 'Play on Web')}</a>`
           : '';
-      return `<article class="hnmo-directory-card" data-slug="${escapeHtml(s.slug)}"><h3>${name}</h3>${badgeHtml}${taglineHtml}<small>${escapeHtml(s.seasonCode)} · ${escapeHtml(s.difficultyTag)} · ${Math.max(0, Math.floor(s.realPlayersOnline))} online</small>${playHref}</article>`;
+      const joinUri = buildSafeClientJoinUri(s.host, s.port, s.slug);
+      const clientHref = joinUri
+        ? `<a class="button secondary" href="${escapeHtml(joinUri)}" style="min-height:44px;display:inline-flex;align-items:center">${escapeHtml(locale === 'vi' ? 'Mở bằng Client' : 'Open in Client')}</a>`
+        : '';
+      const actionsHtml = playHref || clientHref
+        ? `<div class="hnmo-directory-actions" style="display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.5rem">${playHref}${clientHref}</div>`
+        : '';
+      return `<article class="hnmo-directory-card" data-slug="${escapeHtml(s.slug)}"><h3>${name}</h3>${badgeHtml}${taglineHtml}<small>${escapeHtml(s.seasonCode)} · ${escapeHtml(s.difficultyTag)} · ${Math.max(0, Math.floor(s.realPlayersOnline))} online</small>${actionsHtml}</article>`;
     })
     .join('');
 
-  return `<section class="hnmo-public-directory" lang="${locale}" aria-label="${escapeHtml(heading)}"><h2>${escapeHtml(heading)}</h2><div class="hnmo-directory-grid">${cards}</div></section>`;
+  return `<section class="hnmo-public-directory" lang="${locale}" aria-label="${escapeHtml(heading)}" style="max-width:100%;overflow-x:hidden"><h2>${escapeHtml(heading)}</h2><div class="hnmo-directory-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:.75rem">${cards}</div></section>`;
 }
 
 /** 3. Mobile Host Remote Dashboard (hnmo.au/my-servers, 390x844) */
@@ -213,9 +236,12 @@ export function renderMobileHostRemoteDashboard(
     return '';
   }
   const heading = locale === 'vi' ? 'Quản lý Server từ xa (hnmo.au/my-servers)' : 'Mobile Host Remote Dashboard (hnmo.au/my-servers)';
+  const dirLabel = locale === 'vi' ? 'Hiển thị trên Danh bạ Server Công khai (tùy chọn)' : 'List in Public Server Directory (opt-in)';
   const cards = options.servers
     .map((srv) => {
-      return `<article class="hnmo-mobile-host-card" data-host-id="${escapeHtml(srv.hostId)}" style="max-width:100%"><h3>${escapeHtml(srv.serverName)}</h3><p>${escapeHtml(srv.realmKey)} · ${escapeHtml(srv.status)} · ${Math.max(0, Math.floor(srv.onlinePlayers))} online</p><div class="hnmo-mobile-actions" style="display:flex;flex-wrap:wrap;gap:.5rem"><button type="button" data-remote-action="reload-configs" style="min-height:44px;min-width:44px">${escapeHtml(locale === 'vi' ? 'Nạp lại Cấu hình' : 'Reload Configs')}</button><button type="button" data-remote-action="backup-now" style="min-height:44px;min-width:44px">${escapeHtml(locale === 'vi' ? 'Sao lưu ngay' : 'Backup Now')}</button></div></article>`;
+      const checkedAttr = srv.directoryOptIn === true ? ' checked' : '';
+      const dirToggle = `<label class="hnmo-host-dir-toggle" style="display:flex;align-items:center;gap:.5rem;min-height:44px;margin:.35rem 0"><input type="checkbox" data-remote-toggle="public-directory" data-host-id="${escapeHtml(srv.hostId)}"${checkedAttr}><span>${escapeHtml(dirLabel)}</span></label>`;
+      return `<article class="hnmo-mobile-host-card" data-host-id="${escapeHtml(srv.hostId)}" style="max-width:100%"><h3>${escapeHtml(srv.serverName)}</h3><p>${escapeHtml(srv.realmKey)} · ${escapeHtml(srv.status)} · ${Math.max(0, Math.floor(srv.onlinePlayers))} online</p>${dirToggle}<div class="hnmo-mobile-actions" style="display:flex;flex-wrap:wrap;gap:.5rem"><button type="button" data-remote-action="reload-configs" style="min-height:44px;min-width:44px">${escapeHtml(locale === 'vi' ? 'Nạp lại Cấu hình' : 'Reload Configs')}</button><button type="button" data-remote-action="backup-now" style="min-height:44px;min-width:44px">${escapeHtml(locale === 'vi' ? 'Sao lưu ngay' : 'Backup Now')}</button></div></article>`;
     })
     .join('');
   return `<section class="hnmo-mobile-host-dashboard" lang="${locale}" aria-label="${escapeHtml(heading)}" style="max-width:390px;overflow-x:hidden"><h2>${escapeHtml(heading)}</h2>${cards}</section>`;
