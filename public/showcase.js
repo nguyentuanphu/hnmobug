@@ -77,11 +77,17 @@ if (rawFrom && rawFrom.trim()) {
   }
 }
 
+let latestPromise = null;
+const getLatest = () => {
+  if (!latestPromise) {
+    latestPromise = fetch('/api/latest').then(r => (r.ok ? r.json() : null)).catch(() => null);
+  }
+  return latestPromise;
+};
+
 const releaseNotes = [...document.querySelectorAll('[data-latest-release]')];
 if (releaseNotes.length) {
-  fetch('/api/latest').then(async response => {
-    if (!response.ok) return;
-    const latest = await response.json();
+  getLatest().then(latest => {
     if (!latest?.tag_name) return;
     const date = latest.published_at ? new Date(latest.published_at).toISOString().slice(0, 10) : '';
     const renderLatest = () => {
@@ -98,45 +104,84 @@ if (releaseNotes.length) {
   }).catch(() => {});
 }
 
+const detectedOsEl = document.querySelector('[data-detected-os]');
+if (detectedOsEl && typeof navigator !== 'undefined') {
+  const ua = navigator.userAgent || '';
+  const detectedName = /android/i.test(ua)
+    ? 'Android'
+    : /iphone|ipad|ipod/i.test(ua)
+      ? 'iOS'
+      : /mac/i.test(ua)
+        ? 'macOS (Apple Silicon / Intel)'
+        : /linux/i.test(ua)
+          ? 'Linux'
+          : 'Windows (64-bit)';
+  const renderDetected = () => {
+    detectedOsEl.textContent = language === 'vi'
+      ? `Hệ điều hành gợi ý cho bạn: ${detectedName}`
+      : `Detected for your device: ${detectedName}`;
+  };
+  renderDetected();
+  languageButton?.addEventListener('click', renderDetected);
+}
+
 const downloadLinks = [...document.querySelectorAll('a[href^="/download"]')].filter(a => { const h = a.getAttribute('href') || ''; return h === '/download' || h.startsWith('/download?'); });
 const downloadNotices = [...document.querySelectorAll('[data-download-notice]')];
-if (downloadLinks.length || downloadNotices.length) {
+const switchCards = [...document.querySelectorAll('[data-download-switch]')];
+if (downloadLinks.length || downloadNotices.length || switchCards.length) {
   const downloadBucketFor = href => {
     try {
       const parsed = new URL(href, location.origin);
       const os = (parsed.searchParams.get('os') || 'windows').trim().toLowerCase();
       if (os === 'client-manifest' || os === 'client-signature') return null;
-      if (os === 'client') return 'client';
+      if (os === 'client') return 'windows_client_available';
       if (os === 'all') return 'server';
-      if (os === 'macos' || os === 'mac' || os === 'macos-arm64' || os === 'macos-intel') return 'macos';
+      if (os === 'macos-client') return 'macos_client_available';
+      if (os === 'ios') return 'ios_available';
+      if (os === 'android') return 'android_available';
+      if (os === 'macos' || os === 'mac' || os === 'macos-arm64' || os === 'macos-intel') return 'macos_server_available';
       if (os === 'linux' || os === 'deb' || os === 'linux-tar' || os === 'linux-arm64' || os === 'linux-arm64-tar') {
-        return 'linux';
+        return 'linux_server_available';
       }
-      return 'windows';
+      return 'windows_server_available';
     } catch {
       return null;
     }
   };
-  fetch('/api/download-status').then(async response => {
-    if (!response.ok) return;
-    const status = await response.json();
-    if (!status || typeof status !== 'object') return;
+  Promise.all([
+    fetch('/api/download-status').then(r => (r.ok ? r.json() : null)).catch(() => null),
+    switchCards.length ? getLatest() : Promise.resolve(null),
+  ]).then(([statusRaw, latestRaw]) => {
+    const status = (statusRaw && typeof statusRaw === 'object') ? statusRaw : {};
+    const latest = (latestRaw && typeof latestRaw === 'object') ? latestRaw : {};
+    const switches = {
+      windows_server_available: latest.windows_server_available ?? status.windows ?? true,
+      windows_client_available: latest.windows_client_available ?? status.client ?? true,
+      linux_server_available: latest.linux_server_available ?? status.linux ?? true,
+      macos_server_available: latest.macos_server_available ?? latest.macos_available ?? status.macos ?? true,
+      macos_client_available: latest.macos_client_available ?? false,
+      ios_available: latest.ios_available ?? false,
+      android_available: latest.android_available ?? false,
+    };
     const disabledText = key => {
       const vi = language === 'vi';
-      if (key === 'macos') {
+      if (key === 'macos_client_available' || key === 'ios_available' || key === 'android_available') {
+        return vi ? 'Sắp ra mắt' : 'Coming soon';
+      }
+      if (key === 'macos_server_available' || key === 'macos') {
         if (status.macosComingSoon) {
           const msg = status.macosMessage || 'macOS version coming soon';
           return vi ? `Phiên bản macOS sẽ sớm ra mắt (${msg}).` : `${msg}.`;
         }
         return vi ? 'Tải gói macOS tạm thời đang tạm dừng.' : 'macOS download is temporarily unavailable.';
       }
-      if (key === 'windows') {
+      if (key === 'windows_server_available' || key === 'windows') {
         return vi ? 'Tải gói Windows tạm thời đang tạm dừng.' : 'Windows download is temporarily unavailable.';
       }
-      if (key === 'linux') {
+      if (key === 'linux_server_available' || key === 'linux') {
         return vi ? 'Tải gói Linux tạm thời đang tạm dừng.' : 'Linux downloads are temporarily unavailable.';
       }
-      if (key === 'client') {
+      if (key === 'windows_client_available' || key === 'client') {
         return vi ? 'Tải bản game cho máy tính tạm thời đang tạm dừng.' : 'Desktop game client download is temporarily unavailable.';
       }
       return vi ? 'Gói tải xuống tạm thời đang tạm dừng.' : 'Download is temporarily unavailable.';
@@ -145,7 +190,8 @@ if (downloadLinks.length || downloadNotices.length) {
       const originalHref = link.dataset?.originalHref || link.getAttribute('href') || '';
       if (link.dataset && !link.dataset.originalHref && originalHref) link.dataset.originalHref = originalHref;
       const bucket = downloadBucketFor(originalHref);
-      if (!bucket || status[bucket] !== false) continue;
+      const isAvailable = bucket ? switches[bucket] !== false : true;
+      if (isAvailable) continue;
       link.setAttribute('aria-disabled', 'true');
       link.setAttribute('tabindex', '-1');
       if (link.classList) link.classList.add('is-disabled');
@@ -156,13 +202,32 @@ if (downloadLinks.length || downloadNotices.length) {
     const renderNotices = () => {
       for (const box of downloadNotices) {
         const key = box.dataset?.downloadNotice || box.getAttribute('data-download-notice') || '';
-        if (!key || status[key] !== false) {
+        const mapped = key === 'windows' ? 'windows_server_available'
+          : key === 'linux' ? 'linux_server_available'
+          : key === 'macos' ? 'macos_server_available'
+          : key === 'client' ? 'windows_client_available'
+          : key;
+        if (!mapped || switches[mapped] !== false) {
           box.hidden = true;
           box.textContent = '';
           continue;
         }
-        box.textContent = disabledText(key);
+        box.textContent = disabledText(mapped);
         box.hidden = false;
+      }
+      for (const btn of document.querySelectorAll('[data-coming-soon-btn]')) {
+        const key = btn.getAttribute('data-coming-soon-btn') || '';
+        if (!key) continue;
+        if (switches[key] === true) {
+          const osParam = key === 'macos_client_available' ? 'macos-client' : key === 'ios_available' ? 'ios' : 'android';
+          btn.setAttribute('href', `/download?os=${osParam}`);
+          btn.removeAttribute('aria-disabled');
+          btn.removeAttribute('tabindex');
+          btn.classList?.remove('is-disabled');
+          btn.classList?.remove('secondary');
+          btn.classList?.add('primary');
+          btn.textContent = language === 'vi' ? 'Tải xuống' : 'Download';
+        }
       }
     };
     renderNotices();

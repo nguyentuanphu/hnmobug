@@ -79,3 +79,52 @@ export function renderMacOsDownloadCard(
 
   return `<article class="hnmo-download-card" data-download-card="macos" data-macos-available="true" lang="${locale}"><header><h3>macOS</h3>${versionHtml}<p class="download-spec">Apple Silicon · Intel · .zip</p></header><div class="actions" style="display:flex;flex-wrap:wrap;gap:.5rem"><a class="button primary" href="${escapeHtml(armHref)}" data-macos-arch="arm64" style="min-height:44px">${escapeHtml(armLabel)}</a><a class="button secondary" href="${escapeHtml(intelHref)}" data-macos-arch="x64" style="min-height:44px">${escapeHtml(intelLabel)}</a></div>${checksumsHtml}</article>`;
 }
+
+export interface All7DownloadSwitches {
+  windows_server_available: boolean;
+  windows_client_available: boolean;
+  linux_server_available: boolean;
+  macos_server_available: boolean;
+  macos_client_available: boolean;
+  ios_available: boolean;
+  android_available: boolean;
+}
+
+export function resolveAll7DownloadSwitches(
+  latest?: Partial<All7DownloadSwitches & { macos_available?: boolean }> | null,
+  status?: { windows?: boolean; client?: boolean; linux?: boolean; macos?: boolean } | null,
+): All7DownloadSwitches {
+  const l = latest ?? {};
+  const s = status ?? {};
+  return {
+    windows_server_available: l.windows_server_available ?? s.windows ?? true,
+    windows_client_available: l.windows_client_available ?? s.client ?? true,
+    linux_server_available: l.linux_server_available ?? s.linux ?? true,
+    macos_server_available: l.macos_server_available ?? l.macos_available ?? s.macos ?? true,
+    macos_client_available: l.macos_client_available ?? false,
+    ios_available: l.ios_available ?? false,
+    android_available: l.android_available ?? false,
+  };
+}
+
+export function renderMobileComingSoonCard(
+  platform: 'ios' | 'android' | 'macos-client',
+  available: boolean,
+  locale: DownloadCardLocale,
+  href?: string,
+): string {
+  const titles = {
+    ios: 'iOS (iPhone / iPad)',
+    android: 'Android',
+    'macos-client': locale === 'vi' ? 'Game cho macOS (.dmg)' : 'Desktop Client (macOS)',
+  };
+  const comingSoonText = locale === 'vi' ? 'Sắp ra mắt' : 'Coming soon';
+  const webTip = platform === 'macos-client'
+    ? (locale === 'vi' ? 'Trong lúc chờ, bạn có thể chơi ngay trên trình duyệt.' : 'Meanwhile, play right in your browser.')
+    : (locale === 'vi' ? 'Trong lúc chờ, bạn đã có thể chơi ngay trên Safari / Chrome Web Game!' : 'Meanwhile, you can already play via Safari / Chrome Web Game!');
+  const downloadLabel = locale === 'vi' ? `Tải ${titles[platform]}` : `Download ${titles[platform]}`;
+  const actionHtml = available && href
+    ? `<a class="button primary" href="${escapeHtml(href)}" style="min-height:44px">${escapeHtml(downloadLabel)}</a>`
+    : `<span class="hnmo-coming-soon-badge" style="display:inline-flex;align-items:center;min-height:44px;padding:0 12px;border-radius:8px;font-weight:700">${escapeHtml(comingSoonText)}</span>`;
+  return `<article class="hnmo-download-card" data-download-card="${platform}" data-available="${available ? 'true' : 'false'}" lang="${locale}"><h3>${escapeHtml(titles[platform])}</h3><p>${escapeHtml(webTip)}</p>${actionHtml}</article>`;
+}
