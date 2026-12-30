@@ -8,7 +8,20 @@ export const MIN_PASSPORT_TTL_MS = 5 * 60 * 1000;
 export const MAX_PASSPORT_TTL_MS = 10 * 60 * 1000;
 export const DEFAULT_MAX_SERVERS_PER_GOOGLE_ACCOUNT = 3;
 export const DEFAULT_MAX_PASSPORTS_PER_ACCOUNT_PER_MINUTE = 10;
-export const DEFAULT_MAX_CONCURRENT_VENUE_PLAYERS = 200;
+export const DEFAULT_MAX_CONCURRENT_VENUE_PLAYERS = 800;
+
+export const CROSS_HOST_ARENA_EVENTS = [
+  'duel_1v1',
+  'free_pk',
+  'chaos_castle',
+  'blood_castle',
+  'devil_square',
+  'world_boss',
+  'team_pvp',
+] as const;
+
+export type CrossHostArenaEventId = (typeof CROSS_HOST_ARENA_EVENTS)[number];
+export type CrossHostEventToggles = Record<CrossHostArenaEventId, boolean>;
 const HOST_ID_RE = /^[0-9a-f]{16}$/;
 const KEY_ID_RE = /^[0-9a-f]{16}$/;
 
@@ -53,6 +66,7 @@ export interface CrossHostArenaPolicyState {
   balanceMode: ArenaBalanceMode;
   signedCaps: SignedArenaStatCaps | null;
   antiSpam?: CrossHostAntiSpamPolicy;
+  eventToggles: CrossHostEventToggles;
   venues: ArenaVenueRecord[];
 }
 
@@ -101,6 +115,7 @@ export type PassportIssueResult =
       status: 400 | 403 | 429;
       error:
         | 'arena_disabled'
+        | 'event_disabled'
         | 'verified_google_login_required'
         | 'max_servers_per_google_account_exceeded'
         | 'passport_rate_limit_exceeded'
@@ -119,6 +134,18 @@ export type PassportVerifyResult =
       error: 'arena_disabled' | 'passport_expired' | 'writeback_forbidden';
     };
 
+export function defaultCrossHostEventToggles(): CrossHostEventToggles {
+  return {
+    duel_1v1: false,
+    free_pk: false,
+    chaos_castle: false,
+    blood_castle: false,
+    devil_square: false,
+    world_boss: false,
+    team_pvp: false,
+  };
+}
+
 export function defaultCrossHostArenaPolicy(): CrossHostArenaPolicyState {
   return {
     schemaVersion: 1,
@@ -134,7 +161,37 @@ export function defaultCrossHostArenaPolicy(): CrossHostArenaPolicyState {
       maxServersPerGoogleAccount: DEFAULT_MAX_SERVERS_PER_GOOGLE_ACCOUNT,
       maxPassportsPerGoogleAccountPerMinute: DEFAULT_MAX_PASSPORTS_PER_ACCOUNT_PER_MINUTE,
     },
+    eventToggles: defaultCrossHostEventToggles(),
     venues: [],
+  };
+}
+
+export function isCrossHostEventAllowed(
+  state: CrossHostArenaPolicyState,
+  eventId: CrossHostArenaEventId,
+): boolean {
+  return isCrossHostArenaActive(state) && state.eventToggles?.[eventId] === true;
+}
+
+export function setCrossHostEventToggle(params: {
+  state: CrossHostArenaPolicyState;
+  actorRole: 'owner_superadmin' | 'host' | 'public';
+  isOwnerTrustedDevice: boolean;
+  eventId: CrossHostArenaEventId;
+  enabled: boolean;
+}): ArenaPolicyMutationResult {
+  if (params.actorRole !== 'owner_superadmin' || !params.isOwnerTrustedDevice) {
+    return { ok: false, status: 403, error: 'owner_superadmin_required' };
+  }
+  return {
+    ok: true,
+    state: {
+      ...params.state,
+      eventToggles: {
+        ...params.state.eventToggles,
+        [params.eventId]: params.enabled,
+      },
+    },
   };
 }
 
@@ -234,6 +291,7 @@ export function registerArenaVenue(params: {
 export function issueCharacterPassport(params: {
   state: CrossHostArenaPolicyState;
   venueId: string;
+  eventId?: CrossHostArenaEventId;
   snapshot: CharacterSnapshotInput;
   googleAccountId?: string | null;
   googleEmailVerified?: boolean;
@@ -245,6 +303,9 @@ export function issueCharacterPassport(params: {
 }): PassportIssueResult {
   if (!isCrossHostArenaActive(params.state)) {
     return { ok: false, status: 403, error: 'arena_disabled' };
+  }
+  if (params.eventId !== undefined && !isCrossHostEventAllowed(params.state, params.eventId)) {
+    return { ok: false, status: 403, error: 'event_disabled' };
   }
   const antiSpam = params.state.antiSpam ?? {
     requireVerifiedGoogleLogin: true,

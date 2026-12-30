@@ -2,12 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  CROSS_HOST_ARENA_EVENTS,
+  DEFAULT_MAX_CONCURRENT_VENUE_PLAYERS,
   MAX_PASSPORT_TTL_MS,
   MIN_PASSPORT_TTL_MS,
   defaultCrossHostArenaPolicy,
+  isCrossHostEventAllowed,
   issueCharacterPassport,
   registerArenaVenue,
   setCrossHostArenaConfig,
+  setCrossHostEventToggle,
   validateCharacterPassport,
 } from '../netlify/lib/cross-host-arena-policy.mts';
 
@@ -254,10 +258,86 @@ test('HUB-110-CROSS-HOST-ARENA-POLICY: enforces signed caps in capped_open mode 
     venueId: 'venue-host-1',
     googleAccountId: 'google-sub-123',
     googleEmailVerified: true,
-    activeVenuePlayers: 200,
+    activeVenuePlayers: DEFAULT_MAX_CONCURRENT_VENUE_PLAYERS,
     snapshot: baseSnap,
     now: t0,
   });
   assert.equal(venueFull.ok, false);
   if (!venueFull.ok) assert.equal(venueFull.error, 'venue_player_cap_reached');
+  assert.equal(DEFAULT_MAX_CONCURRENT_VENUE_PLAYERS, 800);
+});
+
+test('HUB-110-CROSS-HOST-PER-EVENT-TOGGLES: all 7 events default OFF and fail closed if master switch OR event toggle is false', () => {
+  const t0 = new Date('2026-12-30T01:30:00.000Z');
+  let policy = defaultCrossHostArenaPolicy();
+  assert.equal(CROSS_HOST_ARENA_EVENTS.length, 7);
+
+  for (const ev of CROSS_HOST_ARENA_EVENTS) {
+    assert.equal(policy.eventToggles[ev], false);
+    assert.equal(isCrossHostEventAllowed(policy, ev), false);
+  }
+
+  const reg = registerArenaVenue({
+    state: policy,
+    actorRole: 'owner_superadmin',
+    isOwnerTrustedDevice: true,
+    venue: {
+      venueId: 'oracle-arm64-vps',
+      kind: 'dedicated_hub_linux_vps',
+      hostId: null,
+      region: 'ap-southeast',
+      endpointHost: 'arena-arm64.hnmo.au',
+      verified: true,
+      ownerApproved: true,
+    },
+  });
+  assert.equal(reg.ok, true);
+  if (!reg.ok) return;
+  policy = reg.state;
+
+  // Toggle duel_1v1 ON while master switch is still OFF -> still fails closed!
+  const toggleBeforeMaster = setCrossHostEventToggle({
+    state: policy,
+    actorRole: 'owner_superadmin',
+    isOwnerTrustedDevice: true,
+    eventId: 'duel_1v1',
+    enabled: true,
+  });
+  assert.equal(toggleBeforeMaster.ok, true);
+  if (!toggleBeforeMaster.ok) return;
+  assert.equal(isCrossHostEventAllowed(toggleBeforeMaster.state, 'duel_1v1'), false);
+
+  // Enable master switch -> duel_1v1 allowed, remaining 6 events still fail closed
+  const enabledRes = setCrossHostArenaConfig({
+    state: toggleBeforeMaster.state,
+    actorRole: 'owner_superadmin',
+    isOwnerTrustedDevice: true,
+    enabled: true,
+  });
+  assert.equal(enabledRes.ok, true);
+  if (!enabledRes.ok) return;
+  policy = enabledRes.state;
+
+  assert.equal(isCrossHostEventAllowed(policy, 'duel_1v1'), true);
+  for (const ev of CROSS_HOST_ARENA_EVENTS.filter((e) => e !== 'duel_1v1')) {
+    assert.equal(isCrossHostEventAllowed(policy, ev), false);
+    const denied = issueCharacterPassport({
+      state: policy,
+      venueId: 'oracle-arm64-vps',
+      eventId: ev,
+      googleAccountId: 'google-sub-123',
+      googleEmailVerified: true,
+      snapshot: {
+        originHostId: HOST_ID,
+        characterName: 'Knight01',
+        characterClass: 'BK',
+        totalStatPoints: 2000,
+        maxItemLevel: 13,
+        maxExcellentOptions: 2,
+      },
+      now: t0,
+    });
+    assert.equal(denied.ok, false);
+    if (!denied.ok) assert.equal(denied.error, 'event_disabled');
+  }
 });
