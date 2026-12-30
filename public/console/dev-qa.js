@@ -221,7 +221,7 @@
       '.dqb-wrap{display:grid;gap:14px;max-width:100%;box-sizing:border-box}',
       '.dqb-card{border:1px solid rgba(128,128,128,.28);border-radius:10px;padding:14px;background:rgba(255,255,255,.03);box-sizing:border-box}',
       '.dqb-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}',
-      '.dqb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}',
+      '.dqb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:10px}',
       '.dqb-field{display:grid;gap:4px;font-size:13px}',
       '.dqb-field input,.dqb-field select{min-height:44px;padding:8px 10px;border-radius:8px;border:1px solid rgba(128,128,128,.35);box-sizing:border-box;width:100%}',
       '.dqb-btn{min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid rgba(128,128,128,.35);cursor:pointer;font-weight:600}',
@@ -252,6 +252,7 @@
     var statusFilter = 'all';
     var severityFilter = 'all';
     var lastIssuedEnvelope = null;
+    var loadError = '';
     var stateData = opts.initialState || null;
 
     var requestApi = opts.api || function (action, body) {
@@ -338,6 +339,7 @@
           ]),
           makeEl(doc, 'div', { class: 'dqb-row' }, [langBtn, refreshBtn]),
         ]),
+        loadError ? makeEl(doc, 'p', { role: 'alert', style: 'margin:8px 0 0 0;color:#fca5a5;font-size:13px', text: loadError }) : null,
       ]));
 
       // Master switch card
@@ -594,7 +596,11 @@
 
     function reload() {
       return requestApi('dev-qa').then(function (res) {
+        loadError = '';
         stateData = res;
+        draw();
+      }).catch(function (err) {
+        loadError = err && err.message ? err.message : str(lang, 'errGeneric');
         draw();
       });
     }
@@ -603,7 +609,7 @@
       draw();
     } else {
       draw();
-      reload().catch(function () {});
+      reload();
     }
 
     return { reload: reload, draw: draw };
