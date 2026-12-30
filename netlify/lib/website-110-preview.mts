@@ -301,15 +301,80 @@ export function renderServerPresetShowcaseSection(
   return `<section class="hnmo-preset-showcase" lang="${locale}"><h2>${escapeHtml(heading)}</h2><div class="hnmo-preset-grid">${cards}</div></section>`;
 }
 
+export interface UpgradeGuideStep {
+  step: number;
+  titleEn: string;
+  titleVi: string;
+  detailEn: string;
+  detailVi: string;
+}
+
+export const HOST_UPGRADE_GUIDE_STEPS_110: readonly UpgradeGuideStep[] = [
+  {
+    step: 1,
+    titleEn: 'Zero-Setup Host Experience',
+    titleVi: 'Triển khai không cần cài đặt phức tạp',
+    detailEn: 'Unpack the HNMO zip and run HNMO.exe — zero GitHub, Netlify, or Tailscale required. Optional 1-click Cloudflare Tunnel for home routers.',
+    detailVi: 'Giải nén HNMO zip và chạy HNMO.exe — không cần GitHub, Netlify hay Tailscale. Tùy chọn 1-click Cloudflare Tunnel cho mạng gia đình.',
+  },
+  {
+    step: 2,
+    titleEn: '1-Click Upgrade & Brain v2 Signed Packs',
+    titleVi: 'Nâng cấp 1-Click & Gói có chữ ký Brain v2',
+    detailEn: 'Apply Ed25519-verified Preset Packs, HD Visual Packs, and Config Manifests with automatic snapshot undo/restore.',
+    detailVi: 'Áp dụng Preset Pack, HD Visual Pack và Config Manifest xác thực Ed25519 với hoàn tác/khôi phục tức thì.',
+  },
+  {
+    step: 3,
+    titleEn: '1-Click Difficulty, Original +0 Shops & Bots',
+    titleVi: 'Preset Độ khó, Shop Original +0 & Bot thông minh',
+    detailEn: 'Pick Easy, Medium, or Hard (including Original +0 Shops), Bot Gear Tiers, Day/Night curves, and Anti-KS yield.',
+    detailVi: 'Chọn Dễ, Trung bình hoặc Khó (gồm Shop Original +0), trang bị Bot, biểu đồ ngày/đêm và nhường bãi Anti-KS.',
+  },
+  {
+    step: 4,
+    titleEn: 'HD Visuals +7..+15, Offline Smart AI & AutoPlay Policy',
+    titleVi: 'Đồ họa HD +7..+15, AI Offline & Chính sách AutoPlay',
+    detailEn: 'Enjoy visual-only +7..+15 upgrade glow, 100% free Offline Smart AI chat (zero API cost), and Classic/Standard/Ultimate AutoPlay tiers.',
+    detailVi: 'Hiệu ứng cường hóa +7..+15 chuẩn thị giác, AI Offline miễn phí 100% (không tốn API) và phân tầng AutoPlay Classic/Standard/Ultimate.',
+  },
+] as const;
+
+export function renderReleaseHighlightsAndUpgradeGuideSection(
+  locale: WebsiteLocale,
+  steps: readonly UpgradeGuideStep[] = HOST_UPGRADE_GUIDE_STEPS_110,
+): string {
+  const heading =
+    locale === 'vi'
+      ? 'Điểm nhấn HNMO 1.1.0 & Hướng dẫn Nâng cấp 1-Click cho Host'
+      : 'HNMO 1.1.0 Release Highlights & Host 1-Click Upgrade Guide';
+  const subtitle =
+    locale === 'vi'
+      ? 'Sẵn sàng ngay: Brain v2 Signed Packs, Preset 1-Click, Đồ họa HD +7..+15, AI Offline, Chính sách AutoPlay — không cần GitHub, Netlify hay Tailscale.'
+      : 'Ready out of the box: Brain v2 Signed Packs, 1-Click Presets, HD Visuals +7..+15, Offline Smart AI, and AutoPlay Policy — zero GitHub, Netlify, or Tailscale required.';
+
+  const listHtml = steps
+    .map((s) => {
+      const title = escapeHtml(locale === 'vi' ? s.titleVi : s.titleEn);
+      const detail = escapeHtml(locale === 'vi' ? s.detailVi : s.detailEn);
+      return `<li data-step="${s.step}"><strong>${s.step}. ${title}</strong><p>${detail}</p></li>`;
+    })
+    .join('');
+
+  return `<section class="hnmo-upgrade-guide-110" lang="${locale}"><h2>${escapeHtml(heading)}</h2><p class="hnmo-upgrade-subtitle">${escapeHtml(subtitle)}</p><ol class="hnmo-upgrade-steps">${listHtml}</ol></section>`;
+}
+
 export function renderWebsite110PreviewSection(options: {
   locale: WebsiteLocale;
   communityLinks?: HubCommunityLinksConfig | null;
   crossHostArena?: CrossHostArenaPreviewState | null;
   highlights?: readonly FeatureHighlightItem[];
   presets?: readonly ServerPresetShowcaseItem[];
+  upgradeSteps?: readonly UpgradeGuideStep[];
 }): {
   featureHighlightsHtml: string;
   presetShowcaseHtml: string;
+  upgradeGuideHtml: string;
   communityBannerHtml: string;
   crossHostArenaCardHtml: string;
   crossHostDisclaimerHtml: string;
@@ -317,15 +382,17 @@ export function renderWebsite110PreviewSection(options: {
 } {
   const featureHighlightsHtml = renderFeatureHighlightsSection(options.locale, options.highlights);
   const presetShowcaseHtml = renderServerPresetShowcaseSection(options.locale, options.presets);
+  const upgradeGuideHtml = renderReleaseHighlightsAndUpgradeGuideSection(options.locale, options.upgradeSteps);
   const communityBannerHtml = renderCommunityLinksBanner(options.communityLinks, options.locale, 'web-portal');
   const crossHostArenaCardHtml = renderCrossHostArenaLeaderboardCard(options.crossHostArena, options.locale);
   const crossHostDisclaimerHtml = renderCrossHostArenaDisclaimer(options.crossHostArena, options.locale);
   return {
     featureHighlightsHtml,
     presetShowcaseHtml,
+    upgradeGuideHtml,
     communityBannerHtml,
     crossHostArenaCardHtml,
     crossHostDisclaimerHtml,
-    html: `${featureHighlightsHtml}${presetShowcaseHtml}${crossHostArenaCardHtml}${crossHostDisclaimerHtml}${communityBannerHtml}`,
+    html: `${featureHighlightsHtml}${presetShowcaseHtml}${upgradeGuideHtml}${crossHostArenaCardHtml}${crossHostDisclaimerHtml}${communityBannerHtml}`,
   };
 }

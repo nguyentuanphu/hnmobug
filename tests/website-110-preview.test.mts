@@ -12,6 +12,7 @@ import {
   renderCommunityLinksBanner,
   renderCrossHostArenaLeaderboardCard,
   renderFeatureHighlightsSection,
+  renderReleaseHighlightsAndUpgradeGuideSection,
   renderServerPresetShowcaseSection,
   renderWebsite110PreviewSection,
   SERVER_PRESET_SHOWCASE,
@@ -233,5 +234,25 @@ describe('Website 1.1.0 Preview (Feature Highlights, Community Links, Cross-Host
       ok: false,
       reason: 'expired',
     });
+  });
+
+  it('renders EN & VI 1.1.0 Release Highlights & Host 1-Click Upgrade Guide with zero external GitHub URLs', () => {
+    const enGuide = renderReleaseHighlightsAndUpgradeGuideSection('en');
+    const viGuide = renderReleaseHighlightsAndUpgradeGuideSection('vi');
+
+    assert.ok(enGuide.includes('HNMO 1.1.0 Release Highlights &amp; Host 1-Click Upgrade Guide'));
+    assert.ok(enGuide.includes('Brain v2 Signed Packs'));
+    assert.ok(enGuide.includes('HD Visuals +7..+15'));
+    assert.ok(enGuide.includes('Offline Smart AI'));
+    assert.ok(enGuide.includes('AutoPlay Policy'));
+    assert.ok(enGuide.includes('zero GitHub, Netlify, or Tailscale required'));
+
+    assert.ok(viGuide.includes('Điểm nhấn HNMO 1.1.0 &amp; Hướng dẫn Nâng cấp 1-Click cho Host'));
+    assert.ok(viGuide.includes('Đồ họa HD +7..+15'));
+    assert.ok(viGuide.includes('AI Offline'));
+    assert.ok(viGuide.includes('Chính sách AutoPlay'));
+    assert.ok(viGuide.includes('không cần GitHub, Netlify hay Tailscale'));
+
+    assert.equal(/https?:\/\/github\./i.test(enGuide + viGuide), false);
   });
 });
