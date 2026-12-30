@@ -114,7 +114,7 @@
       '.cnr-wrap{display:grid;gap:14px;max-width:100%;box-sizing:border-box}',
       '.cnr-card{border:1px solid rgba(128,128,128,.28);border-radius:10px;padding:14px;background:rgba(255,255,255,.03);box-sizing:border-box}',
       '.cnr-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}',
-      '.cnr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}',
+      '.cnr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:10px}',
       '.cnr-field{display:grid;gap:4px;font-size:13px}',
       '.cnr-field input{min-height:44px;padding:8px 10px;border-radius:8px;border:1px solid rgba(128,128,128,.35);box-sizing:border-box;width:100%}',
       '.cnr-btn{min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid rgba(128,128,128,.35);cursor:pointer;font-weight:600}',
@@ -253,7 +253,7 @@
       }
       rootWrap.appendChild(makeEl(doc, 'div', { class: 'cnr-card' }, [
         makeEl(doc, 'div', { class: 'cnr-row' }, bannerCardChildren),
-        statusMsg ? makeEl(doc, 'p', { role: 'status', style: 'margin:8px 0 0 0;font-size:13px', text: statusMsg }) : null,
+        statusMsg ? makeEl(doc, 'p', { role: 'alert', style: 'margin:8px 0 0 0;font-size:13px', text: statusMsg }) : null,
       ]));
 
       // Assign tester form
@@ -376,11 +376,14 @@
       return requestApi('canary-state').then(function (res) {
         stateData = res;
         draw();
+      }).catch(function (err) {
+        statusMsg = err && err.message ? err.message : str(lang, 'errGeneric');
+        draw();
       });
     }
 
     if (stateData) draw();
-    else { draw(); reload().catch(function () {}); }
+    else { draw(); reload(); }
 
     return { reload: reload, draw: draw };
   }
