@@ -44,11 +44,22 @@ export interface RelayAuditRecord {
   reason: string;
 }
 
+export interface OutboundRelayInstantRevoke {
+  hostCanRevokeOffline: true;
+  hubPerHostSwitchOffHidesUi: true;
+  bumpsConsentRevision: true;
+  revokedAtUtc: string | null;
+}
+
 export interface OutboundRelaySession {
   sessionId: string;
   hostId: string;
   actor: string;
   outboundHttpsOnly: true;
+  auditRetentionDays: 30;
+  hubUnreachableBehavior: 'fail-closed-local-server-continues';
+  consentRevision: number;
+  instantRevoke: OutboundRelayInstantRevoke;
   createdAtMs: number;
   expiresAtMs: number;
   revoked: boolean;
@@ -94,6 +105,15 @@ export function createOutboundRelaySession(
     hostId,
     actor: actor.trim() || 'owner',
     outboundHttpsOnly: true,
+    auditRetentionDays: 30,
+    hubUnreachableBehavior: 'fail-closed-local-server-continues',
+    consentRevision: 1,
+    instantRevoke: {
+      hostCanRevokeOffline: true,
+      hubPerHostSwitchOffHidesUi: true,
+      bumpsConsentRevision: true,
+      revokedAtUtc: null,
+    },
     createdAtMs: nowMs,
     expiresAtMs: nowMs + boundedTtl,
     revoked: false,
@@ -137,6 +157,11 @@ export function revokeRelaySession(
   return {
     ...session,
     revoked: true,
+    consentRevision: session.consentRevision + 1,
+    instantRevoke: {
+      ...session.instantRevoke,
+      revokedAtUtc: now.toISOString(),
+    },
     audit: nextAudit,
   };
 }

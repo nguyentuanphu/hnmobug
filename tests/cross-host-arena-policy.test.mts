@@ -18,6 +18,10 @@ test('HUB-110-CROSS-HOST-ARENA-POLICY: defaults OFF fail-closed, validates venue
   const t0 = new Date('2026-12-30T00:00:00.000Z');
   let policy = defaultCrossHostArenaPolicy();
   assert.equal(policy.enabled, false);
+  assert.equal(policy.hubMasterGateState, 'off');
+  assert.equal(policy.hostOptInEnabled, false);
+  assert.equal(policy.adminPanelEnabled, false);
+  assert.equal(policy.clientMenuVisible, false);
   assert.equal(policy.balanceMode, 'equalized');
 
   // Default OFF refuses passport issuance
@@ -44,7 +48,7 @@ test('HUB-110-CROSS-HOST-ARENA-POLICY: defaults OFF fail-closed, validates venue
     isOwnerTrustedDevice: true,
     venue: {
       venueId: 'venue-bad',
-      kind: 'verified_host',
+      kind: 'verified_host_venue',
       hostId: HOST_ID,
       region: 'ap-southeast',
       endpointHost: 'arena.example.com',
@@ -62,7 +66,7 @@ test('HUB-110-CROSS-HOST-ARENA-POLICY: defaults OFF fail-closed, validates venue
     isOwnerTrustedDevice: true,
     venue: {
       venueId: 'venue-vps-1',
-      kind: 'owner_linux_vps',
+      kind: 'dedicated_hub_linux_vps',
       hostId: null,
       region: 'au-sydney',
       endpointHost: 'arena-au.hnmo.au',
@@ -129,7 +133,7 @@ test('HUB-110-CROSS-HOST-ARENA-POLICY: enforces signed caps in capped_open mode 
     isOwnerTrustedDevice: true,
     venue: {
       venueId: 'venue-host-1',
-      kind: 'verified_host',
+      kind: 'verified_host_venue',
       hostId: HOST_ID,
       region: 'vn-hcm',
       endpointHost: 'arena-vn.hnmo.au',

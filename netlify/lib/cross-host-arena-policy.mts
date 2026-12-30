@@ -9,12 +9,15 @@ export const MAX_PASSPORT_TTL_MS = 10 * 60 * 1000;
 const HOST_ID_RE = /^[0-9a-f]{16}$/;
 const KEY_ID_RE = /^[0-9a-f]{16}$/;
 
-export type ArenaVenueKind = 'owner_linux_vps' | 'verified_host';
+export type ArenaVenueKind = 'dedicated_hub_linux_vps' | 'verified_host_venue';
 export type ArenaBalanceMode = 'equalized' | 'capped_open';
+export type HubMasterGateState = 'off' | 'pilot' | 'on';
+export type VenueVerificationTier = 'hub-managed' | 'owner-verified';
 
 export interface ArenaVenueRecord {
   venueId: string;
   kind: ArenaVenueKind;
+  requiredVerificationTier?: VenueVerificationTier;
   hostId: string | null;
   region: string;
   endpointHost: string;
@@ -31,7 +34,12 @@ export interface SignedArenaStatCaps {
 }
 
 export interface CrossHostArenaPolicyState {
+  schemaVersion: 1;
   enabled: boolean;
+  hubMasterGateState: HubMasterGateState;
+  hostOptInEnabled: boolean;
+  adminPanelEnabled: boolean;
+  clientMenuVisible: boolean;
   balanceMode: ArenaBalanceMode;
   signedCaps: SignedArenaStatCaps | null;
   venues: ArenaVenueRecord[];
@@ -98,11 +106,27 @@ export type PassportVerifyResult =
 
 export function defaultCrossHostArenaPolicy(): CrossHostArenaPolicyState {
   return {
+    schemaVersion: 1,
     enabled: false,
+    hubMasterGateState: 'off',
+    hostOptInEnabled: false,
+    adminPanelEnabled: false,
+    clientMenuVisible: false,
     balanceMode: 'equalized',
     signedCaps: null,
     venues: [],
   };
+}
+
+export function isCrossHostArenaActive(state: CrossHostArenaPolicyState): boolean {
+  return (
+    state.schemaVersion === 1 &&
+    state.enabled === true &&
+    state.hubMasterGateState !== 'off' &&
+    state.hostOptInEnabled === true &&
+    state.adminPanelEnabled === true &&
+    state.clientMenuVisible === true
+  );
 }
 
 export function setCrossHostArenaConfig(params: {
@@ -110,6 +134,10 @@ export function setCrossHostArenaConfig(params: {
   actorRole: 'owner_superadmin' | 'host' | 'public';
   isOwnerTrustedDevice: boolean;
   enabled: boolean;
+  hubMasterGateState?: HubMasterGateState;
+  hostOptInEnabled?: boolean;
+  adminPanelEnabled?: boolean;
+  clientMenuVisible?: boolean;
   balanceMode?: ArenaBalanceMode;
   signedCaps?: SignedArenaStatCaps | null;
 }): ArenaPolicyMutationResult {
@@ -128,11 +156,18 @@ export function setCrossHostArenaConfig(params: {
       return { ok: false, status: 400, error: 'unsigned_caps_rejected' };
     }
   }
+  const hubMasterGateState: HubMasterGateState = params.enabled
+    ? (params.hubMasterGateState ?? (params.state.hubMasterGateState === 'off' ? 'on' : params.state.hubMasterGateState))
+    : 'off';
   return {
     ok: true,
     state: {
       ...params.state,
       enabled: params.enabled,
+      hubMasterGateState,
+      hostOptInEnabled: params.enabled ? (params.hostOptInEnabled ?? true) : false,
+      adminPanelEnabled: params.enabled ? (params.adminPanelEnabled ?? true) : false,
+      clientMenuVisible: params.enabled ? (params.clientMenuVisible ?? true) : false,
       balanceMode,
       signedCaps,
     },
@@ -155,15 +190,17 @@ export function registerArenaVenue(params: {
   if (!venue.endpointHost.trim() || /[\s<>'"`]/.test(venue.endpointHost)) {
     return { ok: false, status: 400, error: 'invalid_endpoint' };
   }
-  if (venue.kind === 'verified_host') {
+  if (venue.kind === 'verified_host_venue') {
     const cleanHost = typeof venue.hostId === 'string' ? venue.hostId.trim().toLowerCase() : '';
     if (!HOST_ID_RE.test(cleanHost)) {
       return { ok: false, status: 400, error: 'invalid_host_id' };
     }
   }
+  const requiredVerificationTier: VenueVerificationTier =
+    venue.kind === 'dedicated_hub_linux_vps' ? 'hub-managed' : 'owner-verified';
   const nextVenues = [
     ...params.state.venues.filter((v) => v.venueId !== venue.venueId),
-    { ...venue },
+    { ...venue, requiredVerificationTier },
   ];
   return {
     ok: true,
@@ -181,7 +218,7 @@ export function issueCharacterPassport(params: {
   ttlMs?: number;
   now?: Date;
 }): PassportIssueResult {
-  if (!params.state.enabled) {
+  if (!isCrossHostArenaActive(params.state)) {
     return { ok: false, status: 403, error: 'arena_disabled' };
   }
   const venue = params.state.venues.find(
@@ -247,7 +284,7 @@ export function validateCharacterPassport(params: {
   passport: CharacterPassport;
   now?: Date;
 }): PassportVerifyResult {
-  if (!params.state.enabled) {
+  if (!isCrossHostArenaActive(params.state)) {
     return { ok: false, status: 403, error: 'arena_disabled' };
   }
   if (!params.passport.oneWaySnapshot || params.passport.allowOriginDbWriteBack !== false) {
