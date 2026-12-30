@@ -2,7 +2,7 @@
 // 1. Download Counter & Owner Console Analytics Card (total & today's downloads by artifact, OS, version).
 // 2. Opt-in, default-OFF, fire-and-forget Instant Owner Alerts via Discord Webhook & Telegram Bot.
 
-import { isIP } from 'node:net';
+import { validateAlertWebhookUrl } from './alert-webhook.mts';
 import { sydneyDay } from './day.mts';
 import type { Store } from './hub.mts';
 import { mutate } from './ledger.mts';
@@ -10,6 +10,10 @@ import { mutate } from './ledger.mts';
 export const DOWNLOAD_ANALYTICS_KEY = 'stats/download-analytics-v1';
 export const MAX_DAILY_ANALYTICS_BUCKETS = 90;
 export const DEFAULT_OWNER_ALERT_TIMEOUT_MS = 4_000;
+export const DEFAULT_ALERT_DEDUP_WINDOW_MS = 60_000;
+export const DEFAULT_ALERT_RATE_LIMIT_WINDOW_MS = 60_000;
+export const DEFAULT_ALERT_RATE_LIMIT_MAX = 10;
+export const MAX_ALERT_DEDUP_ENTRIES = 500;
 
 export const DOWNLOAD_ARTIFACT_TYPES = ['server', 'client'] as const;
 export type DownloadArtifactType = (typeof DOWNLOAD_ARTIFACT_TYPES)[number];
@@ -89,7 +93,19 @@ export interface AlertChannelOutcome {
 
 export interface OwnerAlertDispatchResult {
   dispatched: boolean;
+  suppressed?: 'dedup' | 'rate_limited';
   outcomes: AlertChannelOutcome[];
+}
+
+export interface OwnerAlertRateLimiter {
+  tryAcquire(dedupKey?: string, nowMs?: number): { allowed: true } | { allowed: false; reason: 'dedup' | 'rate_limited' };
+  reset(): void;
+}
+
+export interface DispatchOwnerAlertOptions {
+  dedupKey?: string;
+  rateLimiter?: OwnerAlertRateLimiter | null;
+  nowMs?: number;
 }
 
 export type AlertFetchFn = (
@@ -263,42 +279,88 @@ export async function getDownloadAnalyticsCard(
   return buildDownloadAnalyticsCardViewModel(state, at);
 }
 
-function isPrivateOrReservedIpv4(ip: string): boolean {
-  const parts = ip.split('.').map(Number);
-  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
-  const [a, b] = parts;
+function isHexIpv4MappedLoopbackOrPrivate(hostname: string): boolean {
+  const bare = hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
+  const low = bare.toLowerCase();
+  if (!low.startsWith('::ffff:')) return false;
+  const tail = low.slice('::ffff:'.length);
+  const hexMatch = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(tail);
+  if (!hexMatch) return false;
+  const hi = Number.parseInt(hexMatch[1], 16);
+  const lo = Number.parseInt(hexMatch[2], 16);
+  const a = (hi >> 8) & 0xff;
+  const b = hi & 0xff;
   if (a === 0 || a === 10 || a === 127) return true;
   if (a === 169 && b === 254) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;
   if (a === 100 && b >= 64 && b <= 127) return true;
   if (a >= 224) return true;
+  void lo;
   return false;
 }
 
 export function isValidPublicHttpsWebhookUrl(rawUrl: string | undefined | null): boolean {
-  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl.trim());
-  } catch {
-    return false;
-  }
-  if (parsed.protocol !== 'https:') return false;
-  if (parsed.username || parsed.password) return false;
-  const host = parsed.hostname.toLowerCase();
-  if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
-    return false;
-  }
-  const bare = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
-  const ipVer = isIP(bare);
-  if (ipVer === 4 && isPrivateOrReservedIpv4(bare)) return false;
-  if (ipVer === 6) {
-    if (bare === '::' || bare === '::1' || bare.startsWith('fc') || bare.startsWith('fd') || bare.startsWith('fe8')) {
-      return false;
-    }
-  }
+  const res = validateAlertWebhookUrl(rawUrl);
+  if (!res.ok) return false;
+  if (isHexIpv4MappedLoopbackOrPrivate(res.url.hostname)) return false;
   return true;
+}
+
+export function createOwnerAlertRateLimiter(opts: {
+  dedupWindowMs?: number;
+  rateLimitWindowMs?: number;
+  maxPerWindow?: number;
+  maxDedupEntries?: number;
+} = {}): OwnerAlertRateLimiter {
+  const dedupWindowMs = Math.max(0, opts.dedupWindowMs ?? DEFAULT_ALERT_DEDUP_WINDOW_MS);
+  const rateLimitWindowMs = Math.max(1, opts.rateLimitWindowMs ?? DEFAULT_ALERT_RATE_LIMIT_WINDOW_MS);
+  const maxPerWindow = Math.max(1, opts.maxPerWindow ?? DEFAULT_ALERT_RATE_LIMIT_MAX);
+  const maxDedupEntries = Math.max(10, opts.maxDedupEntries ?? MAX_ALERT_DEDUP_ENTRIES);
+
+  const seenKeys = new Map<string, number>();
+  const recentTimestamps: number[] = [];
+
+  return {
+    tryAcquire(dedupKey?: string, nowMs: number = Date.now()) {
+      while (recentTimestamps.length > 0 && nowMs - recentTimestamps[0] >= rateLimitWindowMs) {
+        recentTimestamps.shift();
+      }
+      if (recentTimestamps.length >= maxPerWindow) {
+        return { allowed: false, reason: 'rate_limited' };
+      }
+
+      if (dedupKey && dedupWindowMs > 0) {
+        const prevAt = seenKeys.get(dedupKey);
+        if (prevAt !== undefined && nowMs - prevAt < dedupWindowMs) {
+          return { allowed: false, reason: 'dedup' };
+        }
+        if (seenKeys.size >= maxDedupEntries) {
+          for (const [k, ts] of seenKeys) {
+            if (nowMs - ts >= dedupWindowMs) seenKeys.delete(k);
+          }
+          if (seenKeys.size >= maxDedupEntries) {
+            const oldestKey = seenKeys.keys().next().value;
+            if (oldestKey !== undefined) seenKeys.delete(oldestKey);
+          }
+        }
+        seenKeys.set(dedupKey, nowMs);
+      }
+
+      recentTimestamps.push(nowMs);
+      return { allowed: true };
+    },
+    reset() {
+      seenKeys.clear();
+      recentTimestamps.length = 0;
+    },
+  };
+}
+
+const defaultOwnerAlertRateLimiter = createOwnerAlertRateLimiter();
+
+export function resetOwnerAlertRateLimiterForTests(): void {
+  defaultOwnerAlertRateLimiter.reset();
 }
 
 export function resolveOwnerAlertsConfig(
@@ -436,9 +498,18 @@ export async function dispatchOwnerAlert(
   config: OwnerAlertsConfig,
   message: { title: string; lines: string[] },
   fetchFn: AlertFetchFn = fetch,
+  opts: DispatchOwnerAlertOptions = {},
 ): Promise<OwnerAlertDispatchResult> {
   if (!hasAnyOwnerAlertChannel(config)) {
     return { dispatched: false, outcomes: [] };
+  }
+
+  const limiter = opts.rateLimiter === undefined ? defaultOwnerAlertRateLimiter : opts.rateLimiter;
+  if (limiter) {
+    const decision = limiter.tryAcquire(opts.dedupKey, opts.nowMs);
+    if (!decision.allowed) {
+      return { dispatched: false, suppressed: decision.reason, outcomes: [] };
+    }
   }
 
   const tasks: Array<Promise<AlertChannelOutcome>> = [];
@@ -453,6 +524,7 @@ export async function dispatchOwnerAlert(
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify(payload),
+            redirect: 'error',
             signal: AbortSignal.timeout(config.timeoutMs),
           });
           if (res.ok) {
@@ -487,6 +559,7 @@ export async function dispatchOwnerAlert(
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify(payload),
+            redirect: 'error',
             signal: AbortSignal.timeout(config.timeoutMs),
           });
           if (res.ok) {
@@ -522,22 +595,42 @@ export async function notifyOwnerNewHost(
   config: OwnerAlertsConfig,
   input: NewHostRegistrationAlert,
   fetchFn: AlertFetchFn = fetch,
+  opts: DispatchOwnerAlertOptions = {},
 ): Promise<OwnerAlertDispatchResult> {
-  return dispatchOwnerAlert(config, formatNewHostAlertMessage(input), fetchFn);
+  const dedupKey =
+    opts.dedupKey ??
+    `new-host:${input.hostName.trim().toLowerCase()}:${extractEmailDomain(input)}`;
+  return dispatchOwnerAlert(config, formatNewHostAlertMessage(input), fetchFn, {
+    ...opts,
+    dedupKey,
+  });
 }
 
 export async function notifyOwnerFirstServerOnline(
   config: OwnerAlertsConfig,
   input: FirstServerOnlineAlert,
   fetchFn: AlertFetchFn = fetch,
+  opts: DispatchOwnerAlertOptions = {},
 ): Promise<OwnerAlertDispatchResult> {
-  return dispatchOwnerAlert(config, formatFirstServerOnlineMessage(input), fetchFn);
+  const dedupKey =
+    opts.dedupKey ??
+    `first-server:${input.serverName.trim().toLowerCase()}:${input.version.trim()}`;
+  return dispatchOwnerAlert(config, formatFirstServerOnlineMessage(input), fetchFn, {
+    ...opts,
+    dedupKey,
+  });
 }
 
 export async function sendOwnerDailyDigest(
   config: OwnerAlertsConfig,
   input: DailySummaryDigestInput,
   fetchFn: AlertFetchFn = fetch,
+  opts: DispatchOwnerAlertOptions = {},
 ): Promise<OwnerAlertDispatchResult> {
-  return dispatchOwnerAlert(config, buildDailySummaryDigest(input), fetchFn);
+  const day = input.day ?? sydneyDay();
+  const dedupKey = opts.dedupKey ?? `daily-digest:${day}`;
+  return dispatchOwnerAlert(config, buildDailySummaryDigest(input), fetchFn, {
+    ...opts,
+    dedupKey,
+  });
 }

@@ -6,12 +6,15 @@ import {
   buildDiscordAlertPayload,
   buildDownloadAnalyticsCardViewModel,
   buildTelegramAlertPayload,
+  createOwnerAlertRateLimiter,
   getDownloadAnalyticsCard,
   hasAnyOwnerAlertChannel,
+  isValidPublicHttpsWebhookUrl,
   notifyOwnerFirstServerOnline,
   notifyOwnerNewHost,
   recordDownloadAnalytics,
   redactOwnerAlertSecrets,
+  resetOwnerAlertRateLimiterForTests,
   resolveOwnerAlertsConfig,
   sendOwnerDailyDigest,
   type AlertFetchFn,
@@ -208,4 +211,85 @@ test('HUB-110-OWNER-ALERTS: fail-open non-blocking on network/HTTP errors and re
   assert.doesNotMatch(redacted, /DiscordSecretTokenXYZ/);
   assert.doesNotMatch(redacted, /AAHSecretBotToken12345/);
   assert.doesNotMatch(redacted, /my_secret_token_99/);
+});
+
+test('HUB-110-OWNER-ALERTS: SSRF parity (.localhost, metadata.google.internal, IPv4-mapped IPv6, redirect=error) and dedup/rate-limiting', async () => {
+  resetOwnerAlertRateLimiterForTests();
+
+  // SSRF parity with alert-webhook.mts
+  assert.equal(isValidPublicHttpsWebhookUrl('https://sub.localhost/hook'), false);
+  assert.equal(isValidPublicHttpsWebhookUrl('https://metadata.google.internal/computeMetadata/v1/'), false);
+  assert.equal(isValidPublicHttpsWebhookUrl('https://[::ffff:127.0.0.1]/hook'), false);
+  assert.equal(isValidPublicHttpsWebhookUrl('https://[::ffff:169.254.169.254]/hook'), false);
+  assert.equal(isValidPublicHttpsWebhookUrl('https://discord.com/api/webhooks/1/abc'), true);
+
+  const cfg = resolveOwnerAlertsConfig({
+    HNMO_OWNER_DISCORD_WEBHOOK_URL: 'https://discord.com/api/webhooks/111/token',
+  });
+
+  let redirectMode: RequestRedirect | undefined;
+  let fetchCount = 0;
+  const fetchSpy: AlertFetchFn = async (_url, init) => {
+    fetchCount += 1;
+    redirectMode = init?.redirect;
+    return new Response('ok', { status: 200 });
+  };
+
+  const limiter = createOwnerAlertRateLimiter({
+    dedupWindowMs: 60_000,
+    rateLimitWindowMs: 60_000,
+    maxPerWindow: 2,
+  });
+
+  const t0 = 1_000_000;
+  const first = await notifyOwnerNewHost(
+    cfg,
+    { hostName: 'BurstHost', email: 'a@burst.example', region: 'AU' },
+    fetchSpy,
+    { rateLimiter: limiter, nowMs: t0 },
+  );
+  assert.equal(first.dispatched, true);
+  assert.equal(redirectMode, 'error');
+  assert.equal(fetchCount, 1);
+
+  // Same host within dedup window is suppressed
+  const dup = await notifyOwnerNewHost(
+    cfg,
+    { hostName: 'BurstHost', email: 'a@burst.example', region: 'AU' },
+    fetchSpy,
+    { rateLimiter: limiter, nowMs: t0 + 5_000 },
+  );
+  assert.equal(dup.dispatched, false);
+  assert.equal(dup.suppressed, 'dedup');
+  assert.equal(fetchCount, 1);
+
+  // Second distinct event succeeds, third hits rate limit
+  const second = await notifyOwnerFirstServerOnline(
+    cfg,
+    { serverName: 'BurstSrv-1', version: '1.1.0' },
+    fetchSpy,
+    { rateLimiter: limiter, nowMs: t0 + 6_000 },
+  );
+  assert.equal(second.dispatched, true);
+  assert.equal(fetchCount, 2);
+
+  const third = await notifyOwnerFirstServerOnline(
+    cfg,
+    { serverName: 'BurstSrv-2', version: '1.1.0' },
+    fetchSpy,
+    { rateLimiter: limiter, nowMs: t0 + 7_000 },
+  );
+  assert.equal(third.dispatched, false);
+  assert.equal(third.suppressed, 'rate_limited');
+  assert.equal(fetchCount, 2);
+
+  // After window expires, sending works again
+  const afterWindow = await notifyOwnerFirstServerOnline(
+    cfg,
+    { serverName: 'BurstSrv-2', version: '1.1.0' },
+    fetchSpy,
+    { rateLimiter: limiter, nowMs: t0 + 65_000 },
+  );
+  assert.equal(afterWindow.dispatched, true);
+  assert.equal(fetchCount, 3);
 });
