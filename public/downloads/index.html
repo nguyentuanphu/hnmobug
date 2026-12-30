@@ -42,24 +42,49 @@
     </header>
 
     <section class="shell section" id="get" aria-labelledby="get-title" style="padding-top:1rem">
-      <h2 id="get-title" data-vi="Cho chủ server: mở server">For hosts: run a server</h2>
+      <h2 id="get-title" data-vi="Chọn nhanh trong 10 giây: Mở Server hay Chơi Game?">10-Second Quick-Start: Host a Server or Play?</h2>
+      <div class="hosting-options" style="margin-bottom:1.25rem">
+        <article data-role-card="host" style="border:2px solid #2563eb;border-radius:12px;padding:1rem">
+          <h3 data-vi="Tôi muốn MỞ SERVER">I want to HOST a Server</h3>
+          <p class="tour-note" data-detected-os style="font-weight:600;margin-bottom:.5rem" data-vi="Hệ điều hành gợi ý: Windows / macOS / Linux">Detected system: Windows / macOS / Linux</p>
+          <ol style="margin:0 0 .75rem 1.15rem;padding:0;display:grid;gap:.35rem">
+            <li data-vi="Đăng nhập Google bên dưới rồi tải gói Server cho hệ điều hành của bạn.">Sign in with Google below and download the Server package for your OS.</li>
+            <li data-vi="Giải nén vào thư mục riêng C:\HNMO-Server — mở Start HNMO.bat (hoặc Start HNMO.app trên macOS).">Unpack into separate <code>C:\HNMO-Server</code> — open <code>Start HNMO.bat</code> (or <code>Start HNMO.app</code> on macOS).</li>
+            <li data-vi="Chờ lần đầu khởi tạo khoảng 5 phút, sau đó bấm Đăng ký và Mở game web.">Wait ~5 minutes on first launch, then select Sign up and Web game.</li>
+          </ol>
+          <p role="note" style="background:rgba(220,38,38,.12);border:1px solid #dc2626;color:#fca5a5;border-radius:8px;padding:.6rem .75rem;margin:0;font-size:.9rem;font-weight:600" data-vi="CẢNH BÁO ĐỎ: Giải nén vào thư mục riêng C:\HNMO-Server — TUYỆT ĐỐI KHÔNG trộn chung với Client hay chạy trên ổ mạng \\Mac\...">RED WARNING: Unpack into separate <code>C:\HNMO-Server</code> — NEVER mix with Client or run from a <code>\\Mac\...</code> network share.</p>
+        </article>
+        <article data-role-card="player" style="border:2px solid #16a34a;border-radius:12px;padding:1rem">
+          <h3 data-vi="Tôi muốn CHƠI GAME (Người chơi)">I want to PLAY (Player)</h3>
+          <ol style="margin:0 0 .75rem 1.15rem;padding:0;display:grid;gap:.35rem">
+            <li data-vi="Chơi ngay 1-click trên trình duyệt (Safari / Chrome trên máy tính hoặc điện thoại): hỏi chủ server địa chỉ game web, không cần cài đặt!">Play in 1 click on Web Game (desktop or phone Safari / Chrome): ask your host for the game URL — zero install!</li>
+            <li data-vi="Hoặc tải bản Desktop Client bên dưới và giải nén vào thư mục riêng C:\HNMO-Client (tách biệt khỏi thư mục Server).">Or download Desktop Client below and unpack into separate <code>C:\HNMO-Client</code> (never inside the Server folder).</li>
+          </ol>
+          <div class="actions" style="display:flex;flex-wrap:wrap;gap:.5rem">
+            <a class="button secondary" href="/game/" style="min-height:44px" data-vi="Xem hướng dẫn Web Game">Web Game Guide</a>
+            <a class="button secondary" href="#players" style="min-height:44px" data-vi="Tải Client cho máy tính / di động">Desktop &amp; Mobile Options</a>
+          </div>
+        </article>
+      </div>
+
+      <h3 data-vi="Gói tải cho Chủ Server">Server Host Downloads</h3>
       <div class="player-note" id="download-auth-banner" data-account-download-banner style="margin-bottom:1.25rem">
         <strong data-vi="Đăng nhập để tải">Sign in to download</strong>
         <span data-download-auth-note data-vi=" — Chủ server cần đăng nhập bằng Google để tải gói Windows, macOS hoặc Linux. Nếu chưa đăng nhập, bấm nút tải bên dưới sẽ đưa bạn tới trang đăng nhập rồi quay lại đúng tệp tải."> — Hosts must sign in with Google to download Windows, macOS, or Linux packages. If you are signed out, selecting any package below sends you to sign in and brings you right back to your download.</span>
         <div class="actions" style="margin-top:.75rem" data-download-auth-actions>
-          <a class="button secondary" href="/account?next=%2Fdownloads%2F" data-vi="Đăng nhập để tải">Sign in to download</a>
+          <a class="button secondary" href="/account?next=%2Fdownloads%2F" style="min-height:44px" data-vi="Đăng nhập để tải">Sign in to download</a>
         </div>
       </div>
       <div class="download-grid">
-        <article>
-          <h3>Windows</h3>
+        <article data-download-switch="windows_server_available">
+          <h3>Windows Server</h3>
           <p class="download-spec">64-bit · .zip</p>
-          <p data-vi="Giải nén HNMO-windows-x64.zip rồi bấm đúp Start HNMO.bat. Cửa sổ chủ máy của HNMO hiện ra. Từ đây bạn có thể đăng ký, mở game và bảng quản trị, sao lưu và tắt HNMO. Cơ sở dữ liệu có sẵn trong gói.">Extract HNMO-windows-x64.zip and double-click Start HNMO.bat. The HNMO host window opens. From there you can sign up, open the game and the admin panel, make backups, and stop HNMO. The database is included.</p>
+          <p data-vi="Giải nén HNMO-windows-x64.zip vào C:\HNMO-Server rồi bấm đúp Start HNMO.bat. Cơ sở dữ liệu có sẵn trong gói.">Extract HNMO-windows-x64.zip into <code>C:\HNMO-Server</code> and double-click Start HNMO.bat. The database is included.</p>
           <p class="tour-note download-status-note" data-download-notice="windows" hidden></p>
-          <a class="button primary" href="/download?os=windows" data-vi="Tải cho Windows">Download for Windows</a>
+          <a class="button primary" href="/download?os=windows" style="min-height:44px" data-vi="Tải cho Windows">Download for Windows</a>
         </article>
-        <article data-download-card="macos">
-          <h3>macOS</h3>
+        <article data-download-card="macos" data-download-switch="macos_server_available">
+          <h3>macOS Server</h3>
           <p class="download-spec">Apple Silicon · Intel · .zip</p>
           <p data-vi="Giải nén HNMO-macos.zip rồi mở Start HNMO.app. Nếu lần đầu macOS chặn, mở Cài đặt hệ thống, chọn Quyền riêng tư &amp; Bảo mật rồi bấm Vẫn mở. Cơ sở dữ liệu có sẵn trong gói.">Extract HNMO-macos.zip and open Start HNMO.app. If macOS blocks it the first time, open System Settings, choose Privacy &amp; Security, then select Open Anyway. The database is included.</p>
           <p class="tour-note download-status-note" data-download-notice="macos" hidden></p>
@@ -69,9 +94,9 @@
           </div>
           <p class="tour-note" data-macos-checksums style="font-size:.8rem;margin-top:.5rem" data-vi="Kiểm tra SHA-256 trong bản phát hành mới nhất trước khi mở.">Verify SHA-256 checksums from the latest release manifest before opening.</p>
         </article>
-        <article>
-          <h3>Linux</h3>
-          <p class="download-spec">x64 · .deb</p>
+        <article data-download-switch="linux_server_available">
+          <h3>Linux Server</h3>
+          <p class="download-spec">x64 · ARM64 · .deb / .tar.gz</p>
           <p data-vi="Cài gói .deb trên Ubuntu hoặc Debian. Trên các bản Linux khác, giải nén tệp .tar.gz. Cơ sở dữ liệu có sẵn trong gói.">Install the .deb package on Ubuntu or Debian. On other Linux systems, extract the .tar.gz file. The database is included.</p>
           <p class="download-variants"><span data-vi="Bản khác:">Other versions:</span>
             <a href="/download?os=linux-tar" data-vi="x64 (.tar.gz)">x64 (.tar.gz)</a> ·
@@ -79,29 +104,75 @@
             <a href="/download?os=linux-arm64-tar" data-vi="ARM64 (.tar.gz)">ARM64 (.tar.gz)</a>
           </p>
           <p class="tour-note download-status-note" data-download-notice="linux" hidden></p>
-          <a class="button primary" href="/download?os=linux" data-vi="Tải cho Linux">Download for Linux</a>
+          <a class="button primary" href="/download?os=linux" style="min-height:44px" data-vi="Tải cho Linux">Download for Linux</a>
         </article>
       </div>
       <p class="tour-note"><a href="/setup.html#local" data-vi="Hướng dẫn cài đặt từng bước cho cả ba hệ điều hành">Step-by-step setup guide for all three systems</a> · <a href="/setup.html#video-guides" data-vi="Video Hướng dẫn (30 clip)">Video Guides (30 clips)</a></p>
     </section>
 
     <section class="shell section" id="players" aria-labelledby="players-title" style="padding-top:0">
-      <h2 id="players-title" data-vi="Cho người chơi: vào game">For players: play the game</h2>
-      <div class="hosting-options">
-        <article>
-          <h3 data-vi="Chơi ngay trên trình duyệt">Play in the browser</h3>
-          <p data-vi="Không cần cài đặt. Hỏi chủ server địa chỉ game để vào chơi ngay trên trình duyệt máy tính hoặc điện thoại.">No install needed. Ask your host for the game address and join right from a desktop or phone browser.</p>
-          <a href="/game/" data-vi="Xem hướng dẫn game trên trình duyệt">See the browser game</a>
-        </article>
-        <article>
-          <h3 data-vi="Game cho máy tính (Windows)">Desktop game (Windows)</h3>
-          <p data-vi="Tải HNMO-client.zip, giải nén vào một thư mục như Documents rồi mở HNMO.exe.">Download HNMO-client.zip, extract it to a folder such as Documents, and open HNMO.exe.</p>
-          <div class="actions">
-            <a class="button primary" href="/download?os=client" data-vi="Tải bản game cho máy tính">Download the desktop game</a>
-            <a href="/setup.html#desktop-client" data-vi="Cách cài">How to install</a>
-          </div>
+      <h2 id="players-title" data-vi="Cho người chơi: tải Client &amp; Di động">For players: Desktop Client &amp; Mobile</h2>
+      <div class="download-grid">
+        <article data-download-switch="windows_client_available">
+          <h3 data-vi="Client Windows (PC)">Desktop Client (Windows)</h3>
+          <p class="download-spec">64-bit · .zip</p>
+          <p data-vi="Tải HNMO-client.zip, giải nén vào thư mục riêng C:\HNMO-Client (không giải nén vào thư mục Server) rồi mở HNMO.exe.">Download HNMO-client.zip, extract into separate <code>C:\HNMO-Client</code> (never mix with Server), and open HNMO.exe.</p>
           <p class="tour-note download-status-note" data-download-notice="client" hidden></p>
+          <div class="actions" style="display:flex;flex-wrap:wrap;gap:.5rem">
+            <a class="button primary" href="/download?os=client" style="min-height:44px" data-vi="Tải Client Windows">Download Windows Client</a>
+            <a class="button secondary" href="/setup.html#desktop-client" style="min-height:44px" data-vi="Cách cài">How to install</a>
+          </div>
         </article>
+        <article data-download-switch="macos_client_available">
+          <h3 data-vi="Client macOS (.dmg)">Desktop Client (macOS)</h3>
+          <p class="download-spec">Apple Silicon · Intel · .dmg</p>
+          <p data-vi="Trong lúc chờ bản .dmg 1.1.0, bạn có thể chơi ngay trên Safari / Chrome Web Game.">While 1.1.0 .dmg is being finalized, you can play right away via Safari / Chrome Web Game.</p>
+          <p class="tour-note download-status-note" data-download-notice="macos_client_available" data-vi="Sắp ra mắt">Coming soon</p>
+          <a class="button secondary is-disabled" aria-disabled="true" tabindex="-1" data-coming-soon-btn="macos_client_available" style="min-height:44px" data-vi="Sắp ra mắt">Coming soon</a>
+        </article>
+        <article data-download-switch="ios_available">
+          <h3>iOS (iPhone / iPad)</h3>
+          <p class="download-spec">iOS App</p>
+          <p data-vi="Ứng dụng iOS đang hoàn thiện. Hiện tại bạn đã có thể chơi ngay trên Safari Web Game!">The iOS app is in progress. Meanwhile, you can already play via Safari Web Game!</p>
+          <p class="tour-note download-status-note" data-download-notice="ios_available" data-vi="Sắp ra mắt">Coming soon</p>
+          <a class="button secondary is-disabled" aria-disabled="true" tabindex="-1" data-coming-soon-btn="ios_available" style="min-height:44px" data-vi="Sắp ra mắt">Coming soon</a>
+        </article>
+        <article data-download-switch="android_available">
+          <h3>Android</h3>
+          <p class="download-spec">Android APK</p>
+          <p data-vi="Ứng dụng Android đang hoàn thiện. Hiện tại bạn đã có thể chơi ngay trên Chrome Web Game!">The Android app is in progress. Meanwhile, you can already play via Chrome Web Game!</p>
+          <p class="tour-note download-status-note" data-download-notice="android_available" data-vi="Sắp ra mắt">Coming soon</p>
+          <a class="button secondary is-disabled" aria-disabled="true" tabindex="-1" data-coming-soon-btn="android_available" style="min-height:44px" data-vi="Sắp ra mắt">Coming soon</a>
+        </article>
+      </div>
+    </section>
+
+    <section class="shell section" id="quick-fixes" aria-labelledby="quick-fixes-title" style="padding-top:0">
+      <div style="display:flex;flex-wrap:wrap;gap:.75rem;align-items:center;justify-content:space-between;margin-bottom:.75rem">
+        <h2 id="quick-fixes-title" style="margin:0" data-vi="5 Lỗi thường gặp &amp; Cách xử lý nhanh">Top 5 Quick Fixes (FAQ)</h2>
+        <a class="button secondary" href="/setup.html#video-guides" style="min-height:44px" data-vi="Xem 30 Video Hướng dẫn">Watch 30 Video Guides</a>
+      </div>
+      <div style="display:grid;gap:.6rem">
+        <details style="border:1px solid rgba(148,163,184,.35);border-radius:10px;padding:.65rem .9rem">
+          <summary style="cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center" data-vi="1. Lỗi &quot;No data installed&quot; hoặc lần đầu mở server chờ lâu (~5 phút)">1. &ldquo;No data installed&rdquo; or first launch takes ~5 minutes</summary>
+          <p style="margin:.5rem 0 0 0" data-vi="Lần đầu chạy, HNMO khởi tạo dữ liệu thế giới và save mất khoảng 5 phút. Hãy giữ nguyên cửa sổ Start HNMO.bat cho tới khi báo sẵn sàng thay vì tắt giữa chừng.">On first run, HNMO initializes world &amp; save data (~5 minutes). Keep the Start HNMO.bat window open until it reports ready instead of closing early.</p>
+        </details>
+        <details style="border:1px solid rgba(148,163,184,.35);border-radius:10px;padding:.65rem .9rem">
+          <summary style="cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center" data-vi="2. Lỗi &quot;Client integrity failed&quot; do trộn chung thư mục Server và Client">2. &ldquo;Client integrity failed&rdquo; from mixing Server and Client folders</summary>
+          <p style="margin:.5rem 0 0 0" data-vi="Không bao giờ giải nén Client vào cùng thư mục Server. Luôn tách riêng C:\HNMO-Server và C:\HNMO-Client.">Never extract the Client into the Server folder. Always keep <code>C:\HNMO-Server</code> and <code>C:\HNMO-Client</code> in separate folders.</p>
+        </details>
+        <details style="border:1px solid rgba(148,163,184,.35);border-radius:10px;padding:.65rem .9rem">
+          <summary style="cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center" data-vi="3. Lỗi đường dẫn mạng \\Mac\... trên Parallels / macOS">3. &ldquo;\\Mac\...&rdquo; Parallels / macOS UNC network share error</summary>
+          <p style="margin:.5rem 0 0 0" data-vi="Windows không chạy ổn định trên ổ mạng \\Mac\Home\.... Hãy copy/giải nén thẳng vào ổ C:\ nội bộ của Windows (C:\HNMO-Server).">Windows servers/clients should not run from a <code>\\Mac\Home\...</code> network share. Copy and unpack directly onto local <code>C:\HNMO-Server</code>.</p>
+        </details>
+        <details style="border:1px solid rgba(148,163,184,.35);border-radius:10px;padding:.65rem .9rem">
+          <summary style="cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center" data-vi="4. Không lưu được dữ liệu / Lỗi quyền ghi / Ổ đĩa không phải NTFS">4. Save failed / write-permission / non-NTFS drive</summary>
+          <p style="margin:.5rem 0 0 0" data-vi="Không đặt thư mục trong Program Files hoặc ổ USB định dạng FAT32. Hãy đặt ở C:\HNMO-Server trên ổ NTFS có quyền ghi đầy đủ.">Avoid Program Files or FAT32 USB drives. Place HNMO in <code>C:\HNMO-Server</code> on an NTFS drive with normal write permissions.</p>
+        </details>
+        <details style="border:1px solid rgba(148,163,184,.35);border-radius:10px;padding:.65rem .9rem">
+          <summary style="cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center" data-vi="5. Bị kẹt màn hình đăng nhập Google (trình duyệt chặn cookie bên thứ ba)">5. Blocked Google cookies / Sign-in loop</summary>
+          <p style="margin:.5rem 0 0 0" data-vi="Nếu trình duyệt ẩn danh hoặc chế độ chặn cookie ngăn đăng nhập Google, hãy cho phép cookie cho hnmo.au và accounts.google.com hoặc thử Chrome/Safari thường.">If strict tracking prevention or incognito blocks Google sign-in cookies, allow cookies for <code>hnmo.au</code> and <code>accounts.google.com</code> or use a normal browser profile.</p>
+        </details>
       </div>
     </section>
 
