@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
+import { accountPortalPage, clientAuthPage } from '../netlify/lib/account-pages.mts';
 import {
   MANIFEST_SIGN_DOMAIN,
   sha256Hex,
@@ -273,5 +274,26 @@ describe('Website 1.1.0 Preview (Feature Highlights, Community Links, Cross-Host
     assert.ok(onEn.includes('zero write-back'));
     assert.ok(onVi.includes('Cân bằng (Equalized)'));
     assert.ok(onVi.includes('không bao giờ ghi ngược'));
+  });
+
+  it('renders collapsible EN + VI Google cookie troubleshooting tip below Continue with Google on Hub Sign-In pages', () => {
+    const portalHtml = accountPortalPage({ turnstileSiteKey: '', googleEnabled: true });
+    const clientHtml = clientAuthPage({
+      turnstileSiteKey: '',
+      googleEnabled: true,
+      pollId: 'poll-123',
+      clientState: 'state-123',
+      challenge: 'challenge-123',
+    });
+
+    for (const html of [portalHtml, clientHtml]) {
+      const btnIdx = html.indexOf('id="google-btn"');
+      const helpIdx = html.indexOf('id="google-cookie-help"');
+      assert.ok(btnIdx >= 0 && helpIdx > btnIdx);
+      assert.ok(html.includes('Cookies are disabled'));
+      assert.ok(html.includes('Cookie bị vô hiệu hóa'));
+      assert.ok(html.includes('accounts.google.com'));
+      assert.ok(html.includes('hnmo.au'));
+    }
   });
 });
