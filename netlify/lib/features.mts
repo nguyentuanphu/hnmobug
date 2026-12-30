@@ -193,6 +193,42 @@ export const DEFAULT_OFF_FEATURE_CATALOG: readonly FeatureMeta[] = [
     summary: { en: 'Mobile host remote relay actions (default OFF)', vi: 'Điều khiển từ xa trên di động (mặc định TẮT)' },
     defaultOff: true,
   },
+  {
+    id: 'map-studio:enabled',
+    name: { en: 'Hub-Hosted Map Studio', vi: 'Map Studio trên Hub' },
+    summary: { en: 'Ed25519-signed map overrides (default OFF until Tier 2 or owner-enabled)', vi: 'Gói chỉnh sửa bản đồ ký Ed25519 (mặc định TẮT)' },
+    defaultOff: true,
+  },
+  {
+    id: 'custom:titles-and-crest-glow',
+    name: { en: 'Custom Titles & Guild Crest Glow', vi: 'Danh hiệu & Hào quang Guild' },
+    summary: { en: 'Signed overhead titles & guild crest glow (default OFF)', vi: 'Danh hiệu & hào quang Guild ký số (mặc định TẮT)' },
+    defaultOff: true,
+  },
+  {
+    id: 'custom:shader-tint-reskin',
+    name: { en: 'Shader-Tint Item & Wing Reskin', vi: 'Đổi màu Shader Vật phẩm & Cánh' },
+    summary: { en: 'Config-only shader tint reskins < 5 KB (default OFF)', vi: 'Đổi màu shader < 5 KB (mặc định TẮT)' },
+    defaultOff: true,
+  },
+  {
+    id: 'custom:monster-invasion-builder',
+    name: { en: 'Custom Monster & Invasion Builder', vi: 'Thiết kế Boss & Xâm lăng' },
+    summary: { en: 'Signed server-authoritative custom invasions (default OFF)', vi: 'Quái & sự kiện xâm lăng ký số (mặc định TẮT)' },
+    defaultOff: true,
+  },
+  {
+    id: 'custom:map-weather-festival',
+    name: { en: 'Map Weather & Festival Mode', vi: 'Thời tiết & Lễ hội Bản đồ' },
+    summary: { en: 'Client weather & festival VFX overrides (default OFF)', vi: 'Hiệu ứng thời tiết & lễ hội (mặc định TẮT)' },
+    defaultOff: true,
+  },
+  {
+    id: 'custom:rank-badge-and-rings',
+    name: { en: 'PvM Rank Badge & Fun Transform Rings', vi: 'Huy hiệu PvM & Nhẫn Biến hình' },
+    summary: { en: 'PvM-only rank badges & safezone fun transform rings (default OFF)', vi: 'Huy hiệu PvM & nhẫn biến hình (mặc định TẮT)' },
+    defaultOff: true,
+  },
 ];
 
 export const ALL_CATALOG_FEATURE_IDS = FEATURE_CATALOG.map((f) => f.id);
