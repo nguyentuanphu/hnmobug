@@ -5,6 +5,7 @@ import {
   type DownloadAnalyticsCardViewModel,
   type OwnerAlertsConfigPublic,
 } from './download-analytics-console-ui.mts';
+import { renderHostReferralCard, type HostReferralUiState } from './host-referral-ui.mts';
 
 export type ConsoleLocale = 'en' | 'vi';
 
@@ -229,6 +230,7 @@ export function renderHubConsole6TabLayout(options: {
   activeTab?: HubConsoleTabId;
   analyticsCard?: DownloadAnalyticsCardViewModel | null;
   alertsConfig?: OwnerAlertsConfigPublic | null;
+  referralState?: HostReferralUiState | null;
 }): string {
   const activeTab = options.activeTab ?? 'overview_hosts';
   const navHtml = HUB_CONSOLE_6_TABS.map((tab) => {
@@ -257,8 +259,8 @@ export function renderHubConsole6TabLayout(options: {
       .join('');
 
     const extraWidgets =
-      tab.id === 'overview_hosts' && options.analyticsCard !== undefined
-        ? renderDownloadAnalyticsCard(options.analyticsCard, options.locale)
+      tab.id === 'overview_hosts'
+        ? `${options.analyticsCard !== undefined ? renderDownloadAnalyticsCard(options.analyticsCard, options.locale) : ''}${options.referralState !== undefined ? renderHostReferralCard(options.referralState, options.locale) : ''}`
         : tab.id === 'community_alerts' && options.alertsConfig !== undefined
           ? renderOwnerInstantAlertsBadge(options.alertsConfig, options.locale)
           : '';
