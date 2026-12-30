@@ -145,6 +145,12 @@ export const DEFAULT_OFF_FEATURE_CATALOG: readonly FeatureMeta[] = [
     summary: { en: 'Opt-in weekly leaderboard rankings (default OFF until owner-enabled)', vi: 'Bảng xếp hạng tuần tùy chọn (mặc định TẮT cho đến khi bật)' },
     defaultOff: true,
   },
+  {
+    id: 'referral:host-program',
+    name: { en: 'Host Referral Exclusive-Unlock Program (1.1.1)', vi: 'Chương trình Giới thiệu Host (1.1.1)' },
+    summary: { en: 'Opt-in host referral exclusive unlocks (default OFF until owner-enabled)', vi: 'Mở khóa độc quyền khi giới thiệu Host (mặc định TẮT cho đến khi bật)' },
+    defaultOff: true,
+  },
 ];
 
 export const ALL_CATALOG_FEATURE_IDS = FEATURE_CATALOG.map((f) => f.id);
