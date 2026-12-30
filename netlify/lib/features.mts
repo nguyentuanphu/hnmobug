@@ -85,6 +85,7 @@ export interface FeatureMeta {
   id: string;
   name: { en: string; vi: string };
   summary: { en: string; vi: string };
+  defaultOff?: boolean;
 }
 
 export const FEATURE_CATALOG: readonly FeatureMeta[] = [
@@ -125,7 +126,37 @@ export const FEATURE_CATALOG: readonly FeatureMeta[] = [
   },
 ];
 
+export const DEFAULT_OFF_FEATURE_CATALOG: readonly FeatureMeta[] = [
+  {
+    id: 'engagement:daily-quests-pass',
+    name: { en: 'Daily Quests & Pass (1.1.0)', vi: 'Nhiệm vụ ngày & Pass (1.1.0)' },
+    summary: { en: 'Opt-in daily quest & pass progression (default OFF until owner-enabled)', vi: 'Tiến trình nhiệm vụ ngày & Pass tùy chọn (mặc định TẮT cho đến khi bật)' },
+    defaultOff: true,
+  },
+  {
+    id: 'engagement:off-store',
+    name: { en: 'Offline Personal Store (1.1.0)', vi: 'Cửa hàng cá nhân Offline (1.1.0)' },
+    summary: { en: 'Opt-in offline personal store (default OFF until owner-enabled)', vi: 'Cửa hàng cá nhân offline tùy chọn (mặc định TẮT cho đến khi bật)' },
+    defaultOff: true,
+  },
+  {
+    id: 'engagement:weekly-rankings',
+    name: { en: 'Weekly Rankings (1.1.0)', vi: 'Bảng xếp hạng tuần (1.1.0)' },
+    summary: { en: 'Opt-in weekly leaderboard rankings (default OFF until owner-enabled)', vi: 'Bảng xếp hạng tuần tùy chọn (mặc định TẮT cho đến khi bật)' },
+    defaultOff: true,
+  },
+  {
+    id: 'referral:host-program',
+    name: { en: 'Host Referral Exclusive-Unlock Program (1.1.1)', vi: 'Chương trình Giới thiệu Host (1.1.1)' },
+    summary: { en: 'Opt-in host referral exclusive unlocks (default OFF until owner-enabled)', vi: 'Mở khóa độc quyền khi giới thiệu Host (mặc định TẮT cho đến khi bật)' },
+    defaultOff: true,
+  },
+];
+
 export const ALL_CATALOG_FEATURE_IDS = FEATURE_CATALOG.map((f) => f.id);
+export const DEFAULT_ON_CATALOG_FEATURE_IDS = ALL_CATALOG_FEATURE_IDS;
+export const DEFAULT_OFF_CATALOG_FEATURE_IDS = DEFAULT_OFF_FEATURE_CATALOG.map((f) => f.id);
+export const ALL_REGISTERED_FEATURE_IDS = [...ALL_CATALOG_FEATURE_IDS, ...DEFAULT_OFF_CATALOG_FEATURE_IDS];
 
 export interface HostFeatureOverride {
   disable?: string[];
@@ -869,7 +900,7 @@ export function evaluateHostFeatures(
   const hostEnable = mergeFeatureIds(primaryOverride?.enable, grantOverride?.enable);
   const candidates = config.enforceFeatureGates
     ? mergeFeatureIds(licensed, hostEnable)
-    : mergeFeatureIds(ALL_CATALOG_FEATURE_IDS, licensed, hostEnable);
+    : mergeFeatureIds(DEFAULT_ON_CATALOG_FEATURE_IDS, licensed, hostEnable);
 
   const enabledFeatures = candidates.filter((id) => !isFeatureDisabledInSet(id, disabledSet));
   return {
