@@ -14,6 +14,7 @@ export const DEFAULT_ALERT_DEDUP_WINDOW_MS = 60_000;
 export const DEFAULT_ALERT_RATE_LIMIT_WINDOW_MS = 60_000;
 export const DEFAULT_ALERT_RATE_LIMIT_MAX = 10;
 export const MAX_ALERT_DEDUP_ENTRIES = 500;
+export const DEFAULT_LEGACY_SERVER_NAME = 'HenryN Mu Online';
 
 export const DOWNLOAD_ARTIFACT_TYPES = ['server', 'client'] as const;
 export type DownloadArtifactType = (typeof DOWNLOAD_ARTIFACT_TYPES)[number];
@@ -64,6 +65,9 @@ export interface NewHostRegistrationAlert {
   email?: string;
   emailDomain?: string;
   region: string;
+  googleDisplayName?: string;
+  googleHandle?: string;
+  hostId?: string;
   at?: string;
 }
 
@@ -71,6 +75,9 @@ export interface FirstServerOnlineAlert {
   serverName: string;
   version: string;
   region?: string;
+  googleDisplayName?: string;
+  googleHandle?: string;
+  hostId?: string;
   at?: string;
 }
 
@@ -402,16 +409,41 @@ function extractEmailDomain(input: { email?: string; emailDomain?: string }): st
   return 'unknown';
 }
 
+export function formatHostDisplayName(input: {
+  serverName?: string;
+  googleDisplayName?: string;
+  googleHandle?: string;
+  hostId?: string;
+}): string {
+  const rawName = input.serverName?.trim() || 'unknown';
+  if (rawName.toLowerCase() !== DEFAULT_LEGACY_SERVER_NAME.toLowerCase()) {
+    return rawName;
+  }
+  const googleName = input.googleDisplayName?.trim();
+  if (googleName) return `${rawName} (by ${googleName})`;
+  const handle = input.googleHandle?.trim();
+  if (handle) return `${rawName} (by ${handle})`;
+  const hostId = input.hostId?.trim();
+  if (hostId) return `${rawName} (host ${hostId.slice(0, 8)})`;
+  return rawName;
+}
+
 export function formatNewHostAlertMessage(input: NewHostRegistrationAlert): {
   title: string;
   lines: string[];
 } {
   const domain = extractEmailDomain(input);
   const at = input.at ?? new Date().toISOString();
+  const displayHost = formatHostDisplayName({
+    serverName: input.hostName,
+    googleDisplayName: input.googleDisplayName,
+    googleHandle: input.googleHandle,
+    hostId: input.hostId,
+  });
   return {
     title: 'HNMO Hub — New Host Registered',
     lines: [
-      `Host: ${input.hostName.trim() || 'unknown'}`,
+      `Host: ${displayHost}`,
       `Email domain: ${domain}`,
       `Region: ${input.region.trim() || 'unknown'}`,
       `At: ${at}`,
@@ -424,8 +456,14 @@ export function formatFirstServerOnlineMessage(input: FirstServerOnlineAlert): {
   lines: string[];
 } {
   const at = input.at ?? new Date().toISOString();
+  const displayServer = formatHostDisplayName({
+    serverName: input.serverName,
+    googleDisplayName: input.googleDisplayName,
+    googleHandle: input.googleHandle,
+    hostId: input.hostId,
+  });
   const lines = [
-    `Server: ${input.serverName.trim() || 'unknown'}`,
+    `Server: ${displayServer}`,
     `Version: ${input.version.trim() || 'unknown'}`,
   ];
   if (input.region?.trim()) lines.push(`Region: ${input.region.trim()}`);

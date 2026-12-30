@@ -7,6 +7,9 @@ import {
   buildDownloadAnalyticsCardViewModel,
   buildTelegramAlertPayload,
   createOwnerAlertRateLimiter,
+  formatFirstServerOnlineMessage,
+  formatHostDisplayName,
+  formatNewHostAlertMessage,
   getDownloadAnalyticsCard,
   hasAnyOwnerAlertChannel,
   isValidPublicHttpsWebhookUrl,
@@ -292,4 +295,51 @@ test('HUB-110-OWNER-ALERTS: SSRF parity (.localhost, metadata.google.internal, I
   );
   assert.equal(afterWindow.dispatched, true);
   assert.equal(fetchCount, 3);
+});
+
+test('HUB-110-OWNER-ALERTS: disambiguates legacy default "HenryN Mu Online" server name with Google display name/handle or short host ID', () => {
+  assert.equal(
+    formatHostDisplayName({
+      serverName: 'HenryN Mu Online',
+      googleDisplayName: 'Minh Nguyen',
+      hostId: '0123456789abcdef',
+    }),
+    'HenryN Mu Online (by Minh Nguyen)',
+  );
+  assert.equal(
+    formatHostDisplayName({
+      serverName: 'HenryN Mu Online',
+      googleHandle: '@minh.mu',
+    }),
+    'HenryN Mu Online (by @minh.mu)',
+  );
+  assert.equal(
+    formatHostDisplayName({
+      serverName: 'HenryN Mu Online',
+      hostId: '0123456789abcdef',
+    }),
+    'HenryN Mu Online (host 01234567)',
+  );
+  assert.equal(
+    formatHostDisplayName({
+      serverName: 'CustomRealm MU',
+      googleDisplayName: 'Minh Nguyen',
+    }),
+    'CustomRealm MU',
+  );
+
+  const hostMsg = formatNewHostAlertMessage({
+    hostName: 'HenryN Mu Online',
+    emailDomain: 'gmail.com',
+    region: 'AU',
+    googleDisplayName: 'Minh Nguyen',
+  });
+  assert.equal(hostMsg.lines[0], 'Host: HenryN Mu Online (by Minh Nguyen)');
+
+  const srvMsg = formatFirstServerOnlineMessage({
+    serverName: 'HenryN Mu Online',
+    version: '1.0.9',
+    hostId: 'abcdef0123456789',
+  });
+  assert.equal(srvMsg.lines[0], 'Server: HenryN Mu Online (host abcdef01)');
 });
