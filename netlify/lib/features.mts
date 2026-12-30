@@ -235,6 +235,18 @@ export const DEFAULT_OFF_FEATURE_CATALOG: readonly FeatureMeta[] = [
     summary: { en: 'Ed25519-leased Dev/QA client bot runner & private reports (default OFF)', vi: 'Chạy bot QA/Dev ký số Ed25519 & báo cáo riêng tư (mặc định TẮT)' },
     defaultOff: true,
   },
+  {
+    id: 'inspect_equipment',
+    name: { en: 'Player Equipment Inspect (1.1.0)', vi: 'Xem Trang Bị Người Chơi (1.1.0)' },
+    summary: { en: 'Right-click / /inspect equipment modal with player privacy opt-out (default OFF)', vi: 'Xem trang bị qua chuột phải hoặc /inspect có ẩn riêng tư (mặc định TẮT)' },
+    defaultOff: true,
+  },
+  {
+    id: 'events_table_reminders',
+    name: { en: 'Events Table & Reminders (1.1.0)', vi: 'Bảng Sự Kiện & Nhắc Lịch (1.1.0)' },
+    summary: { en: 'Live event timetable HUD with 5m/1m pre-event reminders (default OFF)', vi: 'Bảng lịch sự kiện & nhắc trước 5 phút/1 phút (mặc định TẮT)' },
+    defaultOff: true,
+  },
 ];
 
 export const ALL_CATALOG_FEATURE_IDS = FEATURE_CATALOG.map((f) => f.id);
