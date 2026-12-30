@@ -138,5 +138,5 @@ export function renderHostReferralCard(
           })
           .join('')}</ul>`;
 
-  return `<section class="hnmo-host-referral-card" lang="${locale}"><header><h3>${escapeHtml(heading)}</h3><span class="hnmo-referral-count">${escapeHtml(qualifiedLabel)}</span></header><div class="hnmo-referral-link-box"><label>${escapeHtml(linkLabel)}</label><input type="text" readonly value="${escapeHtml(refUrl)}" /><button type="button" data-copy-ref="${escapeHtml(refUrl)}">${escapeHtml(copyLabel)}</button></div><ol class="hnmo-referral-ladder">${ladderHtml}</ol><div class="hnmo-referral-attributions"><h4>${escapeHtml(progressTitle)}</h4>${progressHtml}</div></section>`;
+  return `<section class="hnmo-host-referral-card" lang="${locale}"><header><h3>${escapeHtml(heading)}</h3><span class="hnmo-referral-count">${escapeHtml(qualifiedLabel)}</span></header><div class="hnmo-referral-link-box"><label>${escapeHtml(linkLabel)}</label><input type="text" readonly aria-label="${escapeHtml(linkLabel)}" value="${escapeHtml(refUrl)}" style="min-height:44px" /><button type="button" data-copy-ref="${escapeHtml(refUrl)}" style="min-height:44px;min-width:44px">${escapeHtml(copyLabel)}</button></div><ol class="hnmo-referral-ladder">${ladderHtml}</ol><div class="hnmo-referral-attributions"><h4>${escapeHtml(progressTitle)}</h4>${progressHtml}</div></section>`;
 }

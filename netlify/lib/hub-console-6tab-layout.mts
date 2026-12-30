@@ -233,10 +233,12 @@ export function renderHubConsole6TabLayout(options: {
   referralState?: HostReferralUiState | null;
 }): string {
   const activeTab = options.activeTab ?? 'overview_hosts';
+  const tablistLabel =
+    options.locale === 'vi' ? 'Các mục Bảng điều khiển Hub Owner' : 'Hub Owner Console sections';
   const navHtml = HUB_CONSOLE_6_TABS.map((tab) => {
     const title = escapeHtml(options.locale === 'vi' ? tab.titleVi : tab.titleEn);
     const isActive = tab.id === activeTab;
-    return `<button type="button" role="tab" data-tab-id="${tab.id}" aria-selected="${isActive ? 'true' : 'false'}">${tab.order}. ${title}</button>`;
+    return `<button type="button" role="tab" id="tab-${tab.id}" data-tab-id="${tab.id}" aria-controls="panel-${tab.id}" aria-selected="${isActive ? 'true' : 'false'}" tabindex="${isActive ? '0' : '-1'}" style="min-height:44px;white-space:nowrap">${tab.order}. ${title}</button>`;
   }).join('');
 
   const panelsHtml = HUB_CONSOLE_6_TABS.map((tab) => {
@@ -254,7 +256,7 @@ export function renderHubConsole6TabLayout(options: {
             return `<li data-control-id="${ctrl.id}" data-control-kind="${ctrl.kind}">${label}${defaultBadge}</li>`;
           })
           .join('');
-        return `<details class="hnmo-console-group" data-group-id="${grp.groupId}"${grp.defaultOpen ? ' open' : ''}><summary>${grpTitle}</summary><ul>${controlsHtml}</ul></details>`;
+        return `<details class="hnmo-console-group" data-group-id="${grp.groupId}"${grp.defaultOpen ? ' open' : ''}><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer">${grpTitle}</summary><ul>${controlsHtml}</ul></details>`;
       })
       .join('');
 
@@ -265,8 +267,8 @@ export function renderHubConsole6TabLayout(options: {
           ? renderOwnerInstantAlertsBadge(options.alertsConfig, options.locale)
           : '';
 
-    return `<section role="tabpanel" data-tab-panel="${tab.id}"${isActive ? '' : ' hidden'}><h2>${title}</h2>${extraWidgets}${groupsHtml}</section>`;
+    return `<section role="tabpanel" id="panel-${tab.id}" data-tab-panel="${tab.id}" aria-labelledby="tab-${tab.id}" tabindex="0"${isActive ? '' : ' hidden'}><h2>${title}</h2>${extraWidgets}${groupsHtml}</section>`;
   }).join('');
 
-  return `<div class="hnmo-hub-console-6tab" lang="${options.locale}"><nav role="tablist">${navHtml}</nav><div class="hnmo-console-panels">${panelsHtml}</div></div>`;
+  return `<div class="hnmo-hub-console-6tab" lang="${options.locale}"><nav role="tablist" aria-label="${escapeHtml(tablistLabel)}" style="display:flex;gap:.5rem;overflow-x:auto;-webkit-overflow-scrolling:touch">${navHtml}</nav><div class="hnmo-console-panels">${panelsHtml}</div></div>`;
 }

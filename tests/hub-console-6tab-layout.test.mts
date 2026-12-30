@@ -108,7 +108,7 @@ describe('Hub Owner Console 6-Tab Clean Layout (1.1.1)', () => {
     assert.ok(enHtml.includes('4. Releases &amp; Packs'));
     assert.ok(enHtml.includes('5. Community &amp; Alerts'));
     assert.ok(enHtml.includes('6. Support &amp; Security'));
-    assert.ok(enHtml.includes('data-tab-id="feature_switches" aria-selected="true"'));
+    assert.ok(enHtml.includes('data-tab-id="feature_switches" aria-controls="panel-feature_switches" aria-selected="true"'));
     assert.ok(enHtml.includes('Host Referral Program Master Toggle'));
     assert.ok(enHtml.includes('(Default Off)'));
 
