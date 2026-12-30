@@ -16,6 +16,11 @@ import {
   issueOriginDecidedTitleVoucher,
 } from '../netlify/lib/cross-host-leaderboard.mts';
 import {
+  DEFAULT_OFF_CATALOG_FEATURE_IDS,
+  DEFAULT_OFF_FEATURE_CATALOG,
+  evaluateHostFeatures,
+} from '../netlify/lib/features.mts';
+import {
   RELAY_AUDIT_RETENTION_DAYS,
   RELAY_AUDIT_RETENTION_MS,
   createOutboundRelaySession,
@@ -188,4 +193,63 @@ test('HUB-110-W2-ROLLUP: Community Links reject HTTP and GitHub/GitLab URLs; Rel
     now: t0,
   });
   assert.equal(catalogDenied.ok, false);
+});
+
+test('HUB-110-W2-ROLLUP: Part A engagement feature IDs are registered in FEATURE_CATALOG and default OFF (fail-closed)', () => {
+  const partAIds = [
+    'engagement:daily-quests-pass',
+    'engagement:off-store',
+    'engagement:weekly-rankings',
+  ] as const;
+
+  for (const id of partAIds) {
+    const meta = DEFAULT_OFF_FEATURE_CATALOG.find((f) => f.id === id);
+    assert.ok(meta, `Missing ${id} in DEFAULT_OFF_FEATURE_CATALOG`);
+    assert.equal(meta.defaultOff, true, `${id} must defaultOff: true`);
+    assert.ok(DEFAULT_OFF_CATALOG_FEATURE_IDS.includes(id));
+  }
+
+  // Even when enforceFeatureGates is false, all 3 Part A features fail closed by default
+  const defaultEval = evaluateHostFeatures(
+    { enforceFeatureGates: false, globalDisable: [], hostOverrides: {} },
+    HOST_ID,
+    [],
+  );
+  for (const id of partAIds) {
+    assert.equal(
+      defaultEval.enabledFeatures.includes(id),
+      false,
+      `${id} must default false until explicitly enabled by Hub owner`,
+    );
+  }
+
+  // Explicitly enabling via Hub owner hostOverrides turns only the enabled feature ON
+  const enabledEval = evaluateHostFeatures(
+    {
+      enforceFeatureGates: false,
+      globalDisable: [],
+      hostOverrides: {
+        [HOST_ID]: { enable: ['engagement:daily-quests-pass', 'engagement:weekly-rankings'] },
+      },
+    },
+    HOST_ID,
+    [],
+  );
+  assert.equal(enabledEval.enabledFeatures.includes('engagement:daily-quests-pass'), true);
+  assert.equal(enabledEval.enabledFeatures.includes('engagement:weekly-rankings'), true);
+  assert.equal(enabledEval.enabledFeatures.includes('engagement:off-store'), false);
+
+  // Emergency globalDisable still blocks even if hostOverrides enables it
+  const killedEval = evaluateHostFeatures(
+    {
+      enforceFeatureGates: false,
+      globalDisable: ['engagement:daily-quests-pass'],
+      hostOverrides: {
+        [HOST_ID]: { enable: ['engagement:daily-quests-pass'] },
+      },
+    },
+    HOST_ID,
+    [],
+  );
+  assert.equal(killedEval.enabledFeatures.includes('engagement:daily-quests-pass'), false);
 });
