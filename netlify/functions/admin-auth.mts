@@ -37,6 +37,9 @@ import { cleanFolder } from '../lib/limits.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { createServerSession } from '../lib/server-sessions.mts';
+import { signHostAuthToken } from '../lib/remote-admin.mts';
+import { privatePem } from '../lib/keys.mts';
+import { ensureLicenceKey } from '../lib/hub.mts';
 import { checkAutoErrorKey } from '../lib/shop.mts';
 
 const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -491,12 +494,30 @@ export async function handleAdminAuth(
       console.warn(`[admin-auth] no server session: ${error instanceof Error ? error.name : 'error'}`);
     }
 
+    let hostToken: string | undefined;
+    if (linkOutcome.accountId) {
+      try {
+        const docKey = await ensureLicenceKey(store);
+        hostToken = signHostAuthToken({
+          hostId: rec.machine,
+          accountId: linkOutcome.accountId,
+          privateKeyPem: privatePem(docKey),
+          publicKeyPem: docKey.publicPem,
+          ttlSeconds: 3600,
+          now,
+        });
+      } catch (error) {
+        console.warn(`[admin-auth] no host token: ${error instanceof Error ? error.name : 'error'}`);
+      }
+    }
+
     return json({
       payload: payloadBytes.toString('base64'),
       signature: signature.toString('base64'),
       keyId: signingKey.keyId,
       purpose: ADMIN_AUTH_PURPOSE,
       ...(accountToken ? { accountToken } : {}),
+      ...(hostToken ? { hostToken } : {}),
       hostLink: linkOutcome.hostLink,
     }, 200, NO_STORE_HEADERS);
   }

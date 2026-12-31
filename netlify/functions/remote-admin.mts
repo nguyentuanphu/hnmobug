@@ -7,6 +7,7 @@ import { hub, json } from '../lib/hub.mts';
 import {
   ackRemoteAdminCommand,
   enqueueRemoteAdminCommand,
+  issueHostBearerToken,
   pollRemoteAdminCommands,
   readRemoteAdminAudit,
   RHA_ALLOWED_ACTIONS,
@@ -18,6 +19,7 @@ import {
 
 export const config = {
   path: [
+    '/api/remote-admin/token',
     '/api/remote-admin/command',
     '/api/remote-admin/poll',
     '/api/remote-admin/ack',
@@ -31,6 +33,19 @@ export default async (req: Request): Promise<Response> => {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/+$/, '');
   const store = hub();
+
+  if (path === '/api/remote-admin/token') {
+    if (req.method !== 'POST') {
+      return json({ error: 'method-not-allowed' }, 405, { Allow: 'POST', ...NO_STORE_HEADERS });
+    }
+    const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return json({ error: 'invalid_json_body' }, 400, NO_STORE_HEADERS);
+    }
+    const issued = await issueHostBearerToken(req, store, body);
+    if (!issued.ok) return issued.response;
+    return json(issued, 200, NO_STORE_HEADERS);
+  }
 
   if (path === '/api/remote-admin/command') {
     if (req.method !== 'POST') {

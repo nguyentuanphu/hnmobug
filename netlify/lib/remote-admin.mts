@@ -4,7 +4,7 @@
 // - 30-day audit log (queued -> acked -> succeeded/failed)
 import { createPrivateKey, createPublicKey, randomBytes, sign as edSign, verify as edVerify } from 'node:crypto';
 import { readAuthenticatedAccount } from './accounts.mts';
-import { readHostLinkStatus } from './host-links.mts';
+import { readHostLinkStatus, verifyHostLinkReceiptProof } from './host-links.mts';
 import { ensureLicenceKey, json, type Store } from './hub.mts';
 import { keyIdOf, privatePem } from './keys.mts';
 import { mutate } from './ledger.mts';
@@ -147,6 +147,58 @@ export function signHostAuthToken(params: {
     payload,
   };
   return Buffer.from(JSON.stringify(envelope), 'utf8').toString('base64url');
+}
+
+export async function issueHostBearerToken(
+  req: Request,
+  store: Store,
+  body: Record<string, unknown>,
+  now = new Date(),
+): Promise<
+  | { ok: true; hostId: string; hostToken: string; expiresAtUtc: string; kid: string }
+  | { ok: false; response: Response }
+> {
+  const hostId = typeof body.hostId === 'string' ? body.hostId.trim().toLowerCase() : '';
+  if (!HOST_ID_RE.test(hostId)) {
+    return { ok: false, response: json({ error: 'invalid_host_id' }, 400) };
+  }
+
+  let accountId: string | null = null;
+  if (req.headers.get('authorization')?.trim()) {
+    const owner = await verifyHostOwnerAccount(req, store, hostId, now);
+    if (!owner.ok) return owner;
+    accountId = owner.accountId;
+  } else if (body.hostLink !== undefined) {
+    const proof = await verifyHostLinkReceiptProof(store, hostId, body.hostLink);
+    if (!proof.valid) {
+      return { ok: false, response: json({ error: 'invalid_host_link' }, 403) };
+    }
+    const link = await readHostLinkStatus(store, hostId);
+    if (!link.active || !link.accountId) {
+      return { ok: false, response: json({ error: 'host_link_inactive' }, 403) };
+    }
+    accountId = link.accountId;
+  } else {
+    return { ok: false, response: json({ error: 'host_auth_required' }, 401) };
+  }
+
+  const key = await ensureLicenceKey(store);
+  const ttlSeconds = 3600;
+  const hostToken = signHostAuthToken({
+    hostId,
+    accountId,
+    privateKeyPem: privatePem(key),
+    publicKeyPem: key.publicPem,
+    ttlSeconds,
+    now,
+  });
+  return {
+    ok: true,
+    hostId,
+    hostToken,
+    expiresAtUtc: new Date(now.getTime() + ttlSeconds * 1000).toISOString(),
+    kid: keyIdOf(key.publicPem),
+  };
 }
 
 export async function verifyHostBearerToken(

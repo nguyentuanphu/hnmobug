@@ -233,6 +233,52 @@ test('RHA-AF-01: enforces host-owner scoping, 5 v1 actions, Ed25519 signing, TTL
     assert.equal(auditJson.entries.some((e) => e.commandId === 'rha_old_expired'), false);
     const telEntry = auditJson.entries.find((e) => e.commandId === firstCmd.payload.commandId);
     assert.equal(telEntry?.status, 'succeeded');
+
+    // 8. POST /api/remote-admin/token issues signed hostToken for linked host owner and rejects cross-host/unauth
+    const unauthTokRes = await remoteAdminFn(
+      new Request('https://hnmo.au/api/remote-admin/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ hostId: HOST_A }),
+      }),
+    );
+    assert.equal(unauthTokRes.status, 401);
+
+    const crossTokRes = await remoteAdminFn(
+      new Request('https://hnmo.au/api/remote-admin/token', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${tokenB}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ hostId: HOST_A }),
+      }),
+    );
+    assert.equal(crossTokRes.status, 403);
+
+    const issueTokRes = await remoteAdminFn(
+      new Request('https://hnmo.au/api/remote-admin/token', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${tokenA}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ hostId: HOST_A }),
+      }),
+    );
+    assert.equal(issueTokRes.status, 200);
+    assert.equal(issueTokRes.headers.get('cache-control'), 'no-store');
+    const tokJson = (await issueTokRes.json()) as {
+      ok: boolean;
+      hostId: string;
+      hostToken: string;
+      kid: string;
+    };
+    assert.equal(tokJson.ok, true);
+    assert.equal(tokJson.hostId, HOST_A);
+    assert.equal(tokJson.kid, keyIdOf(key.publicPem));
+
+    const pollWithIssuedRes = await remoteAdminFn(
+      new Request('https://hnmo.au/api/remote-admin/poll', {
+        method: 'GET',
+        headers: { authorization: `Bearer ${tokJson.hostToken}` },
+      }),
+    );
+    assert.equal(pollWithIssuedRes.status, 200);
   } finally {
     useStoreForTests(null);
   }
