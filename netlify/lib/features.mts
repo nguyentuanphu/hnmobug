@@ -288,6 +288,7 @@ export interface HostFeatureOverride {
 export interface FeaturePolicyConfig {
   enforceFeatureGates: boolean;
   globalDisable: string[];
+  globalEnable?: string[];
   hostOverrides: Record<string, HostFeatureOverride>;
   seasonSwitches: Partial<Record<Season, SeasonSwitchRule>>;
   /** What hosts without and with a Google account may use, and single hosts. */
@@ -329,6 +330,7 @@ export interface SignedFeaturePolicy extends FeatureEvaluation {
 export const DEFAULT_FEATURE_POLICY: FeaturePolicyConfig = {
   enforceFeatureGates: false,
   globalDisable: [],
+  globalEnable: [],
   hostOverrides: {},
   seasonSwitches: {},
   hostRules: normalizeHostRules(null),
@@ -475,6 +477,7 @@ export function normalizeFeatureConfig(raw: unknown): FeaturePolicyConfig {
   return {
     enforceFeatureGates: obj.enforceFeatureGates === true,
     globalDisable: normalizeFeatureIds(obj.globalDisable),
+    globalEnable: normalizeFeatureIds(obj.globalEnable),
     hostOverrides,
     seasonSwitches: normalizeSeasonSwitches(obj.seasonSwitches),
     hostRules: normalizeHostRules(obj.hostRules),
@@ -490,6 +493,8 @@ export async function readFeaturePolicy(store: Store): Promise<FeaturePolicyConf
 export interface FeaturePolicyPatch {
   enforceFeatureGates?: boolean;
   globalDisable?: string[];
+  globalEnable?: string[];
+  globalToggle?: { featureId: string; enabled: boolean };
   hostOverride?: {
     machine: string;
     disable?: string[];
@@ -534,9 +539,19 @@ export async function saveFeaturePolicy(
       if (isEmptySwitches(hostRules.hosts[m])) delete hostRules.hosts[m];
     }
     const pendingAudit = readPendingSeasonAudit(stored);
+    const nextGlobalEnableSet = new Set(
+      patch.globalEnable !== undefined ? normalizeFeatureIds(patch.globalEnable) : normalizeFeatureIds(current.globalEnable),
+    );
+    if (patch.globalToggle) {
+      const [validId] = normalizeFeatureIds([patch.globalToggle.featureId]);
+      if (!validId) throw new Error('invalid featureId');
+      if (patch.globalToggle.enabled) nextGlobalEnableSet.add(validId);
+      else nextGlobalEnableSet.delete(validId);
+    }
     const next: StoredFeaturePolicyDoc = {
       enforceFeatureGates: typeof patch.enforceFeatureGates === 'boolean' ? patch.enforceFeatureGates : current.enforceFeatureGates,
       globalDisable: patch.globalDisable !== undefined ? normalizeFeatureIds(patch.globalDisable) : current.globalDisable,
+      globalEnable: [...nextGlobalEnableSet].sort(),
       hostOverrides: nextOverrides,
       seasonSwitches: current.seasonSwitches,
       hostRules,
@@ -544,7 +559,7 @@ export async function saveFeaturePolicy(
       updatedAt: at,
       ...(pendingAudit.length ? { pendingSeasonAudit: pendingAudit } : {}),
     };
-    return { next, result: { enforceFeatureGates: next.enforceFeatureGates, globalDisable: next.globalDisable, hostOverrides: next.hostOverrides, seasonSwitches: next.seasonSwitches, hostRules: next.hostRules, revision: next.revision, updatedAt: next.updatedAt } };
+    return { next, result: { enforceFeatureGates: next.enforceFeatureGates, globalDisable: next.globalDisable, globalEnable: next.globalEnable, hostOverrides: next.hostOverrides, seasonSwitches: next.seasonSwitches, hostRules: next.hostRules, revision: next.revision, updatedAt: next.updatedAt } };
   });
 }
 
@@ -999,7 +1014,10 @@ export function hostDisabledFeatures(
  * Unverified `legacy.restrict` IDs may only disable features; `legacy.grant` must only be passed after verifying ownership.
  */
 export function evaluateHostFeatures(
-  config: Pick<FeaturePolicyConfig, 'enforceFeatureGates' | 'globalDisable'> & { hostOverrides?: FeaturePolicyConfig['hostOverrides'] },
+  config: Pick<FeaturePolicyConfig, 'enforceFeatureGates' | 'globalDisable'> & {
+    globalEnable?: FeaturePolicyConfig['globalEnable'];
+    hostOverrides?: FeaturePolicyConfig['hostOverrides'];
+  },
   machine: string,
   licenceFeatures: readonly string[] = [],
   legacy?: LegacyMachineScope | null,
@@ -1017,10 +1035,11 @@ export function evaluateHostFeatures(
   const disabledSet = new Set(disabledFeatures);
 
   const licensed = normalizeFeatureIds(licenceFeatures);
+  const globalEnable = normalizeFeatureIds(config.globalEnable);
   const hostEnable = mergeFeatureIds(primaryOverride?.enable, grantOverride?.enable);
   const candidates = config.enforceFeatureGates
-    ? mergeFeatureIds(licensed, hostEnable)
-    : mergeFeatureIds(DEFAULT_ON_CATALOG_FEATURE_IDS, licensed, hostEnable);
+    ? mergeFeatureIds(licensed, globalEnable, hostEnable)
+    : mergeFeatureIds(DEFAULT_ON_CATALOG_FEATURE_IDS, licensed, globalEnable, hostEnable);
 
   const enabledFeatures = candidates.filter((id) => !isFeatureDisabledInSet(id, disabledSet));
   return {

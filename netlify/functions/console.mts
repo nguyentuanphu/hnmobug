@@ -86,6 +86,7 @@ import { PaymentPolicyError, readPaymentPolicy, readPaymentPolicyAudit, savePaym
 import { cleanShortCode, resolveDirectoryVerification, validatePublicServerUrl, type DirectoryEntry } from '../lib/directory.mts';
 import {
   buildConsoleSeasonView,
+  DEFAULT_OFF_FEATURE_CATALOG,
   evaluateHostFeatures,
   FEATURE_CATALOG,
   readFeaturePolicy,
@@ -94,6 +95,12 @@ import {
   saveSeasonSwitchWithAudit,
   validateSeasonSwitchInput,
 } from '../lib/features.mts';
+import {
+  defaultOwnerSwitchRegistryState,
+  OWNER_SWITCH_REGISTRY,
+  updateOwnerSwitchRegistryCas,
+  type OwnerSwitchRegistryState,
+} from '../lib/owner-switch-registry.mts';
 import { HOST_FUNCTION_GROUPS, HOST_LIMIT_DEFAULTS, parseHostSwitches } from '../lib/host-rules.mts';
 import { consoleConfirmView, decideComputer, saveOwnerOnly } from '../lib/computer-confirm.mts';
 import { cleanMachine } from '../lib/report.mts';
@@ -840,15 +847,46 @@ self.addEventListener('notificationclick', (event) => {
   if (action === 'features-policy') {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
+    if (body?.switchKey !== undefined) {
+      const switchKey = typeof body.switchKey === 'string' ? body.switchKey.trim() : '';
+      const featureSet = new Set<string>(DEFAULT_OFF_FEATURE_CATALOG.map((f) => f.id));
+      const inRegistry = OWNER_SWITCH_REGISTRY.some((s) => s.key === switchKey);
+      if ((!featureSet.has(switchKey) && !inRegistry) || typeof body.enabled !== 'boolean') {
+        return json({ error: 'switchKey' }, 400);
+      }
+      let registry: OwnerSwitchRegistryState | undefined;
+      if (inRegistry) {
+        const curReg =
+          ((await store.get('config/owner-switch-registry-v1', { type: 'json' })) as OwnerSwitchRegistryState | null) ??
+          defaultOwnerSwitchRegistryState();
+        const casRes = updateOwnerSwitchRegistryCas({
+          current: curReg,
+          expectedRevision: curReg.revision,
+          updates: { [switchKey]: body.enabled },
+        });
+        if (!casRes.ok) return json({ error: casRes.error }, casRes.status);
+        await store.setJSON('config/owner-switch-registry-v1', casRes.state);
+        registry = casRes.state;
+      }
+      const saved = featureSet.has(switchKey)
+        ? await saveFeaturePolicy(store, { globalToggle: { featureId: switchKey, enabled: body.enabled } })
+        : await readFeaturePolicy(store);
+      await Promise.all([purge('licence-packages'), purge('directory')]);
+      return json({ ok: true, ...stripSeasonSwitches(saved), catalog: FEATURE_CATALOG, ...(registry ? { registry } : {}) });
+    }
     if (body?.enforceFeatureGates !== undefined && typeof body.enforceFeatureGates !== 'boolean') {
       return json({ error: 'enforceFeatureGates' }, 400);
     }
     if (body?.globalDisable !== undefined && !Array.isArray(body.globalDisable)) {
       return json({ error: 'globalDisable' }, 400);
     }
+    if (body?.globalEnable !== undefined && !Array.isArray(body.globalEnable)) {
+      return json({ error: 'globalEnable' }, 400);
+    }
     const saved = await saveFeaturePolicy(store, {
       ...(typeof body?.enforceFeatureGates === 'boolean' ? { enforceFeatureGates: body.enforceFeatureGates } : {}),
       ...(Array.isArray(body?.globalDisable) ? { globalDisable: normalizeFeatureIds(body.globalDisable) } : {}),
+      ...(Array.isArray(body?.globalEnable) ? { globalEnable: normalizeFeatureIds(body.globalEnable) } : {}),
     });
     await Promise.all([purge('licence-packages'), purge('directory')]);
     return json({ ok: true, ...stripSeasonSwitches(saved), catalog: FEATURE_CATALOG });
