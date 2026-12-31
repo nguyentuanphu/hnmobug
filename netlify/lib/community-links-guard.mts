@@ -197,3 +197,36 @@ export function attachCommunityLinksToLatest<T extends Record<string, unknown>>(
     communityLinks: buildPublicCommunityLinksPayload(config),
   };
 }
+
+export const COMMUNITY_LINKS_BLOB_KEY = 'config/community-links';
+
+export interface CommunityLinksStoreLike {
+  get(key: string, opts: { type: 'json' }): Promise<unknown>;
+}
+
+/** Handles GET /api/community-links with public caching and safe defaults. */
+export async function handleCommunityLinksRequest(
+  req: Request,
+  store: CommunityLinksStoreLike,
+): Promise<Response> {
+  if (req.method !== 'GET') {
+    return new Response(JSON.stringify({ error: 'method-not-allowed' }), {
+      status: 405,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        Allow: 'GET',
+      },
+    });
+  }
+
+  const stored = (await store.get(COMMUNITY_LINKS_BLOB_KEY, { type: 'json' })) as Partial<CommunityLinksConfig> | null;
+  const defaults = defaultCommunityLinksConfig();
+  const effective: CommunityLinksConfig = {
+    discordEnabled: typeof stored?.discordEnabled === 'boolean' ? stored.discordEnabled : defaults.discordEnabled,
+    discordUrl: typeof stored?.discordUrl === 'string' ? stored.discordUrl : defaults.discordUrl,
+    zaloEnabled: typeof stored?.zaloEnabled === 'boolean' ? stored.zaloEnabled : defaults.zaloEnabled,
+    zaloUrl: typeof stored?.zaloUrl === 'string' ? stored.zaloUrl : defaults.zaloUrl,
+  };
+  return communityLinksHttpResponse(effective);
+}
