@@ -116,9 +116,8 @@ export interface TierEntitlementGrant {
 }
 
 export const DEFAULT_HMB_REFERRAL_LADDER: Partial<Record<ReferralTierNumber, readonly HmbFeatureKey[]>> = {
-  1: ['mobile_afk_companion'],
-  2: ['autoplay_human_loop'],
-  3: ['smart_bots_v2'],
+  2: ['mobile_afk_companion'],
+  3: ['autoplay_human_loop', 'smart_bots_v2'],
 };
 
 export interface ReferralEntitlementPayload {

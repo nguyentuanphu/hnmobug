@@ -136,7 +136,16 @@ test('HMB-T02 & HMB-T03: referral ladder unlocks HMB features and Hub-BLOCKED/RE
     now,
   });
   assert.equal(ent.revoked, false);
-  assert.deepEqual(ent.hmbUnlocks, ['mobile_afk_companion', 'autoplay_human_loop']);
+  assert.deepEqual(ent.hmbUnlocks, ['mobile_afk_companion']);
+
+  const entTier3 = evaluateReferralTierEntitlements({
+    config: tgConfig,
+    records: [makeQualified(1), makeQualified(2), makeQualified(3), makeQualified(4), makeQualified(5)],
+    machineId: HOST_A,
+    referrerGoogleIdHash: 'ref_hash_a',
+    now,
+  });
+  assert.deepEqual(entTier3.hmbUnlocks, ['mobile_afk_companion', 'autoplay_human_loop', 'smart_bots_v2']);
 
   // HMB-T03: Hub-BLOCKED locks down GameServer + local Admin + Remote Admin + all 3 entitlements
   const registryState = defaultOwnerSwitchRegistryState();

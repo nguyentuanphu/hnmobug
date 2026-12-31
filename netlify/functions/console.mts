@@ -86,8 +86,12 @@ import { PaymentPolicyError, readPaymentPolicy, readPaymentPolicyAudit, savePaym
 import { cleanShortCode, resolveDirectoryVerification, validatePublicServerUrl, type DirectoryEntry } from '../lib/directory.mts';
 import {
   buildConsoleSeasonView,
+  buildHmbSwitchMap,
+  DEFAULT_OFF_FEATURE_CATALOG,
   evaluateHostFeatures,
   FEATURE_CATALOG,
+  HMB_SWITCH_KEYS,
+  listActiveHostGrants,
   readFeaturePolicy,
   readSeasonSwitchAuditWithStatus,
   saveFeaturePolicy,
@@ -392,7 +396,13 @@ self.addEventListener('notificationclick', (event) => {
     if (headerErr) return headerErr;
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
-    return json({ ...stripSeasonSwitches(await readFeaturePolicy(store)), catalog: FEATURE_CATALOG });
+    const policy = await readFeaturePolicy(store);
+    return json({
+      ...stripSeasonSwitches(policy),
+      catalog: FEATURE_CATALOG,
+      switches: buildHmbSwitchMap(policy),
+      grants: listActiveHostGrants(policy, new Date()),
+    });
   }
   if (req.method === 'GET' && action === 'seasons') {
     const headerErr = requireConsoleHeader(req);
@@ -790,22 +800,70 @@ self.addEventListener('notificationclick', (event) => {
   if (action === 'features-policy') {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
+    if (body?.switchKey !== undefined) {
+      const switchKey = typeof body.switchKey === 'string' ? body.switchKey.trim() : '';
+      const allowedKeys = new Set<string>([...HMB_SWITCH_KEYS, ...DEFAULT_OFF_FEATURE_CATALOG.map((f) => f.id)]);
+      if (!allowedKeys.has(switchKey) || typeof body.enabled !== 'boolean') {
+        return json({ error: 'switchKey' }, 400);
+      }
+      try {
+        const saved = await saveFeaturePolicy(store, { globalToggle: { featureId: switchKey, enabled: body.enabled } });
+        await Promise.all([purge('licence-packages'), purge('directory')]);
+        return json({ ok: true, ...stripSeasonSwitches(saved), catalog: FEATURE_CATALOG, switches: buildHmbSwitchMap(saved) });
+      } catch {
+        return json({ error: 'save_failed' }, 500);
+      }
+    }
     if (body?.enforceFeatureGates !== undefined && typeof body.enforceFeatureGates !== 'boolean') {
       return json({ error: 'enforceFeatureGates' }, 400);
     }
     if (body?.globalDisable !== undefined && !Array.isArray(body.globalDisable)) {
       return json({ error: 'globalDisable' }, 400);
     }
-    const saved = await saveFeaturePolicy(store, {
-      ...(typeof body?.enforceFeatureGates === 'boolean' ? { enforceFeatureGates: body.enforceFeatureGates } : {}),
-      ...(Array.isArray(body?.globalDisable) ? { globalDisable: normalizeFeatureIds(body.globalDisable) } : {}),
-    });
-    await Promise.all([purge('licence-packages'), purge('directory')]);
-    return json({ ok: true, ...stripSeasonSwitches(saved), catalog: FEATURE_CATALOG });
+    try {
+      const saved = await saveFeaturePolicy(store, {
+        ...(typeof body?.enforceFeatureGates === 'boolean' ? { enforceFeatureGates: body.enforceFeatureGates } : {}),
+        ...(Array.isArray(body?.globalDisable) ? { globalDisable: normalizeFeatureIds(body.globalDisable) } : {}),
+      });
+      await Promise.all([purge('licence-packages'), purge('directory')]);
+      return json({ ok: true, ...stripSeasonSwitches(saved), catalog: FEATURE_CATALOG, switches: buildHmbSwitchMap(saved) });
+    } catch {
+      return json({ error: 'save_failed' }, 500);
+    }
   }
   if (action === 'host-features') {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
+    const now = new Date();
+    if (body?.op === 'grant' || body?.op === 'revoke') {
+      const machine = cleanMachine(body?.hostId ?? body?.machine);
+      if (!machine) return json({ error: 'hostId' }, 400);
+      if (body.op === 'revoke') {
+        try {
+          const saved = await saveFeaturePolicy(store, { hostGrant: { op: 'revoke', machine } }, now);
+          await Promise.all([purge('licence-packages'), purge('directory')]);
+          return json({ ok: true, policy: stripSeasonSwitches(saved), grants: listActiveHostGrants(saved, now) });
+        } catch {
+          return json({ error: 'save_failed' }, 500);
+        }
+      }
+      const featureKeys = Array.isArray(body?.featureKeys) ? normalizeFeatureIds(body.featureKeys) : [];
+      if (featureKeys.length === 0) return json({ error: 'featureKeys' }, 400);
+      const ttl = typeof body?.ttl === 'string' ? body.ttl : (body?.permanent === true ? 'permanent' : '7d');
+      const permanent = body?.permanent === true || ttl === 'permanent';
+      const ttlDays = ttl === '30d' ? 30 : ttl === '7d' ? 7 : null;
+      if (!permanent && ttlDays === null) return json({ error: 'ttl' }, 400);
+      const expiresAtUtc = permanent ? null : new Date(now.getTime() + ttlDays! * 86_400_000).toISOString();
+      try {
+        const saved = await saveFeaturePolicy(store, {
+          hostGrant: { op: 'grant', machine, featureKeys, permanent, expiresAtUtc },
+        }, now);
+        await Promise.all([purge('licence-packages'), purge('directory')]);
+        return json({ ok: true, policy: stripSeasonSwitches(saved), grants: listActiveHostGrants(saved, now) });
+      } catch {
+        return json({ error: 'save_failed' }, 500);
+      }
+    }
     const machine = cleanMachine(body?.machine);
     if (!machine) return json({ error: 'machine' }, 400);
     if (body?.enable !== undefined && !Array.isArray(body.enable)) return json({ error: 'enable' }, 400);

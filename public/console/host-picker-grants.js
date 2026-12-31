@@ -12,9 +12,11 @@
       tabLabel: 'Per-Host Test Grants',
       title: 'Per-Host Test Grants (Host-Picker)',
       subtitle: 'Grant Ed25519-signed feature access to individual hosts even while global switches stay OFF. Supports finite TTL or permanent grants and instant revoke.',
-      hostPickerLabel: 'Select Registered Host',
+      hostPickerLabel: 'Select Registered Host (name, Google email, or ID)',
+      hostSearchLabel: 'Search Host Name / Google Email',
+      hostSearchPlaceholder: 'Type server name, Gmail, or HostId…',
       hostPickerManual: 'Enter manually…',
-      hostIdLabel: 'Target HostId (16-hex)',
+      hostIdLabel: 'Target HostId, Name, or Google Email',
       featuresLabel: 'Features to Grant',
       ttlLabel: 'Grant Duration',
       ttl7d: '7 days (Test Pilot)',
@@ -34,9 +36,11 @@
       tabLabel: 'Cấp quyền Host',
       title: 'Cấp quyền Thử nghiệm Theo Host (Host-Picker)',
       subtitle: 'Cấp quyền ký Ed25519 cho từng host riêng lẻ ngay cả khi công tắc tổng đang TẮT. Hỗ trợ thời hạn TTL hoặc vĩnh viễn và thu hồi tức thì.',
-      hostPickerLabel: 'Chọn Máy chủ đã đăng ký',
+      hostPickerLabel: 'Chọn Máy chủ (tên server, email Google, hoặc ID)',
+      hostSearchLabel: 'Tìm theo Tên Server / Email Google',
+      hostSearchPlaceholder: 'Nhập tên server, Gmail, hoặc HostId…',
       hostPickerManual: 'Nhập thủ công…',
-      hostIdLabel: 'HostId mục tiêu (16-hex)',
+      hostIdLabel: 'HostId, Tên Server, hoặc Email Google',
       featuresLabel: 'Tính năng được cấp',
       ttlLabel: 'Thời hạn cấp quyền',
       ttl7d: '7 ngày (Thử nghiệm)',
@@ -157,17 +161,52 @@
         statusMsg ? makeEl(doc, 'p', { role: 'status', style: 'margin:8px 0 0 0;font-size:13px', text: statusMsg }) : null,
       ]));
 
-      // Host-Picker + Grant Form
-      var hostPickerSelect = makeEl(doc, 'select', { 'data-testid': 'hpg-host-picker' }, [
-        makeEl(doc, 'option', { value: '', text: str(lang, 'hostPickerManual') }),
-      ].concat(registeredHosts.map(function (h) {
-        var label = (h.serverName || h.hostId || h.machineId || 'Host') + ' (' + String(h.machineId || h.hostId || '') + ') · ' + String(h.status || 'offline');
-        return makeEl(doc, 'option', { value: String(h.machineId || h.hostId || ''), text: label });
-      })));
-      var hostIdInput = makeEl(doc, 'input', { type: 'text', maxlength: '16', required: 'true', placeholder: '0123456789abcdef', 'data-testid': 'hpg-hostid' });
+      // Host-Picker (by host name, Google email, or HostId) + Grant Form
+      var searchQuery = '';
+      var searchInput = makeEl(doc, 'input', {
+        type: 'search',
+        placeholder: str(lang, 'hostSearchPlaceholder'),
+        'data-testid': 'hpg-host-search',
+      });
+      var hostPickerSelect = makeEl(doc, 'select', { 'data-testid': 'hpg-host-picker' });
+      var hostIdInput = makeEl(doc, 'input', { type: 'text', required: 'true', placeholder: 'HNMO-SG-01, host@gmail.com, or 16-hex', 'data-testid': 'hpg-hostid' });
+
+      function rebuildHostOptions() {
+        var q = searchQuery.trim().toLowerCase();
+        hostPickerSelect.innerHTML = '';
+        hostPickerSelect.appendChild(makeEl(doc, 'option', { value: '', text: str(lang, 'hostPickerManual') }));
+        registeredHosts.filter(function (h) {
+          if (!q) return true;
+          var hay = [h.serverName, h.ownerEmail, h.machineId, h.hostId].map(function (v) { return String(v || '').toLowerCase(); }).join(' ');
+          return hay.indexOf(q) >= 0;
+        }).forEach(function (h) {
+          var id = String(h.machineId || h.hostId || '');
+          var label = (h.serverName || id || 'Host')
+            + (h.ownerEmail ? ' · ' + String(h.ownerEmail) : '')
+            + ' (' + id + ') · ' + String(h.status || 'offline');
+          hostPickerSelect.appendChild(makeEl(doc, 'option', { value: id, text: label }));
+        });
+      }
+      rebuildHostOptions();
+      searchInput.addEventListener('input', function () {
+        searchQuery = searchInput.value || '';
+        rebuildHostOptions();
+      });
       hostPickerSelect.addEventListener('change', function () {
         if (hostPickerSelect.value) hostIdInput.value = hostPickerSelect.value;
       });
+
+      function resolveHostTarget(rawTarget) {
+        var val = String(rawTarget || '').trim();
+        var lower = val.toLowerCase();
+        if (/^[0-9a-f]{16}$/.test(lower)) return lower;
+        var match = registeredHosts.find(function (h) {
+          return String(h.serverName || '').trim().toLowerCase() === lower
+            || String(h.ownerEmail || '').trim().toLowerCase() === lower
+            || String(h.machineId || h.hostId || '').trim().toLowerCase() === lower;
+        });
+        return match ? String(match.machineId || match.hostId || '').toLowerCase() : '';
+      }
 
       var ttlSelect = makeEl(doc, 'select', { 'data-testid': 'hpg-ttl' }, [
         makeEl(doc, 'option', { value: '7d', text: str(lang, 'ttl7d') }),
@@ -183,6 +222,7 @@
       var issueBtn = makeEl(doc, 'button', { type: 'submit', class: 'hpg-btn hpg-btn-primary', 'data-testid': 'hpg-issue-btn', text: str(lang, 'issueBtn') });
       var form = makeEl(doc, 'form', { class: 'hpg-card' }, [
         makeEl(doc, 'div', { class: 'hpg-grid' }, [
+          makeEl(doc, 'label', { class: 'hpg-field' }, [str(lang, 'hostSearchLabel'), searchInput]),
           makeEl(doc, 'label', { class: 'hpg-field' }, [str(lang, 'hostPickerLabel'), hostPickerSelect]),
           makeEl(doc, 'label', { class: 'hpg-field' }, [str(lang, 'hostIdLabel'), hostIdInput]),
           makeEl(doc, 'label', { class: 'hpg-field' }, [str(lang, 'ttlLabel'), ttlSelect]),
@@ -197,7 +237,7 @@
       form.addEventListener('submit', function (e) {
         e.preventDefault();
         var chosenFeatures = featureBoxes.filter(function (x) { return x.cb.checked; }).map(function (x) { return x.key; });
-        var hostId = hostIdInput.value.trim().toLowerCase();
+        var hostId = resolveHostTarget(hostIdInput.value);
         if (!/^[0-9a-f]{16}$/.test(hostId) || chosenFeatures.length === 0) {
           loadError = str(lang, 'errGeneric');
           draw();

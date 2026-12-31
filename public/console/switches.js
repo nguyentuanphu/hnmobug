@@ -33,6 +33,7 @@
       turnOff: 'Turn OFF',
       refreshBtn: 'Refresh',
       langToggle: 'EN / VI',
+      saveFailed: 'Could not save switch. Please try again.',
       errGeneric: 'Failed to update switch state.',
     },
     vi: {
@@ -45,6 +46,7 @@
       turnOff: 'Tắt',
       refreshBtn: 'Làm mới',
       langToggle: 'EN / VI',
+      saveFailed: 'Không thể lưu công tắc. Vui lòng thử lại.',
       errGeneric: 'Không thể cập nhật trạng thái công tắc.',
     },
   };
@@ -161,8 +163,23 @@
         btn.addEventListener('click', function () {
           btn.disabled = true;
           requestApi('features-policy', { switchKey: item.key, enabled: !enabled })
-            .then(function () { switchState[item.key] = !enabled; loadError = ''; draw(); })
-            .catch(function (err) { loadError = err && err.message ? err.message : str(lang, 'errGeneric'); draw(); });
+            .then(function (res) {
+              if (!res || res.ok === false) throw new Error(str(lang, 'saveFailed'));
+              if (res.switches && typeof res.switches === 'object') {
+                HMB_SWITCH_CATALOG.forEach(function (entry) {
+                  switchState[entry.key] = Boolean(res.switches[entry.key]);
+                });
+              } else {
+                switchState[item.key] = !enabled;
+              }
+              loadError = '';
+              draw();
+            })
+            .catch(function (err) {
+              btn.disabled = false;
+              loadError = err && err.message ? err.message : str(lang, 'saveFailed');
+              draw();
+            });
         });
         return makeEl(doc, 'div', { class: 'hms-card', 'data-switch-card': item.key }, [
           makeEl(doc, 'div', { class: 'hms-row' }, [
