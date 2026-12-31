@@ -262,7 +262,7 @@ self.addEventListener('notificationclick', (event) => {
   const store = hub();
   if (!action) {
     const pageHtml = consolePage(base, (await consoleCredentials(store)) !== null);
-    const extraScripts = '<script src="/console/dev-qa.js" defer></script>\n<script src="/console/canary.js" defer></script>\n<script src="/console/incidents.js" defer></script>';
+    const extraScripts = '<script src="/console/dev-qa.js" defer></script>\n<script src="/console/canary.js" defer></script>\n<script src="/console/incidents.js" defer></script>\n<script src="/console/switches.js" defer></script>\n<script src="/console/host-picker-grants.js" defer></script>';
     const withScripts = pageHtml.includes('</body>')
       ? pageHtml.replace('</body>', `${extraScripts}\n</body>`)
       : `${pageHtml}\n${extraScripts}`;
