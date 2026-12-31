@@ -9,6 +9,7 @@ import { mutate } from './ledger.mts';
 
 export const MAP_OVERRIDE_DOMAIN = 'HNMO-MAP-OVERRIDE-V1\n';
 export const CUSTOM_PACK_DOMAIN = 'HNMO-CUSTOM-PACK-V1\n';
+export const PRESET_PACK_DOMAIN = 'HNMO-PRESET-PACK-V1\n';
 export const MAX_MAP_OVERRIDE_BYTES = 32_768;
 export const MAX_CUSTOM_CLIENT_SLICE_BYTES = 5_120;
 export const MAX_CUSTOM_SERVER_BYTES = 16_384;
