@@ -1,0 +1,341 @@
+(function (root) {
+  'use strict';
+
+  var GRANTABLE_FEATURES = [
+    { key: 'autoplay_human_loop', labelEn: 'Human-Like AutoPlay Loop', labelVi: 'AutoPlay Giống Người' },
+    { key: 'smart_bots_v2', labelEn: 'Smart Bots v2', labelVi: 'Bot Thông minh v2' },
+    { key: 'mobile_afk_companion', labelEn: 'Mobile AFK Companion', labelVi: 'Trợ lý AFK Di động' },
+  ];
+
+  var GRANTS_STRINGS = {
+    en: {
+      tabLabel: 'Per-Host Test Grants',
+      title: 'Per-Host Test Grants (Host-Picker)',
+      subtitle: 'Grant Ed25519-signed feature access to individual hosts even while global switches stay OFF. Supports finite TTL or permanent grants and instant revoke.',
+      hostPickerLabel: 'Select Registered Host',
+      hostPickerManual: 'Enter manually…',
+      hostIdLabel: 'Target HostId (16-hex)',
+      featuresLabel: 'Features to Grant',
+      ttlLabel: 'Grant Duration',
+      ttl7d: '7 days (Test Pilot)',
+      ttl30d: '30 days (Extended Pilot)',
+      ttlPerm: 'Permanent (Rolling Sync)',
+      issueBtn: 'Issue Signed Host Grant',
+      issuedOk: 'Signed per-host grant issued.',
+      grantsTitle: 'Active Per-Host Grants',
+      noGrants: 'No per-host test grants issued yet.',
+      revokeBtn: 'Revoke',
+      revokedOk: 'Host grant revoked.',
+      refreshBtn: 'Refresh',
+      langToggle: 'EN / VI',
+      errGeneric: 'Action failed. Check hostId and feature selection.',
+    },
+    vi: {
+      tabLabel: 'Cấp quyền Host',
+      title: 'Cấp quyền Thử nghiệm Theo Host (Host-Picker)',
+      subtitle: 'Cấp quyền ký Ed25519 cho từng host riêng lẻ ngay cả khi công tắc tổng đang TẮT. Hỗ trợ thời hạn TTL hoặc vĩnh viễn và thu hồi tức thì.',
+      hostPickerLabel: 'Chọn Máy chủ đã đăng ký',
+      hostPickerManual: 'Nhập thủ công…',
+      hostIdLabel: 'HostId mục tiêu (16-hex)',
+      featuresLabel: 'Tính năng được cấp',
+      ttlLabel: 'Thời hạn cấp quyền',
+      ttl7d: '7 ngày (Thử nghiệm)',
+      ttl30d: '30 ngày (Mở rộng)',
+      ttlPerm: 'Vĩnh viễn (Tự gia hạn khi đồng bộ)',
+      issueBtn: 'Cấp Quyền Ký Số',
+      issuedOk: 'Đã cấp quyền ký số cho host.',
+      grantsTitle: 'Danh sách Quyền Theo Host',
+      noGrants: 'Chưa có quyền thử nghiệm nào.',
+      revokeBtn: 'Thu hồi',
+      revokedOk: 'Đã thu hồi quyền của host.',
+      refreshBtn: 'Làm mới',
+      langToggle: 'EN / VI',
+      errGeneric: 'Thao tác thất bại. Kiểm tra lại HostId và tính năng.',
+    },
+  };
+
+  function getLang(overrideLang) {
+    if (overrideLang === 'vi' || overrideLang === 'en') return overrideLang;
+    try {
+      if (typeof localStorage !== 'undefined') {
+        var saved = localStorage.getItem('hnmo_console_lang');
+        if (saved === 'vi' || saved === 'en') return saved;
+      }
+    } catch (_e) { /* ignore */ }
+    if (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang === 'vi') return 'vi';
+    return 'en';
+  }
+
+  function str(lang, key) {
+    var dict = GRANTS_STRINGS[lang === 'vi' ? 'vi' : 'en'];
+    return dict[key] || GRANTS_STRINGS.en[key] || key;
+  }
+
+  function makeEl(doc, tag, attrs, children) {
+    var node = doc.createElement(tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        if (k === 'text') node.textContent = attrs[k];
+        else if (k === 'class') node.className = attrs[k];
+        else if (k === 'style') node.setAttribute('style', attrs[k]);
+        else if (k === 'checked') node.checked = Boolean(attrs[k]);
+        else if (k === 'disabled') node.disabled = Boolean(attrs[k]);
+        else node.setAttribute(k, String(attrs[k]));
+      });
+    }
+    if (Array.isArray(children)) {
+      children.forEach(function (c) {
+        if (c !== null && c !== undefined) node.appendChild(typeof c === 'string' ? doc.createTextNode(c) : c);
+      });
+    }
+    return node;
+  }
+
+  function injectStyles(doc) {
+    if (doc.getElementById('hpg-grants-styles')) return;
+    var style = doc.createElement('style');
+    style.id = 'hpg-grants-styles';
+    style.textContent = [
+      '.hpg-wrap{display:grid;gap:14px;max-width:100%;box-sizing:border-box}',
+      '.hpg-card{border:1px solid rgba(128,128,128,.28);border-radius:10px;padding:14px;background:rgba(255,255,255,.03);box-sizing:border-box}',
+      '.hpg-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}',
+      '.hpg-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:10px}',
+      '.hpg-field{display:grid;gap:4px;font-size:13px}',
+      '.hpg-field input,.hpg-field select{min-height:44px;padding:8px 10px;border-radius:8px;border:1px solid rgba(128,128,128,.35);box-sizing:border-box;width:100%}',
+      '.hpg-btn{min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid rgba(128,128,128,.35);cursor:pointer;font-weight:600}',
+      '.hpg-btn-primary{background:#2563eb;color:#fff;border-color:#2563eb}',
+      '.hpg-btn-danger{background:#dc2626;color:#fff;border-color:#dc2626}',
+      '.hpg-table-wrap{overflow-x:auto;max-width:100%}',
+      '.hpg-table{width:100%;border-collapse:collapse;font-size:13px}',
+      '.hpg-table th,.hpg-table td{padding:8px;border-bottom:1px solid rgba(128,128,128,.22);text-align:left;vertical-align:top}',
+    ].join('\n');
+    (doc.head || doc.documentElement).appendChild(style);
+  }
+
+  function renderHostGrantsPanel(container, options) {
+    var doc = container.ownerDocument || document;
+    injectStyles(doc);
+    var opts = options || {};
+    var lang = getLang(opts.lang);
+    var registeredHosts = Array.isArray(opts.initialHosts) ? opts.initialHosts : [];
+    var grants = Array.isArray(opts.initialGrants) ? opts.initialGrants : [];
+    var statusMsg = '';
+    var loadError = '';
+
+    var requestApi = opts.api || function (action, body) {
+      if (typeof root.api === 'function') return root.api(action, body);
+      var base = typeof root.BASE === 'string' ? root.BASE : '';
+      var init = body !== undefined
+        ? { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Console': '1' }, body: JSON.stringify(body) }
+        : { method: 'GET', credentials: 'same-origin', headers: { 'X-Console': '1' } };
+      return fetch(base + '/api/' + action, init).then(function (r) {
+        return r.json().then(function (d) {
+          if (!r.ok) throw new Error(d && d.error ? d.error : 'request_failed');
+          return d;
+        });
+      });
+    };
+
+    function draw() {
+      container.innerHTML = '';
+      var rootWrap = makeEl(doc, 'div', { class: 'hpg-wrap', 'data-testid': 'hpg-grants-panel' });
+
+      var langBtn = makeEl(doc, 'button', { type: 'button', class: 'hpg-btn', text: lang.toUpperCase() + ' · ' + str(lang, 'langToggle') });
+      langBtn.addEventListener('click', function () { lang = lang === 'en' ? 'vi' : 'en'; draw(); });
+      var refreshBtn = makeEl(doc, 'button', { type: 'button', class: 'hpg-btn', text: str(lang, 'refreshBtn') });
+      refreshBtn.addEventListener('click', reload);
+
+      rootWrap.appendChild(makeEl(doc, 'div', { class: 'hpg-card' }, [
+        makeEl(doc, 'div', { class: 'hpg-row' }, [
+          makeEl(doc, 'div', {}, [
+            makeEl(doc, 'h2', { text: str(lang, 'title'), style: 'margin:0 0 4px 0' }),
+            makeEl(doc, 'p', { text: str(lang, 'subtitle'), style: 'margin:0;opacity:.85;font-size:13px' }),
+          ]),
+          makeEl(doc, 'div', { class: 'hpg-row' }, [langBtn, refreshBtn]),
+        ]),
+        loadError ? makeEl(doc, 'p', { role: 'alert', style: 'margin:8px 0 0 0;color:#fca5a5;font-size:13px', text: loadError }) : null,
+        statusMsg ? makeEl(doc, 'p', { role: 'status', style: 'margin:8px 0 0 0;font-size:13px', text: statusMsg }) : null,
+      ]));
+
+      // Host-Picker + Grant Form
+      var hostPickerSelect = makeEl(doc, 'select', { 'data-testid': 'hpg-host-picker' }, [
+        makeEl(doc, 'option', { value: '', text: str(lang, 'hostPickerManual') }),
+      ].concat(registeredHosts.map(function (h) {
+        var label = (h.serverName || h.hostId || h.machineId || 'Host') + ' (' + String(h.machineId || h.hostId || '') + ') · ' + String(h.status || 'offline');
+        return makeEl(doc, 'option', { value: String(h.machineId || h.hostId || ''), text: label });
+      })));
+      var hostIdInput = makeEl(doc, 'input', { type: 'text', maxlength: '16', required: 'true', placeholder: '0123456789abcdef', 'data-testid': 'hpg-hostid' });
+      hostPickerSelect.addEventListener('change', function () {
+        if (hostPickerSelect.value) hostIdInput.value = hostPickerSelect.value;
+      });
+
+      var ttlSelect = makeEl(doc, 'select', { 'data-testid': 'hpg-ttl' }, [
+        makeEl(doc, 'option', { value: '7d', text: str(lang, 'ttl7d') }),
+        makeEl(doc, 'option', { value: '30d', text: str(lang, 'ttl30d') }),
+        makeEl(doc, 'option', { value: 'permanent', text: str(lang, 'ttlPerm') }),
+      ]);
+
+      var featureBoxes = GRANTABLE_FEATURES.map(function (f) {
+        var cb = makeEl(doc, 'input', { type: 'checkbox', value: f.key, checked: true, 'data-grant-feature': f.key, style: 'width:20px;min-height:20px' });
+        return { key: f.key, cb: cb, label: makeEl(doc, 'label', { style: 'display:flex;gap:8px;align-items:center;min-height:44px;font-size:13px' }, [cb, lang === 'vi' ? f.labelVi : f.labelEn]) };
+      });
+
+      var issueBtn = makeEl(doc, 'button', { type: 'submit', class: 'hpg-btn hpg-btn-primary', 'data-testid': 'hpg-issue-btn', text: str(lang, 'issueBtn') });
+      var form = makeEl(doc, 'form', { class: 'hpg-card' }, [
+        makeEl(doc, 'div', { class: 'hpg-grid' }, [
+          makeEl(doc, 'label', { class: 'hpg-field' }, [str(lang, 'hostPickerLabel'), hostPickerSelect]),
+          makeEl(doc, 'label', { class: 'hpg-field' }, [str(lang, 'hostIdLabel'), hostIdInput]),
+          makeEl(doc, 'label', { class: 'hpg-field' }, [str(lang, 'ttlLabel'), ttlSelect]),
+        ]),
+        makeEl(doc, 'div', { style: 'margin:10px 0' }, [
+          makeEl(doc, 'strong', { text: str(lang, 'featuresLabel'), style: 'font-size:13px' }),
+          makeEl(doc, 'div', { class: 'hpg-grid' }, featureBoxes.map(function (x) { return x.label; })),
+        ]),
+        issueBtn,
+      ]);
+
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var chosenFeatures = featureBoxes.filter(function (x) { return x.cb.checked; }).map(function (x) { return x.key; });
+        var hostId = hostIdInput.value.trim().toLowerCase();
+        if (!/^[0-9a-f]{16}$/.test(hostId) || chosenFeatures.length === 0) {
+          loadError = str(lang, 'errGeneric');
+          draw();
+          return;
+        }
+        issueBtn.disabled = true;
+        requestApi('host-features', {
+          op: 'grant',
+          hostId: hostId,
+          featureKeys: chosenFeatures,
+          permanent: ttlSelect.value === 'permanent',
+          ttl: ttlSelect.value,
+        }).then(function () {
+          loadError = '';
+          statusMsg = str(lang, 'issuedOk');
+          return reload();
+        }).catch(function (err) {
+          loadError = err && err.message ? err.message : str(lang, 'errGeneric');
+          draw();
+        }).finally(function () { issueBtn.disabled = false; });
+      });
+      rootWrap.appendChild(form);
+
+      // Grants Table
+      var gCard = makeEl(doc, 'div', { class: 'hpg-card' }, [
+        makeEl(doc, 'h3', { text: str(lang, 'grantsTitle') + ' (' + grants.length + ')', style: 'margin:0 0 10px 0' }),
+      ]);
+      if (grants.length === 0) {
+        gCard.appendChild(makeEl(doc, 'p', { text: str(lang, 'noGrants'), style: 'margin:0;opacity:.8' }));
+      } else {
+        var tbody = makeEl(doc, 'tbody');
+        grants.forEach(function (g) {
+          var revBtn = makeEl(doc, 'button', { type: 'button', class: 'hpg-btn hpg-btn-danger', 'data-revoke-grant': g.hostId, text: str(lang, 'revokeBtn') });
+          revBtn.addEventListener('click', function () {
+            requestApi('host-features', { op: 'revoke', hostId: g.hostId }).then(function () {
+              statusMsg = str(lang, 'revokedOk');
+              return reload();
+            }).catch(function (err) {
+              loadError = err && err.message ? err.message : str(lang, 'errGeneric');
+              draw();
+            });
+          });
+          tbody.appendChild(makeEl(doc, 'tr', {}, [
+            makeEl(doc, 'td', { text: String(g.hostId || '') }),
+            makeEl(doc, 'td', { text: Array.isArray(g.featureKeys) ? g.featureKeys.join(', ') : '' }),
+            makeEl(doc, 'td', { text: g.permanent ? 'Permanent' : String(g.expiresAtUtc || '') }),
+            makeEl(doc, 'td', {}, [revBtn]),
+          ]));
+        });
+        gCard.appendChild(makeEl(doc, 'div', { class: 'hpg-table-wrap' }, [
+          makeEl(doc, 'table', { class: 'hpg-table' }, [
+            makeEl(doc, 'thead', {}, [
+              makeEl(doc, 'tr', {}, [
+                makeEl(doc, 'th', { text: 'HostId' }),
+                makeEl(doc, 'th', { text: 'Features' }),
+                makeEl(doc, 'th', { text: 'Expiry' }),
+                makeEl(doc, 'th', { text: 'Action' }),
+              ]),
+            ]),
+            tbody,
+          ]),
+        ]));
+      }
+      rootWrap.appendChild(gCard);
+      container.appendChild(rootWrap);
+    }
+
+    function reload() {
+      return Promise.all([
+        typeof fetch === 'function'
+          ? fetch('/api/console/host-picker', { credentials: 'same-origin', headers: { 'X-Console': '1' } })
+              .then(function (r) { return r.ok ? r.json() : null; })
+              .catch(function () { return null; })
+          : Promise.resolve(null),
+        requestApi('features').catch(function () { return null; }),
+      ]).then(function (results) {
+        loadError = '';
+        if (results[0] && Array.isArray(results[0].hosts)) registeredHosts = results[0].hosts;
+        if (results[1] && Array.isArray(results[1].grants)) grants = results[1].grants;
+        draw();
+      }).catch(function (err) {
+        loadError = err && err.message ? err.message : str(lang, 'errGeneric');
+        draw();
+      });
+    }
+
+    draw();
+    if (!opts.initialHosts && !opts.initialGrants) reload();
+    return { reload: reload, draw: draw };
+  }
+
+  function mountIntoHubConsole() {
+    if (typeof document === 'undefined') return;
+    var tabsEl = document.getElementById('tabs');
+    var viewEl = document.getElementById('view');
+    var viewTitleEl = document.getElementById('view-title');
+    var menuEl = document.getElementById('menu');
+    if (!tabsEl || !viewEl || !viewTitleEl) return;
+    if (tabsEl.querySelector('[data-tab="host-grants"]')) return;
+
+    var tabBtn = document.createElement('button');
+    tabBtn.type = 'button';
+    tabBtn.setAttribute('data-tab', 'host-grants');
+    tabBtn.setAttribute('aria-pressed', 'false');
+    tabBtn.textContent = str(getLang(), 'tabLabel');
+
+    var logoutBtn = tabsEl.querySelector('.tabs-logout');
+    if (logoutBtn) tabsEl.insertBefore(tabBtn, logoutBtn);
+    else tabsEl.appendChild(tabBtn);
+
+    tabBtn.addEventListener('click', function () {
+      var buttons = tabsEl.querySelectorAll('button');
+      for (var i = 0; i < buttons.length; i++) {
+        buttons[i].setAttribute('aria-pressed', buttons[i] === tabBtn ? 'true' : 'false');
+      }
+      if (menuEl) menuEl.setAttribute('aria-expanded', 'false');
+      viewTitleEl.textContent = str(getLang(), 'tabLabel');
+      viewEl.innerHTML = '';
+      renderHostGrantsPanel(viewEl, {});
+    });
+    tabsEl.addEventListener('click', function (e) {
+      if (e.target && e.target !== tabBtn && e.target.tagName === 'BUTTON') {
+        tabBtn.setAttribute('aria-pressed', 'false');
+      }
+    });
+  }
+
+  var apiObj = {
+    GRANTABLE_FEATURES: GRANTABLE_FEATURES,
+    GRANTS_STRINGS: GRANTS_STRINGS,
+    renderHostGrantsPanel: renderHostGrantsPanel,
+    mountIntoHubConsole: mountIntoHubConsole,
+  };
+
+  root.HnmoHostPickerGrantsConsole = apiObj;
+  if (typeof module !== 'undefined' && module.exports) module.exports = apiObj;
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mountIntoHubConsole);
+    else mountIntoHubConsole();
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this);
