@@ -22,22 +22,19 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   const ipKey = ipHash(ip || 'unknown');
 
   if (path === '/api/presets' && req.method === 'GET') {
-    const presets = await listPresets(store);
     const privPem = process.env.STUDIO_SIGNER_PRIVATE_KEY_PEM;
     const keyId = process.env.STUDIO_SIGNER_KEY_ID;
-    const signedEnvelope = privPem && keyId
-      ? signPresetListEnvelope({
-          presets: presets as unknown as readonly Record<string, unknown>[],
-          privateKeyPem: privPem,
-          keyId,
-          nowUtc: now,
-        })
-      : undefined;
-    return json(
-      signedEnvelope ? { presets, signedEnvelope } : { presets },
-      200,
-      CDN_HEADERS('presets'),
-    );
+    if (!privPem || !keyId) {
+      return json({ error: 'presets_signer_unconfigured' }, 503, { 'Cache-Control': 'no-store' });
+    }
+    const presets = await listPresets(store);
+    const signedEnvelope = signPresetListEnvelope({
+      presets: presets as unknown as readonly Record<string, unknown>[],
+      privateKeyPem: privPem,
+      keyId,
+      nowUtc: now,
+    });
+    return json({ presets, signedEnvelope }, 200, CDN_HEADERS('presets'));
   }
 
   if (path.startsWith('/api/presets/') && req.method === 'GET') {

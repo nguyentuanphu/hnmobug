@@ -6,7 +6,7 @@
 //   - /studio/custom   (any of the 5 custom:* switches, session-authenticated host, AF signCustomModulePack)
 //   - /whats-new-110   (site:whats-new-110, public read-only page)
 
-import { sign as edSign, verify as edVerify } from 'node:crypto';
+import { createPublicKey, sign as edSign, verify as edVerify } from 'node:crypto';
 import type { Store } from '@netlify/blobs';
 import { readAuthenticatedAccount, type AuthenticatedAccount } from './accounts.mts';
 import { ownServers, type OwnServer } from './host-links.mts';
@@ -60,7 +60,9 @@ export interface N67StoreLike {
 export interface N67HandlerDeps {
   readAuth?: (req: Request, store: N67StoreLike) => Promise<AuthenticatedAccount | null>;
   getOwnServers?: (store: N67StoreLike, accountId: string) => Promise<OwnServer[]>;
+  getReferralTier?: (store: N67StoreLike, accountId: string) => Promise<{ referralTier: number; qualifiedHostsCount: number }>;
   signerPrivateKeyPem?: string;
+  signerPublicKeyPem?: string;
   signerKeyId?: string;
   nowUtc?: Date;
 }
@@ -145,7 +147,14 @@ export function verifyPresetListEnvelope(
   }
   const issuedMs = Date.parse(envelope.issuedAtUtc);
   const expiresMs = Date.parse(envelope.expiresAtUtc);
-  if (!Number.isFinite(issuedMs) || !Number.isFinite(expiresMs) || expiresMs <= nowUtc.getTime() || issuedMs > expiresMs) {
+  const maxClockSkewMs = 5 * 60_000;
+  if (
+    !Number.isFinite(issuedMs) ||
+    !Number.isFinite(expiresMs) ||
+    expiresMs <= nowUtc.getTime() ||
+    issuedMs > expiresMs ||
+    issuedMs > nowUtc.getTime() + maxClockSkewMs
+  ) {
     return false;
   }
   const bytes = canonicalPresetEnvelopeBytes({
@@ -323,19 +332,35 @@ export async function handleStudioPagesRequest(
     );
   }
 
-  // Host-authenticated routes: check owner switch first (fail-closed 403), then session!
+function resolveSignerPublicKeyPem(deps: N67HandlerDeps): string | null {
+  if (deps.signerPublicKeyPem) {
+    return deps.signerPublicKeyPem;
+  }
+  if (!deps.signerPrivateKeyPem) {
+    return null;
+  }
+  try {
+    return createPublicKey(deps.signerPrivateKeyPem).export({ type: 'spki', format: 'pem' }).toString();
+  } catch {
+    return null;
+  }
+}
+
+  // Host-authenticated routes: check SESSION FIRST (401) before checking owner switch (403)
+  // so unauthenticated callers never learn which hosts have a switch enabled (AQ2 F2).
   if (path === '/studio/map') {
-    if (!isSwitchOn(switchState, 'map-studio:enabled', requestedHostId)) {
+    const session = await resolveSessionHost(req, store, requestedHostId, deps);
+    if (!session.ok) return session.response;
+    if (!isSwitchOn(switchState, 'map-studio:enabled', session.hostId)) {
       return req.method === 'POST'
         ? jsonResponse({ error: 'map_studio_disabled' }, 403)
         : disabledPage('Map Studio', 'Map Studio');
     }
-    const session = await resolveSessionHost(req, store, requestedHostId, deps);
-    if (!session.ok) return session.response;
 
     const storageKey = `${STUDIO_PACK_STORAGE_PREFIX}${session.hostId}/map`;
     if (req.method === 'POST') {
-      if (!deps.signerPrivateKeyPem || !deps.signerKeyId || !store.setJSON) {
+      const pubPem = resolveSignerPublicKeyPem(deps);
+      if (!deps.signerPrivateKeyPem || !pubPem || !store.setJSON) {
         return jsonResponse({ error: 'signer_unconfigured' }, 503);
       }
       let input: MapOverrideInput;
@@ -347,14 +372,14 @@ export async function handleStudioPagesRequest(
       const signed = signMapOverridePack({
         input: { ...input, hostId: session.hostId },
         privateKeyPem: deps.signerPrivateKeyPem,
-        keyId: deps.signerKeyId,
-        nowUtc: now,
+        publicKeyPem: pubPem,
+        now,
       });
       if (!signed.ok) {
         return jsonResponse({ error: signed.error }, 400);
       }
       await store.setJSON(storageKey, signed.envelope);
-      return jsonResponse({ ok: true, hostId: session.hostId, bytes: signed.bytes, envelope: signed.envelope });
+      return jsonResponse({ ok: true, hostId: session.hostId, bytes: signed.byteSize, envelope: signed.envelope });
     }
 
     const stored = (await store.get(storageKey, { type: 'json' })) as { payload?: Partial<HubMapStudioUiState> } | null;
@@ -373,18 +398,19 @@ export async function handleStudioPagesRequest(
   }
 
   if (path === '/studio/custom') {
-    const anyCustomOn = CUSTOM_MODULE_SWITCH_KEYS.some((k) => isSwitchOn(switchState, k, requestedHostId));
+    const session = await resolveSessionHost(req, store, requestedHostId, deps);
+    if (!session.ok) return session.response;
+    const anyCustomOn = CUSTOM_MODULE_SWITCH_KEYS.some((k) => isSwitchOn(switchState, k, session.hostId));
     if (!anyCustomOn) {
       return req.method === 'POST'
         ? jsonResponse({ error: 'custom_modules_disabled' }, 403)
         : disabledPage('Custom Modules', '5 Module Tùy chỉnh');
     }
-    const session = await resolveSessionHost(req, store, requestedHostId, deps);
-    if (!session.ok) return session.response;
 
     const storageKey = `${STUDIO_PACK_STORAGE_PREFIX}${session.hostId}/custom`;
     if (req.method === 'POST') {
-      if (!deps.signerPrivateKeyPem || !deps.signerKeyId || !store.setJSON) {
+      const pubPem = resolveSignerPublicKeyPem(deps);
+      if (!deps.signerPrivateKeyPem || !pubPem || !store.setJSON) {
         return jsonResponse({ error: 'signer_unconfigured' }, 503);
       }
       let input: CustomPackInput;
@@ -396,8 +422,8 @@ export async function handleStudioPagesRequest(
       const signed = signCustomModulePack({
         input: { ...input, hostId: session.hostId },
         privateKeyPem: deps.signerPrivateKeyPem,
-        keyId: deps.signerKeyId,
-        nowUtc: now,
+        publicKeyPem: pubPem,
+        now,
       });
       if (!signed.ok) {
         return jsonResponse({ error: signed.error }, 400);
@@ -422,13 +448,13 @@ export async function handleStudioPagesRequest(
   }
 
   if (path === '/studio/brand') {
-    if (!isSwitchOn(switchState, 'hub-brain:cloud-brand-studio', requestedHostId)) {
+    const session = await resolveSessionHost(req, store, requestedHostId, deps);
+    if (!session.ok) return session.response;
+    if (!isSwitchOn(switchState, 'hub-brain:cloud-brand-studio', session.hostId)) {
       return req.method === 'POST'
         ? jsonResponse({ error: 'brand_studio_disabled' }, 403)
         : disabledPage('Brand Studio', 'Brand Studio');
     }
-    const session = await resolveSessionHost(req, store, requestedHostId, deps);
-    if (!session.ok) return session.response;
 
     const storageKey = `${N67_BRAND_STORAGE_PREFIX}${session.hostId}`;
     if (req.method === 'POST') {
@@ -459,13 +485,16 @@ export async function handleStudioPagesRequest(
       bannerUrl?: string;
       footerText?: string;
     } | null;
+    const tierInfo = deps.getReferralTier
+      ? await deps.getReferralTier(store, session.accountId)
+      : { referralTier: 0, qualifiedHostsCount: 0 };
     const brandName = (stored?.serverName ?? 'HNMO Server').replace(/[&<>"]/g, (ch) =>
       ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : '&quot;');
     const brandState: CloudBrandStudioUiState = {
       enabled: true,
       googleAuthenticated: true,
-      referralTier: 1,
-      qualifiedHostsCount: 1,
+      referralTier: tierInfo.referralTier,
+      qualifiedHostsCount: tierInfo.qualifiedHostsCount,
       activeBrandName: stored?.serverName ?? 'HNMO Server',
     };
     const summaryHtml = `<div id="n67-brand-saved" data-host="${session.hostId}"><strong>${brandName}</strong></div>`;

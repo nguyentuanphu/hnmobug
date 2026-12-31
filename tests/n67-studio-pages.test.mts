@@ -41,14 +41,17 @@ test('N67: site:whats-new-110 is registered in OWNER_SWITCH_REGISTRY with defaul
   assert.equal(def.defaultValue, false);
 });
 
-test('N67: all 5 routes fail closed (403) when owner switches are OFF by default', async () => {
+test('N67: host routes return 401 before checking switch (F2) and public routes return 403 when OFF', async () => {
   const store = makeStore();
-  for (const path of ['/studio/map', '/studio/brand', '/studio/presets', '/studio/custom', '/whats-new-110']) {
+  // Public routes return 403 when OFF
+  for (const path of ['/studio/presets', '/whats-new-110']) {
     const res = await handleStudioPagesRequest(new Request(`https://hnmo.au${path}`), store);
     assert.equal(res.status, 403, `${path} must return 403 when switch is OFF`);
-    const html = await res.text();
-    assert.match(html, /n67-feature-off/);
-    assert.match(html, /n67-studio-nav/);
+  }
+  // Host routes check session FIRST (401) so strangers cannot probe switch state
+  for (const path of ['/studio/map', '/studio/brand', '/studio/custom']) {
+    const res = await handleStudioPagesRequest(new Request(`https://hnmo.au${path}`), store, makeDeps(null, []));
+    assert.equal(res.status, 401, `${path} must return 401 before checking switch`);
   }
 });
 
@@ -130,4 +133,14 @@ test('N67: preset list signature covers domain, keyId, issuedAtUtc, expiresAtUtc
   assert.equal(verifyPresetListEnvelope({ ...env, issuedAtUtc: '2027-01-01T00:05:00.000Z' }, pubPem, now), false, 'tampered issuedAtUtc');
   assert.equal(verifyPresetListEnvelope({ ...env, expiresAtUtc: '2027-01-02T00:00:00.000Z' }, pubPem, now), false, 'tampered expiresAtUtc');
   assert.equal(verifyPresetListEnvelope(env, pubPem, new Date('2027-01-01T02:00:00Z')), false, 'expired');
+
+  // Future issuedAtUtc (beyond 5m clock skew) must be rejected (AQ2 F3).
+  const futureEnv = signPresetListEnvelope({
+    presets: [{ slug: 'future-x5', realm: 's6' }],
+    privateKeyPem: privPem,
+    keyId: 'k1',
+    nowUtc: new Date('2027-01-01T00:10:00Z'),
+    ttlSeconds: 3600,
+  });
+  assert.equal(verifyPresetListEnvelope(futureEnv, pubPem, now), false, 'future issuedAtUtc');
 });
