@@ -8,6 +8,7 @@ import { verify as edVerify } from 'node:crypto';
 import { sydneyDay } from './day.mts';
 import type { Store } from './hub.mts';
 import { signPayload } from './keys.mts';
+import type { HmbFeatureKey } from './owner-switch-registry.mts';
 import {
   DEFAULT_MIN_CUMULATIVE_ONLINE_HOURS,
   DEFAULT_MIN_DISTINCT_ONLINE_DAYS,
@@ -114,6 +115,12 @@ export interface TierEntitlementGrant {
   features: ReferralUnlockFeatureId[];
 }
 
+export const DEFAULT_HMB_REFERRAL_LADDER: Partial<Record<ReferralTierNumber, readonly HmbFeatureKey[]>> = {
+  1: ['mobile_afk_companion'],
+  2: ['autoplay_human_loop'],
+  3: ['smart_bots_v2'],
+};
+
 export interface ReferralEntitlementPayload {
   schemaVersion: 1;
   featureId: typeof REFERRAL_PROGRAM_FEATURE_ID;
@@ -123,6 +130,7 @@ export interface ReferralEntitlementPayload {
   qualifiedCount: number;
   tiers: TierEntitlementGrant[];
   activeFeatures: ReferralUnlockFeatureId[];
+  hmbUnlocks?: HmbFeatureKey[];
   issuedAtUtc: string;
 }
 
@@ -388,18 +396,21 @@ export function evaluateReferralTierEntitlements(params: {
   records: readonly ReferralTimeGateRecord[];
   machineId: string;
   referrerGoogleIdHash?: string;
+  hubBlocked?: boolean;
+  hmbPrizeLadder?: Partial<Record<ReferralTierNumber, readonly HmbFeatureKey[]>>;
   now?: Date;
 }): ReferralEntitlementPayload {
   const now = params.now ?? new Date();
   const cleanMachine = params.machineId.trim().toLowerCase();
   const isRevoked =
+    params.hubBlocked === true ||
     params.config.revokedMachineIds.includes(cleanMachine) ||
     Boolean(
       params.referrerGoogleIdHash &&
         params.config.revokedReferrerHashes.includes(params.referrerGoogleIdHash),
     );
 
-  // Fail closed when program is OFF (DEFAULT OFF) or host/referrer is revoked
+  // Fail closed when program is OFF (DEFAULT OFF) or host/referrer is revoked or Hub-blocked
   if (!params.config.enabled || isRevoked || !HEX16_RE.test(cleanMachine)) {
     return {
       schemaVersion: 1,
@@ -417,6 +428,7 @@ export function evaluateReferralTierEntitlements(params: {
         features: [],
       })),
       activeFeatures: [],
+      hmbUnlocks: [],
       issuedAtUtc: now.toISOString(),
     };
   }
@@ -474,6 +486,14 @@ export function evaluateReferralTierEntitlements(params: {
     };
   });
 
+  const hmbLadder = params.hmbPrizeLadder ?? DEFAULT_HMB_REFERRAL_LADDER;
+  const hmbUnlocksSet = new Set<HmbFeatureKey>();
+  for (const t of tiers) {
+    if (t.enabled) {
+      for (const h of hmbLadder[t.tier] ?? []) hmbUnlocksSet.add(h);
+    }
+  }
+
   return {
     schemaVersion: 1,
     featureId: REFERRAL_PROGRAM_FEATURE_ID,
@@ -483,6 +503,7 @@ export function evaluateReferralTierEntitlements(params: {
     qualifiedCount,
     tiers,
     activeFeatures: [...activeFeaturesSet],
+    hmbUnlocks: [...hmbUnlocksSet],
     issuedAtUtc: now.toISOString(),
   };
 }
