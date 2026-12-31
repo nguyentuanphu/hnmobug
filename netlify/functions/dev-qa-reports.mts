@@ -36,16 +36,26 @@ export default async (req: Request): Promise<Response> => {
   }
 
   const store = hub();
-  const config = await readDevQaConfig(store);
-  if (!config.enabled) {
+  const [config, legacyPolicy, legacyRevoked] = await Promise.all([
+    readDevQaConfig(store),
+    store.get('dev-qa/policy', { type: 'json' }) as Promise<{ featureSwitchEnabled?: boolean } | null>,
+    store.get('dev-qa/revoked', { type: 'json' }) as Promise<{ leaseIds?: string[] } | null>,
+  ]);
+  const isEnabled = config.enabled || legacyPolicy?.featureSwitchEnabled === true;
+  if (!isEnabled) {
     return json({ error: 'dev_qa_bot_studio_disabled', enabled: false }, 403);
   }
+
+  const revokedLeaseIds = Array.from(new Set([
+    ...config.revokedLeaseIds,
+    ...(Array.isArray(legacyRevoked?.leaseIds) ? legacyRevoked.leaseIds : []),
+  ]));
 
   const key = await ensureLicenceKey(store);
   const verified = verifyDevQaLease({
     envelope,
     publicKeyPem: key.publicPem,
-    revokedLeaseIds: config.revokedLeaseIds,
+    revokedLeaseIds,
   });
   if (!verified.ok) {
     return json({ error: 'invalid_or_revoked_lease', reason: verified.reason }, 403);

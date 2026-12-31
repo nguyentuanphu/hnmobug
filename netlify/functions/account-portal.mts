@@ -205,9 +205,11 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const trialRecord = (await store.get(`trials-accounts/${account.id}`, { type: 'json' })) as { at?: string } | null;
     const linked = (await store.get(`account-licences/${account.id}`, { type: 'json' })) as { licenceIds?: string[] } | null;
     const licences = [];
+    const linkedMachines = new Set<string>();
     for (const lid of linked?.licenceIds ?? []) {
       const rec = (await store.get(`licences/${lid}`, { type: 'json' })) as LicenceRecord | null;
       if (rec) {
+        if (rec.machine) linkedMachines.add(rec.machine.toLowerCase());
         licences.push({
           id: rec.id,
           licensee: rec.licensee,
@@ -217,6 +219,48 @@ export default async (req: Request, context: { ip?: string } = {}) => {
           revoked: Boolean(rec.revoked),
         });
       }
+    }
+    const hostLinks = await store.list({ prefix: 'host-links/' });
+    for (const b of hostLinks.blobs.slice(0, 200)) {
+      const hl = (await store.get(b.key, { type: 'json' })) as { accountId?: string; machineId?: string; revokedAt?: string } | null;
+      if (hl && hl.accountId === account.id && !hl.revokedAt && hl.machineId) {
+        linkedMachines.add(hl.machineId.toLowerCase());
+      }
+    }
+    const linkedHosts: Array<{
+      hostId: string;
+      serverName: string;
+      status: 'online' | 'offline';
+      playerCount: number;
+      cpuPercent: number;
+      ramMb: number;
+      uptimeSeconds: number;
+      activeSeasons: string[];
+    }> = [];
+    const nowMs = now.getTime();
+    for (const m of linkedMachines) {
+      const h = (await store.get(`hosts/${m}`, { type: 'json' })) as {
+        machine?: string;
+        lastSeenAt?: string;
+        latest?: {
+          game?: { name?: string; players?: number; cpuPercent?: number; ramMb?: number; uptimeSeconds?: number; seasons?: string[] };
+          seasons?: string[];
+        };
+      } | null;
+      const lastMs = h?.lastSeenAt ? Date.parse(h.lastSeenAt) : NaN;
+      const isOnline = Number.isFinite(lastMs) && nowMs - lastMs <= 15 * 60_000;
+      linkedHosts.push({
+        hostId: m,
+        serverName: h?.latest?.game?.name?.trim() || m,
+        status: isOnline ? 'online' : 'offline',
+        playerCount: Number(h?.latest?.game?.players ?? 0),
+        cpuPercent: Number(h?.latest?.game?.cpuPercent ?? 0),
+        ramMb: Number(h?.latest?.game?.ramMb ?? 0),
+        uptimeSeconds: Number(h?.latest?.game?.uptimeSeconds ?? 0),
+        activeSeasons: Array.isArray(h?.latest?.game?.seasons)
+          ? h.latest.game.seasons
+          : Array.isArray(h?.latest?.seasons) ? h.latest.seasons : ['s6'],
+      });
     }
     const mePayload = {
       signedIn: true,
@@ -229,6 +273,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         trialUsedAt: trialRecord?.at ?? null,
       },
       licences,
+      linkedHosts,
     };
     if (!hasHint) {
       return json(mePayload, 200, { 'Set-Cookie': accountSignedInHintCookie(true, ACCOUNT_SESSION_DAYS * 86400, origin) });

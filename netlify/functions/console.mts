@@ -85,6 +85,13 @@ import { deleteLicence, deleteMachine, listLimitFlags, readLimits, saveLimits, s
 import { PaymentPolicyError, readPaymentPolicy, readPaymentPolicyAudit, savePaymentPolicyWithAudit } from '../lib/payment-policy.mts';
 import { cleanShortCode, resolveDirectoryVerification, validatePublicServerUrl, type DirectoryEntry } from '../lib/directory.mts';
 import {
+  defaultOwnerSwitchRegistryState,
+  OWNER_SWITCH_REGISTRY,
+  updateOwnerSwitchRegistryCas,
+  type OwnerSwitchRegistryState,
+} from '../lib/owner-switch-registry.mts';
+import { DEV_QA_CONFIG_KEY, readDevQaConfig } from '../lib/dev-qa-lease.mts';
+import {
   buildConsoleSeasonView,
   buildHmbSwitchMap,
   DEFAULT_OFF_FEATURE_CATALOG,
@@ -817,19 +824,40 @@ self.addEventListener('notificationclick', (event) => {
     if (trusted instanceof Response) return trusted;
     if (body?.switchKey !== undefined) {
       const switchKey = typeof body.switchKey === 'string' ? body.switchKey.trim() : '';
-      const allowedKeys = new Set<string>([...HMB_SWITCH_KEYS, ...DEFAULT_OFF_FEATURE_CATALOG.map((f) => f.id)]);
+      const allowedKeys = new Set<string>([
+        ...HMB_SWITCH_KEYS,
+        ...DEFAULT_OFF_FEATURE_CATALOG.map((f) => f.id),
+        ...OWNER_SWITCH_REGISTRY.map((s) => s.key),
+      ]);
       if (!allowedKeys.has(switchKey) || typeof body.enabled !== 'boolean') {
         return bilingualError('switchKey', 'Unknown or invalid feature switch key.', 'Khóa công tắc tính năng không hợp lệ.', 400);
       }
       try {
-        const saved = await saveFeaturePolicy(store, { globalToggle: { featureId: switchKey, enabled: body.enabled } });
+        let registry: OwnerSwitchRegistryState | undefined;
+        if (OWNER_SWITCH_REGISTRY.some((s) => s.key === switchKey)) {
+          const curReg =
+            ((await store.get('config/owner-switch-registry-v1', { type: 'json' })) as OwnerSwitchRegistryState | null) ??
+            defaultOwnerSwitchRegistryState();
+          const casRes = updateOwnerSwitchRegistryCas({
+            current: curReg,
+            expectedRevision: curReg.revision,
+            updates: { [switchKey]: body.enabled },
+          });
+          if (!casRes.ok) return json({ error: casRes.error }, casRes.status);
+          await store.setJSON('config/owner-switch-registry-v1', casRes.state);
+          registry = casRes.state;
+        }
+        const featureSet = new Set<string>([...HMB_SWITCH_KEYS, ...DEFAULT_OFF_FEATURE_CATALOG.map((f) => f.id)]);
+        const saved = featureSet.has(switchKey)
+          ? await saveFeaturePolicy(store, { globalToggle: { featureId: switchKey, enabled: body.enabled } })
+          : await readFeaturePolicy(store);
         if (switchKey === 'referral:host-program') {
           const tgState = await readReferralTimeGateState(store);
           const nextCfg = toggleReferralProgramSwitch(tgState.config, body.enabled);
           await store.setJSON(REFERRAL_TIMEGATE_CONFIG_KEY, nextCfg);
         }
         await Promise.all([purge('licence-packages'), purge('directory')]);
-        return json({ ok: true, ...stripSeasonSwitches(saved), catalog: FEATURE_CATALOG, switches: buildHmbSwitchMap(saved) });
+        return json({ ok: true, ...stripSeasonSwitches(saved), catalog: FEATURE_CATALOG, switches: buildHmbSwitchMap(saved), ...(registry ? { registry } : {}) });
       } catch {
         return bilingualError('save_failed', 'Could not save feature switch changes. Please try again.', 'Không thể lưu thay đổi công tắc tính năng. Vui lòng thử lại.', 500);
       }
@@ -1814,12 +1842,37 @@ self.addEventListener('notificationclick', (event) => {
     return json({ ok: true, ...res });
   }
 
+  if (action === 'canary-pilot-start') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const tag = cleanText(body.tag, 40);
+    if (!/^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9._-]+)?$/.test(tag)) {
+      return json({ error: 'invalid_tag' }, 400);
+    }
+    const testMachineIds = Array.isArray(body.testMachineIds)
+      ? body.testMachineIds.map((m: unknown) => cleanMachine(m)).filter((m): m is string => Boolean(m))
+      : [];
+    const existing = await readPilotRelease(store);
+    const pilotRecord = {
+      tag,
+      status: 'pilot' as const,
+      testMachineIds,
+      revision: (existing?.revision ?? 0) + 1,
+      startedAtUtc: new Date().toISOString(),
+    };
+    await store.setJSON('canary/pilot-release', pilotRecord);
+    return json({ ok: true, pilot: pilotRecord });
+  }
+
   if (action === 'canary-promote') {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
     if (body.confirmPromote !== true) return json({ error: 'confirm_promote_required' }, 400);
     const pilot = await readPilotRelease(store);
     if (!pilot) return json({ error: 'no_pilot_release' }, 404);
+    const stepUpToken = typeof body.stepUpToken === 'string' ? body.stepUpToken : '';
+    const stepUp = await consumeStepUpToken(store, trusted, stepUpToken, pilot.tag, new Date(), process.env, 'canary-promote');
+    if (!stepUp.ok) return json({ error: stepUp.reason }, stepUp.reason === 'step-up-required' ? 403 : 400);
     const expectedRevision = typeof body.expectedRevision === 'number' ? body.expectedRevision : pilot.revision;
     const promoted = await promotePilotToLatest(store, pilot.tag, trusted, new Date(), expectedRevision);
     if (!promoted.ok) return json({ error: promoted.error }, promoted.status);
@@ -2027,12 +2080,20 @@ async function readDevQaPolicy(store: Store): Promise<DevQaPolicyRecord> {
 
 async function saveDevQaPolicy(store: Store, enabled: boolean): Promise<DevQaPolicyRecord> {
   const current = await readDevQaPolicy(store);
+  const nowIso = new Date().toISOString();
   const next: DevQaPolicyRecord = {
     featureSwitchEnabled: enabled,
     policyRevision: current.policyRevision + 1,
-    updatedAtUtc: new Date().toISOString(),
+    updatedAtUtc: nowIso,
   };
   await store.setJSON(DEV_QA_POLICY_KEY, next);
+  const unified = await readDevQaConfig(store);
+  await store.setJSON(DEV_QA_CONFIG_KEY, {
+    ...unified,
+    enabled,
+    revision: next.policyRevision,
+    updatedAt: nowIso,
+  });
   return next;
 }
 
@@ -2180,6 +2241,14 @@ async function revokeDevQaLease(store: Store, leaseId: string): Promise<{ leaseI
   const policy = await readDevQaPolicy(store);
   const nextRevision = policy.policyRevision + 1;
   await store.setJSON(DEV_QA_POLICY_KEY, { ...policy, policyRevision: nextRevision, updatedAtUtc: nowIso });
+  const unified = await readDevQaConfig(store);
+  const unifiedRevoked = Array.from(new Set([leaseId, ...unified.revokedLeaseIds])).slice(0, 500);
+  await store.setJSON(DEV_QA_CONFIG_KEY, {
+    ...unified,
+    revokedLeaseIds: unifiedRevoked,
+    revision: nextRevision,
+    updatedAt: nowIso,
+  });
   return { leaseId, policyRevision: nextRevision };
 }
 

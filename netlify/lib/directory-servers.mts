@@ -3,6 +3,7 @@
 // Returns ONLY opted-in public && online hosts with { id, name, host, port, websiteUrl, seasons, region, authMode }.
 // Strict SSRF, scheme, private-IP, GitHub, and PII scrubbing.
 
+import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { DIRECTORY_LIST_TTL_MS, validatePublicServerUrl, type DirectoryEntry } from './directory.mts';
 import { evaluateHostFeatures, isFeatureDisabledInSet, isKillSwitchActive, readFeaturePolicy } from './features.mts';
@@ -184,8 +185,9 @@ export async function listDirectoryServers(
     const region = scrubPublicText(raw.region || 'GLOBAL', 16) || 'GLOBAL';
     const seasons = normalizeSeasons(raw.seasons);
 
+    const publicId = `srv-${createHash('sha256').update(`hnmo-dir-public-id\n${raw.machine}`).digest('hex').slice(0, 12)}`;
     servers.push({
-      id: raw.machine,
+      id: publicId,
       name,
       host: hostCheck.host,
       port: hostCheck.port,

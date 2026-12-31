@@ -1,7 +1,7 @@
 // ITL-AF-01: Hub Incident Telemetry Endpoints
 // - POST /api/telemetry/incident: Anonymous, redacted, rate-limited (<= 64 KB, 413/422/429, SHA-256 dedupe, 30d prune)
 // - GET  /api/telemetry/incidents: Owner-only admin query for the Hub Incident Dashboard
-import { hub, json } from '../lib/hub.mts';
+import { clientIp, hub, ipHash, json } from '../lib/hub.mts';
 import {
   checkTelemetryRateLimit,
   listTelemetryIncidents,
@@ -17,7 +17,7 @@ export const config = {
 
 const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' };
 
-export default async (req: Request): Promise<Response> => {
+export default async (req: Request, context: { ip?: string } = {}): Promise<Response> => {
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/+$/, '');
   const store = hub();
@@ -81,7 +81,8 @@ export default async (req: Request): Promise<Response> => {
     );
   }
 
-  const rate = await checkTelemetryRateLimit(store, validated.installId);
+  const ipKey = ipHash(clientIp(req, context) || 'unknown');
+  const rate = await checkTelemetryRateLimit(store, validated.installId, new Date(), ipKey);
   if (!rate.allowed) {
     return json(
       { error: 'rate_limited', retryAfterMs: rate.retryAfterMs },

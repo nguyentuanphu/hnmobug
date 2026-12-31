@@ -1,6 +1,7 @@
 // HUB-110-06: Player ratings & votes endpoints (Turnstile-protected, 30-day rotating salt, CDN-cached summary).
 import { CDN_HEADERS } from '../lib/cdn.mts';
 import { cleanShortCode } from '../lib/directory.mts';
+import { isKillSwitchActive, readFeaturePolicy } from '../lib/features.mts';
 import { clientIp, hub, ipHash, json } from '../lib/hub.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { verifyTurnstile } from '../lib/turnstile.mts';
@@ -37,7 +38,12 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       return json({ error: 'invalid-json' }, 400);
     }
 
-    const ipLim = await consumeRateLimit(store, `votes-1h/ip-${ipKey}`, 20, 3600_000, now);
+    const policy = await readFeaturePolicy(store).catch(() => null);
+    if (policy && isKillSwitchActive(policy, 'directory')) {
+      return json({ error: 'votes_disabled' }, 403);
+    }
+
+    const ipLim = await consumeRateLimit(store, `votes-1h/ip-${ipKey}`, 5, 3600_000, now);
     if (!ipLim.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(ipLim.retryAfterSeconds) });
 
     const turnstile = await verifyTurnstile(store, body.challengeToken, 'server_vote', url.hostname, ip, now);
