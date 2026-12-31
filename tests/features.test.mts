@@ -1259,14 +1259,14 @@ test('11. Classic 0.97d (classic) season parity across catalogue, trial-14, pro-
   // Restore globalDisable: [] before checkout tests
   await saveFeaturePolicy(store, { enforceFeatureGates: true, globalDisable: [] });
 
-  // Catalogue season defaults: Starter ['s6'], Standard ['s6','s9'], Pro & Trial include 'classic' + clean 4-season wording
+  // Catalogue season defaults: every paid sample plan (Starter, Standard, Pro) and Trial cover all 4 seasons + clean 4-season wording
   const cat = await readCatalogue(store);
   const starter = cat.find(p => p.id === 'starter-month')!;
   const standard = cat.find(p => p.id === 'standard-month')!;
   const pro = cat.find(p => p.id === 'pro-month')!;
   const trial = cat.find(p => p.id === 'trial-14')!;
-  assert.deepEqual(starter.seasons, ['s6']);
-  assert.deepEqual(standard.seasons, ['s6', 's9']);
+  assert.deepEqual(starter.seasons, ['s6', 's9', 'arena', 'classic']);
+  assert.deepEqual(standard.seasons, ['s6', 's9', 'arena', 'classic']);
   assert.equal(pro.seasons.includes('classic'), true);
   assert.equal(pro.seasons.length, 4);
   assert.equal(trial.seasons.includes('classic'), true);
@@ -1331,7 +1331,7 @@ test('11. Classic 0.97d (classic) season parity across catalogue, trial-14, pro-
   });
   const startPoll = (await (await requestFn(post('/api/licence', { machine: MACHINE_C, ...reqC }), CTX)).json()) as { status: string; licence: string };
   assert.equal(startPoll.status, 'issued');
-  assert.deepEqual(await decodeSignedSeasons(startPoll.licence), ['s6']);
+  assert.deepEqual(await decodeSignedSeasons(startPoll.licence), ['s6', 's9', 'arena', 'classic']);
 
   const upgCk = (await (await shopFn(post('/api/licence-checkout', {
     machine: MACHINE_C, ...reqC, packageId: 'upgrade-to-pro', currency: 'usd', provider: 'stripe',

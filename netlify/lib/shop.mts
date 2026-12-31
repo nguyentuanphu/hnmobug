@@ -188,14 +188,14 @@ export const DEFAULT_CATALOGUE: Package[] = [
     description: text('100 players, Season 6.3, Season 9, Classic 0.97d and the Arena, for 14 days. Free, once per computer.', '100 người chơi, Season 6.3, Season 9, Classic 0.97d và Arena, trong 14 ngày. Miễn phí, mỗi máy một lần.'),
     maxPlayers: 100, seasons: ALL_SEASONS, billing: 'once', durationDays: 14, prices: {}, order: 0, active: true,
   },
-  plan('starter-month', 'Starter', 50, ['s6'], 'month', 10),
-  plan('standard-month', 'Standard', 200, ['s6', 's9'], 'month', 11, true),
+  plan('starter-month', 'Starter', 50, ALL_SEASONS, 'month', 10),
+  plan('standard-month', 'Standard', 200, ALL_SEASONS, 'month', 11, true),
   plan('pro-month', 'Pro', 1000, ALL_SEASONS, 'month', 12),
-  plan('starter-year', 'Starter', 50, ['s6'], 'year', 20),
-  plan('standard-year', 'Standard', 200, ['s6', 's9'], 'year', 21, true),
+  plan('starter-year', 'Starter', 50, ALL_SEASONS, 'year', 20),
+  plan('standard-year', 'Standard', 200, ALL_SEASONS, 'year', 21, true),
   plan('pro-year', 'Pro', 1000, ALL_SEASONS, 'year', 22),
-  plan('starter-lifetime', 'Starter', 50, ['s6'], 'lifetime', 30),
-  plan('standard-lifetime', 'Standard', 200, ['s6', 's9'], 'lifetime', 31),
+  plan('starter-lifetime', 'Starter', 50, ALL_SEASONS, 'lifetime', 30),
+  plan('standard-lifetime', 'Standard', 200, ALL_SEASONS, 'lifetime', 31),
   plan('pro-lifetime', 'Pro', 1000, ALL_SEASONS, 'lifetime', 32),
   {
     id: 'players-100', kind: 'addon', addon: 'players', addPlayers: 100, name: text('+100 players', '+100 người chơi'),
@@ -260,7 +260,7 @@ export function readPackage(value: unknown, strict = false): Package | null {
     const currency = CURRENCIES.find(c => c === item.currency);
     const amount = whole(item.unitAmount, 1, 99_999_999);
     if (!currency || amount === null) return null;
-    return { id, kind: 'plan', name, description, maxPlayers: 50, seasons: ['s6'], billing: 'lifetime', durationDays: null, prices: { [currency]: amount }, order: 100, active: true };
+    return { id, kind: 'plan', name, description, maxPlayers: 50, seasons: ALL_SEASONS, billing: 'lifetime', durationDays: null, prices: { [currency]: amount }, order: 100, active: true };
   }
 
   const kind = item.kind === 'plan' || item.kind === 'trial' || item.kind === 'addon' ? item.kind : null;

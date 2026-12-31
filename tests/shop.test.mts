@@ -714,3 +714,46 @@ test('trial stays once per computer, folder, account, and legacy machine id when
   assert.equal((await shopFn(post('/api/licence-trial', { machine: fourth, legacyMachine: legacyId, ...auth4, accountClaim: claim4 }), { ip: '203.0.113.25' })).status, 409);
 });
 
+test('every paid sample plan and legacy plan fallback covers all four seasons while saved plans keep their stored seasons', async (t) => {
+  const { store } = setup(t);
+  const paidPlans = DEFAULT_CATALOGUE.filter((p) => p.kind === 'plan');
+  assert.equal(paidPlans.length, 9);
+  for (const p of paidPlans) {
+    assert.deepEqual(p.seasons, ['s6', 's9', 'arena', 'classic'], `${p.id} must cover all 4 seasons`);
+    assert.match(p.description.en, /Season 6\.3, Season 9, Classic 0\.97d and the Arena/);
+    assert.match(p.description.vi, /Season 6\.3, Season 9, Classic 0\.97d và Arena/);
+    assert.deepEqual(p.prices, {}, `${p.id} must stay unpriced by default`);
+  }
+
+  const legacyParsed = parseCatalogue([
+    {
+      id: 'legacy-paid',
+      name: { en: 'Legacy', vi: 'Cũ' },
+      description: { en: 'Legacy plan', vi: 'Gói cũ' },
+      currency: 'usd',
+      unitAmount: 500,
+    },
+  ]);
+  assert.ok(legacyParsed);
+  assert.equal(legacyParsed.length, 1);
+  assert.deepEqual(legacyParsed[0].seasons, ['s6', 's9', 'arena', 'classic']);
+
+  // Existing owner-saved plan keeps its stored seasons untouched.
+  const customPlan: Package = {
+    id: 'owner-custom',
+    kind: 'plan',
+    name: { en: 'Custom', vi: 'Riêng' },
+    description: { en: 'Saved', vi: 'Đã lưu' },
+    maxPlayers: 50,
+    seasons: ['s6'],
+    billing: 'month',
+    durationDays: 31,
+    prices: { usd: 1000 },
+    order: 1,
+    active: true,
+  };
+  await saveCatalogue(store, [customPlan]);
+  const loaded = await readCatalogue(store);
+  assert.deepEqual(loaded.find((p) => p.id === 'owner-custom')?.seasons, ['s6']);
+});
+
