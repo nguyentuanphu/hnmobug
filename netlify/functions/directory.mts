@@ -20,6 +20,7 @@ import { authenticRequest, clientIp, hub, ipHash, json, requireJsonContentType }
 import { notFoundPage } from '../lib/console-page.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { cleanMachine } from '../lib/report.mts';
+import { notifyOwnerFirstServerOnline, resolveOwnerAlertsConfig } from '../lib/download-analytics-and-owner-alerts.mts';
 
 const html = (body: string, status = 200) =>
   new Response(body, {
@@ -224,8 +225,19 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const dayNew = await consumeRateLimit(store, `dir-day-${sydneyDay(now)}/m-${machine}`, 200, 24 * 3600_000, now);
     if (!dayNew.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(dayNew.retryAfterSeconds) });
 
+    const hadPriorDir = Boolean(await store.get(`directory-machine/${machine}`, { type: 'text' }));
     const saved = await upsertDirectoryEntry(store, machine, input, now, effectiveLegacy);
     if (!saved.ok) return json({ error: saved.error }, saved.status);
+
+    if (!hadPriorDir) {
+      await notifyOwnerFirstServerOnline(resolveOwnerAlertsConfig(process.env), {
+        serverName: input.name,
+        version: typeof body.version === 'string' && body.version.trim() ? body.version.trim().slice(0, 32) : '1.1.0',
+        region: input.region,
+        hostId: machine,
+        at: now.toISOString(),
+      }).catch(() => null);
+    }
 
     return json({
       ok: true,

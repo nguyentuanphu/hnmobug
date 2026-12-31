@@ -113,6 +113,14 @@ import {
   type LicenceBootsRecord,
 } from '../lib/licence-concurrency.mts';
 import { licenceOrdersCsv, listLicenceOrders, parseLicenceOrderFilters } from '../lib/licence-orders.mts';
+import {
+  buildPublicCommunityLinksPayload,
+  defaultCommunityLinksConfig,
+  updateCommunityLinksConfig,
+  type CommunityLinksConfig,
+} from '../lib/community-links-guard.mts';
+import { getDownloadAnalyticsCard } from '../lib/download-analytics-and-owner-alerts.mts';
+import { aggregateWorldHeatmap, type HostTelemetrySample, type HeatmapWindow } from '../lib/world-heatmap.mts';
 
 interface Session { exp: number; d: string; aud?: string; sid?: unknown; aid?: unknown; sv?: number; iat?: number; absExp?: number }
 interface Trust { exp: number; d: string; aud?: string; sid?: unknown; aid?: unknown }
@@ -568,6 +576,48 @@ self.addEventListener('notificationclick', (event) => {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
     return json(await readIncidentTelemetryState(store));
+  }
+
+  if (req.method === 'GET' && action === 'community-links') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const cur =
+      ((await store.get('config/community-links-v1', { type: 'json' }).catch(() => null)) as CommunityLinksConfig | null) ??
+      defaultCommunityLinksConfig();
+    return json({ ok: true, config: cur, publicPayload: buildPublicCommunityLinksPayload(cur) });
+  }
+
+  if (req.method === 'GET' && action === 'download-analytics') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    return json(await getDownloadAnalyticsCard(store));
+  }
+
+  if (req.method === 'GET' && action === 'world-heatmap') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const rawWin = url.searchParams.get('window');
+    const window: HeatmapWindow = rawWin === '7d' ? '7d' : '48h';
+    const [hosts, dirEntries] = await Promise.all([
+      listJson<HostRecord>(store, 'hosts/'),
+      listJson<DirectoryEntry>(store, 'directory-codes/'),
+    ]);
+    const dirByMachine = new Map(dirEntries.map((d) => [d.machine.toLowerCase(), d]));
+    const samples: HostTelemetrySample[] = hosts.map((h) => {
+      const dir = dirByMachine.get(h.machine.toLowerCase());
+      return {
+        countryCode: dir?.region || 'ZZ',
+        activePlayers: h.latest?.players?.online ?? 0,
+        lastSeenIso: h.lastSeen,
+      };
+    });
+    return json({ ok: true, window, report: aggregateWorldHeatmap(samples, { window }) });
   }
 
   if (action === 'state' && req.method === 'GET') {
@@ -1728,6 +1778,29 @@ self.addEventListener('notificationclick', (event) => {
     const updated = await updateIncidentStatus(store, fingerprint, op === 'resolve' ? 'resolved' : op === 'mute' ? 'muted' : 'open', trusted);
     if (!updated) return json({ error: 'incident_not_found' }, 404);
     return json({ ok: true, incident: updated });
+  }
+
+  if (action === 'community-links') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const cur =
+      ((await store.get('config/community-links-v1', { type: 'json' }).catch(() => null)) as CommunityLinksConfig | null) ??
+      defaultCommunityLinksConfig();
+    const updated = updateCommunityLinksConfig({
+      actorRole: 'owner_superadmin',
+      isOwnerTrustedDevice: true,
+      next: {
+        discordEnabled: typeof body.discordEnabled === 'boolean' ? body.discordEnabled : undefined,
+        discordUrl: typeof body.discordUrl === 'string' ? body.discordUrl : undefined,
+        zaloEnabled: typeof body.zaloEnabled === 'boolean' ? body.zaloEnabled : undefined,
+        zaloUrl: typeof body.zaloUrl === 'string' ? body.zaloUrl : undefined,
+      },
+      current: cur,
+    });
+    if (!updated.ok) return json({ error: updated.error }, updated.status);
+    await store.setJSON('config/community-links-v1', updated.config);
+    await Promise.all([purge('latest'), purge('community-links')]);
+    return json({ ok: true, config: updated.config, publicPayload: buildPublicCommunityLinksPayload(updated.config) });
   }
 
   return json({ error: 'unknown' }, 404);
