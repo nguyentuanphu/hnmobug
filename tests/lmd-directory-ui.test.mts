@@ -59,6 +59,8 @@ test('LMD-AD-01: Hub Public Server Directory renders Play Web + Open in Client (
   const dirJs = readFileSync(new URL('../public/directory.js', import.meta.url), 'utf8');
   assert.match(dirHtml, /min-width:min\(16rem,100%\)/);
   assert.match(dirJs, /hnmo:\/\/join\?/);
+  // The directory's answer has no host or port of the game; the launcher refuses a link without a host.
+  assert.match(dirJs, /host: website\.hostname/);
   assert.equal(/github\.com/i.test(dirHtml), false);
   assert.equal(/github\.com/i.test(dirJs), false);
 });

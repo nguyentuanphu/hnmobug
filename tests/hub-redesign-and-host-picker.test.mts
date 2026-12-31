@@ -15,6 +15,8 @@ test('Homepage redesign: Players vs Hosts Hero, 6 Selling Points, 3-Step Quick S
   assert.match(html, /Smart 5-Tab AutoPlay/);
   assert.match(html, /Signed Security, Anti-Dupe &amp; Auto-Update/);
   assert.match(html, /data-quickstart-3step/);
+  assert.match(html, /iOS &amp; Android coming soon/);
+  assert.equal(/\bMU\s+(?:Online|Server)\b/i.test(html), false, 'public/index.html must use neutral HNMO branding');
   assert.equal(/github\.com/i.test(html), false);
 });
 
