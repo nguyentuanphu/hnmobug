@@ -71,7 +71,7 @@ test('public/downloads/index.html has 10-sec Host vs Player cards, all 7 switche
   assert.match(html, /id="quick-fixes"/);
   const detailsCount = (html.match(/<details\b/g) || []).length;
   assert.equal(detailsCount, 5);
-  assert.match(html, /\/setup\.html#video-guides/);
+  assert.match(html, /\/setup\.html/);
   assert.equal(/github\.com/i.test(html), false);
   assert.equal(/github\.com/i.test(showcase), false);
 });

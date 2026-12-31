@@ -248,16 +248,8 @@ export function validateTelemetryIncidentPayload(
     return { ok: false, status: 400, error: 'invalid_code' };
   }
 
-  let errorFingerprint: string;
-  if (body.errorFingerprint !== undefined && body.errorFingerprint !== null && body.errorFingerprint !== '') {
-    if (typeof body.errorFingerprint !== 'string' || !FINGERPRINT_RE.test(body.errorFingerprint.trim().toLowerCase())) {
-      return { ok: false, status: 400, error: 'invalid_error_fingerprint' };
-    }
-    errorFingerprint = body.errorFingerprint.trim().toLowerCase();
-  } else {
-    const topFrame = typeof body.topFrameOrRule === 'string' ? body.topFrameOrRule : '';
-    errorFingerprint = computeErrorFingerprint({ category, component, code, topFrameOrRule: topFrame });
-  }
+  const topFrame = typeof body.topFrameOrRule === 'string' ? body.topFrameOrRule : '';
+  const errorFingerprint = computeErrorFingerprint({ category, component, code, topFrameOrRule: topFrame });
 
   const summaryRedacted = typeof body.summaryRedacted === 'string' ? body.summaryRedacted.trim() : '';
   if (!summaryRedacted || summaryRedacted.length > 512) {
@@ -307,7 +299,24 @@ export async function checkTelemetryRateLimit(
   store: Store,
   installId: string,
   now = new Date(),
+  ipKey?: string,
 ): Promise<{ allowed: true } | { allowed: false; retryAfterMs: number; retryAfterSeconds: number }> {
+  if (ipKey) {
+    const ipMin = await consumeRateLimit(store, `telemetry-ip-min:${ipKey}`, 10, 60_000, now);
+    if (!ipMin.allowed) {
+      return { allowed: false, retryAfterSeconds: ipMin.retryAfterSeconds, retryAfterMs: ipMin.retryAfterSeconds * 1000 };
+    }
+    const ipHr = await consumeRateLimit(store, `telemetry-ip-hr:${ipKey}`, 60, 3_600_000, now);
+    if (!ipHr.allowed) {
+      return { allowed: false, retryAfterSeconds: ipHr.retryAfterSeconds, retryAfterMs: ipHr.retryAfterSeconds * 1000 };
+    }
+  }
+
+  const totalHr = await consumeRateLimit(store, 'telemetry-total-hr', 600, 3_600_000, now);
+  if (!totalHr.allowed) {
+    return { allowed: false, retryAfterSeconds: totalHr.retryAfterSeconds, retryAfterMs: totalHr.retryAfterSeconds * 1000 };
+  }
+
   const minCheck = await consumeRateLimit(
     store,
     `telemetry-min:${installId}`,
@@ -395,13 +404,6 @@ export async function recordTelemetryIncident(
 
     const updated: TelemetryIncidentRecord = {
       ...current,
-      severity: input.incident.severity,
-      version: input.incident.version,
-      channel: input.incident.channel,
-      season: input.incident.season,
-      platform: input.incident.platform,
-      summaryRedacted: input.incident.summaryRedacted,
-      contextRedacted: input.incident.contextRedacted,
       occurrenceCount: current.occurrenceCount + 1,
       lastSeenUtc: nowIso,
       retentionExpiresAtUtc: expiresIso,
@@ -409,7 +411,6 @@ export async function recordTelemetryIncident(
     return { next: updated, result: updated };
   });
 
-  await pruneExpiredTelemetryIncidents(store, now);
   return saved;
 }
 

@@ -37,8 +37,8 @@ export const EXCLUSIVE_4_TIER_PRIZE_LADDER: readonly ReferralPrizeTier[] = [
     defaultOff: true,
     titleEn: 'Tier 2 · HNMO Map Studio (Chảo lửa & Swap Object)',
     titleVi: 'Bậc 2 · HNMO Map Studio (Chảo lửa & Swap Object)',
-    summaryEn: 'Unlock HNMO Map Studio (Chảo lửa & Swap Object) + Mobile AFK Companion (mobile_afk_companion).',
-    summaryVi: 'Mở khóa HNMO Map Studio (Chảo lửa & Swap Object) + Trợ lý AFK Di động (mobile_afk_companion).',
+    summaryEn: 'Unlock HNMO Map Studio (Chảo lửa & Swap Object).',
+    summaryVi: 'Mở khóa HNMO Map Studio (Chảo lửa & Swap Object).',
   },
   {
     tier: 3,
@@ -47,8 +47,8 @@ export const EXCLUSIVE_4_TIER_PRIZE_LADDER: readonly ReferralPrizeTier[] = [
     defaultOff: true,
     titleEn: 'Tier 3 · Custom Boss/Invasion + 5 Custom Modules',
     titleVi: 'Bậc 3 · Custom Boss/Invasion + 5 Custom Modules',
-    summaryEn: 'Unlock Custom Boss/Invasion, 5 Custom Modules, Human-Like AutoPlay (autoplay_human_loop) & Smart Bots v2 (smart_bots_v2).',
-    summaryVi: 'Mở khóa Custom Boss/Invasion, 5 Custom Modules, AutoPlay Giống Người (autoplay_human_loop) & Bot Thông minh v2 (smart_bots_v2).',
+    summaryEn: 'Unlock Custom Boss/Invasion, 5 Custom Modules, and Human-Like AutoPlay (autoplay_human_loop).',
+    summaryVi: 'Mở khóa Custom Boss/Invasion, 5 Custom Modules và AutoPlay Giống Người (autoplay_human_loop).',
   },
   {
     tier: 4,

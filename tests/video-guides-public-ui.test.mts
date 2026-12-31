@@ -48,7 +48,7 @@ describe('Public Video Guides (30 clips) UI (EN & VI)', () => {
     assert.equal(/github/i.test(enBanner + viBanner), false);
 
     const downloadsHtml = readFileSync(join(process.cwd(), 'public', 'downloads', 'index.html'), 'utf8');
-    assert.ok(downloadsHtml.includes('Video Guides (30 clips)'));
-    assert.ok(downloadsHtml.includes('Video Hướng dẫn (30 clip)'));
+    assert.equal(downloadsHtml.includes('Video Guides (30 clips)'), false);
+    assert.equal(downloadsHtml.includes('Video Hướng dẫn (30 clip)'), false);
   });
 });

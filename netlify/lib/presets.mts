@@ -26,6 +26,7 @@ export interface SharedPresetManifestV1 {
   sha256: string;
   downloadCount: number;
   updatedAt: string;
+  ownerMachine?: string;
   signature?: string;
   keyId?: string;
 }
@@ -272,10 +273,20 @@ export async function listPresets(store: Store): Promise<SharedPresetManifestV1[
 export async function savePreset(
   store: Store,
   raw: unknown,
+  ownerMachine?: string,
 ): Promise<{ ok: true; manifest: SharedPresetManifestV1 } | { ok: false; error: string; status: number }> {
   const validated = validatePresetManifest(raw);
   if (!validated.ok) return { ok: false, error: validated.error, status: 400 };
-  await store.setJSON(`${PRESET_PREFIX}${validated.manifest.slug}`, validated.manifest);
+  const key = `${PRESET_PREFIX}${validated.manifest.slug}`;
+  const existing = (await store.get(key, { type: 'json' })) as SharedPresetManifestV1 | null;
+  if (existing && existing.ownerMachine && ownerMachine && existing.ownerMachine !== ownerMachine) {
+    return { ok: false, error: 'forbidden-preset-owner', status: 403 };
+  }
+  const toSave: SharedPresetManifestV1 = {
+    ...validated.manifest,
+    ...(existing?.ownerMachine || ownerMachine ? { ownerMachine: existing?.ownerMachine || ownerMachine } : {}),
+  };
+  await store.setJSON(key, toSave);
   await purge('presets');
-  return { ok: true, manifest: validated.manifest };
+  return { ok: true, manifest: toSave };
 }

@@ -1,5 +1,6 @@
 // HUB-110-07: Shared Settings Library catalog, strict 42-key validation, and diff preview endpoints.
 import { CDN_HEADERS } from '../lib/cdn.mts';
+import { isKillSwitchActive, readFeaturePolicy } from '../lib/features.mts';
 import { authenticRequest, clientIp, hub, ipHash, json } from '../lib/hub.mts';
 import {
   listPresets,
@@ -62,10 +63,15 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const authReq = await authenticRequest(store, body, machine, legacy);
     if (!authReq) return json({ error: 'unknown-request' }, 404);
 
+    const policy = await readFeaturePolicy(store).catch(() => null);
+    if (policy && isKillSwitchActive(policy, 'hub-brain:preset-library')) {
+      return json({ error: 'presets_disabled' }, 403);
+    }
+
     const ipLim = await consumeRateLimit(store, `presets-1h/ip-${ipKey}`, 10, 3600_000, now);
     if (!ipLim.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(ipLim.retryAfterSeconds) });
 
-    const saved = await savePreset(store, body.manifest);
+    const saved = await savePreset(store, body.manifest, machine);
     if (!saved.ok) return json({ error: saved.error }, saved.status);
     return json({ ok: true, preset: saved.manifest });
   }

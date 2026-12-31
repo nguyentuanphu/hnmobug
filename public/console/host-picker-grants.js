@@ -12,9 +12,11 @@
       tabLabel: 'Per-Host Test Grants',
       title: 'Per-Host Test Grants (Host-Picker)',
       subtitle: 'Grant Ed25519-signed feature access to individual hosts even while global switches stay OFF. Supports finite TTL or permanent grants and instant revoke.',
-      hostPickerLabel: 'Select Registered Host',
+      hostPickerLabel: 'Select Registered Host (name, Google email, or ID)',
+      hostSearchLabel: 'Search Host Name / Google Email',
+      hostSearchPlaceholder: 'Type server name, Gmail, or HostId…',
       hostPickerManual: 'Enter manually…',
-      hostIdLabel: 'Target HostId (16-hex)',
+      hostIdLabel: 'Target HostId, Name, or Google Email',
       featuresLabel: 'Features to Grant',
       ttlLabel: 'Grant Duration',
       ttl7d: '7 days (Test Pilot)',
@@ -28,15 +30,20 @@
       revokedOk: 'Host grant revoked.',
       refreshBtn: 'Refresh',
       langToggle: 'EN / VI',
-      errGeneric: 'Action failed. Check hostId and feature selection.',
+      errGeneric: 'Action failed. Please select a host and at least one feature.',
+      errAmbiguous: 'Multiple servers matched that name or Google account. Please choose the exact host below.',
+      errNotFound: 'No registered host matched. Please select one from the list or enter a 16-character Host ID.',
+      chooseHostTitle: 'Multiple matching hosts found — pick one:',
     },
     vi: {
       tabLabel: 'Cấp quyền Host',
       title: 'Cấp quyền Thử nghiệm Theo Host (Host-Picker)',
       subtitle: 'Cấp quyền ký Ed25519 cho từng host riêng lẻ ngay cả khi công tắc tổng đang TẮT. Hỗ trợ thời hạn TTL hoặc vĩnh viễn và thu hồi tức thì.',
-      hostPickerLabel: 'Chọn Máy chủ đã đăng ký',
+      hostPickerLabel: 'Chọn Máy chủ (tên server, email Google, hoặc ID)',
+      hostSearchLabel: 'Tìm theo Tên Server / Email Google',
+      hostSearchPlaceholder: 'Nhập tên server, Gmail, hoặc HostId…',
       hostPickerManual: 'Nhập thủ công…',
-      hostIdLabel: 'HostId mục tiêu (16-hex)',
+      hostIdLabel: 'HostId, Tên Server, hoặc Email Google',
       featuresLabel: 'Tính năng được cấp',
       ttlLabel: 'Thời hạn cấp quyền',
       ttl7d: '7 ngày (Thử nghiệm)',
@@ -50,7 +57,10 @@
       revokedOk: 'Đã thu hồi quyền của host.',
       refreshBtn: 'Làm mới',
       langToggle: 'EN / VI',
-      errGeneric: 'Thao tác thất bại. Kiểm tra lại HostId và tính năng.',
+      errGeneric: 'Thao tác thất bại. Vui lòng chọn máy chủ và ít nhất một tính năng.',
+      errAmbiguous: 'Có nhiều máy chủ trùng tên hoặc cùng tài khoản Google. Vui lòng chọn đúng máy chủ bên dưới.',
+      errNotFound: 'Không tìm thấy máy chủ khớp. Vui lòng chọn từ danh sách hoặc nhập Host ID 16 ký tự.',
+      chooseHostTitle: 'Tìm thấy nhiều máy chủ trùng — vui lòng chọn một:',
     },
   };
 
@@ -119,6 +129,8 @@
     var lang = getLang(opts.lang);
     var registeredHosts = Array.isArray(opts.initialHosts) ? opts.initialHosts : [];
     var grants = Array.isArray(opts.initialGrants) ? opts.initialGrants : [];
+    var ambiguousMatches = [];
+    var pendingTargetText = '';
     var statusMsg = '';
     var loadError = '';
 
@@ -130,7 +142,10 @@
         : { method: 'GET', credentials: 'same-origin', headers: { 'X-Console': '1' } };
       return fetch(base + '/api/' + action, init).then(function (r) {
         return r.json().then(function (d) {
-          if (!r.ok) throw new Error(d && d.error ? d.error : 'request_failed');
+          if (!r.ok) {
+            var msg = (d && (lang === 'vi' ? d.errorVi : d.errorEn)) || (d && (d.errorEn || d.errorVi)) || str(lang, 'errGeneric');
+            throw new Error(msg);
+          }
           return d;
         });
       });
@@ -157,17 +172,58 @@
         statusMsg ? makeEl(doc, 'p', { role: 'status', style: 'margin:8px 0 0 0;font-size:13px', text: statusMsg }) : null,
       ]));
 
-      // Host-Picker + Grant Form
-      var hostPickerSelect = makeEl(doc, 'select', { 'data-testid': 'hpg-host-picker' }, [
-        makeEl(doc, 'option', { value: '', text: str(lang, 'hostPickerManual') }),
-      ].concat(registeredHosts.map(function (h) {
-        var label = (h.serverName || h.hostId || h.machineId || 'Host') + ' (' + String(h.machineId || h.hostId || '') + ') · ' + String(h.status || 'offline');
-        return makeEl(doc, 'option', { value: String(h.machineId || h.hostId || ''), text: label });
-      })));
-      var hostIdInput = makeEl(doc, 'input', { type: 'text', maxlength: '16', required: 'true', placeholder: '0123456789abcdef', 'data-testid': 'hpg-hostid' });
+      // Host-Picker (by host name, Google email, or HostId) + Grant Form
+      var searchQuery = '';
+      var searchInput = makeEl(doc, 'input', {
+        type: 'search',
+        placeholder: str(lang, 'hostSearchPlaceholder'),
+        'data-testid': 'hpg-host-search',
+      });
+      var hostPickerSelect = makeEl(doc, 'select', { 'data-testid': 'hpg-host-picker' });
+      var hostIdInput = makeEl(doc, 'input', { type: 'text', required: 'true', placeholder: 'HNMO-SG-01, host@gmail.com, or 16-hex', 'data-testid': 'hpg-hostid', value: pendingTargetText });
+
+      function rebuildHostOptions() {
+        var q = searchQuery.trim().toLowerCase();
+        hostPickerSelect.innerHTML = '';
+        hostPickerSelect.appendChild(makeEl(doc, 'option', { value: '', text: str(lang, 'hostPickerManual') }));
+        registeredHosts.filter(function (h) {
+          if (!q) return true;
+          var hay = [h.serverName, h.ownerEmail, h.machineId, h.hostId].map(function (v) { return String(v || '').toLowerCase(); }).join(' ');
+          return hay.indexOf(q) >= 0;
+        }).forEach(function (h) {
+          var id = String(h.machineId || h.hostId || '');
+          var label = (h.serverName || id || 'Host')
+            + (h.ownerEmail ? ' · ' + String(h.ownerEmail) : '')
+            + ' (' + id + ') · ' + String(h.status || 'offline');
+          hostPickerSelect.appendChild(makeEl(doc, 'option', { value: id, text: label }));
+        });
+      }
+      rebuildHostOptions();
+      searchInput.addEventListener('input', function () {
+        searchQuery = searchInput.value || '';
+        rebuildHostOptions();
+      });
       hostPickerSelect.addEventListener('change', function () {
         if (hostPickerSelect.value) hostIdInput.value = hostPickerSelect.value;
       });
+
+      function resolveHostTarget(rawTarget) {
+        var val = String(rawTarget || '').trim();
+        var lower = val.toLowerCase();
+        if (/^[0-9a-f]{16}$/.test(lower)) return { ok: true, hostId: lower };
+        var matches = registeredHosts.filter(function (h) {
+          return String(h.serverName || '').trim().toLowerCase() === lower
+            || String(h.ownerEmail || '').trim().toLowerCase() === lower
+            || String(h.machineId || h.hostId || '').trim().toLowerCase() === lower;
+        });
+        if (matches.length === 1) {
+          return { ok: true, hostId: String(matches[0].machineId || matches[0].hostId || '').toLowerCase() };
+        }
+        if (matches.length > 1) {
+          return { ok: false, reason: 'ambiguous', matches: matches };
+        }
+        return { ok: false, reason: 'not_found', matches: [] };
+      }
 
       var ttlSelect = makeEl(doc, 'select', { 'data-testid': 'hpg-ttl' }, [
         makeEl(doc, 'option', { value: '7d', text: str(lang, 'ttl7d') }),
@@ -176,17 +232,37 @@
       ]);
 
       var featureBoxes = GRANTABLE_FEATURES.map(function (f) {
-        var cb = makeEl(doc, 'input', { type: 'checkbox', value: f.key, checked: true, 'data-grant-feature': f.key, style: 'width:20px;min-height:20px' });
+        var cb = makeEl(doc, 'input', { type: 'checkbox', value: f.key, checked: false, 'data-grant-feature': f.key, style: 'width:20px;min-height:20px' });
         return { key: f.key, cb: cb, label: makeEl(doc, 'label', { style: 'display:flex;gap:8px;align-items:center;min-height:44px;font-size:13px' }, [cb, lang === 'vi' ? f.labelVi : f.labelEn]) };
       });
+
+      var disambigBox = ambiguousMatches.length > 1
+        ? makeEl(doc, 'div', { class: 'hpg-card', 'data-testid': 'hpg-disambiguate-list', style: 'border-color:#f59e0b' }, [
+            makeEl(doc, 'strong', { text: str(lang, 'chooseHostTitle'), style: 'display:block;margin-bottom:8px;font-size:13px' }),
+            makeEl(doc, 'div', { class: 'hpg-row' }, ambiguousMatches.map(function (m) {
+              var mid = String(m.machineId || m.hostId || '').toLowerCase();
+              var label = (m.serverName || mid) + (m.ownerEmail ? ' · ' + m.ownerEmail : '') + ' (' + mid + ')';
+              var pickBtn = makeEl(doc, 'button', { type: 'button', class: 'hpg-btn', 'data-pick-host': mid, text: label });
+              pickBtn.addEventListener('click', function () {
+                pendingTargetText = mid;
+                ambiguousMatches = [];
+                loadError = '';
+                draw();
+              });
+              return pickBtn;
+            })),
+          ])
+        : null;
 
       var issueBtn = makeEl(doc, 'button', { type: 'submit', class: 'hpg-btn hpg-btn-primary', 'data-testid': 'hpg-issue-btn', text: str(lang, 'issueBtn') });
       var form = makeEl(doc, 'form', { class: 'hpg-card' }, [
         makeEl(doc, 'div', { class: 'hpg-grid' }, [
+          makeEl(doc, 'label', { class: 'hpg-field' }, [str(lang, 'hostSearchLabel'), searchInput]),
           makeEl(doc, 'label', { class: 'hpg-field' }, [str(lang, 'hostPickerLabel'), hostPickerSelect]),
           makeEl(doc, 'label', { class: 'hpg-field' }, [str(lang, 'hostIdLabel'), hostIdInput]),
           makeEl(doc, 'label', { class: 'hpg-field' }, [str(lang, 'ttlLabel'), ttlSelect]),
         ]),
+        disambigBox,
         makeEl(doc, 'div', { style: 'margin:10px 0' }, [
           makeEl(doc, 'strong', { text: str(lang, 'featuresLabel'), style: 'font-size:13px' }),
           makeEl(doc, 'div', { class: 'hpg-grid' }, featureBoxes.map(function (x) { return x.label; })),
@@ -196,9 +272,17 @@
 
       form.addEventListener('submit', function (e) {
         e.preventDefault();
+        pendingTargetText = hostIdInput.value || '';
         var chosenFeatures = featureBoxes.filter(function (x) { return x.cb.checked; }).map(function (x) { return x.key; });
-        var hostId = hostIdInput.value.trim().toLowerCase();
-        if (!/^[0-9a-f]{16}$/.test(hostId) || chosenFeatures.length === 0) {
+        var resolved = resolveHostTarget(pendingTargetText);
+        if (!resolved.ok) {
+          ambiguousMatches = resolved.matches || [];
+          loadError = resolved.reason === 'ambiguous' ? str(lang, 'errAmbiguous') : str(lang, 'errNotFound');
+          draw();
+          return;
+        }
+        ambiguousMatches = [];
+        if (chosenFeatures.length === 0) {
           loadError = str(lang, 'errGeneric');
           draw();
           return;
@@ -206,12 +290,13 @@
         issueBtn.disabled = true;
         requestApi('host-features', {
           op: 'grant',
-          hostId: hostId,
+          hostId: resolved.hostId,
           featureKeys: chosenFeatures,
           permanent: ttlSelect.value === 'permanent',
           ttl: ttlSelect.value,
         }).then(function () {
           loadError = '';
+          pendingTargetText = '';
           statusMsg = str(lang, 'issuedOk');
           return reload();
         }).catch(function (err) {
@@ -221,18 +306,50 @@
       });
       rootWrap.appendChild(form);
 
-      // Grants Table
+      // Grants Table (one row per host + feature so each has its own expiry & named revoke)
+      var flatRows = [];
+      grants.forEach(function (g) {
+        if (g && g.perFeature && typeof g.perFeature === 'object') {
+          Object.keys(g.perFeature).sort().forEach(function (fk) {
+            var fe = g.perFeature[fk];
+            flatRows.push({
+              hostId: g.hostId,
+              featureKey: fk,
+              permanent: Boolean(fe && fe.permanent),
+              expiresAtUtc: fe ? fe.expiresAtUtc : null,
+            });
+          });
+        } else if (g && Array.isArray(g.featureKeys)) {
+          g.featureKeys.forEach(function (fk) {
+            flatRows.push({
+              hostId: g.hostId,
+              featureKey: fk,
+              permanent: Boolean(g.permanent),
+              expiresAtUtc: g.expiresAtUtc || null,
+            });
+          });
+        }
+      });
+
       var gCard = makeEl(doc, 'div', { class: 'hpg-card' }, [
-        makeEl(doc, 'h3', { text: str(lang, 'grantsTitle') + ' (' + grants.length + ')', style: 'margin:0 0 10px 0' }),
+        makeEl(doc, 'h3', { text: str(lang, 'grantsTitle') + ' (' + flatRows.length + ')', style: 'margin:0 0 10px 0' }),
       ]);
-      if (grants.length === 0) {
+      if (flatRows.length === 0) {
         gCard.appendChild(makeEl(doc, 'p', { text: str(lang, 'noGrants'), style: 'margin:0;opacity:.8' }));
       } else {
         var tbody = makeEl(doc, 'tbody');
-        grants.forEach(function (g) {
-          var revBtn = makeEl(doc, 'button', { type: 'button', class: 'hpg-btn hpg-btn-danger', 'data-revoke-grant': g.hostId, text: str(lang, 'revokeBtn') });
+        flatRows.forEach(function (row) {
+          var meta = GRANTABLE_FEATURES.find(function (f) { return f.key === row.featureKey; });
+          var fLabel = meta ? (lang === 'vi' ? meta.labelVi : meta.labelEn) : row.featureKey;
+          var revBtn = makeEl(doc, 'button', {
+            type: 'button',
+            class: 'hpg-btn hpg-btn-danger',
+            'data-revoke-grant': row.hostId,
+            'data-revoke-feature': row.featureKey,
+            text: str(lang, 'revokeBtn') + ': ' + fLabel,
+          });
           revBtn.addEventListener('click', function () {
-            requestApi('host-features', { op: 'revoke', hostId: g.hostId }).then(function () {
+            requestApi('host-features', { op: 'revoke', hostId: row.hostId, featureKey: row.featureKey }).then(function () {
               statusMsg = str(lang, 'revokedOk');
               return reload();
             }).catch(function (err) {
@@ -241,9 +358,9 @@
             });
           });
           tbody.appendChild(makeEl(doc, 'tr', {}, [
-            makeEl(doc, 'td', { text: String(g.hostId || '') }),
-            makeEl(doc, 'td', { text: Array.isArray(g.featureKeys) ? g.featureKeys.join(', ') : '' }),
-            makeEl(doc, 'td', { text: g.permanent ? 'Permanent' : String(g.expiresAtUtc || '') }),
+            makeEl(doc, 'td', { text: String(row.hostId || '') }),
+            makeEl(doc, 'td', { text: fLabel + ' (' + row.featureKey + ')' }),
+            makeEl(doc, 'td', { text: row.permanent ? 'Permanent' : String(row.expiresAtUtc || '') }),
             makeEl(doc, 'td', {}, [revBtn]),
           ]));
         });

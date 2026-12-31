@@ -3,6 +3,7 @@
 // Returns ONLY opted-in public && online hosts with { id, name, host, port, websiteUrl, seasons, region, authMode }.
 // Strict SSRF, scheme, private-IP, GitHub, and PII scrubbing.
 
+import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { DIRECTORY_LIST_TTL_MS, validatePublicServerUrl, type DirectoryEntry } from './directory.mts';
 import { evaluateHostFeatures, isFeatureDisabledInSet, isKillSwitchActive, readFeaturePolicy } from './features.mts';
@@ -131,6 +132,20 @@ function normalizeAuthMode(raw: unknown): DirectoryAuthMode {
   return raw === 'sso' || raw === 'direct' ? raw : 'both';
 }
 
+export function publicDirectoryServerId(machineId: string): string {
+  return `srv-${createHash('sha256').update(`hnmo-dir-public-id\n${machineId.trim().toLowerCase()}`).digest('hex').slice(0, 12)}`;
+}
+
+export function matchesDirectoryServerId(serverPublicId: string, queryId: string): boolean {
+  const clean = queryId.trim().toLowerCase();
+  if (!clean) return false;
+  if (serverPublicId.toLowerCase() === clean) return true;
+  if (/^[0-9a-f]{16}$/.test(clean)) {
+    return serverPublicId.toLowerCase() === publicDirectoryServerId(clean);
+  }
+  return false;
+}
+
 export async function listDirectoryServers(
   store: Store,
   now = new Date(),
@@ -184,8 +199,9 @@ export async function listDirectoryServers(
     const region = scrubPublicText(raw.region || 'GLOBAL', 16) || 'GLOBAL';
     const seasons = normalizeSeasons(raw.seasons);
 
+    const publicId = publicDirectoryServerId(raw.machine);
     servers.push({
-      id: raw.machine,
+      id: publicId,
       name,
       host: hostCheck.host,
       port: hostCheck.port,
