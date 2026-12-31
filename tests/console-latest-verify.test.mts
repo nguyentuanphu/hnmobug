@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sign as signSession } from '../netlify/lib/auth.mts';
-import consoleFn from '../netlify/functions/console.mts';
+import consoleFn from './confirmed-console.mts';
 import { latest, setup, signManifestBytes } from './release-fixtures.mts';
 
 process.env.SESSION_SECRET ??= 's'.repeat(40);

@@ -8,7 +8,7 @@ import { licenceKeys, useStoreForTests, type LicenceRecord } from '../netlify/li
 import { makeLicenceKey } from '../netlify/lib/keys.mts';
 import { checkLicence } from '../netlify/lib/license.mts';
 import { activeLicence } from '../netlify/lib/shop.mts';
-import consoleFn from '../netlify/functions/console.mts';
+import consoleFn from './confirmed-console.mts';
 import requestFn from '../netlify/functions/report.mts';
 import { memoryStore } from './memory-store.mts';
 
@@ -113,14 +113,16 @@ test('preview writes nothing and names the hosts that would get less; a withdraw
 
 test('wrong input changes nothing', async (t) => {
   const { store, call } = await setup(t);
-  const before = (await store.list()).blobs.length;
+  // The owner's record gets a line for each important action, also for a refused one; nothing else may appear.
+  const entries = async () => (await store.list()).blobs.filter((b) => b.key !== 'audit/owner-console').length;
+  const before = await entries();
   for (const body of [
     { machines: [], grant: GRANT, batch: 'batch-0001' }, { machines: ['nope'], grant: GRANT, batch: 'batch-0001' },
     { machines: [A], grant: { ...GRANT, maxPlayers: 0 }, batch: 'batch-0001' }, { machines: [A], grant: { ...GRANT, seasons: [] }, batch: 'batch-0001' },
     { machines: [A], grant: { ...GRANT, expires: '2020-01-01' }, batch: 'batch-0001' }, { machines: [A], grant: { ...GRANT, expires: '2027-02-31' }, batch: 'batch-0001' },
     { machines: [A], grant: { ...GRANT, folders: 51 }, batch: 'batch-0001' }, { machines: [A], grant: GRANT, batch: '' },
   ]) assert.equal((await call('grant-licences', body)).status, 400, JSON.stringify(body));
-  assert.equal((await store.list()).blobs.length, before);
+  assert.equal(await entries(), before);
 });
 
 test('a host that bought more since the question keeps it', async (t) => {

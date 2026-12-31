@@ -10,6 +10,7 @@ import {
 } from './hub-keys.mts';
 import { readOidcMigrationStateSafe, type OidcMigrationState } from './github-oidc.mts';
 import { consoleCredentials, licenceKey, type Store } from './hub.mts';
+import { ownerSettings } from './owner-auth.mts';
 import { publicReleaseKey, releaseKey } from './release-sign.mts';
 import { stripeSettings, payosSettings } from './shop.mts';
 import { vapidConfig } from './push.mts';
@@ -104,6 +105,7 @@ export async function buildKeysAndSecretsInventory(
   const vapidStored = Boolean(vapidBlob && typeof vapidBlob === 'object');
   const hasTurnstile = Boolean(turnstileSiteKey(env)) && minLen(env, 'TURNSTILE_SECRET_KEY', 10);
   const hasGoogle = minLen(env, 'GOOGLE_CLIENT_ID', 10) && minLen(env, 'GOOGLE_CLIENT_SECRET', 10);
+  const owner = ownerSettings(env);
   const hasReleaseHmacEnv = minLen(env, 'RELEASE_PUBLISH_KEY', 32);
 
   const hvrInfo = managedKeys.hvr;
@@ -459,6 +461,25 @@ export async function buildKeysAndSecretsInventory(
       leakSteps: {
         en: 'Reset Client Secret in Google Cloud Console -> APIs & Services -> Credentials and update GOOGLE_CLIENT_SECRET in Netlify env.',
         vi: 'Đặt lại Client Secret trong Google Cloud Console -> Credentials rồi cập nhật GOOGLE_CLIENT_SECRET trên Netlify.',
+      },
+    },
+    {
+      id: 'env-owner-sign-in',
+      name: 'OWNER_GOOGLE_SUB / CONSOLE_PASSWORD_LOGIN',
+      where: 'netlify',
+      purpose: {
+        en: 'The one Google account which may open the Console, and whether the password still works.',
+        vi: 'Tài khoản Google duy nhất được mở Console, và mật khẩu còn dùng được hay không.',
+      },
+      dateKind: 'presence-only',
+      timestamp: null,
+      status: owner.google ? 'ok' : 'missing',
+      statusDetail: owner.passwordOn
+        ? { en: owner.google ? 'Google on, password on' : 'Google off, password on', vi: owner.google ? 'Google bật, mật khẩu bật' : 'Google tắt, mật khẩu bật' }
+        : { en: owner.google ? 'Google on, password off' : 'Google off, password off', vi: owner.google ? 'Google bật, mật khẩu tắt' : 'Google tắt, mật khẩu tắt' },
+      leakSteps: {
+        en: 'If that Google account was taken over: change or clear OWNER_GOOGLE_SUB in Netlify and deploy; its sessions end at once.',
+        vi: 'Nếu tài khoản Google đó bị chiếm: đổi hoặc xoá OWNER_GOOGLE_SUB trên Netlify rồi deploy; các phiên của nó hết ngay.',
       },
     },
     {

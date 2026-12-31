@@ -20,7 +20,7 @@ import { makeLicenceKey } from '../netlify/lib/keys.mts';
 import { useTurnstileVerifierForTests } from '../netlify/lib/turnstile.mts';
 import authFn from '../netlify/functions/account-auth.mts';
 import portalFn from '../netlify/functions/account-portal.mts';
-import consoleFn from '../netlify/functions/console.mts';
+import consoleFn from './confirmed-console.mts';
 import latestFn from '../netlify/functions/latest.mts';
 import updateCheckFn from '../netlify/functions/update-check.mts';
 import { memoryStore } from './memory-store.mts';

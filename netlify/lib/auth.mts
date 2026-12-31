@@ -1,8 +1,8 @@
 // The console's sign-in: the password (CONSOLE_PASSWORD_HASH, made by tools/make-secrets.mts), and on a browser not yet
 // trusted also a 6-digit code from an authenticator app (CONSOLE_TOTP_SECRET, base32). Each successful sign-in grants
 // 365 days of trust (a signed cookie naming a device the store lists). Removing it there ends the trust and every session of it.
-// A session lasts 30 days and is renewed while the console is in use, so a trusted browser asks for the password again
-// only after 30 days unused (it used to be 12 hours).
+// Without the settings of lib/owner-auth.mts a session lasts 30 days and is renewed while the console is in use, so a
+// trusted browser asks for the password again only after 30 days unused. With them, sessions are short (see there).
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 
 export const SESSION_DAYS = 30;
@@ -73,12 +73,20 @@ export function totpCode(secretBase32: string, step: number): string {
   return number.toString().padStart(6, '0');
 }
 
-/** A code is good for the step now and the ones next to it (clocks differ a little). */
-export function checkTotp(code: string, now = Date.now(), secretBase32: string | undefined = process.env.CONSOLE_TOTP_SECRET): boolean {
-  if (!secretBase32 || !/^\d{6}$/.test(code || '')) return false;
+/** The 30-second step a code belongs to: the one now or the ones next to it (clocks differ a little); null for a wrong code. */
+export function totpStep(code: string, now = Date.now(), secretBase32: string | undefined = process.env.CONSOLE_TOTP_SECRET): number | null {
+  if (!secretBase32 || !/^\d{6}$/.test(code || '')) return null;
   const step = Math.floor(now / 30_000);
-  return [step - 1, step, step + 1].some((s) => timingSafeEqual(Buffer.from(totpCode(secretBase32, s)), Buffer.from(code)));
+  return [step - 1, step, step + 1].find((s) => timingSafeEqual(Buffer.from(totpCode(secretBase32, s)), Buffer.from(code))) ?? null;
 }
+
+export function checkTotp(code: string, now = Date.now(), secretBase32: string | undefined = process.env.CONSOLE_TOTP_SECRET): boolean {
+  return totpStep(code, now, secretBase32) !== null;
+}
+
+/** A keyed hash for values which must not be readable, such as what a session depends on. */
+export const keyedHash = (kind: string, value: string): string =>
+  createHmac('sha256', secret()).update(`${kind}\n${value}`).digest('base64url');
 
 /** A signed value: `<base64url json>.<hmac>`. */
 export function sign(value: object): string {

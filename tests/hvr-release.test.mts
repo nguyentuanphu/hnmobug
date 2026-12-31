@@ -10,7 +10,7 @@ import { keyIdOf, makeLicenceKey } from '../netlify/lib/keys.mts';
 import { updateLatest } from '../netlify/lib/latest-state.mts';
 import { buildKey } from '../netlify/lib/license.mts';
 import { makeReleaseKey } from '../netlify/lib/release-sign.mts';
-import consoleFn from '../netlify/functions/console.mts';
+import consoleFn from './confirmed-console.mts';
 import hvrLatestFn from '../netlify/functions/hvr-latest.mts';
 import hvrPublishFn from '../netlify/functions/hvr-publish.mts';
 import hvrReleaseKeyFn from '../netlify/functions/hvr-release-key.mts';

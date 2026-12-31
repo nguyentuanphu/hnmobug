@@ -9,7 +9,7 @@ import { licenceKeys, useStoreForTests, verifyUpdateToken } from '../netlify/lib
 import { makeLicenceKey, privatePem, signLicence } from '../netlify/lib/keys.mts';
 import { resolveManifest } from '../netlify/lib/updates.mts';
 import { saveLimits } from '../netlify/lib/limits.mts';
-import consoleFn from '../netlify/functions/console.mts';
+import consoleFn from './confirmed-console.mts';
 import latestFn from '../netlify/functions/latest.mts';
 import shopFn from '../netlify/functions/licence-packages.mts';
 import releaseKeyFn from '../netlify/functions/release-key.mts';

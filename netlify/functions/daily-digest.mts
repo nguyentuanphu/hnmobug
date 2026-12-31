@@ -4,6 +4,7 @@ import { cleanupAdminAuthEphemera } from '../lib/admin-auth.mts';
 import { cleanupHvrAuthEphemera } from '../lib/hvr-auth.mts';
 import { hub } from '../lib/hub.mts';
 import { sendDailyDigest } from '../lib/notify.mts';
+import { cleanupOwnerAuth } from '../lib/owner-auth.mts';
 
 export default async () => {
   const store = hub();
@@ -11,6 +12,7 @@ export default async () => {
   await cleanupAccountEphemera(store, now);
   await cleanupAdminAuthEphemera(store, now);
   await cleanupHvrAuthEphemera(store, now);
+  await cleanupOwnerAuth(store, now);
   await sendDailyDigest(store, now);
 };
 

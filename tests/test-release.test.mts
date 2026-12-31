@@ -7,7 +7,7 @@ import { deleteMachine } from '../netlify/lib/limits.mts';
 import { resolveHubLinkKey } from '../netlify/lib/hub-keys.mts';
 import { signAdminHostLinkReceipt, unlinkHostLink, type HostLinkClaims } from '../netlify/lib/host-links.mts';
 import { publishMessage, publishSignature } from '../netlify/lib/publish-release.mts';
-import consoleFn from '../netlify/functions/console.mts';
+import consoleFn from './confirmed-console.mts';
 import latestFn from '../netlify/functions/latest.mts';
 import publishFn, { config as publishConfig } from '../netlify/functions/publish-release.mts';
 import updateCheckFn from '../netlify/functions/update-check.mts';

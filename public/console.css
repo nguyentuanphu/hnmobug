@@ -192,6 +192,12 @@ button.more { margin-top: .4rem; width: 100%; }
 .season-dialog-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 1rem; background: rgba(0, 0, 0, .72); }
 .season-dialog { width: min(34rem, 100%); max-height: 90vh; overflow-y: auto; margin: 0; border-color: var(--bad-border); }
 .season-dialog dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .35rem .75rem; margin: .75rem 0; font-size: .92rem; }
+/* The question before an important action: a real dialog, in the middle of the window */
+dialog.season-dialog { margin: auto; color: var(--text); border-color: var(--accent); }
+dialog.season-dialog::backdrop { background: rgba(0, 0, 0, .72); }
+dialog.season-dialog label, dialog.season-dialog form .row { margin-top: .75rem; }
+.auth #password-part { margin-top: 1rem; }
+.auth #password-part .primary { margin-top: 1rem; }
 .season-dialog dt { color: var(--muted); }
 .season-dialog dd { margin: 0; overflow-wrap: anywhere; }
 

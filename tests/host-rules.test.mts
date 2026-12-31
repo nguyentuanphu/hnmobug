@@ -6,7 +6,7 @@ import { buildSignedFeaturePolicy, readFeaturePolicy, saveSeasonSwitchWithAudit,
 import { HOST_FUNCTION_GROUPS, HOST_FUNCTION_KEYS, TEST_BOTS_FEATURE_ID, hostRulesFor, normalizeHostRules } from '../netlify/lib/host-rules.mts';
 import { licenceKeys, useStoreForTests } from '../netlify/lib/hub.mts';
 import { makeLicenceKey } from '../netlify/lib/keys.mts';
-import consoleFn from '../netlify/functions/console.mts';
+import consoleFn from './confirmed-console.mts';
 import { memoryStore } from './memory-store.mts';
 
 process.env.SESSION_SECRET ??= 's'.repeat(40);

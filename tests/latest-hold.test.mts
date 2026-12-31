@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sign as signSession } from '../netlify/lib/auth.mts';
-import consoleFn from '../netlify/functions/console.mts';
+import consoleFn from './confirmed-console.mts';
 import latestFn from '../netlify/functions/latest.mts';
 import { latest, publish, send, setup, signed, NOW, type Fixture } from './release-fixtures.mts';
 

@@ -550,6 +550,8 @@ export async function consumeAccountClaim(
 // ---------- Google OAuth ID token verification (JWKS via native node:crypto) ----------
 
 interface CachedJwks {
+  /** When the person last signed in to Google (seconds); only there when it was asked for and Google sent it. */
+  authTime?: number;
   keys: (CryptoJsonWebKey & { kid?: string; alg?: string })[];
   expiresAtMs: number;
 }
@@ -575,6 +577,7 @@ export interface VerifiedGoogleClaims {
   sub: string;
   email: string;
   name: string | null;
+  authTime?: number;
 }
 
 /** Verifies a Google OIDC ID token against Google JWKS with caller-supplied nonce matching (independent of ACCOUNT_HASH_SALT). */
@@ -591,7 +594,7 @@ export async function verifyGoogleIdTokenWithMatcher(
   const [rawHeader, rawPayload, rawSig] = segments;
 
   let header: { alg?: string; kid?: string };
-  let claims: { iss?: unknown; aud?: unknown; sub?: unknown; email?: unknown; email_verified?: unknown; nonce?: unknown; exp?: unknown; iat?: unknown; nbf?: unknown; name?: unknown };
+  let claims: { iss?: unknown; aud?: unknown; sub?: unknown; email?: unknown; email_verified?: unknown; nonce?: unknown; exp?: unknown; iat?: unknown; nbf?: unknown; name?: unknown; auth_time?: unknown };
   try {
     header = JSON.parse(Buffer.from(rawHeader, 'base64url').toString('utf8'));
     claims = JSON.parse(Buffer.from(rawPayload, 'base64url').toString('utf8'));
@@ -642,6 +645,7 @@ export async function verifyGoogleIdTokenWithMatcher(
     sub: claims.sub.trim(),
     email,
     name: typeof claims.name === 'string' && claims.name.trim() ? claims.name.trim().slice(0, 80) : null,
+    ...(typeof claims.auth_time === 'number' && Number.isFinite(claims.auth_time) ? { authTime: claims.auth_time } : {}),
   };
 }
 

@@ -198,6 +198,11 @@
 [[headers]]
   for = "/auth/admin-relay"
   [headers.values]
+[[headers]]
+  for = "/api/owner-auth/*"
+  [headers.values]
+    Cache-Control = "no-store"
+
     Cache-Control = "no-store"
 
 [[headers]]

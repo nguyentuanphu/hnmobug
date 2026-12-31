@@ -11,7 +11,7 @@ import { cleanRequest, cleanWeekly } from '../netlify/lib/report.mts';
 import { listJson, READ_AT_ONCE, useStoreForTests } from '../netlify/lib/hub.mts';
 import { addSeen, bugIssue, bugKey, noMention, readSeen, summaryBody, withSeen } from '../tools/reports-to-issues.mts';
 import { memoryStore } from './memory-store.mts';
-import consoleFn from '../netlify/functions/console.mts';
+import consoleFn from './confirmed-console.mts';
 import requestFn from '../netlify/functions/report.mts';
 import weeklyFn from '../netlify/functions/weekly.mts';
 import setupFn from '../netlify/functions/setup.mts';
@@ -167,7 +167,7 @@ test('browser trust lasts 365 days from each successful sign-in', async (context
   assert.deepEqual(await renewed.json(), { ok: true });
   const [renewedCookie] = renewed.headers.getSetCookie();
   assert.match(renewedCookie, /Max-Age=31536000;/);
-  assert.deepEqual(unsign(renewedCookie.split(';')[0].split('=')[1]), { exp: returning + 365 * day, d: device.d });
+  assert.deepEqual(unsign(renewedCookie.split(';')[0].split('=')[1]), { k: 'device', exp: returning + 365 * day, d: device.d });
   assert.equal([...store.data.keys()].filter((key) => key.startsWith('devices/')).length, 1);
 
   now = returning + 365 * day + 1;
@@ -186,7 +186,7 @@ test('first use: the hub key proves it is the developer; the password and authen
   try {
     const base = `/c/${process.env.CONSOLE_SLUG}`;
     const h = { 'X-Console': '1' };
-    assert.deepEqual(await (await consoleFn(new Request(`https://hub.example${base}/api/status`), ctx)).json(), { configured: false });
+    assert.deepEqual(await (await consoleFn(new Request(`https://hub.example${base}/api/status`), ctx)).json(), { configured: false, google: false, password: false });
     assert.equal((await consoleFn(post(`${base}/api/login`, { password: 'whatever long one' }, h), ctx)).status, 409, 'nothing to sign in with yet');
     assert.equal((await consoleFn(post(`${base}/api/setup`, { hubKey: 'wrong', password: 'a fine long password' }, h), ctx)).status, 401);
     assert.equal((await consoleFn(post(`${base}/api/setup`, { hubKey: 'h'.repeat(64), password: 'short' }, h), ctx)).status, 400);
@@ -197,7 +197,7 @@ test('first use: the hub key proves it is the developer; the password and authen
     const code = totpCode(made.totpSecret, Math.floor(Date.now() / 30_000));
     const signedIn = await consoleFn(post(`${base}/api/login`, { password: 'a fine long password', code }, h), ctx);
     assert.equal(signedIn.status, 200);
-    assert.deepEqual(await (await consoleFn(new Request(`https://hub.example${base}/api/status`), ctx)).json(), { configured: true });
+    assert.deepEqual(await (await consoleFn(new Request(`https://hub.example${base}/api/status`), ctx)).json(), { configured: true, google: false, password: true });
   } finally {
     process.env.CONSOLE_PASSWORD_HASH = saved.hash;
     process.env.CONSOLE_TOTP_SECRET = saved.totp;

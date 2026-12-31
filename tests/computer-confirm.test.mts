@@ -18,7 +18,7 @@ import { nextWithdrawals } from '../netlify/lib/licence-withdrawals.mts';
 import { checkLicence } from '../netlify/lib/license.mts';
 import { activeLicence, issueOrder, type ShopOrder } from '../netlify/lib/shop.mts';
 import accountFn from '../netlify/functions/account-portal.mts';
-import consoleFn from '../netlify/functions/console.mts';
+import consoleFn from './confirmed-console.mts';
 import heartbeatFn from '../netlify/functions/licence-heartbeat.mts';
 import { memoryStore } from './memory-store.mts';
 

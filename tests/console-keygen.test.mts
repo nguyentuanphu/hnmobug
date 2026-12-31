@@ -59,7 +59,7 @@ import { newAutoErrorKey } from '../netlify/lib/shop.mts';
 import accountAuthFn from '../netlify/functions/account-auth.mts';
 import accountPortalFn from '../netlify/functions/account-portal.mts';
 import adminAuthFn from '../netlify/functions/admin-auth.mts';
-import consoleFn from '../netlify/functions/console.mts';
+import consoleFn from './confirmed-console.mts';
 import hubLinkKeyFn from '../netlify/functions/hub-link-key.mts';
 import hvrAuthFn from '../netlify/functions/hvr-auth.mts';
 import hvrLatestFn from '../netlify/functions/hvr-latest.mts';

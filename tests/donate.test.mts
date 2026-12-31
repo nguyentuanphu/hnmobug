@@ -29,7 +29,7 @@ import { memoryStore } from './memory-store.mts';
 import shopFn from '../netlify/functions/licence-packages.mts';
 import webhookFn from '../netlify/functions/licence-stripe.mts';
 import requestFn from '../netlify/functions/report.mts';
-import consoleFn from '../netlify/functions/console.mts';
+import consoleFn from './confirmed-console.mts';
 
 process.env.SESSION_SECRET ??= 's'.repeat(40);
 process.env.LICENCE_KEY_SECRET ??= 'k'.repeat(40);

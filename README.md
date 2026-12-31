@@ -2,7 +2,8 @@
 
 The public site introduces HNMO to server hosts. The developer's console is on a private path
 (`/c/<CONSOLE_SLUG>/`) behind a password and, on a new or expired browser, a 6-digit code from an
-authenticator app. Every successful sign-in renews browser trust for 365 days. The session itself lasts 12 hours.
+authenticator app, or behind Google for the one allowed account ([The owner's sign-in](#the-owners-sign-in)). Every
+successful sign-in renews browser trust for 365 days.
 
 The homepage's `/download` link serves the published `HNMO.zip` from the release storage configured in `UPDATES_URL`.
 
@@ -97,6 +98,65 @@ developer), and the authenticator key is shown there. `tools/make-secrets.mts` i
 3. GitHub Actions secrets: `HUB_KEY` (same value) and `HUB_URL` (the site's address).
 4. Open `https://<site>/c/<CONSOLE_SLUG>/`: paste the hub key, choose the password, add the shown key to an
    authenticator app, type its 6-digit code. Then Security → make the licence key and give its public key to Claude.
+
+## The owner's sign-in
+
+Code: `lib/owner-auth.mts` (sessions, Google, confirmation, record), `lib/console-password.mts` (password),
+`lib/console-actions.mts` (what each action needs), `functions/owner-auth.mts` (where Google sends the browser back).
+
+| Setting (Netlify environment) | Value | What it does |
+| --- | --- | --- |
+| `OWNER_GOOGLE_SUB` | the account's number (`sub`, 10 to 40 digits) | the only Google account which may sign in. Missing or anything else than one number: Google is off. The e-mail is never compared. |
+| `CONSOLE_PASSWORD_LOGIN` | empty or `on` | the password works |
+| | `off` (or any other word, also a typo) | the password does not sign in, confirm, or get set |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SESSION_SECRET` | as before | shared with the other Google sign-ins; needed for Google |
+
+- **Neither of the first two set:** sign-in as before: password, a code on a new browser, 30-day sessions renewed in use.
+- **One of them set:** a session ends after 1 hour unused and always after 8 hours, renewal or not; a password sign-in
+  needs the code every time. The 30-day sessions from before end at once: sign in again.
+- **In every case** an important action (publish, promote, roll back, prices and payment, licences, moving a computer, keys,
+  deleting; the list is `lib/console-actions.mts`) needs a confirmation from the last 5 minutes, in the same session and
+  browser: the password and a new code, or Google. The hub checks it before it changes anything. An action which is not
+  in the list does not run.
+- Changing or removing `OWNER_GOOGLE_SUB` ends the sessions and confirmations made with Google; `off` or a new password ends
+  those made with the password. A setting counts from the next deploy on.
+- `POST /api/publish-release` and the signing endpoints have their own signatures and are not part of this.
+- **Record and alerts:** console → Security → "Sign-ins and important actions" lists sign-ins, refusals, confirmations and
+  important actions (500 lines; refused sign-ins apart, 100), without e-mail, address, account number or tokens. A phone with
+  notifications on hears of a refused sign-in (at most one an hour, 6 a day) and of a new browser (20 a day).
+
+Setting up Google:
+
+1. Google Cloud Console → the OAuth client of `GOOGLE_CLIENT_ID` → add the authorized redirect URI
+   `https://hnmo.au/api/owner-auth/callback`. A branch deploy needs its own address there too, or Google does not work on it.
+2. Google Auth Platform → Settings → Advanced settings → switch on "Session age claims". Without it Google does not send
+   `auth_time`, and every confirmation with Google is refused.
+3. Find the account's number: sign in with that account in Google's OAuth 2.0 Playground with the scope `openid`, call
+   `https://openidconnect.googleapis.com/v1/userinfo`, and copy `sub`.
+4. Netlify: set `OWNER_GOOGLE_SUB`, deploy, sign in with Google, and **confirm one important action with Google**. If Google
+   does not ask for the password by itself, the hub refuses the confirmation: sign out of Google in that browser and
+   confirm again within 5 minutes of signing in.
+5. Only when step 4 worked: set `CONSOLE_PASSWORD_LOGIN` to `off` and deploy.
+
+Locked out (Google account lost, or both ways off): in Netlify clear `CONSOLE_PASSWORD_LOGIN`, deploy, and use the password.
+
+Older deploys keep their own address, code and settings on Netlify, also the sign-in from before. After switching the
+password off, delete the old deploys and branch deploys (or protect them), or the old way in is still open there.
+
+### Removing the password
+
+When Google has worked for a while and the password is `off`:
+
+1. In `functions/console.mts` remove the `setup` and `login` lines and the password half of `step-up`; take `setup`, `login` and
+   `step-up` out of `lib/console-actions.mts`.
+2. Delete `lib/console-password.mts`; move `signInWays` to `lib/owner-auth.mts` with `password: false`, and let `dependsOn`
+   answer `null` for the password.
+3. In `lib/console-page.mts` remove the forms `setup` and `setup-done`, `password-part`, and the password form of `askOwner`.
+4. Remove `consoleCredentials` from `lib/hub.mts` and its row in `lib/keys-secrets.mts`, the password and code helpers from
+   `lib/auth.mts`, and the entry `config/console` from the store; in Netlify remove `CONSOLE_PASSWORD_LOGIN`,
+   `CONSOLE_PASSWORD_HASH` and `CONSOLE_TOTP_SECRET`.
+
+From then on a lost Google account is replaced by changing `OWNER_GOOGLE_SUB` in Netlify.
 
 ## Server plan & shop (automatic)
 

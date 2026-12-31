@@ -8,7 +8,7 @@ import { verifyUpdateToken } from '../netlify/lib/hub.mts';
 import { effectiveMacosTag, hasCurrentMacos, normalizeLatest, PURGE_PENDING_KEY } from '../netlify/lib/latest-state.mts';
 import { verifyRelease } from '../netlify/lib/release-check.mts';
 import { resolveManifest } from '../netlify/lib/updates.mts';
-import consoleFn from '../netlify/functions/console.mts';
+import consoleFn from './confirmed-console.mts';
 import latestFn from '../netlify/functions/latest.mts';
 import updateCheckFn from '../netlify/functions/update-check.mts';
 import { handleUpdateFile } from '../netlify/functions/update-file.mts';

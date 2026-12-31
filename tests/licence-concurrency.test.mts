@@ -24,7 +24,7 @@ import {
 import heartbeatFn from '../netlify/functions/licence-heartbeat.mts';
 import setupFn from '../netlify/functions/setup.mts';
 import weeklyFn from '../netlify/functions/weekly.mts';
-import consoleFn from '../netlify/functions/console.mts';
+import consoleFn from './confirmed-console.mts';
 import requestFn from '../netlify/functions/report.mts';
 import shopFn from '../netlify/functions/licence-packages.mts';
 import { memoryStore } from './memory-store.mts';

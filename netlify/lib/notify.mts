@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import type { HostRecord, SetupRecord, Store } from './hub.mts';
 import { sendPushToAll, type FetchLike, type PushPayload, type PushSendResult } from './push.mts';
+import { consumeRateLimit } from './rate-limit.mts';
 import { computeHubStats } from './stats.mts';
 
 export interface NotifySettings {
@@ -152,6 +153,42 @@ export async function notifyCrashSpike(
     fetchFn,
     env,
   );
+}
+
+/** At most this many alerts of a kind a day, and not two of a kind close together: a stranger can't flood the phone. */
+const SECURITY_ALERTS = {
+  'refused': { perDay: 6, apartMs: 3600_000, title: 'Console sign-in refused', body: 'Someone tried to sign in to the console and was refused. See Security, "Sign-ins and important actions".' },
+  'new-device': { perDay: 20, apartMs: 0, title: 'Console opened in a new browser', body: 'A browser which was not known before signed in to the console. If it was not you, remove it in Security.' },
+} as const;
+const SECURITY_ALERT_WAIT_MS = 4000;
+
+/**
+ * Immediate trigger: a refused owner sign-in, or one from a new browser. Each kind has its own limit, so refused tries
+ * can't use up the alert about a new browser. Never throws and never waits long: signing in doesn't depend on it.
+ */
+export async function notifyOwnerSignIn(
+  store: Store,
+  kind: keyof typeof SECURITY_ALERTS,
+  fetchFn?: FetchLike,
+  env: Record<string, string | undefined> = process.env,
+): Promise<{ skipped: boolean }> {
+  const alert = SECURITY_ALERTS[kind];
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const slot = await consumeRateLimit(store, `owner-alert/${kind}`, alert.perDay, 86_400_000, new Date(), alert.apartMs);
+    if (!slot.allowed) return { skipped: true };
+    const payload: PushPayload = { title: alert.title, body: alert.body, url: `${consoleBasePath(env)}/`, tag: `owner-${kind}` };
+    await Promise.race([
+      sendPushToAll(store, payload, fetchFn, env),
+      new Promise((resolve) => { timer = setTimeout(resolve, SECURITY_ALERT_WAIT_MS); }),
+    ]);
+    return { skipped: false };
+  } catch (err) {
+    console.error('owner-alert', err instanceof Error ? err.name : 'failed');
+    return { skipped: true };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export interface DigestOutcome {

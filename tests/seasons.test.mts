@@ -32,7 +32,7 @@ import {
 } from '../netlify/lib/features.mts';
 import { licenceKeys, useStoreForTests } from '../netlify/lib/hub.mts';
 import { makeLicenceKey, privatePem, signPayload } from '../netlify/lib/keys.mts';
-import consoleFn from '../netlify/functions/console.mts';
+import consoleFn from './confirmed-console.mts';
 import reportFn from '../netlify/functions/report.mts';
 import setupFn from '../netlify/functions/setup.mts';
 import updateCheckFn from '../netlify/functions/update-check.mts';

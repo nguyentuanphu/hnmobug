@@ -8,9 +8,9 @@ export function notFoundPage(): string {
 }
 
 /** Changes with public/console.css, so a browser never draws the new page with the style sheet it kept (a test compares it). */
-export const CONSOLE_CSS = 'e0542d18b449';
+export const CONSOLE_CSS = '9d891979f82d';
 
-export function consolePage(base: string, configured?: boolean): string {
+export function consolePage(base: string, configured?: boolean, ways: { google: boolean; password: boolean } = { google: false, password: true }): string {
   return `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><meta name="theme-color" content="#111411"><meta name="apple-mobile-web-app-capable" content="yes"><title>HNMO console</title>
@@ -44,10 +44,14 @@ export function consolePage(base: string, configured?: boolean): string {
   </form>
   <form id="login" class="card auth" hidden>
     <h1 data-t="signIn"></h1>
+    <button id="google-sign-in" class="primary" type="button" data-t="googleSignIn" hidden></button>
+    <p id="login-none" data-t="noSignIn" hidden></p>
+    <div id="password-part">
     <label for="password" data-t="password"></label><input id="password" type="password" autocomplete="current-password" required>
     <div id="code-row" hidden><label for="code" data-t="code"></label><input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></div>
-    <p id="login-error" class="bad" role="alert"></p>
     <button class="primary" type="submit" data-t="signIn"></button>
+    </div>
+    <p id="login-error" class="bad" role="alert"></p>
   </form>
   <div id="app" hidden>
     <div id="navigation">
@@ -68,6 +72,7 @@ export function consolePage(base: string, configured?: boolean): string {
 <script>
 const BASE = ${JSON.stringify(base)};
 const CONFIGURED = ${configured === undefined ? 'null' : JSON.stringify(configured)};
+let signInWays = ${JSON.stringify({ google: ways.google, password: ways.password })};
 const T = {
   en: { console:'HNMO console', pendingRequests:'Pending licence requests', pendingReports:'Pending bug reports', menu:'Sections', trustHint:'Browser trust renews for 365 days each time you sign in. Remove a browser to end its trust and sign it out.', active:'Active', expired:'Expired', unbound:'Any computer', noExpiry:'No expiry', setupTitle:'First use: set your sign-in', setupHint:'Paste the hub key (HUB_KEY from the site settings) to prove it is you, and choose the console password. This is asked only once.', hubKey:'Hub key (HUB_KEY)', newPassword:'New password (12 characters or more)', again:'The password again', setupSave:'Save', differ:'The two passwords differ or are shorter than 12 characters.', appTitle:'Add the console to your authenticator app', appHint:'In Google Authenticator or Microsoft Authenticator: add an account, choose "Enter a setup key", name it HNMO console, and type the key below (time based). Then type the 6-digit code it shows.', appKey:'Key:', appLink:'or open this link on the phone', password:'Password', code:'6-digit code from your authenticator app (new browser)', signIn:'Sign in', wrong:'Wrong password or code.', wait:'Too many tries; wait an hour.', signOut:'Sign out',
     kindPlan:'Plan', kindAddon:'Add-on', kindTrial:'Free trial', bMonth:'Monthly', bYear:'Yearly', bLifetime:'One-off, lifetime', bOnce:'One-off', aPlayers:'More players', aUpgrade:'Upgrade to a plan', aMove:'Move to another computer', aSecond:'Second computer', aFeature:'Feature pack', pkgFeatures:'Features', pkgId:'ID (letters, digits, dashes)', pkgKind:'Kind', pkgName:'Name', pkgDesc:'Description', pkgPlayers:'Players at once', pkgBilling:'Payment', pkgOrder:'Order (small first)', seasonsLabel:'Seasons:', 'season-s6':'Season 6.3', 'season-s9':'Season 9', 'season-classic':'Classic 0.97d', 'season-arena':'Arena', pkgActive:'On sale', pkgHighlight:'Highlighted', addonKind:'Add-on does', addPlayers:'Extra players', upgradeTo:'Upgrades to', priceVnd:'VND (whole đồng)', priceAud:'AUD (dollars, e.g. 19.90)', priceUsd:'USD (dollars, e.g. 12.50)', addPackage:'Add a package', removePackage:'Remove this package', removePackageAsk:'Remove this package? It is gone when you press Save.', stripeLive:'Card payments: ready (live keys found).', stripeTest:'Card payments: test keys found (no real money).', stripeOff:'Card payments: no Stripe keys yet (set STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET in the site settings, then deploy).', webhookIs:'Webhook address:', stripeMin:'Stripe does not take a card payment below about 0.50 AUD or USD, so a test with real money cannot be 1 or 2 cents.', payosOn:'PayOS keys saved', payosOff:'PayOS: no keys yet, the PayOS button stays hidden', payosSite:'PayOS keys are set in the site settings', payosHint:'Paste the three keys from your PayOS channel (Client ID, API Key, Checksum Key) and save. They are stored encrypted and never shown again. Set the webhook address below in PayOS.', invalidPayos:'Could not save the PayOS keys. Check the three values.', pickBank:'Pick the bank',
@@ -193,6 +198,8 @@ Object.assign(T.en, { boxWho:'Who runs it', boxPlan:'Plan', boxServer:'Server', 
 Object.assign(T.vi, { boxWho:'Ai quản lý', boxPlan:'Gói', boxServer:'Server', boxWeek:'Tuần này', playersShort:'người chơi', playersAtReport:'ở lần báo cáo trước: {n}', lastReportShort:'báo cáo', factCrashes:'sập {n} lần', factModified:'file bị sửa', factOver:'quá số người', factAsked:'đang xin gói', factDisabled:'tài khoản bị khoá', countryIp:'Nơi đặt máy', seasonsRun:'Season', giveHere:'Cấp gói cho máy này', featureBox:'Tính năng: đang bật {n} / {t}', featureFree:'Công tắc tính năng đang tắt, nên mọi server đều có mọi tính năng anh chưa chặn, có giấy phép hay không cũng vậy.', featureOn:'đang bật', featureOff:'đang tắt', featureBlocked:'anh đang chặn', featureLicensed:'có trong giấy phép', grantSummary:'Bấm để chọn server và gói', grantSummaryN:'đã chọn {n} server', grantSummaryOne:'đã chọn: {name}', grantButtonOne:'Cấp cho host này', grantAskOne:'Cấp gói này cho {name}?', factCrash:'sập 1 lần', askedFor:'xin {n} người', requestOf:'Server', licenceFor:'Server', otherId:'Mã máy', licenceProblems:{ expired:'Giấy phép đã hết hạn', withdrawn:'Giấy phép đã bị thu hồi', broken:'File giấy phép bị hỏng', signature:'Giấy phép không thật' }, sources:{ fb:'Facebook', yt:'YouTube', google:'Google', friend:'Bạn bè', other:'Khác', unknown:'Chưa rõ' }, statPeak:'đông nhất', statSilent:'im lặng' });
 Object.assign(T.en, { killMore:'Only a part of a feature (for experts)', foldBox:'Open or close this box', grantLessPlayers:'players', grantLessEnds:'end', grantLessFolders:'server folders', grantLessSeasons:'Seasons', grantLessFeatures:'features', grantNever:'never', grantKeepNow:'Take the numbers of the plan it has now', grantFind:'Name, e-mail, town or computer id', grantFeaturesN:'{n} extra features', grantFoldersN:'{n} server folders', grantAllSeasons:'all Seasons' });
 Object.assign(T.vi, { killMore:'Chỉ tắt một phần của tính năng (nâng cao)', foldBox:'Mở hoặc gập ô này', grantLessPlayers:'số người', grantLessEnds:'ngày hết hạn', grantLessFolders:'số folder', grantLessSeasons:'season', grantLessFeatures:'tính năng', grantNever:'không hết hạn', grantKeepNow:'Lấy đúng số của gói đang có', grantFind:'Tên, email, nơi ở hoặc mã máy', grantFeaturesN:'{n} tính năng thêm', grantFoldersN:'{n} folder', grantAllSeasons:'đủ season' });
+Object.assign(T.en, { googleSignIn:'Sign in with Google', noSignIn:'Every way to sign in is switched off in the site settings (CONSOLE_PASSWORD_LOGIN, OWNER_GOOGLE_SUB).', stepUpTitle:'Confirm it is you', stepUpHint:'This is an important action. Once confirmed, you are not asked again for 5 minutes. What you typed stays.', stepUpCode:'6-digit code from your authenticator app', stepUpOk:'Confirm', stepUpGoogle:'Confirm with Google', stepUpGoogleHint:'Google opens in a new window. This page goes on by itself when you are done there.', stepUpOpen:'Open Google', stepUpDone:'I have confirmed', stepUpCancel:'Cancel', stepUpStopped:'Not done: you did not confirm.', stepUpWrong:'Wrong password or code. A code works only once; wait for the next one.', stepUpWait:'Too many tries; wait 15 minutes.', stepUpFailed:'Google could not be opened. Try again.', ownerLog:'Sign-ins and important actions', ownerLogHint:'The newest 100. A line without a result means that the action broke off.', ownerLogEmpty:'Nothing yet.', olIn:'Signed in', olInNo:'Sign-in refused', olUp:'Confirmed', olUpNo:'Confirmation refused', olNew:'new browser', olDone:'done', olFailed:'failed' });
+Object.assign(T.vi, { googleSignIn:'Đăng nhập bằng Google', noSignIn:'Mọi cách đăng nhập đang tắt trong cài đặt của trang (CONSOLE_PASSWORD_LOGIN, OWNER_GOOGLE_SUB).', stepUpTitle:'Xác nhận đúng là anh', stepUpHint:'Đây là việc quan trọng. Xác nhận xong thì 5 phút sau mới hỏi lại. Những gì anh đã gõ vẫn còn.', stepUpCode:'Mã 6 số từ app xác thực', stepUpOk:'Xác nhận', stepUpGoogle:'Xác nhận bằng Google', stepUpGoogleHint:'Google mở ở cửa sổ mới. Xong ở đó thì trang này tự làm tiếp.', stepUpOpen:'Mở Google', stepUpDone:'Tôi đã xác nhận', stepUpCancel:'Huỷ', stepUpStopped:'Chưa làm: anh chưa xác nhận.', stepUpWrong:'Sai mật khẩu hoặc mã. Mỗi mã chỉ dùng một lần; đợi mã kế tiếp.', stepUpWait:'Thử quá nhiều lần; đợi 15 phút.', stepUpFailed:'Không mở được Google. Anh thử lại.', ownerLog:'Đăng nhập và việc quan trọng', ownerLogHint:'100 dòng mới nhất. Dòng không có kết quả nghĩa là việc đó bị ngắt giữa chừng.', ownerLogEmpty:'Chưa có gì.', olIn:'Đã đăng nhập', olInNo:'Từ chối đăng nhập', olUp:'Đã xác nhận', olUpNo:'Từ chối xác nhận', olNew:'trình duyệt mới', olDone:'xong', olFailed:'không được' });
 let lang = (() => { try { return localStorage.getItem('hnmo-console-lang') === 'en' ? 'en' : 'vi'; } catch { return 'vi'; } })();
 // A host's new computer (/account?confirm=computer).
 Object.assign(T.en, { homeComputers:'New computers to approve: {n}', pcTitle:'New computers to approve', pcOld:'Computer until now', pcNew:'New computer', pcSame:'the same computer, installed again', pcAsked:'Asked', pcLast:'Last confirmed alone', pcNever:'never', pcApprove:'Approve', pcRefuse:'Refuse', pcApproveAsk:'Move this licence to {name}? The old computer then goes back to the free plan.', pcRefuseAsk:'Refuse {name}? The licence stays on the old computer.', pcGone:'This request no longer applies: the licence changed or it was answered already.', pcFailed:'That didn\u2019t work. Try again.', pcSettings:'When a host changes computers', pcSelf:'hosts confirm alone, once in 90 days', pcAlways:'you approve every one', pcHint:'After a new installation or a new part, the host confirms the new computer on hnmo.au. They can do it alone once in 90 days for each licence. Another time in that period, or going back to a computer the licence left in that period, needs your approval.', pcSwitch:'Every new computer needs my approval', pcHistory:'Lately', pcLog:{ confirmed:'host confirmed alone', asked:'host asked you', approved:'you approved', refused:'you refused' }, pcLogSwitchOn:'you approve every new computer from now on', pcLogSwitchOff:'hosts may confirm alone again' });
@@ -235,7 +242,7 @@ const KEY_NAMES = {
   'key-hvr':['Releases of HVR', 'Bản phát hành HVR'], 'key-admin-auth':['Google sign-in in the admin panel', 'Đăng nhập Google ở admin panel'], 'key-hvr-auth':['Google sign-in in HVR', 'Đăng nhập Google ở HVR'], 'key-hub-link':['Link between a server and its account', 'Liên kết server với tài khoản'],
   'key-release':['Releases of HNMO', 'Bản phát hành HNMO'], 'key-licence':['Licences', 'Giấy phép'], 'oidc-hnmo':['GitHub may publish HNMO', 'GitHub được đăng bản HNMO'], 'hmac-release-publish':['Old key for publishing HNMO', 'Khoá cũ để đăng bản HNMO'], 'oidc-dktx':['GitHub may publish HVR', 'GitHub được đăng bản HVR'],
   'env-licence-key-secret':['Main key which protects the other keys', 'Khoá chính bảo vệ các khoá khác'], 'env-session-secret':['Your sign-in to this console', 'Đăng nhập console của anh'], 'env-console-slug':['Secret address of this console', 'Địa chỉ bí mật của console'], 'store-console-creds':['Your password and 6-digit code', 'Mật khẩu và mã 6 số của anh'],
-  'env-hub-salt':['Counting visits per day', 'Đếm lượt truy cập theo ngày'], 'env-update-token-secret':['Update downloads of servers', 'Tải bản cập nhật của server'], 'env-account-secrets':['Accounts of the owners', 'Tài khoản của chủ server'], 'env-google-oauth':['Sign in with Google', 'Đăng nhập bằng Google'],
+  'env-hub-salt':['Counting visits per day', 'Đếm lượt truy cập theo ngày'], 'env-update-token-secret':['Update downloads of servers', 'Tải bản cập nhật của server'], 'env-account-secrets':['Accounts of the owners', 'Tài khoản của chủ server'], 'env-google-oauth':['Sign in with Google', 'Đăng nhập bằng Google'], 'env-owner-sign-in':['Your Google sign-in to this console', 'Đăng nhập console bằng Google của anh'],
   'env-email-resend':['Sending e-mail', 'Gửi email'], 'env-payments':['Payments', 'Thanh toán'], 'store-vapid':['Notifications on your phone', 'Thông báo về điện thoại'], 'cf-turnstile':['Check against robots at sign-in', 'Chặn robot khi đăng nhập'],
   'cf-r2-and-edge':['Storage and address at Cloudflare', 'Kho lưu và tên miền ở Cloudflare'],
 };
@@ -311,9 +318,74 @@ async function api(action, body) {
   const r = await fetch(BASE + '/api/' + action, opts);
   const data = await r.json().catch(() => ({}));
   if (r.status === 401 && action !== 'login' && action !== 'setup') { showLogin(); throw new Error('sign in'); }
+  // An important action: the owner confirms, then the same request goes again. The page behind stays as it is.
+  if (r.status === 403 && data.error === 'step-up') { await confirmOwner(data); return api(action, body); }
   if (!r.ok) throw new Error(data.error || data.message || r.status);
   return data;
 }
+/** The text for a failed request: the one of the form, or that the owner did not confirm. */
+const failed = (err, key) => err && err.stepUp ? err.message : t(key);
+/** Tells the other windows of the console that the owner signed in or confirmed. */
+const ownerChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('hnmo-owner') : null;
+let stepUpOpen = null, stepUpClose = null;
+/** Asks the owner to confirm; done when they did, an error when they stopped. Several requests at once share one question. */
+function confirmOwner(ways) {
+  if (!stepUpOpen) stepUpOpen = askOwner(ways).finally(() => { stepUpOpen = null; stepUpClose = null; });
+  return stepUpOpen;
+}
+function askOwner(ways) {
+  return new Promise((resolve, reject) => {
+    const back = document.activeElement;
+    const message = el('p', { class:'bad', role:'alert' });
+    const finish = (ok) => {
+      stepUpClose = null;
+      dialog.close(); dialog.remove();
+      if (back && back.isConnected && back.focus) back.focus();
+      if (ok) resolve(); else reject(Object.assign(new Error(t('stepUpStopped')), { stepUp:true }));
+    };
+    stepUpClose = finish;
+    const parts = [];
+    if (ways.password) {
+      const password = el('input', { id:'step-up-password', type:'password', autocomplete:'current-password', required:'' });
+      const code = el('input', { id:'step-up-code', inputmode:'numeric', autocomplete:'one-time-code', pattern:'[0-9]{6}', maxlength:'6', required:'' });
+      const send = el('button', { type:'submit', class:'primary', text:t('stepUpOk') });
+      parts.push(el('form', { class:'gap', on:{ submit:async (e) => {
+        e.preventDefault();
+        message.textContent = ''; send.disabled = true;
+        try { await api('step-up', { password:password.value, code:code.value }); finish(true); }
+        catch (err) { message.textContent = t(err.message === 'wait' ? 'stepUpWait' : 'stepUpWrong'); code.value = ''; code.focus(); }
+        finally { send.disabled = false; }
+      } } }, el('label', { for:'step-up-password', text:t('password') }), password, el('label', { for:'step-up-code', text:t('stepUpCode') }), code, el('div', { class:'row gap' }, send)));
+    }
+    if (ways.google) {
+      const row = el('div', { class:'row gap' });
+      const open = el('button', { type:'button', class:ways.password ? '' : 'primary', text:t('stepUpGoogle'), on:{ click:async () => {
+        message.textContent = '';
+        // Opened by the press itself: a browser stops a window which opens later.
+        const win = window.open('', '_blank');
+        try {
+          const start = await api('step-up-google', {});
+          if (win) { win.opener = null; win.location.href = start.url; }
+          row.replaceChildren(open, ...(win ? [] : [el('a', { href:start.url, target:'_blank', rel:'noopener', text:t('stepUpOpen') })]), el('button', { type:'button', text:t('stepUpDone'), on:{ click:() => finish(true) } }));
+        } catch (err) { if (win) win.close(); message.textContent = t(err.message === 'wait' ? 'stepUpWait' : 'stepUpFailed'); }
+      } } });
+      row.append(open);
+      parts.push(el('div', { class:'gap' }, el('p', { class:'muted', text:t('stepUpGoogleHint') }), row));
+    }
+    const dialog = el('dialog', { class:'card season-dialog', 'aria-labelledby':'step-up-title' },
+      el('h2', { id:'step-up-title', text:t('stepUpTitle') }), el('p', { text:t('stepUpHint') }), ...parts, message,
+      el('div', { class:'row gap' }, el('button', { type:'button', text:t('stepUpCancel'), on:{ click:() => finish(false) } })));
+    dialog.addEventListener('cancel', (e) => { e.preventDefault(); finish(false); });
+    // A question of the page behind (the season stop) listens to Tab and Escape on the whole document.
+    dialog.addEventListener('keydown', (e) => e.stopPropagation());
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+if (ownerChannel) ownerChannel.addEventListener('message', (e) => {
+  if (e.data === 'done' && stepUpClose) stepUpClose(true);
+  if (e.data === 'signed-in' && !document.getElementById('login').hidden) resume().catch(() => {});
+});
 function labels() {
   document.querySelectorAll('[data-t]').forEach((n) => { n.textContent = t(n.dataset.t); });
   const languageButton = document.getElementById('lang');
@@ -331,7 +403,18 @@ function clearActiveDialog(skipFocusRestore) {
   if (activeDialogCleanup) { const fn = activeDialogCleanup; activeDialogCleanup = null; fn(skipFocusRestore); }
 }
 function showSetup() { clearActiveDialog(true); document.getElementById('app').hidden = true; document.getElementById('login').hidden = true; document.getElementById('setup').hidden = false; labels(); }
-function showLogin() { clearActiveDialog(true); document.getElementById('setup').hidden = true; document.getElementById('setup-done').hidden = true; document.getElementById('app').hidden = true; document.getElementById('logout').hidden = true; document.getElementById('login').hidden = false; labels(); }
+function showLogin() { if (stepUpClose) stepUpClose(false); clearActiveDialog(true); showWays(); document.getElementById('setup').hidden = true; document.getElementById('setup-done').hidden = true; document.getElementById('app').hidden = true; document.getElementById('logout').hidden = true; document.getElementById('login').hidden = false; labels(); }
+/** The sign-in form shows only the ways which work. */
+function showWays() {
+  document.getElementById('google-sign-in').hidden = !signInWays.google;
+  document.getElementById('password-part').hidden = !signInWays.password;
+  document.getElementById('login-none').hidden = signInWays.google || signInWays.password;
+}
+/** After signing in again: a page with unsaved typing comes back as it was, any other is loaded. */
+async function resume() {
+  if (!state || !editing) return load();
+  document.getElementById('login').hidden = true; document.getElementById('app').hidden = false; document.getElementById('logout').hidden = false;
+}
 let editing = false, lastLoad = 0;
 async function load(background) {
   const next = await api('state');
@@ -806,8 +889,8 @@ const VIEWS = {
           await api('licence-commerce', { packages:list });
           cards.forEach((c, i) => { c.node.querySelector('input[maxlength="40"]').value = list[i].id; });
           editing = false; message.textContent = t('saved'); changed();
-        } catch {
-          message.textContent = t('invalidPackages');
+        } catch (err) {
+          message.textContent = failed(err, 'invalidPackages');
           savebar.hidden = false;
         } finally {
           save.disabled = false;
@@ -825,7 +908,7 @@ const VIEWS = {
       const payosFields = { clientId:el('input', { type:'password', autocomplete:'off' }), apiKey:el('input', { type:'password', autocomplete:'off' }), checksumKey:el('input', { type:'password', autocomplete:'off' }) };
       const payosMessage = el('p', { role:'status' });
       const sendPayos = async value => {
-        try { const r = await api('shop-payos', { payos:value }); payosMessage.textContent = t('saved') + ' · ' + (r.payStatus?.payos ? t('payosOn') : t('payosOff')); for (const i of Object.values(payosFields)) i.value = ''; } catch { payosMessage.textContent = t('invalidPayos'); }
+        try { const r = await api('shop-payos', { payos:value }); payosMessage.textContent = t('saved') + ' · ' + (r.payStatus?.payos ? t('payosOn') : t('payosOff')); for (const i of Object.values(payosFields)) i.value = ''; } catch (err) { payosMessage.textContent = failed(err, 'invalidPayos'); }
       };
       const payosState = status.payos === 'site' ? t('payosSite') : status.payos === 'console' ? t('payosOn') + ' (…' + status.payosClientTail + ')' : t('payosOff');
       const payosBox = el('form', { class:'card', on:{ submit:event => { event.preventDefault(); sendPayos(Object.fromEntries(Object.entries(payosFields).map(([k, i]) => [k, i.value.trim()]))); } } },
@@ -847,7 +930,7 @@ const VIEWS = {
       };
       const bankMessage = el('p', { role:'status' });
       const sendBank = async value => {
-        try { await api('shop-bank', { bank:value }); bankMessage.textContent = t('saved'); } catch { bankMessage.textContent = t('invalidBank'); }
+        try { await api('shop-bank', { bank:value }); bankMessage.textContent = t('saved'); } catch (err) { bankMessage.textContent = failed(err, 'invalidBank'); }
       };
       const bankForm = el('form', { class:'card', on:{ submit:event => { event.preventDefault(); sendBank({ bin:bankSelect.value, ...Object.fromEntries(Object.entries(fields).map(([k, i]) => [k, i.value])) }); } } },
         el('h2', {}, t('bankTitle') + ' ', badge(bank ? t('ready') : t('notReady'), bank ? 'ok' : 'warn')), el('p', { class:'muted', text:t('bankHint') }),
@@ -871,7 +954,7 @@ const VIEWS = {
       const drawLimits = state => {
         const toggle = el('button', { type:'button', class:state.enforce ? '' : 'primary', text:state.enforce ? t('limitsTurnOff') : t('limitsTurnOn'), on:{ click:async () => {
           if (!state.enforce && !confirm(t('limitsOnAsk'))) return;
-          try { const next = await api('limits-enforce', { enforce:!state.enforce }).then(() => api('limits')); lastLimits = next; drawLimits(next); } catch { limitsBox.append(el('p', { class:'bad', text:t('invalidPackages') })); }
+          try { const next = await api('limits-enforce', { enforce:!state.enforce }).then(() => api('limits')); lastLimits = next; drawLimits(next); } catch (err) { limitsBox.append(el('p', { class:'bad', text:failed(err, 'invalidPackages') })); }
         } } });
         const flagText = flag => flag.kind === 'folders'
           ? t('flagFolders').replace('{machine}', () => serverName(flag.subject)).replace('{count}', (flag.capped ? '≥' : '') + flag.count).replace('{allowed}', flag.allowed)
@@ -911,7 +994,7 @@ const VIEWS = {
             state.featurePolicy = next;
             drawFeatures(next);
             killStatus.textContent = t('saved');
-          } catch { killStatus.textContent = t('invalidPackages'); }
+          } catch (err) { killStatus.textContent = failed(err, 'invalidPackages'); }
         } } });
         featuresBox.replaceChildren(
           el('h2', {}, t('featuresTitle') + ' ', badge(fp.enforceFeatureGates ? t('featuresOn') : t('featuresOff'), fp.enforceFeatureGates ? 'ok' : 'warn')),
@@ -970,7 +1053,7 @@ const VIEWS = {
           donateBadge.textContent = res.donate?.enabled ? t('donateOn') : t('donateOff');
           donateBadge.className = 'badge ' + (res.donate?.enabled ? 'ok' : 'warn');
           donateMsg.textContent = t('saved');
-        } catch { donateMsg.textContent = t('donateBad'); }
+        } catch (err) { donateMsg.textContent = failed(err, 'donateBad'); }
       } } },
         el('h2', {}, t('donateTitle') + ' ', donateBadge),
         el('p', { class:'muted', text:t('donateHint') }),
@@ -1045,7 +1128,7 @@ const VIEWS = {
         await api('legacy-cutover', { legacyCutoverUtc: cutoverInput.value.trim() });
         cutoverStatus.textContent = t('saved');
         await load();
-      } catch { cutoverStatus.textContent = t('legacyCutoverBad'); }
+      } catch (err) { cutoverStatus.textContent = failed(err, 'legacyCutoverBad'); }
     });
     const wrap = el('div', {}, newComputersBox(), part('sec-requests', t('requests') + ' (' + open + ')', open ? ['warn', String(open)] : null, VIEWS.requests()), newComputersSettings(),
       grantForm(), fold('grant-manual', [el('strong', { class:'grp-title', text: t('grantManual') })], { class:'item gap' }, issueForm({})),
@@ -1284,7 +1367,21 @@ const VIEWS = {
           : t('managedKeyAuditActionCreate');
     const managedAuditCard = part('sec-audit', t('managedKeyAuditTitle'), null, keyAuditList('sec-key-audit', state.managedKeyAudit, fmtKeyAuditAction));
 
-    wrap.append(devices, pushCard, testReleaseCard(), part('sec-latest', t('latestTitle'), latest.frozen ? ['warn', t('latestResume')] : latest.tag ? ['ok', latest.tag] : null, latestCard), part('sec-dir', t('directoryTitle'), null, dirBox), el('h2', { text: t('secKeys') }), keyCard, relPart, managedPart, managedAuditCard);
+    // Who signed in, what was refused, and every important action; asked for when it is opened.
+    const ownerLogBody = el('div', {}, el('p', { class:'muted', text:t('ownerLogHint') }));
+    const ownerLogList = el('div');
+    ownerLogBody.append(ownerLogList);
+    const ownerLog = part('sec-owner-log', t('ownerLog'), null, ownerLogBody);
+    const ownerLogLine = (e) => {
+      const what = e.event === 'action' ? e.action + (e.target ? ' ' + e.target : '') : t({ 'sign-in':'olIn', 'sign-in-refused':'olInNo', 'step-up':'olUp', 'step-up-refused':'olUpNo' }[e.event] || '');
+      const result = e.status ? (e.status < 400 ? t('olDone') : t('olFailed') + ' (' + e.status + ')') : '';
+      return [shortAt(e.at), what, e.method === 'google' ? 'Google' : e.method ? t('password') : '', e.reason, e.newDevice ? t('olNew') : '', result, e.device ? deviceName(e.device) : ''].filter(Boolean).join(' · ');
+    };
+    const loadOwnerLog = () => { if (ownerLog.open) cachedApi('owner-audit', 'owner-audit').then((d) => ownerLogList.replaceChildren(d.audit && d.audit.length ? grow('owner-log', d.audit, (e) => el('div', { class:/refused/.test(e.event) || e.status >= 400 ? 'warn' : 'muted', text:ownerLogLine(e) }), ownerLogLine, 10) : el('p', { class:'muted', text:t('ownerLogEmpty') }))).catch((err) => { ownerLogList.textContent = String(err.message || err); }); };
+    ownerLog.addEventListener('toggle', loadOwnerLog);
+    loadOwnerLog();
+
+    wrap.append(devices, ownerLog, pushCard, testReleaseCard(), part('sec-latest', t('latestTitle'), latest.frozen ? ['warn', t('latestResume')] : latest.tag ? ['ok', latest.tag] : null, latestCard), part('sec-dir', t('directoryTitle'), null, dirBox), el('h2', { text: t('secKeys') }), keyCard, relPart, managedPart, managedAuditCard);
     return wrap;
   },
   stats() {
@@ -1641,8 +1738,8 @@ const VIEWS = {
                 state.downloadPolicy = res;
                 statusMsg.textContent = res.warnings && res.warnings.length ? (t('saved') + ' (' + res.warnings.join(', ') + ')') : t('saved');
                 draw();
-              } catch {
-                statusMsg.textContent = t('downloadsError');
+              } catch (err) {
+                statusMsg.textContent = failed(err, 'downloadsError');
                 btn.disabled = false;
               }
             },
@@ -1798,7 +1895,7 @@ const VIEWS = {
             : code === 'reasonVi' ? t('seasonsErrReasonVi')
             : code === 'machineIds' ? t('seasonsErrHosts')
             : code === 'until' ? t('seasonsErrUntil')
-            : t('seasonsErrSave');
+            : failed(err, 'seasonsErrSave');
           confirmBtn.disabled = false;
           cancelBtn.disabled = false;
         }
@@ -2044,7 +2141,7 @@ const VIEWS = {
             : code === 'reasonVi' ? t('seasonsErrReasonVi')
             : code === 'machineIds' ? t('seasonsErrHosts')
             : code === 'until' ? t('seasonsErrUntil')
-            : t('seasonsErrSave');
+            : failed(err, 'seasonsErrSave');
           statusMsg.setAttribute('class', 'muted');
           statusMsg.textContent = '';
           throw err;
@@ -2637,7 +2734,7 @@ function machineCard(m, enriched, onOwnerChanged) {
       state.featurePolicy = r.policy;
       ovStatus.textContent = t('saved');
       await load();
-    } catch { ovStatus.textContent = t('invalidPackages'); }
+    } catch (err) { ovStatus.textContent = failed(err, 'invalidPackages'); }
   };
   const ovCount = (curOv.enable ? curOv.enable.length : 0) + (curOv.disable ? curOv.disable.length : 0);
   card.append(el('details', {},
@@ -2704,7 +2801,7 @@ function hostFunctionsBox() {
   const limitCells = (which) => kinds.map((kind, i) => (inputs[kind][which] = hfLimitInput(t(which === 'players' ? 'hfPlayers' : 'hfBots') + ', ' + columns[i], which, rules[kind][which], hfLimitText(kind, which))));
   const send = async (body) => {
     status.textContent = '';
-    try { const r = await api('host-rules', body); state.featurePolicy = r.policy; } catch { status.textContent = t('hfFailed'); return; }
+    try { const r = await api('host-rules', body); state.featurePolicy = r.policy; } catch (err) { status.textContent = failed(err, 'hfFailed'); return; }
     await load();
   };
   const save = async () => {
@@ -2745,7 +2842,7 @@ function hostFunctionsOf(m, owner) {
     const limitCell = (which) => { const usual = hostRules()[kind][which]; return [(inputs[which] = hfLimitInput(t(which === 'players' ? 'hfPlayers' : 'hfBots'), which, set[which], usual === null ? hfLimitText(kind, which) : t('hfDefaultN').replace('{n}', String(usual))))]; };
     const send = async (host) => {
       status.textContent = '';
-      try { const r = await api('host-rules', { machine:m.machine, host }); state.featurePolicy = r.policy; } catch { status.textContent = t('hfFailed'); return; }
+      try { const r = await api('host-rules', { machine:m.machine, host }); state.featurePolicy = r.policy; } catch (err) { status.textContent = failed(err, 'hfFailed'); return; }
       await load();
     };
     const save = async () => {
@@ -3086,7 +3183,7 @@ function newComputersBox() {
       if (!confirm(t(ask).replace('{name}', serverNameId(o.to)))) return;
       for (const b of buttons) b.disabled = true;
       try { await api('confirm-computer', { licence:o.licence, id:o.id, decision }); await load(); }
-      catch (error) { for (const b of buttons) b.disabled = false; if (error.message === 'gone') { alert(t('pcGone')); await load(); } else status.textContent = t('pcFailed'); }
+      catch (error) { for (const b of buttons) b.disabled = false; if (error.message === 'gone') { alert(t('pcGone')); await load(); } else status.textContent = failed(error, 'pcFailed'); }
     };
     buttons.push(el('button', { type:'button', class:'primary', text:t('pcApprove'), on:{ click:answer('approve', 'pcApproveAsk') } }), el('button', { type:'button', class:'danger', text:t('pcRefuse'), on:{ click:answer('refuse', 'pcRefuseAsk') } }));
     const there = (state.licences || []).filter((l) => l.machine === o.to && l.id !== o.licence && isInForce(l));
@@ -3105,7 +3202,7 @@ function newComputersSettings() {
   box.addEventListener('change', async () => {
     box.disabled = true;
     try { await api('confirm-computer-switch', { ownerOnly:box.checked }); await load(); }
-    catch { box.checked = !box.checked; box.disabled = false; status.textContent = t('pcFailed'); }
+    catch (err) { box.checked = !box.checked; box.disabled = false; status.textContent = failed(err, 'pcFailed'); }
   });
   const line = (a) => {
     const licence = (state.licences || []).find((l) => l.id === a.licenceId);
@@ -3300,15 +3397,26 @@ document.getElementById('login').addEventListener('submit', async (e) => {
       document.getElementById('code').focus();
       return;
     }
+document.getElementById('google-sign-in').addEventListener('click', async () => {
+  const error = document.getElementById('login-error'); error.textContent = '';
+  // With unsaved typing Google opens in another window, and this page comes back when the console opened there.
+  const win = state && editing ? window.open('', '_blank') : null;
+  try {
+    const start = await api('google-start', {});
+    if (win) win.opener = null;
+    (win || window).location.href = start.url;
+  } catch (err) { if (win) win.close(); error.textContent = t(String(err.message) === 'wait' ? 'wait' : 'stepUpFailed'); }
+});
     codeRow.hidden = true;
     document.getElementById('code').required = false;
     document.getElementById('password').value = ''; document.getElementById('code').value = '';
-    await load();
+    await resume();
   } catch (err) { error.textContent = String(err.message) === 'wait' ? t('wait') : t('wrong'); }
 });
 let setupPassword = '';
 document.getElementById('setup').addEventListener('submit', async (e) => {
   e.preventDefault();
+    signInWays.password = true;
   const error = document.getElementById('setup-error'); error.textContent = '';
   const password = document.getElementById('setup-password').value, again = document.getElementById('setup-again').value;
   if (password.length < 12 || password !== again) { error.textContent = t('differ'); return; }
@@ -3357,7 +3465,7 @@ function openServer(target) {
 window.addEventListener('hashchange', applyHash);
 function startConsole(configured) {
   if (!configured) { showSetup(); return; }
-  load().then(applyHash).catch(() => showLogin());
+  load().then(applyHash).then(() => { if (ownerChannel) ownerChannel.postMessage('signed-in'); }).catch(() => showLogin());
   // New requests, reports and servers show up when the tab is opened again after a while (a refresh asks the hub for
   // everything, so there is no timer), or when the Refresh button is pressed; never while a form has unsaved typing.
   document.getElementById('view').addEventListener('input', (e) => { if (e.target.type !== 'search') editing = true; });
@@ -3366,7 +3474,7 @@ function startConsole(configured) {
   document.getElementById('reload').addEventListener('click', () => { editing = false; load().catch(() => {}); });
 }
 if (CONFIGURED !== null) startConsole(CONFIGURED);
-else fetch(BASE + '/api/status', { credentials: 'same-origin' }).then((r) => r.json()).then((s) => startConsole(Boolean(s.configured))).catch(() => showLogin());
+else fetch(BASE + '/api/status', { credentials: 'same-origin' }).then((r) => r.json()).then((s) => { if (typeof s.google === 'boolean') signInWays = { google:s.google, password:s.password === true }; startConsole(Boolean(s.configured)); }).catch(() => showLogin());
 </script>
 </body></html>`;
 }

@@ -11,7 +11,7 @@ import { CLIENT_INTEGRITY_SIGN_DOMAIN, CLIENT_SIGN_DOMAIN, keyIdOf, LATEST_SIGN_
 import { memoryStore } from './memory-store.mts';
 import signFn from '../netlify/functions/release-sign.mts';
 import keyFn from '../netlify/functions/release-key.mts';
-import consoleFn from '../netlify/functions/console.mts';
+import consoleFn from './confirmed-console.mts';
 
 process.env.SESSION_SECRET ??= 's'.repeat(40);
 process.env.LICENCE_KEY_SECRET ??= 'k'.repeat(40);

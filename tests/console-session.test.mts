@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { useStoreForTests } from '../netlify/lib/hub.mts';
 import { sign, unsign, SESSION_DAYS } from '../netlify/lib/auth.mts';
 import { memoryStore } from './memory-store.mts';
-import consoleFn from '../netlify/functions/console.mts';
+import consoleFn from './confirmed-console.mts';
 
 process.env.SESSION_SECRET ??= 's'.repeat(40);
 process.env.LICENCE_KEY_SECRET ??= 'k'.repeat(40);

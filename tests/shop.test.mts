@@ -21,7 +21,7 @@ import requestFn from '../netlify/functions/report.mts';
 import setupFn from '../netlify/functions/setup.mts';
 import weeklyFn from '../netlify/functions/weekly.mts';
 import latestFn from '../netlify/functions/latest.mts';
-import consoleFn from '../netlify/functions/console.mts';
+import consoleFn from './confirmed-console.mts';
 
 process.env.SESSION_SECRET ??= 's'.repeat(40);
 process.env.LICENCE_KEY_SECRET ??= 'k'.repeat(40);

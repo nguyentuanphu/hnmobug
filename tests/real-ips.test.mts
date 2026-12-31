@@ -35,7 +35,7 @@ import {
   type AccountRecord,
 } from '../netlify/lib/accounts.mts';
 import accountPortalFn from '../netlify/functions/account-portal.mts';
-import consoleFn from '../netlify/functions/console.mts';
+import consoleFn from './confirmed-console.mts';
 import directoryFn from '../netlify/functions/directory.mts';
 import latestFn from '../netlify/functions/latest.mts';
 import setupFn from '../netlify/functions/setup.mts';

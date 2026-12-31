@@ -22,7 +22,7 @@ import { TEST_BOTS_FEATURE_ID } from '../netlify/lib/host-rules.mts';
 import { saveLimits } from '../netlify/lib/limits.mts';
 import { checkLicence } from '../netlify/lib/license.mts';
 import { DEFAULT_CATALOGUE, forSale, issueOrder, payosSignature, readCatalogue, readOrder, saveCatalogue, savePayos, type Package, type ShopOrder } from '../netlify/lib/shop.mts';
-import consoleFn from '../netlify/functions/console.mts';
+import consoleFn from './confirmed-console.mts';
 import directoryFn from '../netlify/functions/directory.mts';
 import shopFn from '../netlify/functions/licence-packages.mts';
 import webhookFn from '../netlify/functions/licence-stripe.mts';
