@@ -125,7 +125,8 @@ test('LMD-T04/T06: GET /api/directory/servers fails closed when hub-brain:public
   assert.equal(onJson.schemaVersion, 1);
   assert.equal(onJson.servers.length, 1);
   const s = onJson.servers[0];
-  assert.equal(s.id, validMachine);
+  assert.notEqual(s.id, validMachine);
+  assert.match(String(s.id), /^srv-[0-9a-f]{12}$/);
   assert.equal(s.host, 'play.example-host.invalid');
   assert.equal(s.port, 44406);
   assert.equal(s.websiteUrl, 'https://play.example-host.invalid/');

@@ -146,7 +146,7 @@ test('Canary & Staged Release UI: script injection, Google-linked tester allowli
 
   // Promote requires confirmPromote: true AND stepUpToken
   assert.equal((await req('canary-promote', 'POST', { confirmPromote: false })).status, 400);
-  const stepRes = await req('canary-step-up', 'POST', { purpose: 'canary-promote', tag: '1.1.1-rc.1' });
+  const stepRes = await req('canary-step-up', 'POST', { purpose: 'canary-promote', tag: '1.1.0' });
   assert.equal(stepRes.status, 200);
   const stepJson = await stepRes.json() as { stepUpToken: string };
   const promRes = await req('canary-promote', 'POST', { confirmPromote: true, stepUpToken: stepJson.stepUpToken });

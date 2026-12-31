@@ -68,10 +68,10 @@ test('Part H (H1 + H5): console toggle enables directory-servers with non-machin
 test('Part H (H2): Hub builds incident errorFingerprint server-side and ignores forged fingerprint', () => {
   const forged = 'f'.repeat(64);
   const v = validateTelemetryIncidentPayload({
-    installId: 'install-12345678',
+    installId: '0123456789abcdef',
     category: 'crash',
     severity: 'P1',
-    component: 'GameServer',
+    component: 'server',
     version: '1.1.0',
     code: 'ERR_TEST',
     topFrameOrRule: 'FrameA',
@@ -124,6 +124,7 @@ test('Part H (H6): unified dev-qa-toggle + issue + revoke works end-to-end with 
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-dev-qa-lease': JSON.stringify(envelope) },
       body: JSON.stringify({
+        reportId: 'rep-1',
         scenarioId: 'walk-test',
         clientKind: 'web',
         seasonCode: 's6',
