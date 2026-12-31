@@ -235,7 +235,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
           serverName: input.name,
           version: typeof body.version === 'string' && body.version.trim() ? body.version.trim().slice(0, 32) : '1.1.0',
           region: input.region,
-          timestampUtc: now.toISOString(),
+          at: now.toISOString(),
         });
       } catch {
         // Owner alerts are best-effort and must not block directory registration.

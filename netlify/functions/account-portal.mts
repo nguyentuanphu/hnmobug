@@ -442,10 +442,10 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       if (!hadPriorLink) {
         try {
           await notifyOwnerNewHost(resolveOwnerAlertsConfig(process.env), {
-            hostName: folder || machine,
+            hostName: folder || 'unnamed',
             email: auth.account.email ?? undefined,
             region: typeof body.region === 'string' && body.region.trim() ? body.region.trim().slice(0, 16) : 'ZZ',
-            timestampUtc: now.toISOString(),
+            at: now.toISOString(),
           });
         } catch {
           // Owner alerts are best-effort and must not block host linking.
