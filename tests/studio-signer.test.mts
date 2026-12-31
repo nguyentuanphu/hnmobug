@@ -241,6 +241,63 @@ test('MS-AF-02: signCustomModulePack enforces <= 5,120 B client slice, XSS/GitHu
     assert.ok(body.payload.nonce.startsWith('n_'));
     assert.ok(Buffer.byteLength(JSON.stringify(body), 'utf8') <= MAX_MAP_OVERRIDE_BYTES);
     assert.equal(verifyStudioEnvelope(body as never, 'HNMO-MAP-OVERRIDE-V1', key.publicPem), true);
+
+    // Invalid realmKey (uppercase, slash, or > 32 chars) -> 400 before store lookup
+    for (const badRealm of ['../other', 'S6', 'a'.repeat(33)]) {
+      const badRealmRes = await studioSignedPackFn(
+        new Request(`https://hnmo.au/api/studio-signed-pack?hostId=${HOST_ID}&kind=map&realmKey=${encodeURIComponent(badRealm)}`, {
+          headers: { Authorization: `Bearer ${hostToken}` },
+        }),
+      );
+      assert.equal(badRealmRes.status, 400, `Expected 400 for realmKey=${badRealm}`);
+    }
+
+    // kind=custom must also check custom:* owner switches (403 when only map-studio:enabled is on, 200 when a custom switch is on)
+    const signedCustom = signCustomModulePack({
+      input: {
+        hostId: HOST_ID,
+        realmKey: 's6-main',
+        seasonCode: 's6.3',
+        tier: 'tier_3_custom_modules',
+        revision: 3,
+        expiresAtUtc: '2027-01-29T00:00:00Z',
+        switches: {
+          'custom:titles-and-crest-glow': true,
+          'custom:shader-tint-reskin': false,
+          'custom:monster-invasion-builder': false,
+          'custom:map-weather-festival': false,
+          'custom:rank-badge-and-rings': false,
+        },
+        titlesConfig: [{ sourceKind: 'reset_milestone', titleEn: 'Legend', titleVi: 'Huyền Thoại' }],
+        tintsConfig: { presets: [] },
+        weatherConfig: [],
+        monstersConfig: [],
+      },
+      privateKeyPem: privatePem(key),
+      publicKeyPem: key.publicPem,
+    });
+    assert.equal(signedCustom.ok, true);
+    if (!signedCustom.ok) return;
+    await store.setJSON(`${STUDIO_PACK_STORAGE_PREFIX}${HOST_ID}/custom/s6-main`, signedCustom.envelope);
+
+    const customOffRes = await studioSignedPackFn(
+      new Request(`https://hnmo.au/api/studio-signed-pack?hostId=${HOST_ID}&kind=custom&realmKey=s6-main`, {
+        headers: { Authorization: `Bearer ${hostToken}` },
+      }),
+    );
+    assert.equal(customOffRes.status, 403);
+
+    sw.switches['custom:titles-and-crest-glow'] = true;
+    await store.setJSON('config/owner-switch-registry-v1', sw);
+
+    const customOnRes = await studioSignedPackFn(
+      new Request(`https://hnmo.au/api/studio-signed-pack?hostId=${HOST_ID}&kind=custom&realmKey=s6-main`, {
+        headers: { Authorization: `Bearer ${hostToken}` },
+      }),
+    );
+    assert.equal(customOnRes.status, 200);
+    const customBody = (await customOnRes.json()) as { domain: string };
+    assert.equal(customBody.domain, 'HNMO-CUSTOM-PACK-V1');
   } finally {
     useStoreForTests(null);
   }

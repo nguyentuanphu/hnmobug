@@ -14,6 +14,14 @@ import { readReferralTimeGateState } from '../lib/referral-timegate-entitlement.
 import { MAX_MAP_OVERRIDE_BYTES, STUDIO_PACK_STORAGE_PREFIX } from '../lib/studio-signer.mts';
 
 const HEX16_RE = /^[0-9a-f]{16}$/;
+const REALM_KEY_RE = /^[a-z0-9_-]{1,32}$/;
+const CUSTOM_SWITCH_KEYS = [
+  'custom:titles-and-crest-glow',
+  'custom:shader-tint-reskin',
+  'custom:monster-invasion-builder',
+  'custom:map-weather-festival',
+  'custom:rank-badge-and-rings',
+] as const;
 const OWNER_SWITCH_REGISTRY_KEY = 'config/owner-switch-registry-v1';
 
 export default async (req: Request): Promise<Response> => {
@@ -27,6 +35,9 @@ export default async (req: Request): Promise<Response> => {
   const realmKey = (url.searchParams.get('realmKey') ?? '').trim();
   if (!HEX16_RE.test(hostId) || (kind !== 'map' && kind !== 'custom')) {
     return json({ error: 'invalid_request' }, 400);
+  }
+  if (realmKey && !REALM_KEY_RE.test(realmKey)) {
+    return json({ error: 'invalid_realm_key' }, 400);
   }
 
   const store = hub();
@@ -45,13 +56,15 @@ export default async (req: Request): Promise<Response> => {
     return json({ error: 'studio_disabled_or_revoked', enabled: false }, 403);
   }
 
+  const switchState =
+    ((await store.get(OWNER_SWITCH_REGISTRY_KEY, { type: 'json' })) as OwnerSwitchRegistryState | null) ??
+    defaultOwnerSwitchRegistryState();
   if (kind === 'map') {
-    const switchState =
-      ((await store.get(OWNER_SWITCH_REGISTRY_KEY, { type: 'json' })) as OwnerSwitchRegistryState | null) ??
-      defaultOwnerSwitchRegistryState();
     if (!isOwnerSwitchEnabledForHost(switchState, 'map-studio:enabled', hostId)) {
       return json({ error: 'map_studio_disabled', enabled: false }, 403);
     }
+  } else if (!CUSTOM_SWITCH_KEYS.some((key) => isOwnerSwitchEnabledForHost(switchState, key, hostId))) {
+    return json({ error: 'custom_modules_disabled', enabled: false }, 403);
   }
 
   const stored =
