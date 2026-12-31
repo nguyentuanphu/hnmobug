@@ -85,6 +85,13 @@ import { deleteLicence, deleteMachine, listLimitFlags, readLimits, saveLimits, s
 import { PaymentPolicyError, readPaymentPolicy, readPaymentPolicyAudit, savePaymentPolicyWithAudit } from '../lib/payment-policy.mts';
 import { cleanShortCode, resolveDirectoryVerification, validatePublicServerUrl, type DirectoryEntry } from '../lib/directory.mts';
 import {
+  defaultOwnerSwitchRegistryState,
+  OWNER_SWITCH_REGISTRY,
+  updateOwnerSwitchRegistryCas,
+  type OwnerSwitchRegistryState,
+} from '../lib/owner-switch-registry.mts';
+import { DEV_QA_CONFIG_KEY, readDevQaConfig } from '../lib/dev-qa-lease.mts';
+import {
   buildConsoleSeasonView,
   evaluateHostFeatures,
   FEATURE_CATALOG,
@@ -790,6 +797,25 @@ self.addEventListener('notificationclick', (event) => {
   if (action === 'features-policy') {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
+    if (body?.switchKey !== undefined) {
+      const switchKey = typeof body.switchKey === 'string' ? body.switchKey.trim() : '';
+      const def = OWNER_SWITCH_REGISTRY.find((s) => s.key === switchKey);
+      if (!def || typeof body.enabled !== 'boolean') {
+        return json({ error: 'switchKey' }, 400);
+      }
+      const curReg =
+        ((await store.get('config/owner-switch-registry-v1', { type: 'json' })) as OwnerSwitchRegistryState | null) ??
+        defaultOwnerSwitchRegistryState();
+      const casRes = updateOwnerSwitchRegistryCas({
+        current: curReg,
+        expectedRevision: curReg.revision,
+        updates: { [switchKey]: body.enabled },
+      });
+      if (!casRes.ok) return json({ error: casRes.error }, casRes.status);
+      await store.setJSON('config/owner-switch-registry-v1', casRes.state);
+      await Promise.all([purge('licence-packages'), purge('directory')]);
+      return json({ ok: true, registry: casRes.state });
+    }
     if (body?.enforceFeatureGates !== undefined && typeof body.enforceFeatureGates !== 'boolean') {
       return json({ error: 'enforceFeatureGates' }, 400);
     }
@@ -1706,12 +1732,37 @@ self.addEventListener('notificationclick', (event) => {
     return json({ ok: true, ...res });
   }
 
+  if (action === 'canary-pilot-start') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const tag = cleanText(body.tag, 40);
+    if (!/^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9._-]+)?$/.test(tag)) {
+      return json({ error: 'invalid_tag' }, 400);
+    }
+    const testMachineIds = Array.isArray(body.testMachineIds)
+      ? body.testMachineIds.map((m: unknown) => cleanMachine(m)).filter((m): m is string => Boolean(m))
+      : [];
+    const existing = await readPilotRelease(store);
+    const pilotRecord = {
+      tag,
+      status: 'pilot' as const,
+      testMachineIds,
+      revision: (existing?.revision ?? 0) + 1,
+      startedAtUtc: new Date().toISOString(),
+    };
+    await store.setJSON('canary/pilot-release', pilotRecord);
+    return json({ ok: true, pilot: pilotRecord });
+  }
+
   if (action === 'canary-promote') {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
     if (body.confirmPromote !== true) return json({ error: 'confirm_promote_required' }, 400);
     const pilot = await readPilotRelease(store);
     if (!pilot) return json({ error: 'no_pilot_release' }, 404);
+    const stepUpToken = typeof body.stepUpToken === 'string' ? body.stepUpToken : '';
+    const stepUp = await consumeStepUpToken(store, trusted, stepUpToken, pilot.tag, new Date(), process.env, 'canary-promote');
+    if (!stepUp.ok) return json({ error: stepUp.reason }, stepUp.reason === 'step-up-required' ? 403 : 400);
     const expectedRevision = typeof body.expectedRevision === 'number' ? body.expectedRevision : pilot.revision;
     const promoted = await promotePilotToLatest(store, pilot.tag, trusted, new Date(), expectedRevision);
     if (!promoted.ok) return json({ error: promoted.error }, promoted.status);
@@ -1919,12 +1970,20 @@ async function readDevQaPolicy(store: Store): Promise<DevQaPolicyRecord> {
 
 async function saveDevQaPolicy(store: Store, enabled: boolean): Promise<DevQaPolicyRecord> {
   const current = await readDevQaPolicy(store);
+  const nowIso = new Date().toISOString();
   const next: DevQaPolicyRecord = {
     featureSwitchEnabled: enabled,
     policyRevision: current.policyRevision + 1,
-    updatedAtUtc: new Date().toISOString(),
+    updatedAtUtc: nowIso,
   };
   await store.setJSON(DEV_QA_POLICY_KEY, next);
+  const unified = await readDevQaConfig(store);
+  await store.setJSON(DEV_QA_CONFIG_KEY, {
+    ...unified,
+    enabled,
+    revision: next.policyRevision,
+    updatedAt: nowIso,
+  });
   return next;
 }
 
@@ -2072,6 +2131,14 @@ async function revokeDevQaLease(store: Store, leaseId: string): Promise<{ leaseI
   const policy = await readDevQaPolicy(store);
   const nextRevision = policy.policyRevision + 1;
   await store.setJSON(DEV_QA_POLICY_KEY, { ...policy, policyRevision: nextRevision, updatedAtUtc: nowIso });
+  const unified = await readDevQaConfig(store);
+  const unifiedRevoked = Array.from(new Set([leaseId, ...unified.revokedLeaseIds])).slice(0, 500);
+  await store.setJSON(DEV_QA_CONFIG_KEY, {
+    ...unified,
+    revokedLeaseIds: unifiedRevoked,
+    revision: nextRevision,
+    updatedAt: nowIso,
+  });
   return { leaseId, policyRevision: nextRevision };
 }
 
