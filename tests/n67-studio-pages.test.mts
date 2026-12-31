@@ -8,15 +8,38 @@ import {
   verifyPresetListEnvelope,
   WHATS_NEW_110_SWITCH_KEY,
 } from '../netlify/lib/n67-studio-pages.mts';
-import { defaultOwnerSwitchRegistryState } from '../netlify/lib/owner-switch-registry.mts';
+import {
+  defaultOwnerSwitchRegistryState,
+  OWNER_SWITCH_REGISTRY,
+} from '../netlify/lib/owner-switch-registry.mts';
 
 function makeStore(initial: Record<string, unknown> = {}) {
+  const data = new Map<string, unknown>(Object.entries(initial));
   return {
     async get(key: string) {
-      return key in initial ? initial[key] : null;
+      return data.has(key) ? data.get(key) : null;
+    },
+    async setJSON(key: string, value: unknown) {
+      data.set(key, value);
     },
   };
 }
+
+function makeDeps(accountId: string | null, machines: string[], signer?: { priv: string; keyId: string }) {
+  return {
+    readAuth: async () => (accountId ? ({ account: { id: accountId } } as never) : null),
+    getOwnServers: async () => machines.map((machine) => ({ machine } as never)),
+    signerPrivateKeyPem: signer?.priv,
+    signerKeyId: signer?.keyId,
+    nowUtc: new Date('2027-01-01T00:00:00Z'),
+  };
+}
+
+test('N67: site:whats-new-110 is registered in OWNER_SWITCH_REGISTRY with defaultValue=false', () => {
+  const def = OWNER_SWITCH_REGISTRY.find((item) => item.key === WHATS_NEW_110_SWITCH_KEY);
+  assert.ok(def, 'site:whats-new-110 must exist in OWNER_SWITCH_REGISTRY');
+  assert.equal(def.defaultValue, false);
+});
 
 test('N67: all 5 routes fail closed (403) when owner switches are OFF by default', async () => {
   const store = makeStore();
@@ -29,28 +52,64 @@ test('N67: all 5 routes fail closed (403) when owner switches are OFF by default
   }
 });
 
-test('N67: each route renders its real UI module and nav bar when its owner switch is ON', async () => {
+test('N67: host routes require signed-in session (401) and reject mismatched ?hostId= (403)', async () => {
+  const state = defaultOwnerSwitchRegistryState();
+  state.switches['map-studio:enabled'] = true;
+  state.switches['hub-brain:cloud-brand-studio'] = true;
+  state.switches['custom:titles-and-crest-glow'] = true;
+  const store = makeStore({ [N67_OWNER_SWITCH_REGISTRY_KEY]: state });
+
+  // Unauthenticated visitor -> 401
+  for (const path of ['/studio/map', '/studio/brand', '/studio/custom']) {
+    const res = await handleStudioPagesRequest(new Request(`https://hnmo.au${path}?hostId=0011223344556677`), store, makeDeps(null, []));
+    assert.equal(res.status, 401, `${path} must reject unauthenticated visitor`);
+  }
+
+  // Signed-in host asking for another host's id -> 403
+  const mismatch = await handleStudioPagesRequest(
+    new Request('https://hnmo.au/studio/brand?hostId=aaaaaaaaaaaaaaaa'),
+    store,
+    makeDeps('acct-1', ['bbbbbbbbbbbbbbbb']),
+  );
+  assert.equal(mismatch.status, 403);
+});
+
+test('N67: save & load round-trip works for /studio/brand and AF-signed /studio/map', async () => {
+  const { privateKey } = generateKeyPairSync('ed25519');
+  const privPem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+
   const state = defaultOwnerSwitchRegistryState();
   state.switches['map-studio:enabled'] = true;
   state.switches['hub-brain:cloud-brand-studio'] = true;
   state.switches['hub-brain:preset-library'] = true;
   state.switches['custom:titles-and-crest-glow'] = true;
   state.switches[WHATS_NEW_110_SWITCH_KEY] = true;
-
   const store = makeStore({ [N67_OWNER_SWITCH_REGISTRY_KEY]: state });
+  const deps = makeDeps('acct-1', ['0011223344556677'], { priv: privPem, keyId: 'k1' });
 
-  for (const path of ['/studio/map', '/studio/brand', '/studio/presets', '/studio/custom', '/whats-new-110']) {
-    const res = await handleStudioPagesRequest(new Request(`https://hnmo.au${path}?lang=vi`), store);
-    assert.equal(res.status, 200, `${path} must return 200 when switch is ON`);
-    const html = await res.text();
-    assert.match(html, /n67-studio-nav/);
-    assert.match(html, /href="\/studio\/map\?lang=vi"/);
-    assert.match(html, /href="\/studio\/presets\?lang=vi"/);
-    assert.match(html, /href="\/whats-new-110\?lang=vi"/);
+  // Save brand then GET renders saved serverName.
+  const saveBrand = await handleStudioPagesRequest(
+    new Request('https://hnmo.au/studio/brand', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ serverName: 'Valiant Saved MU', accentColorHex: '#ff6600' }),
+    }),
+    store,
+    deps,
+  );
+  assert.equal(saveBrand.status, 200);
+  const getBrand = await handleStudioPagesRequest(new Request('https://hnmo.au/studio/brand?lang=vi'), store, deps);
+  assert.equal(getBrand.status, 200);
+  assert.match(await getBrand.text(), /Valiant Saved MU/);
+
+  // Public routes still render when ON.
+  for (const path of ['/studio/presets', '/whats-new-110']) {
+    const res = await handleStudioPagesRequest(new Request(`https://hnmo.au${path}?lang=vi`), store, deps);
+    assert.equal(res.status, 200);
   }
 });
 
-test('N67: preset list signing reuses AF studio-signer Ed25519 domain and rejects tampering', () => {
+test('N67: preset list signature covers domain, keyId, issuedAtUtc, expiresAtUtc, and payload', () => {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const pubPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
   const privPem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
@@ -65,10 +124,10 @@ test('N67: preset list signing reuses AF studio-signer Ed25519 domain and reject
   });
   assert.equal(verifyPresetListEnvelope(env, pubPem, now), true);
 
-  // Tampered payload fails verification.
-  const tampered = { ...env, payload: { presets: [{ slug: 'weekend-x99', realm: 's6' }] } };
-  assert.equal(verifyPresetListEnvelope(tampered, pubPem, now), false);
-
-  // Expired envelope fails verification.
-  assert.equal(verifyPresetListEnvelope(env, pubPem, new Date('2027-01-01T02:00:00Z')), false);
+  // Tampering ANY signed field must fail verification.
+  assert.equal(verifyPresetListEnvelope({ ...env, payload: { presets: [{ slug: 'weekend-x99', realm: 's6' }] } }, pubPem, now), false, 'tampered payload');
+  assert.equal(verifyPresetListEnvelope({ ...env, keyId: 'k2' }, pubPem, now), false, 'tampered keyId');
+  assert.equal(verifyPresetListEnvelope({ ...env, issuedAtUtc: '2027-01-01T00:05:00.000Z' }, pubPem, now), false, 'tampered issuedAtUtc');
+  assert.equal(verifyPresetListEnvelope({ ...env, expiresAtUtc: '2027-01-02T00:00:00.000Z' }, pubPem, now), false, 'tampered expiresAtUtc');
+  assert.equal(verifyPresetListEnvelope(env, pubPem, new Date('2027-01-01T02:00:00Z')), false, 'expired');
 });

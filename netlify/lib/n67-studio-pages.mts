@@ -1,19 +1,24 @@
 // N67 (DRAFT, nothing live): Connects the 5 previously test-only 1.1.0 Hub UI modules
-// to real routes behind fail-closed owner switches (all DEFAULT OFF):
-//   - /studio/map      (map-studio:enabled)
-//   - /studio/brand    (hub-brain:cloud-brand-studio)
-//   - /studio/presets  (hub-brain:preset-library, Ed25519 signed via studio-signer.mts)
-//   - /studio/custom   (any of the 5 custom:* switches)
-//   - /whats-new-110   (site:whats-new-110)
+// to real GET/POST routes behind fail-closed owner switches (all DEFAULT OFF):
+//   - /studio/map      (map-studio:enabled, session-authenticated host, AF signMapOverridePack)
+//   - /studio/brand    (hub-brain:cloud-brand-studio, session-authenticated host, persisted state)
+//   - /studio/presets  (hub-brain:preset-library, Ed25519 signed envelope covering ALL fields)
+//   - /studio/custom   (any of the 5 custom:* switches, session-authenticated host, AF signCustomModulePack)
+//   - /whats-new-110   (site:whats-new-110, public read-only page)
 
 import { sign as edSign, verify as edVerify } from 'node:crypto';
+import type { Store } from '@netlify/blobs';
+import { readAuthenticatedAccount, type AuthenticatedAccount } from './accounts.mts';
+import { ownServers, type OwnServer } from './host-links.mts';
 import {
   renderCloudBrandStudioUi,
+  type CloudBrandStudioUiState,
   type HbxLocale,
 } from './hub-brain-expansion-ui.mts';
 import {
   DEFAULT_HUB_MAP_STUDIO_UI_STATE,
   renderHubMapStudioAndCustomModulesUi,
+  type HubMapStudioUiState,
   type MapStudioLocale,
 } from './hub-map-studio-ui.mts';
 import {
@@ -26,9 +31,17 @@ import {
   renderRelease110WhatsNewSection,
   type WhatsNewLocale,
 } from './release-110-whats-new-ui.mts';
-import { PRESET_PACK_DOMAIN } from './studio-signer.mts';
+import {
+  PRESET_PACK_DOMAIN,
+  signCustomModulePack,
+  signMapOverridePack,
+  STUDIO_PACK_STORAGE_PREFIX,
+  type CustomPackInput,
+  type MapOverrideInput,
+} from './studio-signer.mts';
 
 export const N67_OWNER_SWITCH_REGISTRY_KEY = 'config/owner-switch-registry-v1';
+export const N67_BRAND_STORAGE_PREFIX = 'studio-brand/';
 export const WHATS_NEW_110_SWITCH_KEY = 'site:whats-new-110';
 
 export const CUSTOM_MODULE_SWITCH_KEYS = [
@@ -41,6 +54,15 @@ export const CUSTOM_MODULE_SWITCH_KEYS = [
 
 export interface N67StoreLike {
   get(key: string, opts: { type: 'json' }): Promise<unknown>;
+  setJSON?(key: string, value: unknown): Promise<unknown>;
+}
+
+export interface N67HandlerDeps {
+  readAuth?: (req: Request, store: N67StoreLike) => Promise<AuthenticatedAccount | null>;
+  getOwnServers?: (store: N67StoreLike, accountId: string) => Promise<OwnServer[]>;
+  signerPrivateKeyPem?: string;
+  signerKeyId?: string;
+  nowUtc?: Date;
 }
 
 export interface SignedPresetListEnvelope {
@@ -50,6 +72,28 @@ export interface SignedPresetListEnvelope {
   expiresAtUtc: string;
   payload: { presets: readonly Record<string, unknown>[] };
   signatureBase64Url: string;
+}
+
+function canonicalPresetEnvelopeBytes(params: {
+  domain: 'HNMO-PRESET-PACK-V1';
+  keyId: string;
+  issuedAtUtc: string;
+  expiresAtUtc: string;
+  payload: { presets: readonly Record<string, unknown>[] };
+}): Buffer {
+  // Sign EVERY envelope field (domain, keyId, issuedAtUtc, expiresAtUtc, payload) so an old list
+  // cannot be re-stamped with a new expiry, issue time, or keyId.
+  const canonical = JSON.stringify({
+    domain: params.domain,
+    keyId: params.keyId,
+    issuedAtUtc: params.issuedAtUtc,
+    expiresAtUtc: params.expiresAtUtc,
+    payload: params.payload,
+  });
+  return Buffer.concat([
+    Buffer.from(PRESET_PACK_DOMAIN, 'utf8'),
+    Buffer.from(canonical, 'utf8'),
+  ]);
 }
 
 /** Reuses AF's Ed25519 domain-separated signing convention from studio-signer.mts. */
@@ -62,17 +106,22 @@ export function signPresetListEnvelope(params: {
 }): SignedPresetListEnvelope {
   const now = params.nowUtc ?? new Date();
   const ttl = Math.max(60, Math.min(86_400 * 14, params.ttlSeconds ?? 3600));
+  const issuedAtUtc = now.toISOString();
+  const expiresAtUtc = new Date(now.getTime() + ttl * 1000).toISOString();
   const payload = { presets: params.presets };
-  const bytes = Buffer.concat([
-    Buffer.from(PRESET_PACK_DOMAIN, 'utf8'),
-    Buffer.from(JSON.stringify(payload), 'utf8'),
-  ]);
+  const bytes = canonicalPresetEnvelopeBytes({
+    domain: 'HNMO-PRESET-PACK-V1',
+    keyId: params.keyId,
+    issuedAtUtc,
+    expiresAtUtc,
+    payload,
+  });
   const signatureBase64Url = edSign(null, bytes, params.privateKeyPem).toString('base64url');
   return {
     domain: 'HNMO-PRESET-PACK-V1',
     keyId: params.keyId,
-    issuedAtUtc: now.toISOString(),
-    expiresAtUtc: new Date(now.getTime() + ttl * 1000).toISOString(),
+    issuedAtUtc,
+    expiresAtUtc,
     payload,
     signatureBase64Url,
   };
@@ -83,17 +132,29 @@ export function verifyPresetListEnvelope(
   publicKeyPem: string,
   nowUtc = new Date(),
 ): boolean {
-  if (!envelope || envelope.domain !== 'HNMO-PRESET-PACK-V1' || !envelope.signatureBase64Url || !envelope.payload) {
+  if (
+    !envelope ||
+    envelope.domain !== 'HNMO-PRESET-PACK-V1' ||
+    !envelope.keyId ||
+    !envelope.issuedAtUtc ||
+    !envelope.expiresAtUtc ||
+    !envelope.signatureBase64Url ||
+    !envelope.payload
+  ) {
     return false;
   }
+  const issuedMs = Date.parse(envelope.issuedAtUtc);
   const expiresMs = Date.parse(envelope.expiresAtUtc);
-  if (!Number.isFinite(expiresMs) || expiresMs <= nowUtc.getTime()) {
+  if (!Number.isFinite(issuedMs) || !Number.isFinite(expiresMs) || expiresMs <= nowUtc.getTime() || issuedMs > expiresMs) {
     return false;
   }
-  const bytes = Buffer.concat([
-    Buffer.from(PRESET_PACK_DOMAIN, 'utf8'),
-    Buffer.from(JSON.stringify(envelope.payload), 'utf8'),
-  ]);
+  const bytes = canonicalPresetEnvelopeBytes({
+    domain: envelope.domain,
+    keyId: envelope.keyId,
+    issuedAtUtc: envelope.issuedAtUtc,
+    expiresAtUtc: envelope.expiresAtUtc,
+    payload: envelope.payload,
+  });
   try {
     return edVerify(null, bytes, publicKeyPem, Buffer.from(envelope.signatureBase64Url, 'base64url'));
   } catch {
@@ -134,6 +195,17 @@ function htmlResponse(html: string, status = 200): Response {
   });
 }
 
+function jsonResponse(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
+}
+
 function isSwitchOn(
   state: OwnerSwitchRegistryState,
   key: string,
@@ -145,18 +217,61 @@ function isSwitchOn(
   return isOwnerSwitchEnabledForHost(state, key, hostId ?? '');
 }
 
+async function resolveSessionHost(
+  req: Request,
+  store: N67StoreLike,
+  requestedHostId: string,
+  deps: N67HandlerDeps,
+): Promise<{ ok: true; hostId: string; accountId: string } | { ok: false; response: Response }> {
+  const authFn = deps.readAuth ?? ((r, s) => readAuthenticatedAccount(r, s as Store));
+  const ownFn = deps.getOwnServers ?? ((s, id) => ownServers(s as Store, id));
+
+  const auth = await authFn(req, store);
+  if (!auth) {
+    return { ok: false, response: jsonResponse({ error: 'unauthenticated' }, 401) };
+  }
+
+  const servers = await ownFn(store, auth.account.id);
+  if (servers.length === 0) {
+    return { ok: false, response: jsonResponse({ error: 'no_linked_host' }, 403) };
+  }
+
+  if (requestedHostId) {
+    const match = servers.find((s) => s.machine.toLowerCase() === requestedHostId);
+    if (!match) {
+      return { ok: false, response: jsonResponse({ error: 'forbidden_host_mismatch' }, 403) };
+    }
+    return { ok: true, hostId: match.machine.toLowerCase(), accountId: auth.account.id };
+  }
+
+  return { ok: true, hostId: servers[0].machine.toLowerCase(), accountId: auth.account.id };
+}
+
+function sanitizeHttpsUrl(raw: unknown): string {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (!text) return '';
+  try {
+    const parsed = new URL(text);
+    return parsed.protocol === 'https:' ? parsed.toString() : '';
+  } catch {
+    return '';
+  }
+}
+
 export async function handleStudioPagesRequest(
   req: Request,
   store: N67StoreLike,
+  deps: N67HandlerDeps = {},
 ): Promise<Response> {
-  if (req.method !== 'GET') {
-    return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'GET' } });
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'GET, POST' } });
   }
 
   const url = new URL(req.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const locale = url.searchParams.get('lang') === 'vi' ? 'vi' : 'en';
-  const hostId = (url.searchParams.get('hostId') ?? '').trim().toLowerCase();
+  const requestedHostId = (url.searchParams.get('hostId') ?? '').trim().toLowerCase();
+  const now = deps.nowUtc ?? new Date();
 
   const rawState = (await store.get(N67_OWNER_SWITCH_REGISTRY_KEY, { type: 'json' })) as OwnerSwitchRegistryState | null;
   const switchState = rawState ?? defaultOwnerSwitchRegistryState();
@@ -172,68 +287,32 @@ export async function handleStudioPagesRequest(
       403,
     );
 
-  if (path === '/studio/map') {
-    if (!isSwitchOn(switchState, 'map-studio:enabled', hostId)) {
-      return disabledPage('Map Studio', 'Map Studio');
+  // Public read-only page (owner switch OFF by default)
+  if (path === '/whats-new-110') {
+    if (req.method !== 'GET') return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'GET' } });
+    if (!isSwitchOn(switchState, WHATS_NEW_110_SWITCH_KEY)) {
+      return disabledPage("What's New 1.1.0", 'Có gì mới 1.1.0');
     }
     return htmlResponse(
       wrapHtml(
-        'Map Studio',
+        locale === 'vi' ? 'Có gì mới 1.1.0' : "What's New 1.1.0",
         path,
         locale,
-        renderHubMapStudioAndCustomModulesUi(DEFAULT_HUB_MAP_STUDIO_UI_STATE, locale as MapStudioLocale),
+        renderRelease110WhatsNewSection(DEFAULT_RELEASE_110_WHATS_NEW_CONFIG, locale as WhatsNewLocale),
       ),
     );
   }
 
-  if (path === '/studio/custom') {
-    const anyCustomOn = CUSTOM_MODULE_SWITCH_KEYS.some((k) => isSwitchOn(switchState, k, hostId));
-    if (!anyCustomOn) {
-      return disabledPage('Custom Modules', '5 Module Tùy chỉnh');
-    }
-    return htmlResponse(
-      wrapHtml(
-        locale === 'vi' ? '5 Module Tùy chỉnh' : 'Custom Modules',
-        path,
-        locale,
-        renderHubMapStudioAndCustomModulesUi(DEFAULT_HUB_MAP_STUDIO_UI_STATE, locale as MapStudioLocale),
-      ),
-    );
-  }
-
-  if (path === '/studio/brand') {
-    if (!isSwitchOn(switchState, 'hub-brain:cloud-brand-studio', hostId)) {
-      return disabledPage('Brand Studio', 'Brand Studio');
-    }
-    return htmlResponse(
-      wrapHtml(
-        'Brand Studio',
-        path,
-        locale,
-        renderCloudBrandStudioUi(
-          {
-            serverName: 'HNMO Server',
-            logoUrl: '',
-            accentColorHex: '#38bdf8',
-            bannerUrl: '',
-            footerText: '',
-            whiteLabelEnabled: false,
-          },
-          locale as HbxLocale,
-        ),
-      ),
-    );
-  }
-
-  if (path === '/studio/presets') {
-    if (!isSwitchOn(switchState, 'hub-brain:preset-library', hostId)) {
+  // Preset library GET (public read-only when switch ON; POST requires session)
+  if (path === '/studio/presets' && req.method === 'GET') {
+    if (!isSwitchOn(switchState, 'hub-brain:preset-library')) {
       return disabledPage('Preset Library', 'Thư viện Preset');
     }
     const heading = locale === 'vi' ? 'Thư viện Preset Hub (Đã ký Ed25519)' : 'Hub Preset Library (Ed25519 Signed)';
     const desc =
       locale === 'vi'
-        ? 'Các preset được ký bằng studio-signer.mts (HNMO-PRESET-PACK-V1) và máy chủ kiểm tra chữ ký trước khi mở xem trước.'
-        : 'Presets are signed via studio-signer.mts (HNMO-PRESET-PACK-V1) and verified by the server before preview opens.';
+        ? 'Các preset được ký bằng studio-signer.mts (HNMO-PRESET-PACK-V1) bao gồm đầy đủ domain, keyId, issuedAtUtc, expiresAtUtc và payload.'
+        : 'Presets are signed via studio-signer.mts (HNMO-PRESET-PACK-V1) covering domain, keyId, issuedAtUtc, expiresAtUtc, and payload.';
     return htmlResponse(
       wrapHtml(
         heading,
@@ -244,16 +323,158 @@ export async function handleStudioPagesRequest(
     );
   }
 
-  if (path === '/whats-new-110') {
-    if (!isSwitchOn(switchState, WHATS_NEW_110_SWITCH_KEY)) {
-      return disabledPage("What's New 1.1.0", 'Có gì mới 1.1.0');
+  // Host-authenticated routes: check owner switch first (fail-closed 403), then session!
+  if (path === '/studio/map') {
+    if (!isSwitchOn(switchState, 'map-studio:enabled', requestedHostId)) {
+      return req.method === 'POST'
+        ? jsonResponse({ error: 'map_studio_disabled' }, 403)
+        : disabledPage('Map Studio', 'Map Studio');
     }
+    const session = await resolveSessionHost(req, store, requestedHostId, deps);
+    if (!session.ok) return session.response;
+
+    const storageKey = `${STUDIO_PACK_STORAGE_PREFIX}${session.hostId}/map`;
+    if (req.method === 'POST') {
+      if (!deps.signerPrivateKeyPem || !deps.signerKeyId || !store.setJSON) {
+        return jsonResponse({ error: 'signer_unconfigured' }, 503);
+      }
+      let input: MapOverrideInput;
+      try {
+        input = (await req.json()) as MapOverrideInput;
+      } catch {
+        return jsonResponse({ error: 'invalid_json' }, 400);
+      }
+      const signed = signMapOverridePack({
+        input: { ...input, hostId: session.hostId },
+        privateKeyPem: deps.signerPrivateKeyPem,
+        keyId: deps.signerKeyId,
+        nowUtc: now,
+      });
+      if (!signed.ok) {
+        return jsonResponse({ error: signed.error }, 400);
+      }
+      await store.setJSON(storageKey, signed.envelope);
+      return jsonResponse({ ok: true, hostId: session.hostId, bytes: signed.bytes, envelope: signed.envelope });
+    }
+
+    const stored = (await store.get(storageKey, { type: 'json' })) as { payload?: Partial<HubMapStudioUiState> } | null;
+    const uiState: HubMapStudioUiState = {
+      ...DEFAULT_HUB_MAP_STUDIO_UI_STATE,
+      ...(stored?.payload ?? {}),
+    };
     return htmlResponse(
       wrapHtml(
-        locale === 'vi' ? 'Có gì mới 1.1.0' : "What's New 1.1.0",
+        'Map Studio',
         path,
         locale,
-        renderRelease110WhatsNewSection(DEFAULT_RELEASE_110_WHATS_NEW_CONFIG, locale as WhatsNewLocale),
+        renderHubMapStudioAndCustomModulesUi(uiState, locale as MapStudioLocale),
+      ),
+    );
+  }
+
+  if (path === '/studio/custom') {
+    const anyCustomOn = CUSTOM_MODULE_SWITCH_KEYS.some((k) => isSwitchOn(switchState, k, requestedHostId));
+    if (!anyCustomOn) {
+      return req.method === 'POST'
+        ? jsonResponse({ error: 'custom_modules_disabled' }, 403)
+        : disabledPage('Custom Modules', '5 Module Tùy chỉnh');
+    }
+    const session = await resolveSessionHost(req, store, requestedHostId, deps);
+    if (!session.ok) return session.response;
+
+    const storageKey = `${STUDIO_PACK_STORAGE_PREFIX}${session.hostId}/custom`;
+    if (req.method === 'POST') {
+      if (!deps.signerPrivateKeyPem || !deps.signerKeyId || !store.setJSON) {
+        return jsonResponse({ error: 'signer_unconfigured' }, 503);
+      }
+      let input: CustomPackInput;
+      try {
+        input = (await req.json()) as CustomPackInput;
+      } catch {
+        return jsonResponse({ error: 'invalid_json' }, 400);
+      }
+      const signed = signCustomModulePack({
+        input: { ...input, hostId: session.hostId },
+        privateKeyPem: deps.signerPrivateKeyPem,
+        keyId: deps.signerKeyId,
+        nowUtc: now,
+      });
+      if (!signed.ok) {
+        return jsonResponse({ error: signed.error }, 400);
+      }
+      await store.setJSON(storageKey, signed.envelope);
+      return jsonResponse({ ok: true, hostId: session.hostId, totalBytes: signed.totalBytes, envelope: signed.envelope });
+    }
+
+    const stored = (await store.get(storageKey, { type: 'json' })) as { payload?: Partial<HubMapStudioUiState> } | null;
+    const uiState: HubMapStudioUiState = {
+      ...DEFAULT_HUB_MAP_STUDIO_UI_STATE,
+      ...(stored?.payload ?? {}),
+    };
+    return htmlResponse(
+      wrapHtml(
+        locale === 'vi' ? '5 Module Tùy chỉnh' : 'Custom Modules',
+        path,
+        locale,
+        renderHubMapStudioAndCustomModulesUi(uiState, locale as MapStudioLocale),
+      ),
+    );
+  }
+
+  if (path === '/studio/brand') {
+    if (!isSwitchOn(switchState, 'hub-brain:cloud-brand-studio', requestedHostId)) {
+      return req.method === 'POST'
+        ? jsonResponse({ error: 'brand_studio_disabled' }, 403)
+        : disabledPage('Brand Studio', 'Brand Studio');
+    }
+    const session = await resolveSessionHost(req, store, requestedHostId, deps);
+    if (!session.ok) return session.response;
+
+    const storageKey = `${N67_BRAND_STORAGE_PREFIX}${session.hostId}`;
+    if (req.method === 'POST') {
+      if (!store.setJSON) {
+        return jsonResponse({ error: 'store_readonly' }, 503);
+      }
+      let raw: Record<string, unknown>;
+      try {
+        raw = (await req.json()) as Record<string, unknown>;
+      } catch {
+        return jsonResponse({ error: 'invalid_json' }, 400);
+      }
+      const next = {
+        serverName: String(raw.serverName ?? 'HNMO Server').trim().slice(0, 60) || 'HNMO Server',
+        logoUrl: sanitizeHttpsUrl(raw.logoUrl),
+        accentColorHex: /^#[0-9a-fA-F]{6}$/.test(String(raw.accentColorHex ?? '')) ? String(raw.accentColorHex) : '#38bdf8',
+        bannerUrl: sanitizeHttpsUrl(raw.bannerUrl),
+        footerText: String(raw.footerText ?? '').trim().slice(0, 200),
+      };
+      await store.setJSON(storageKey, next);
+      return jsonResponse({ ok: true, hostId: session.hostId, brand: next });
+    }
+
+    const stored = (await store.get(storageKey, { type: 'json' })) as {
+      serverName?: string;
+      logoUrl?: string;
+      accentColorHex?: string;
+      bannerUrl?: string;
+      footerText?: string;
+    } | null;
+    const brandName = (stored?.serverName ?? 'HNMO Server').replace(/[&<>"]/g, (ch) =>
+      ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : '&quot;');
+    const brandState: CloudBrandStudioUiState = {
+      enabled: true,
+      googleAuthenticated: true,
+      referralTier: 1,
+      qualifiedHostsCount: 1,
+      activeBrandName: stored?.serverName ?? 'HNMO Server',
+    };
+    const summaryHtml = `<div id="n67-brand-saved" data-host="${session.hostId}"><strong>${brandName}</strong></div>`;
+    return htmlResponse(
+      wrapHtml(
+        'Brand Studio',
+        path,
+        locale,
+        `${renderCloudBrandStudioUi(brandState, locale as HbxLocale)}${summaryHtml}`,
       ),
     );
   }

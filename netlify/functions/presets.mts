@@ -1,6 +1,7 @@
 // HUB-110-07: Shared Settings Library catalog, strict 42-key validation, and diff preview endpoints.
 import { CDN_HEADERS } from '../lib/cdn.mts';
 import { authenticRequest, clientIp, hub, ipHash, json } from '../lib/hub.mts';
+import { signPresetListEnvelope } from '../lib/n67-studio-pages.mts';
 import {
   listPresets,
   PRESET_PREFIX,
@@ -22,7 +23,21 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
   if (path === '/api/presets' && req.method === 'GET') {
     const presets = await listPresets(store);
-    return json({ presets }, 200, CDN_HEADERS('presets'));
+    const privPem = process.env.STUDIO_SIGNER_PRIVATE_KEY_PEM;
+    const keyId = process.env.STUDIO_SIGNER_KEY_ID;
+    const signedEnvelope = privPem && keyId
+      ? signPresetListEnvelope({
+          presets: presets as unknown as readonly Record<string, unknown>[],
+          privateKeyPem: privPem,
+          keyId,
+          nowUtc: now,
+        })
+      : undefined;
+    return json(
+      signedEnvelope ? { presets, signedEnvelope } : { presets },
+      200,
+      CDN_HEADERS('presets'),
+    );
   }
 
   if (path.startsWith('/api/presets/') && req.method === 'GET') {

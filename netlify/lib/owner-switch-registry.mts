@@ -21,6 +21,7 @@ export interface OwnerSwitchDefinition {
 export const OWNER_SWITCH_REGISTRY: readonly OwnerSwitchDefinition[] = [
   // Tab 1 — Releases & Rollout
   { key: 'communityLinks.masterEnabled', tab: 1, defaultValue: false, titleEn: 'Community Links', titleVi: 'Liên kết Cộng đồng', signingDomain: 'HNMO-BRAIN-MANIFEST-V2\n' },
+  { key: 'site:whats-new-110', tab: 1, defaultValue: false, titleEn: "What's New 1.1.0 Page", titleVi: 'Trang Có gì mới 1.1.0', signingDomain: 'HNMO-BRAIN-MANIFEST-V2\n' },
 
   // Tab 2 — Features & Kill-Switches
   { key: 'remote-admin', tab: 2, defaultValue: false, titleEn: 'Remote Admin Relay', titleVi: 'Điều khiển Từ xa', signingDomain: 'HNMO-REMOTE-ADMIN-V1\n' },
