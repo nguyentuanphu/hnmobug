@@ -136,6 +136,7 @@ import {
 } from '../lib/studio-signer.mts';
 import { getDownloadAnalyticsCard } from '../lib/download-analytics-and-owner-alerts.mts';
 import { aggregateWorldHeatmap, type HostTelemetrySample, type HeatmapWindow } from '../lib/world-heatmap.mts';
+import { PLAYER_PROFILE_CONFIG_KEY } from '../lib/player-profile.mts';
 
 interface Session { exp: number; d: string; aud?: string; sid?: unknown; aid?: unknown; sv?: number; iat?: number; absExp?: number }
 interface Trust { exp: number; d: string; aud?: string; sid?: unknown; aid?: unknown }
@@ -1905,6 +1906,15 @@ self.addEventListener('notificationclick', (event) => {
       nonce: String((signed.envelope.payload as { nonce?: string }).nonce ?? ''),
     }).catch(() => null);
     return json({ ok: true, envelope: signed.envelope, totalBytes: signed.totalBytes });
+  }
+
+  if (action === 'player-profile-toggle') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    if (typeof body.enabled !== 'boolean') return json({ error: 'enabled' }, 400);
+    const nextCfg = { enabled: body.enabled, updatedAtUtc: new Date().toISOString() };
+    await store.setJSON(PLAYER_PROFILE_CONFIG_KEY, nextCfg);
+    return json({ ok: true, config: nextCfg });
   }
 
   return json({ error: 'unknown' }, 404);

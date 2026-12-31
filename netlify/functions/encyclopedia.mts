@@ -1,6 +1,6 @@
 // Per-Server Encyclopedia API & Web Page (/api/encyclopedia/:code, /wiki/:code).
 import { readAuthenticatedAccount } from '../lib/accounts.mts';
-import { CDN_HEADERS } from '../lib/cdn.mts';
+import { CDN_HEADERS, purge } from '../lib/cdn.mts';
 import { cleanShortCode, type DirectoryEntry } from '../lib/directory.mts';
 import {
   ENCYCLOPEDIA_PREFIX,
@@ -66,6 +66,7 @@ export default async (req: Request): Promise<Response> => {
       const norm = normalizeEncyclopediaPayload(code, body);
       if (!norm.ok) return json({ error: norm.error }, 400);
       await store.setJSON(`${ENCYCLOPEDIA_PREFIX}${code}`, norm.record);
+      await Promise.all([purge(`wiki-${code}`), purge(`encyclopedia-${code}`)]);
       return json({ ok: true, encyclopedia: norm.record });
     }
   }
