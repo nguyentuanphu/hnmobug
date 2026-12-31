@@ -305,12 +305,20 @@ export interface HostFeatureOverride {
   updatedAt?: string;
 }
 
+export interface HostFeatureGrantEntry {
+  featureKey: string;
+  permanent: boolean;
+  expiresAtUtc: string | null;
+  issuedAtUtc: string;
+}
+
 export interface HostTimedGrant {
   hostId: string;
   featureKeys: string[];
   permanent: boolean;
   expiresAtUtc: string | null;
   issuedAtUtc: string;
+  perFeature?: Record<string, HostFeatureGrantEntry>;
 }
 
 export interface FeaturePolicyConfig {
@@ -350,6 +358,8 @@ export interface SignedFeaturePolicy extends FeatureEvaluation {
   developerMachine?: boolean;
   /** The switched functions and limits for this host (HNMO 1.0.9); left out when nothing is switched. */
   hostRules?: SignedHostRules;
+  /** Active timed feature expiries (UTC ISO) for offline verification, keyed by featureId. */
+  featureExpiries?: Record<string, string>;
   /** Base64 UTF-8 JSON of the signed claims above (omitted only if no hub licence key exists yet). */
   payload?: string;
   /** Base64 Ed25519 signature over `HNMO-FEATURE-POLICY-V1\n` + payload UTF-8 bytes. */
@@ -511,12 +521,43 @@ export function normalizeFeatureConfig(raw: unknown): FeaturePolicyConfig {
       const m = cleanMachine(k);
       if (!m || !v || typeof v !== 'object' || Array.isArray(v)) continue;
       const entry = v as Record<string, unknown>;
-      const featureKeys = normalizeFeatureIds(entry.featureKeys);
-      const permanent = entry.permanent === true;
-      const expiresAtUtc = permanent ? null : parseIsoUtcTimestamp(entry.expiresAtUtc);
-      const issuedAtUtc = parseIsoUtcTimestamp(entry.issuedAtUtc) ?? '';
-      if (featureKeys.length === 0 || (!permanent && !expiresAtUtc)) continue;
-      hostGrants[m] = { hostId: m, featureKeys, permanent, expiresAtUtc, issuedAtUtc };
+      const perFeature: Record<string, HostFeatureGrantEntry> = {};
+      if (entry.perFeature && typeof entry.perFeature === 'object' && !Array.isArray(entry.perFeature)) {
+        for (const [fk, fv] of Object.entries(entry.perFeature as Record<string, unknown>)) {
+          const [normKey] = normalizeFeatureIds([fk]);
+          if (!normKey || !fv || typeof fv !== 'object' || Array.isArray(fv)) continue;
+          const fe = fv as Record<string, unknown>;
+          const perm = fe.permanent === true;
+          const exp = perm ? null : parseIsoUtcTimestamp(fe.expiresAtUtc);
+          const iss = parseIsoUtcTimestamp(fe.issuedAtUtc) ?? '';
+          if (!perm && !exp) continue;
+          perFeature[normKey] = { featureKey: normKey, permanent: perm, expiresAtUtc: exp, issuedAtUtc: iss };
+        }
+      }
+      const legacyKeys = normalizeFeatureIds(entry.featureKeys);
+      const legacyPerm = entry.permanent === true;
+      const legacyExp = legacyPerm ? null : parseIsoUtcTimestamp(entry.expiresAtUtc);
+      const legacyIss = parseIsoUtcTimestamp(entry.issuedAtUtc) ?? '';
+      if (Object.keys(perFeature).length === 0 && legacyKeys.length > 0 && (legacyPerm || legacyExp)) {
+        for (const fk of legacyKeys) {
+          perFeature[fk] = { featureKey: fk, permanent: legacyPerm, expiresAtUtc: legacyExp, issuedAtUtc: legacyIss };
+        }
+      }
+      const keys = Object.keys(perFeature).sort();
+      if (keys.length === 0) continue;
+      const allPerm = keys.every((fk) => perFeature[fk].permanent);
+      const earliestExp = keys
+        .map((fk) => perFeature[fk].expiresAtUtc)
+        .filter((x): x is string => Boolean(x))
+        .sort()[0] ?? null;
+      hostGrants[m] = {
+        hostId: m,
+        featureKeys: keys,
+        permanent: allPerm,
+        expiresAtUtc: allPerm ? null : earliestExp,
+        issuedAtUtc: legacyIss,
+        perFeature,
+      };
     }
   }
   return {
@@ -545,9 +586,38 @@ export function listActiveHostGrants(config: FeaturePolicyConfig, now = new Date
   const nowMs = now.getTime();
   const out: HostTimedGrant[] = [];
   for (const grant of Object.values(config.hostGrants ?? {})) {
-    if (grant.permanent || (grant.expiresAtUtc && Date.parse(grant.expiresAtUtc) > nowMs)) {
-      out.push(grant);
+    const activePerFeature: Record<string, HostFeatureGrantEntry> = {};
+    if (grant.perFeature) {
+      for (const [fk, fe] of Object.entries(grant.perFeature)) {
+        if (fe.permanent || (fe.expiresAtUtc && Date.parse(fe.expiresAtUtc) > nowMs)) {
+          activePerFeature[fk] = fe;
+        }
+      }
+    } else if (grant.permanent || (grant.expiresAtUtc && Date.parse(grant.expiresAtUtc) > nowMs)) {
+      for (const fk of grant.featureKeys) {
+        activePerFeature[fk] = {
+          featureKey: fk,
+          permanent: grant.permanent,
+          expiresAtUtc: grant.expiresAtUtc,
+          issuedAtUtc: grant.issuedAtUtc,
+        };
+      }
     }
+    const keys = Object.keys(activePerFeature).sort();
+    if (keys.length === 0) continue;
+    const allPerm = keys.every((fk) => activePerFeature[fk].permanent);
+    const earliestExp = keys
+      .map((fk) => activePerFeature[fk].expiresAtUtc)
+      .filter((x): x is string => Boolean(x))
+      .sort()[0] ?? null;
+    out.push({
+      hostId: grant.hostId,
+      featureKeys: keys,
+      permanent: allPerm,
+      expiresAtUtc: allPerm ? null : earliestExp,
+      issuedAtUtc: grant.issuedAtUtc,
+      perFeature: activePerFeature,
+    });
   }
   return out;
 }
@@ -568,7 +638,7 @@ export interface FeaturePolicyPatch {
   };
   hostGrant?:
     | { op: 'grant'; machine: string; featureKeys: string[]; permanent: boolean; expiresAtUtc: string | null }
-    | { op: 'revoke'; machine: string };
+    | { op: 'revoke'; machine: string; featureKey?: string; featureKeys?: string[] };
   /** Replaces the switches of a kind of host, or of one host. */
   hostRules?: Partial<Record<HostKind, HostSwitches>> & { host?: { machine: string; switches: HostSwitches } };
 }
@@ -610,17 +680,64 @@ export async function saveFeaturePolicy(
     if (patch.hostGrant) {
       const m = cleanMachine(patch.hostGrant.machine);
       if (!m) throw new Error('invalid machine');
+      const existing = nextGrants[m];
+      const perFeature: Record<string, HostFeatureGrantEntry> = { ...(existing?.perFeature ?? {}) };
+      if (!existing?.perFeature && existing) {
+        for (const fk of existing.featureKeys) {
+          perFeature[fk] = {
+            featureKey: fk,
+            permanent: existing.permanent,
+            expiresAtUtc: existing.expiresAtUtc,
+            issuedAtUtc: existing.issuedAtUtc,
+          };
+        }
+      }
       if (patch.hostGrant.op === 'revoke') {
-        delete nextGrants[m];
+        const revokeKeys = normalizeFeatureIds([
+          ...(patch.hostGrant.featureKey ? [patch.hostGrant.featureKey] : []),
+          ...(patch.hostGrant.featureKeys ?? []),
+        ]);
+        if (revokeKeys.length === 0) {
+          delete nextGrants[m];
+        } else {
+          for (const rk of revokeKeys) delete perFeature[rk];
+          const remaining = Object.keys(perFeature).sort();
+          if (remaining.length === 0) {
+            delete nextGrants[m];
+          } else {
+            const allPerm = remaining.every((fk) => perFeature[fk].permanent);
+            const earliestExp = remaining.map((fk) => perFeature[fk].expiresAtUtc).filter((x): x is string => Boolean(x)).sort()[0] ?? null;
+            nextGrants[m] = {
+              hostId: m,
+              featureKeys: remaining,
+              permanent: allPerm,
+              expiresAtUtc: allPerm ? null : earliestExp,
+              issuedAtUtc: existing?.issuedAtUtc ?? at,
+              perFeature,
+            };
+          }
+        }
       } else {
         const keys = normalizeFeatureIds(patch.hostGrant.featureKeys);
         if (keys.length === 0) throw new Error('invalid featureKeys');
+        for (const fk of keys) {
+          perFeature[fk] = {
+            featureKey: fk,
+            permanent: patch.hostGrant.permanent,
+            expiresAtUtc: patch.hostGrant.permanent ? null : patch.hostGrant.expiresAtUtc,
+            issuedAtUtc: at,
+          };
+        }
+        const allKeys = Object.keys(perFeature).sort();
+        const allPerm = allKeys.every((fk) => perFeature[fk].permanent);
+        const earliestExp = allKeys.map((fk) => perFeature[fk].expiresAtUtc).filter((x): x is string => Boolean(x)).sort()[0] ?? null;
         nextGrants[m] = {
           hostId: m,
-          featureKeys: keys,
-          permanent: patch.hostGrant.permanent,
-          expiresAtUtc: patch.hostGrant.permanent ? null : patch.hostGrant.expiresAtUtc,
+          featureKeys: allKeys,
+          permanent: allPerm,
+          expiresAtUtc: allPerm ? null : earliestExp,
           issuedAtUtc: at,
+          perFeature,
         };
       }
     }
@@ -1128,7 +1245,14 @@ export function evaluateHostFeatures(
   for (const gMachine of [cleanM, grantL]) {
     if (!gMachine) continue;
     const grant = config.hostGrants?.[gMachine];
-    if (grant && (grant.permanent || (grant.expiresAtUtc && Date.parse(grant.expiresAtUtc) > nowMs))) {
+    if (!grant) continue;
+    if (grant.perFeature) {
+      for (const [fk, fe] of Object.entries(grant.perFeature)) {
+        if (fe.permanent || (fe.expiresAtUtc && Date.parse(fe.expiresAtUtc) > nowMs)) {
+          activeGrantFeatures.push(fk);
+        }
+      }
+    } else if (grant.permanent || (grant.expiresAtUtc && Date.parse(grant.expiresAtUtc) > nowMs)) {
       activeGrantFeatures.push(...grant.featureKeys);
     }
   }
@@ -1179,6 +1303,31 @@ export async function buildSignedFeaturePolicy(
   const enabledFeatures = hostRules?.host?.features['test-bots'] === true && !isFeatureDisabledInSet(TEST_BOTS_FEATURE_ID, new Set(evaluated.disabledFeatures))
     ? mergeFeatureIds(evaluated.enabledFeatures, [TEST_BOTS_FEATURE_ID])
     : evaluated.enabledFeatures;
+
+  const featureExpiries: Record<string, string> = {};
+  const nowMs = now.getTime();
+  for (const gMachine of [cleanM, cleanMachine(legacy?.grant)]) {
+    if (!gMachine) continue;
+    const grant = config.hostGrants?.[gMachine];
+    if (!grant) continue;
+    const entries = grant.perFeature
+      ? Object.values(grant.perFeature)
+      : grant.featureKeys.map((fk) => ({
+          featureKey: fk,
+          permanent: grant.permanent,
+          expiresAtUtc: grant.expiresAtUtc,
+        }));
+    for (const fe of entries) {
+      if (!enabledFeatures.includes(fe.featureKey)) continue;
+      if (!fe.permanent && fe.expiresAtUtc && Date.parse(fe.expiresAtUtc) > nowMs) {
+        const prev = featureExpiries[fe.featureKey];
+        if (!prev || Date.parse(fe.expiresAtUtc) > Date.parse(prev)) {
+          featureExpiries[fe.featureKey] = fe.expiresAtUtc;
+        }
+      }
+    }
+  }
+
   const issuedAt = now.toISOString();
   const expiresAt = new Date(now.getTime() + FEATURE_POLICY_TTL_DAYS * DAY_MS).toISOString();
   const claims = {
@@ -1195,6 +1344,7 @@ export async function buildSignedFeaturePolicy(
     folderLimitEnforced: !developerMachine && (await readLimits(store)).enforce,
     ...(developerMachine ? { developerMachine } : {}),
     ...(hostRules ? { hostRules } : {}),
+    ...(Object.keys(featureExpiries).length > 0 ? { featureExpiries } : {}),
   };
 
   const hasWrapSecret = typeof process.env.LICENCE_KEY_SECRET === 'string' && process.env.LICENCE_KEY_SECRET.length >= 32;

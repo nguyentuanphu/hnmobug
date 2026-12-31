@@ -20,6 +20,7 @@ import { authenticRequest, clientIp, hub, ipHash, json, requireJsonContentType }
 import { notFoundPage } from '../lib/console-page.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { cleanMachine } from '../lib/report.mts';
+import { recordReferralHeartbeatUptime } from '../lib/referral-timegate-entitlement.mts';
 
 const html = (body: string, status = 200) =>
   new Response(body, {
@@ -224,8 +225,29 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const dayNew = await consumeRateLimit(store, `dir-day-${sydneyDay(now)}/m-${machine}`, 200, 24 * 3600_000, now);
     if (!dayNew.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(dayNew.retryAfterSeconds) });
 
+    const prevCode = (await store.get(`directory-machine/${machine}`, { type: 'text' })) as string | null;
+    const prevEntry = prevCode ? (await store.get(`directory-codes/${prevCode}`, { type: 'json' })) as DirectoryEntry | null : null;
     const saved = await upsertDirectoryEntry(store, machine, input, now, effectiveLegacy);
     if (!saved.ok) return json({ error: saved.error }, saved.status);
+
+    let uptimeHoursDelta = 1;
+    if (typeof body.uptimeHoursDelta === 'number' && Number.isFinite(body.uptimeHoursDelta)) {
+      uptimeHoursDelta = Math.max(0, Math.min(24, body.uptimeHoursDelta));
+    } else if (prevEntry?.lastHeartbeatAt) {
+      const elapsedH = (now.getTime() - Date.parse(prevEntry.lastHeartbeatAt)) / 3600_000;
+      if (Number.isFinite(elapsedH) && elapsedH > 0) uptimeHoursDelta = Math.max(0.25, Math.min(6, elapsedH));
+    }
+    const realHumanLoginsDelta =
+      typeof body.realHumanLoginsDelta === 'number' && Number.isFinite(body.realHumanLoginsDelta)
+        ? Math.max(0, Math.floor(body.realHumanLoginsDelta))
+        : (input.onlinePlayers > 0 ? 1 : 0);
+    await recordReferralHeartbeatUptime(store, {
+      machineId: machine,
+      uptimeHoursDelta,
+      realHumanLoginsDelta,
+      isBotTraffic: body.isBotTraffic === true,
+      now,
+    }).catch(() => null);
 
     return json({
       ok: true,

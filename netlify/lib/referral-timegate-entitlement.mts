@@ -4,7 +4,7 @@
 // Tiers 1 & 4: permanent (unless revoked); Tier 2: 30-day expiry; Tier 3: 90-day expiry.
 // Signed with Ed25519 (HNMO-REFERRAL-ENTITLEMENT-V1) for offline server verification.
 
-import { verify as edVerify } from 'node:crypto';
+import { createHash, verify as edVerify } from 'node:crypto';
 import { sydneyDay } from './day.mts';
 import type { Store } from './hub.mts';
 import { signPayload } from './keys.mts';
@@ -116,8 +116,10 @@ export interface TierEntitlementGrant {
 }
 
 export const DEFAULT_HMB_REFERRAL_LADDER: Partial<Record<ReferralTierNumber, readonly HmbFeatureKey[]>> = {
-  2: ['mobile_afk_companion'],
-  3: ['autoplay_human_loop', 'smart_bots_v2'],
+  1: [],
+  2: [], // Tier 2 (3 hosts): Map Studio only (never replace or add unapproved HMB switches)
+  3: ['autoplay_human_loop'], // Tier 3 (5 hosts): AutoPlay unlocked at 5 qualified hosts
+  4: [],
 };
 
 export interface ReferralEntitlementPayload {
@@ -553,4 +555,69 @@ export async function readReferralTimeGateState(store: Store): Promise<{
     config: cfg ?? defaultReferralTimeGateConfig(),
     records: Array.isArray(recs) ? recs : [],
   };
+}
+
+export async function upsertReferralLinkRecord(
+  store: Store,
+  params: {
+    referrerMachineId: string;
+    referredMachineId: string;
+    referrerGoogleIdHash: string;
+    referredGoogleIdHash: string;
+    now?: Date;
+  },
+): Promise<{ ok: true; record: ReferralTimeGateRecord } | { ok: false; error: string }> {
+  const { config, records } = await readReferralTimeGateState(store);
+  const refMachine = params.referrerMachineId.trim().toLowerCase();
+  const newMachine = params.referredMachineId.trim().toLowerCase();
+  const attributionId = `ref_${createHash('sha256').update(`${refMachine}:${newMachine}`).digest('hex').slice(0, 16)}`;
+  const res = installReferralTimeGate({
+    config,
+    existingRecords: records,
+    attributionId,
+    referrerGoogleIdHash: params.referrerGoogleIdHash,
+    referredGoogleIdHash: params.referredGoogleIdHash,
+    referrerGoogleVerified: true,
+    referredGoogleVerified: true,
+    referrerMachineId: refMachine,
+    referredMachineId: newMachine,
+    now: params.now,
+  });
+  if (!res.ok) return res;
+  await store.setJSON(REFERRAL_TIMEGATE_RECORDS_KEY, [...records, res.record]);
+  return { ok: true, record: res.record };
+}
+
+export async function recordReferralHeartbeatUptime(
+  store: Store,
+  params: {
+    machineId: string;
+    uptimeHoursDelta: number;
+    realHumanLoginsDelta: number;
+    isBotTraffic?: boolean;
+    now?: Date;
+  },
+): Promise<{ ok: boolean; updated: boolean; record?: ReferralTimeGateRecord }> {
+  const { config, records } = await readReferralTimeGateState(store);
+  if (!config.enabled) return { ok: false, updated: false };
+  const cleanM = params.machineId.trim().toLowerCase();
+  if (!HEX16_RE.test(cleanM)) return { ok: false, updated: false };
+  const idx = records.findIndex(
+    (r) => r.referredMachineId === cleanM && (r.stage === 'Installed' || r.stage === 'Verifying'),
+  );
+  if (idx < 0) return { ok: true, updated: false };
+  const res = accumulateReferralUptime({
+    config,
+    records,
+    attributionId: records[idx].attributionId,
+    uptimeHoursDelta: params.uptimeHoursDelta,
+    realHumanLoginsDelta: params.realHumanLoginsDelta,
+    isBotTraffic: params.isBotTraffic,
+    now: params.now,
+  });
+  if (!res.ok) return { ok: false, updated: false };
+  const nextRecords = [...records];
+  nextRecords[idx] = res.record;
+  await store.setJSON(REFERRAL_TIMEGATE_RECORDS_KEY, nextRecords);
+  return { ok: true, updated: true, record: res.record };
 }

@@ -117,6 +117,14 @@ import {
   type LicenceBootsRecord,
 } from '../lib/licence-concurrency.mts';
 import { licenceOrdersCsv, listLicenceOrders, parseLicenceOrderFilters } from '../lib/licence-orders.mts';
+import {
+  readReferralTimeGateState,
+  REFERRAL_TIMEGATE_CONFIG_KEY,
+  toggleReferralProgramSwitch,
+} from '../lib/referral-timegate-entitlement.mts';
+
+const bilingualError = (code: string, en: string, vi: string, status: number) =>
+  json({ error: code, errorEn: en, errorVi: vi }, status);
 
 interface Session { exp: number; d: string; aud?: string; sid?: unknown; aid?: unknown; sv?: number; iat?: number; absExp?: number }
 interface Trust { exp: number; d: string; aud?: string; sid?: unknown; aid?: unknown }
@@ -396,12 +404,19 @@ self.addEventListener('notificationclick', (event) => {
     if (headerErr) return headerErr;
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
-    const policy = await readFeaturePolicy(store);
+    const [policy, tgState] = await Promise.all([
+      readFeaturePolicy(store),
+      readReferralTimeGateState(store),
+    ]);
     return json({
       ...stripSeasonSwitches(policy),
       catalog: FEATURE_CATALOG,
       switches: buildHmbSwitchMap(policy),
       grants: listActiveHostGrants(policy, new Date()),
+      referralProgram: {
+        enabled: tgState.config.enabled,
+        qualifiedCount: tgState.records.filter((r) => r.stage === 'Qualified').length,
+      },
     });
   }
   if (req.method === 'GET' && action === 'seasons') {
@@ -804,21 +819,26 @@ self.addEventListener('notificationclick', (event) => {
       const switchKey = typeof body.switchKey === 'string' ? body.switchKey.trim() : '';
       const allowedKeys = new Set<string>([...HMB_SWITCH_KEYS, ...DEFAULT_OFF_FEATURE_CATALOG.map((f) => f.id)]);
       if (!allowedKeys.has(switchKey) || typeof body.enabled !== 'boolean') {
-        return json({ error: 'switchKey' }, 400);
+        return bilingualError('switchKey', 'Unknown or invalid feature switch key.', 'Khóa công tắc tính năng không hợp lệ.', 400);
       }
       try {
         const saved = await saveFeaturePolicy(store, { globalToggle: { featureId: switchKey, enabled: body.enabled } });
+        if (switchKey === 'referral:host-program') {
+          const tgState = await readReferralTimeGateState(store);
+          const nextCfg = toggleReferralProgramSwitch(tgState.config, body.enabled);
+          await store.setJSON(REFERRAL_TIMEGATE_CONFIG_KEY, nextCfg);
+        }
         await Promise.all([purge('licence-packages'), purge('directory')]);
         return json({ ok: true, ...stripSeasonSwitches(saved), catalog: FEATURE_CATALOG, switches: buildHmbSwitchMap(saved) });
       } catch {
-        return json({ error: 'save_failed' }, 500);
+        return bilingualError('save_failed', 'Could not save feature switch changes. Please try again.', 'Không thể lưu thay đổi công tắc tính năng. Vui lòng thử lại.', 500);
       }
     }
     if (body?.enforceFeatureGates !== undefined && typeof body.enforceFeatureGates !== 'boolean') {
-      return json({ error: 'enforceFeatureGates' }, 400);
+      return bilingualError('enforceFeatureGates', 'enforceFeatureGates must be true or false.', 'enforceFeatureGates phải là đúng hoặc sai.', 400);
     }
     if (body?.globalDisable !== undefined && !Array.isArray(body.globalDisable)) {
-      return json({ error: 'globalDisable' }, 400);
+      return bilingualError('globalDisable', 'globalDisable must be a list of feature IDs.', 'globalDisable phải là danh sách mã tính năng.', 400);
     }
     try {
       const saved = await saveFeaturePolicy(store, {
@@ -828,8 +848,30 @@ self.addEventListener('notificationclick', (event) => {
       await Promise.all([purge('licence-packages'), purge('directory')]);
       return json({ ok: true, ...stripSeasonSwitches(saved), catalog: FEATURE_CATALOG, switches: buildHmbSwitchMap(saved) });
     } catch {
-      return json({ error: 'save_failed' }, 500);
+      return bilingualError('save_failed', 'Could not save feature policy. Please try again.', 'Không thể lưu chính sách tính năng. Vui lòng thử lại.', 500);
     }
+  }
+  if (action === 'referral-program') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const now = new Date();
+    if (body?.op === 'toggle') {
+      if (typeof body.enabled !== 'boolean') {
+        return bilingualError('enabled', 'Enabled flag must be true or false.', 'Trạng thái bật/tắt phải là đúng hoặc sai.', 400);
+      }
+      try {
+        const tgState = await readReferralTimeGateState(store);
+        const nextCfg = toggleReferralProgramSwitch(tgState.config, body.enabled, now);
+        await store.setJSON(REFERRAL_TIMEGATE_CONFIG_KEY, nextCfg);
+        await saveFeaturePolicy(store, { globalToggle: { featureId: 'referral:host-program', enabled: body.enabled } }, now);
+        await Promise.all([purge('licence-packages'), purge('directory')]);
+        return json({ ok: true, config: nextCfg });
+      } catch {
+        return bilingualError('save_failed', 'Could not save referral program setting. Please try again.', 'Không thể lưu cài đặt chương trình giới thiệu. Vui lòng thử lại.', 500);
+      }
+    }
+    const tgState = await readReferralTimeGateState(store);
+    return json({ ok: true, config: tgState.config, records: tgState.records });
   }
   if (action === 'host-features') {
     const trusted = await requireTrustedDevice(req, store, session);
@@ -837,22 +879,30 @@ self.addEventListener('notificationclick', (event) => {
     const now = new Date();
     if (body?.op === 'grant' || body?.op === 'revoke') {
       const machine = cleanMachine(body?.hostId ?? body?.machine);
-      if (!machine) return json({ error: 'hostId' }, 400);
+      if (!machine) {
+        return bilingualError('hostId', 'Please select or enter a valid 16-character Host ID.', 'Vui lòng chọn hoặc nhập Host ID hợp lệ gồm 16 ký tự.', 400);
+      }
       if (body.op === 'revoke') {
+        const featureKey = typeof body?.featureKey === 'string' ? body.featureKey.trim() : undefined;
+        const featureKeys = Array.isArray(body?.featureKeys) ? normalizeFeatureIds(body.featureKeys) : undefined;
         try {
-          const saved = await saveFeaturePolicy(store, { hostGrant: { op: 'revoke', machine } }, now);
+          const saved = await saveFeaturePolicy(store, { hostGrant: { op: 'revoke', machine, featureKey, featureKeys } }, now);
           await Promise.all([purge('licence-packages'), purge('directory')]);
           return json({ ok: true, policy: stripSeasonSwitches(saved), grants: listActiveHostGrants(saved, now) });
         } catch {
-          return json({ error: 'save_failed' }, 500);
+          return bilingualError('save_failed', 'Could not revoke host grant. Please try again.', 'Không thể thu hồi quyền của host. Vui lòng thử lại.', 500);
         }
       }
       const featureKeys = Array.isArray(body?.featureKeys) ? normalizeFeatureIds(body.featureKeys) : [];
-      if (featureKeys.length === 0) return json({ error: 'featureKeys' }, 400);
+      if (featureKeys.length === 0) {
+        return bilingualError('featureKeys', 'Please select at least one feature to grant.', 'Vui lòng chọn ít nhất một tính năng để cấp quyền.', 400);
+      }
       const ttl = typeof body?.ttl === 'string' ? body.ttl : (body?.permanent === true ? 'permanent' : '7d');
       const permanent = body?.permanent === true || ttl === 'permanent';
       const ttlDays = ttl === '30d' ? 30 : ttl === '7d' ? 7 : null;
-      if (!permanent && ttlDays === null) return json({ error: 'ttl' }, 400);
+      if (!permanent && ttlDays === null) {
+        return bilingualError('ttl', 'Please choose a valid grant duration (7 days, 30 days, or permanent).', 'Vui lòng chọn thời hạn hợp lệ (7 ngày, 30 ngày, hoặc vĩnh viễn).', 400);
+      }
       const expiresAtUtc = permanent ? null : new Date(now.getTime() + ttlDays! * 86_400_000).toISOString();
       try {
         const saved = await saveFeaturePolicy(store, {
@@ -861,7 +911,7 @@ self.addEventListener('notificationclick', (event) => {
         await Promise.all([purge('licence-packages'), purge('directory')]);
         return json({ ok: true, policy: stripSeasonSwitches(saved), grants: listActiveHostGrants(saved, now) });
       } catch {
-        return json({ error: 'save_failed' }, 500);
+        return bilingualError('save_failed', 'Could not save per-host grant. Please try again.', 'Không thể lưu quyền cấp cho host. Vui lòng thử lại.', 500);
       }
     }
     const machine = cleanMachine(body?.machine);

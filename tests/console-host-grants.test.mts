@@ -29,9 +29,9 @@ test('HMB-AD-01: Tab 2 switches & Referral Prize Ladder surface autoplay_human_l
   }
 
   const ladderText = JSON.stringify(EXCLUSIVE_4_TIER_PRIZE_LADDER);
-  assert.ok(ladderText.includes('mobile_afk_companion'));
   assert.ok(ladderText.includes('autoplay_human_loop'));
-  assert.ok(ladderText.includes('smart_bots_v2'));
+  assert.equal(ladderText.includes('mobile_afk_companion'), false);
+  assert.equal(ladderText.includes('smart_bots_v2'), false);
 });
 
 test('HMB-AD-01: Console HTML injects switches.js & host-picker-grants.js and both modules pass 375px/EN-VI/0-GitHub checks', async (t) => {
@@ -81,6 +81,9 @@ test('HMB-AD-01: Console HTML injects switches.js & host-picker-grants.js and bo
   assert.ok(grSandbox.HnmoHostPickerGrantsConsole!.GRANTS_STRINGS.vi.revokeBtn);
   assert.match(grantsSrc, /hpg-host-search/);
   assert.match(grantsSrc, /ownerEmail/);
+  assert.match(grantsSrc, /checked:\s*false/);
+  assert.match(grantsSrc, /hpg-disambiguate-list/);
+  assert.match(grantsSrc, /data-revoke-feature/);
 });
 
 test('HMB-AD-01 integration: real console.mts switches, timed/permanent grants, and referral prize ladder all end in signed enabledFeatures', async (t) => {
@@ -129,7 +132,17 @@ test('HMB-AD-01 integration: real console.mts switches, timed/permanent grants, 
   );
   assert.equal((await buildSignedFeaturePolicy(store, MACHINE_A, [])).enabledFeatures.includes('autoplay_human_loop'), false);
 
-  // 2. Per-host 7d grant via real console.mts -> in enabledFeatures for MACHINE_A only, gone after expiry, gone on revoke
+  // 2. Per-host grants: second grant does NOT delete first; featureExpiries signed into payload; named revoke removes only that feature
+  const grantPerm = await consoleFn(
+    new Request(`https://hub.example/c/${SLUG}/api/host-features`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'X-Console': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'grant', hostId: MACHINE_A, featureKeys: ['autoplay_human_loop'], ttl: 'permanent', permanent: true }),
+    }),
+    CTX,
+  );
+  assert.equal(grantPerm.status, 200);
+
   const grantRes = await consoleFn(
     new Request(`https://hub.example/c/${SLUG}/api/host-features`, {
       method: 'POST',
@@ -139,39 +152,57 @@ test('HMB-AD-01 integration: real console.mts switches, timed/permanent grants, 
     CTX,
   );
   assert.equal(grantRes.status, 200);
-  assert.equal((await buildSignedFeaturePolicy(store, MACHINE_A, [])).enabledFeatures.includes('smart_bots_v2'), true);
+
+  const pBoth = await buildSignedFeaturePolicy(store, MACHINE_A, []);
+  assert.equal(pBoth.enabledFeatures.includes('autoplay_human_loop'), true);
+  assert.equal(pBoth.enabledFeatures.includes('smart_bots_v2'), true);
+  assert.equal(typeof pBoth.featureExpiries?.smart_bots_v2, 'string');
+  assert.equal(pBoth.featureExpiries?.autoplay_human_loop, undefined);
   assert.equal((await buildSignedFeaturePolicy(store, MACHINE_B, [])).enabledFeatures.includes('smart_bots_v2'), false);
 
-  // Expired 7d grant is gone at the next policy
+  // Expired 7d grant is gone at the next policy while permanent grant stays active
   const after8Days = new Date(Date.now() + 8 * DAY);
-  assert.equal((await buildSignedFeaturePolicy(store, MACHINE_A, [], after8Days)).enabledFeatures.includes('smart_bots_v2'), false);
+  const pAfter8 = await buildSignedFeaturePolicy(store, MACHINE_A, [], after8Days);
+  assert.equal(pAfter8.enabledFeatures.includes('smart_bots_v2'), false);
+  assert.equal(pAfter8.enabledFeatures.includes('autoplay_human_loop'), true);
 
-  // Revoke removes grant immediately
-  const revRes = await consoleFn(
+  // Named revoke removes ONLY smart_bots_v2, keeping autoplay_human_loop
+  const revOne = await consoleFn(
     new Request(`https://hub.example/c/${SLUG}/api/host-features`, {
       method: 'POST',
       headers: { Cookie: cookie, 'X-Console': '1', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ op: 'revoke', hostId: MACHINE_A }),
+      body: JSON.stringify({ op: 'revoke', hostId: MACHINE_A, featureKey: 'smart_bots_v2' }),
     }),
     CTX,
   );
-  assert.equal(revRes.status, 200);
-  assert.equal((await buildSignedFeaturePolicy(store, MACHINE_A, [])).enabledFeatures.includes('smart_bots_v2'), false);
+  assert.equal(revOne.status, 200);
+  const pAfterRevOne = await buildSignedFeaturePolicy(store, MACHINE_A, []);
+  assert.equal(pAfterRevOne.enabledFeatures.includes('smart_bots_v2'), false);
+  assert.equal(pAfterRevOne.enabledFeatures.includes('autoplay_human_loop'), true);
 
-  // 3. Referral Prize Ladder (Tier 2 = 3 hosts -> mobile_afk_companion; Tier 3 = 5 hosts -> autoplay_human_loop + smart_bots_v2)
-  await store.setJSON(REFERRAL_TIMEGATE_CONFIG_KEY, {
-    featureId: 'referral:host-program',
-    enabled: true,
-    minDistinctDays: 3,
-    minActiveUptimeHours: 6,
-    minRealHumanLogins: 1,
-    qualificationWindowDays: 14,
-    monthlyCap: 10,
-    revokedReferrerHashes: [],
-    revokedMachineIds: [],
-    revision: 1,
-    updatedAtUtc: new Date().toISOString(),
-  });
+  // Revoke autoplay_human_loop by name -> both gone
+  const revTwo = await consoleFn(
+    new Request(`https://hub.example/c/${SLUG}/api/host-features`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'X-Console': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'revoke', hostId: MACHINE_A, featureKey: 'autoplay_human_loop' }),
+    }),
+    CTX,
+  );
+  assert.equal(revTwo.status, 200);
+  assert.equal((await buildSignedFeaturePolicy(store, MACHINE_A, [])).enabledFeatures.includes('autoplay_human_loop'), false);
+
+  // 3. Referral Prize Ladder via console toggle (Tier 2 = 3 hosts -> Map Studio only, Tier 3 = 5 hosts -> autoplay_human_loop)
+  const refToggle = await consoleFn(
+    new Request(`https://hub.example/c/${SLUG}/api/referral-program`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'X-Console': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'toggle', enabled: true }),
+    }),
+    CTX,
+  );
+  assert.equal(refToggle.status, 200);
+
   const mkRec = (i: number) => ({
     attributionId: `a_${i}`,
     referrerGoogleIdHash: 'ref_a',
@@ -189,16 +220,15 @@ test('HMB-AD-01 integration: real console.mts switches, timed/permanent grants, 
   });
   await store.setJSON(REFERRAL_TIMEGATE_RECORDS_KEY, [mkRec(1), mkRec(2), mkRec(3)]);
   const pTier2 = await buildSignedFeaturePolicy(store, MACHINE_A, []);
-  assert.equal(pTier2.enabledFeatures.includes('mobile_afk_companion'), true);
+  assert.equal(pTier2.enabledFeatures.includes('mobile_afk_companion'), false);
   assert.equal(pTier2.enabledFeatures.includes('autoplay_human_loop'), false);
 
   await store.setJSON(REFERRAL_TIMEGATE_RECORDS_KEY, [mkRec(1), mkRec(2), mkRec(3), mkRec(4), mkRec(5)]);
   const pTier3 = await buildSignedFeaturePolicy(store, MACHINE_A, []);
-  assert.equal(pTier3.enabledFeatures.includes('mobile_afk_companion'), true);
   assert.equal(pTier3.enabledFeatures.includes('autoplay_human_loop'), true);
-  assert.equal(pTier3.enabledFeatures.includes('smart_bots_v2'), true);
+  assert.equal(pTier3.enabledFeatures.includes('smart_bots_v2'), false);
 
-  // 4. Failed switch save returns 500 instead of silent 200
+  // 4. Failed switch save returns 500 with EN + VI sentence errors instead of raw code only
   const origSetJson = store.setJSON.bind(store);
   store.setJSON = async () => { throw new Error('disk_full'); };
   const failRes = await consoleFn(
@@ -210,5 +240,92 @@ test('HMB-AD-01 integration: real console.mts switches, timed/permanent grants, 
     CTX,
   );
   assert.equal(failRes.status, 500);
+  const failBody = await failRes.json() as { error: string; errorEn?: string; errorVi?: string };
+  assert.ok(failBody.errorEn && failBody.errorEn.includes(' '), 'errorEn must be a sentence');
+  assert.ok(failBody.errorVi && failBody.errorVi.includes(' '), 'errorVi must be a sentence');
   store.setJSON = origSetJson;
+});
+
+test('HMB-AD-01 referral end-to-end: account-portal referral-claim + heartbeat uptime unlock autoplay_human_loop at 5 hosts without manual records', async (t) => {
+  const store = memoryStore();
+  useStoreForTests(store);
+  t.after(() => useStoreForTests(null));
+  await store.setJSON('devices/mine', { id: 'mine', name: 'owner-browser', added: '', lastSeen: '' });
+  const cookie =
+    'hnmo_device=' + sign({ exp: Date.now() + 365 * DAY, d: 'mine' }) +
+    '; hnmo_session=' + sign({ exp: Date.now() + SESSION_DAYS * DAY, d: 'mine' });
+
+  const { default: accountPortalFn } = await import('../netlify/functions/account-portal.mts');
+  const { recordReferralHeartbeatUptime } = await import('../netlify/lib/referral-timegate-entitlement.mts');
+  const { ACCOUNT_COOKIE, HOST_ACCOUNT_AUDIENCE, signAccountValue } = await import('../netlify/lib/accounts.mts');
+
+  const REFERRER = '1111111111111111';
+  // Enable referral program via real console.mts
+  const onRes = await consoleFn(
+    new Request(`https://hub.example/c/${SLUG}/api/referral-program`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'X-Console': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ op: 'toggle', enabled: true }),
+    }),
+    CTX,
+  );
+  assert.equal(onRes.status, 200);
+
+  // 5 invited hosts sign in, link their servers, and claim referral via real account-portal.mts
+  for (let i = 1; i <= 5; i++) {
+    const invitedMachine = `300000000000000${i}`;
+    const accId = `acc-invited-${i}`;
+    await store.setJSON(`accounts/${accId}`, {
+      id: accId,
+      email: `host${i}@example.com`,
+      verified: true,
+      createdAt: '2026-12-28T00:00:00Z',
+    });
+    await store.setJSON(`host-links/${invitedMachine}`, {
+      machine: invitedMachine,
+      accountId: accId,
+      active: true,
+      rev: 1,
+      linkedAt: '2026-12-28T00:00:00Z',
+    });
+    await store.setJSON(`account-sessions/sess-${i}`, {
+      id: `sess-${i}`,
+      accountId: accId,
+      createdAt: '2026-12-28T00:00:00Z',
+      expiresAt: new Date(Date.now() + 7 * DAY).toISOString(),
+    });
+    const accCookie = `${ACCOUNT_COOKIE}=${signAccountValue({
+      aid: accId,
+      sid: `sess-${i}`,
+      exp: Date.now() + 7 * DAY,
+      aud: HOST_ACCOUNT_AUDIENCE,
+    })}`;
+    const claimRes = await accountPortalFn(
+      new Request('https://hub.example/api/account/referral-claim', {
+        method: 'POST',
+        headers: {
+          Cookie: accCookie,
+          Origin: 'https://hub.example',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ machine: invitedMachine, referrerMachineId: REFERRER }),
+      }),
+      CTX,
+    );
+    assert.equal(claimRes.status, 200);
+
+    // 3 distinct Sydney days of heartbeat uptime
+    for (const dayOffset of [0, 1, 2]) {
+      const hbRes = await recordReferralHeartbeatUptime(store, {
+        machineId: invitedMachine,
+        uptimeHoursDelta: 2.5,
+        realHumanLoginsDelta: 1,
+        now: new Date(Date.UTC(2026, 11, 28 + dayOffset, 4, 0, 0)),
+      });
+      assert.equal(hbRes.ok, true);
+    }
+  }
+
+  const policy = await buildSignedFeaturePolicy(store, REFERRER, [], new Date('2026-12-31T05:00:00Z'));
+  assert.equal(policy.enabledFeatures.includes('autoplay_human_loop'), true);
 });
