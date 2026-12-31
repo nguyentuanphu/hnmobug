@@ -126,6 +126,14 @@ import {
   updateCommunityLinksConfig,
   type CommunityLinksConfig,
 } from '../lib/community-links-guard.mts';
+import {
+  recordStudioSignerAudit,
+  signCustomModulePack,
+  signMapOverridePack,
+  STUDIO_PACK_STORAGE_PREFIX,
+  type CustomPackInput,
+  type MapOverrideInput,
+} from '../lib/studio-signer.mts';
 import { getDownloadAnalyticsCard } from '../lib/download-analytics-and-owner-alerts.mts';
 import { aggregateWorldHeatmap, type HostTelemetrySample, type HeatmapWindow } from '../lib/world-heatmap.mts';
 
@@ -1839,6 +1847,64 @@ self.addEventListener('notificationclick', (event) => {
     await store.setJSON('config/community-links-v1', updated.config);
     await Promise.all([purge('latest'), purge('community-links')]);
     return json({ ok: true, config: updated.config, publicPayload: buildPublicCommunityLinksPayload(updated.config) });
+  }
+
+  if (action === 'studio-signed-pack') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const kind = typeof body.kind === 'string' ? body.kind.trim().toLowerCase() : '';
+    const input = body.input as Record<string, unknown> | undefined;
+    if ((kind !== 'map' && kind !== 'custom') || !input || typeof input !== 'object') {
+      return json({ error: 'invalid_pack_request' }, 400);
+    }
+    const key = await ensureLicenceKey(store);
+    const now = new Date();
+    if (kind === 'map') {
+      const signed = signMapOverridePack({
+        input: input as unknown as MapOverrideInput,
+        privateKeyPem: privatePem(key),
+        publicKeyPem: key.publicPem,
+        now,
+      });
+      if (!signed.ok) return json({ error: signed.error }, 400);
+      const hostId = String(input.hostId ?? '').trim().toLowerCase();
+      await store.setJSON(`${STUDIO_PACK_STORAGE_PREFIX}${hostId}/map`, signed.envelope);
+      await recordStudioSignerAudit(store, {
+        atUtc: now.toISOString(),
+        actorHash: ipHash(trusted),
+        hostId,
+        realmKey: String(input.realmKey ?? ''),
+        domain: 'HNMO-MAP-OVERRIDE-V1',
+        kid: signed.envelope.kid,
+        revision: Number(input.revision ?? 1),
+        byteSize: signed.byteSize,
+        expiresAtUtc: String(input.expiresAtUtc ?? ''),
+        nonce: String((signed.envelope.payload as { nonce?: string }).nonce ?? ''),
+      }).catch(() => null);
+      return json({ ok: true, envelope: signed.envelope, byteSize: signed.byteSize });
+    }
+    const signed = signCustomModulePack({
+      input: input as unknown as CustomPackInput,
+      privateKeyPem: privatePem(key),
+      publicKeyPem: key.publicPem,
+      now,
+    });
+    if (!signed.ok) return json({ error: signed.error }, 400);
+    const hostId = String(input.hostId ?? '').trim().toLowerCase();
+    await store.setJSON(`${STUDIO_PACK_STORAGE_PREFIX}${hostId}/custom`, signed.envelope);
+    await recordStudioSignerAudit(store, {
+      atUtc: now.toISOString(),
+      actorHash: ipHash(trusted),
+      hostId,
+      realmKey: String(input.realmKey ?? ''),
+      domain: 'HNMO-CUSTOM-PACK-V1',
+      kid: signed.envelope.kid,
+      revision: Number(input.revision ?? 1),
+      byteSize: signed.totalBytes,
+      expiresAtUtc: String(input.expiresAtUtc ?? ''),
+      nonce: String((signed.envelope.payload as { nonce?: string }).nonce ?? ''),
+    }).catch(() => null);
+    return json({ ok: true, envelope: signed.envelope, totalBytes: signed.totalBytes });
   }
 
   return json({ error: 'unknown' }, 404);
