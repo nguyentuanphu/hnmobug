@@ -329,3 +329,137 @@ test('HMB-AD-01 referral end-to-end: account-portal referral-claim + heartbeat u
   const policy = await buildSignedFeaturePolicy(store, REFERRER, [], new Date('2026-12-31T05:00:00Z'));
   assert.equal(policy.enabledFeatures.includes('autoplay_human_loop'), true);
 });
+
+test('HMB-AD-01 UI interaction: grant two features separately, disambiguate duplicate names, revoke one and the other stays', async (t) => {
+  const store = memoryStore();
+  useStoreForTests(store);
+  t.after(() => useStoreForTests(null));
+  await store.setJSON('devices/mine', { id: 'mine', name: 'owner-browser', added: '', lastSeen: '' });
+  const cookie =
+    'hnmo_device=' + sign({ exp: Date.now() + 365 * DAY, d: 'mine' }) +
+    '; hnmo_session=' + sign({ exp: Date.now() + SESSION_DAYS * DAY, d: 'mine' });
+
+  const HOST_1 = '1111222233334444';
+  const HOST_2 = '5555666677778888';
+
+  function makeDom() {
+    class FakeNode {
+      tagName: string;
+      attrs: Record<string, string> = {};
+      children: FakeNode[] = [];
+      listeners: Record<string, Array<(e: unknown) => void>> = {};
+      textContent = '';
+      value = '';
+      checked = false;
+      disabled = false;
+      className = '';
+      id = '';
+      constructor(tag: string) { this.tagName = tag.toUpperCase(); }
+      setAttribute(k: string, v: string) {
+        this.attrs[k] = v;
+        if (k === 'value') this.value = v;
+      }
+      getAttribute(k: string) { return this.attrs[k] ?? null; }
+      appendChild(c: FakeNode | { textContent: string }) {
+        if (c instanceof FakeNode) this.children.push(c);
+        else { const n = new FakeNode('#text'); n.textContent = c.textContent; this.children.push(n); }
+        return c;
+      }
+      addEventListener(ev: string, fn: (e: unknown) => void) {
+        (this.listeners[ev] ??= []).push(fn);
+      }
+      dispatch(ev: string, payload: unknown = {}) {
+        for (const fn of this.listeners[ev] ?? []) fn(payload);
+      }
+      set innerHTML(_v: string) { this.children = []; }
+      findAll(pred: (n: FakeNode) => boolean, out: FakeNode[] = []): FakeNode[] {
+        if (pred(this)) out.push(this);
+        for (const c of this.children) c.findAll(pred, out);
+        return out;
+      }
+      findOne(pred: (n: FakeNode) => boolean): FakeNode | null {
+        return this.findAll(pred)[0] ?? null;
+      }
+    }
+    const doc = {
+      documentElement: { lang: 'en' },
+      head: new FakeNode('head'),
+      createElement: (tag: string) => new FakeNode(tag),
+      createTextNode: (txt: string) => ({ textContent: txt }),
+      getElementById: () => null,
+    };
+    const rootEl = new FakeNode('div');
+    (rootEl as unknown as { ownerDocument: unknown }).ownerDocument = doc;
+    return { FakeNode, rootEl };
+  }
+
+  const { rootEl } = makeDom();
+  const grantsSrc = readFileSync(new URL('../public/console/host-picker-grants.js', import.meta.url), 'utf8');
+  const sandbox: { HnmoHostPickerGrantsConsole?: { renderHostGrantsPanel: (el: unknown, opts: unknown) => void } } = {};
+  runInNewContext(grantsSrc, sandbox);
+
+  const api = async (action: string, body?: unknown) => {
+    const res = await consoleFn(
+      new Request(`https://hub.example/c/${SLUG}/api/${action}`, {
+        method: body !== undefined ? 'POST' : 'GET',
+        headers: { Cookie: cookie, 'X-Console': '1', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      }),
+      CTX,
+    );
+    return res.json();
+  };
+
+  sandbox.HnmoHostPickerGrantsConsole!.renderHostGrantsPanel(rootEl, {
+    lang: 'en',
+    initialHosts: [
+      { hostId: HOST_1, machineId: HOST_1, serverName: 'My Server', ownerEmail: 'a@example.com', status: 'online' },
+      { hostId: HOST_2, machineId: HOST_2, serverName: 'My Server', ownerEmail: 'b@example.com', status: 'online' },
+    ],
+    initialGrants: [],
+    api,
+  });
+
+  // 1. No checkbox ticked in advance
+  const initialBoxes = rootEl.findAll((n) => n.getAttribute('data-grant-feature') !== null);
+  assert.equal(initialBoxes.length, 3);
+  assert.equal(initialBoxes.every((b) => b.checked === false), true);
+
+  // 2. Duplicate server name triggers disambiguation instead of picking first
+  rootEl.findOne((n) => n.getAttribute('data-testid') === 'hpg-hostid')!.value = 'My Server';
+  rootEl.findOne((n) => n.tagName === 'FORM')!.dispatch('submit', { preventDefault() {} });
+  const disambig = rootEl.findOne((n) => n.getAttribute('data-testid') === 'hpg-disambiguate-list');
+  assert.ok(disambig, 'disambiguation list must render for duplicate server names');
+
+  // Click HOST_1 from disambiguation list
+  rootEl.findOne((n) => n.getAttribute('data-pick-host') === HOST_1)!.dispatch('click');
+  assert.equal(rootEl.findOne((n) => n.getAttribute('data-testid') === 'hpg-hostid')!.value, HOST_1);
+
+  // 3. Grant autoplay_human_loop permanently
+  rootEl.findOne((n) => n.getAttribute('data-grant-feature') === 'autoplay_human_loop')!.checked = true;
+  rootEl.findOne((n) => n.getAttribute('data-testid') === 'hpg-ttl')!.value = 'permanent';
+  rootEl.findOne((n) => n.tagName === 'FORM')!.dispatch('submit', { preventDefault() {} });
+  await new Promise((r) => setTimeout(r, 20));
+
+  // 4. Grant smart_bots_v2 for 7 days on the same host
+  rootEl.findOne((n) => n.getAttribute('data-testid') === 'hpg-hostid')!.value = HOST_1;
+  rootEl.findOne((n) => n.getAttribute('data-grant-feature') === 'smart_bots_v2')!.checked = true;
+  rootEl.findOne((n) => n.getAttribute('data-testid') === 'hpg-ttl')!.value = '7d';
+  rootEl.findOne((n) => n.tagName === 'FORM')!.dispatch('submit', { preventDefault() {} });
+  await new Promise((r) => setTimeout(r, 20));
+
+  // Both features appear with their own Revoke buttons
+  const revAuto = rootEl.findOne((n) => n.getAttribute('data-revoke-feature') === 'autoplay_human_loop');
+  const revBots = rootEl.findOne((n) => n.getAttribute('data-revoke-feature') === 'smart_bots_v2');
+  assert.ok(revAuto && revBots, 'both grants must have separate named Revoke buttons');
+
+  // 5. Revoke smart_bots_v2 -> autoplay_human_loop stays in UI and signed policy
+  revBots!.dispatch('click');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(rootEl.findOne((n) => n.getAttribute('data-revoke-feature') === 'autoplay_human_loop'), 'autoplay_human_loop must remain');
+  assert.equal(rootEl.findOne((n) => n.getAttribute('data-revoke-feature') === 'smart_bots_v2'), null);
+
+  const finalPolicy = await buildSignedFeaturePolicy(store, HOST_1, []);
+  assert.equal(finalPolicy.enabledFeatures.includes('autoplay_human_loop'), true);
+  assert.equal(finalPolicy.enabledFeatures.includes('smart_bots_v2'), false);
+});
