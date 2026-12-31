@@ -41,6 +41,7 @@ import {
 import { readAcceptances, storeAcceptances } from '../lib/host-agreement.mts';
 import { cleanFolder, wipeAccountHostIps } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
+import { notifyOwnerNewHost, resolveOwnerAlertsConfig } from '../lib/download-analytics-and-owner-alerts.mts';
 import { claimMachine, endedSessionAccount, isForOtherServer, renewSession } from '../lib/server-sessions.mts';
 import { licenceForLinkedHost } from '../lib/shop.mts';
 import { turnstileSiteKey, verifyTurnstile } from '../lib/turnstile.mts';
@@ -425,6 +426,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const accountClaim = await issueAccountClaimToken(store, auth.account, machine, folder, requestId, now);
     if (path === '/api/account/link-server') {
       const legacyMachine = cleanMachine(body.legacyMachine);
+      const hadPriorLink = !!(await readHostLink(store, machine));
       const issued = await issueAccountHostLinkReceipt(store, { account: auth.account, machine, legacyMachine, folder, now });
       if (!issued.ok) {
         if (issued.reason === 'account-disabled') return json({ error: 'account-disabled' }, 403);
@@ -436,6 +438,18 @@ export default async (req: Request, context: { ip?: string } = {}) => {
           return json({ error: 'host-link-unavailable' }, 503);
         }
         return json({ ok: true, accountClaim });
+      }
+      if (!hadPriorLink) {
+        try {
+          await notifyOwnerNewHost(resolveOwnerAlertsConfig(process.env), {
+            hostName: folder || machine,
+            email: auth.account.email ?? undefined,
+            region: typeof body.region === 'string' && body.region.trim() ? body.region.trim().slice(0, 16) : 'ZZ',
+            timestampUtc: now.toISOString(),
+          });
+        } catch {
+          // Owner alerts are best-effort and must not block host linking.
+        }
       }
       return json({ ok: true, accountClaim, hostLink: issued.hostLink });
     }

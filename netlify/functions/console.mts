@@ -99,6 +99,7 @@ import { consoleConfirmView, decideComputer, saveOwnerOnly } from '../lib/comput
 import { cleanMachine } from '../lib/report.mts';
 import { readReportSettings, saveReportSettings } from '../lib/report-settings.mts';
 import { readNotifySettings, saveNotifySettings } from '../lib/notify.mts';
+import { getDownloadAnalyticsCard } from '../lib/download-analytics-and-owner-alerts.mts';
 import { deletePushSubscription, listPushSubscriptions, savePushSubscription, resolveVapid, sendPushToAll } from '../lib/push.mts';
 import { computeHubStats } from '../lib/stats.mts';
 import { amountText, bankSettings, cancelTransfer, clearLedgerClientPubKey, grantLicences, listOrders, markTransferPaid, paymentStatus, providers, readCatalogue, readGrant, saveBankSettings, saveCatalogue, savePayos, setWithdrawal, ShopError } from '../lib/shop.mts';
@@ -568,6 +569,14 @@ self.addEventListener('notificationclick', (event) => {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
     return json(await readIncidentTelemetryState(store));
+  }
+
+  if (req.method === 'GET' && action === 'download-analytics') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    return json(await getDownloadAnalyticsCard(store));
   }
 
   if (action === 'state' && req.method === 'GET') {

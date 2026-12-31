@@ -28,6 +28,7 @@ import {
   resolveDownloadStatus,
 } from '../lib/download-policy.mts';
 import { recordAccountDownload, recordGatedDownloadDayCount } from '../lib/gated-downloads.mts';
+import { recordDownloadAnalytics } from '../lib/download-analytics-and-owner-alerts.mts';
 import { hub, json } from '../lib/hub.mts';
 import { effectiveMacosMetadata } from '../lib/latest-state.mts';
 import { isHttpsUrlNoCredentials } from '../lib/manifest-integrity.mts';
@@ -206,6 +207,14 @@ export default async (req: Request) => {
               }),
             ]);
           }
+          const analyticsOs: 'windows' | 'macos' | 'linux' =
+            os === 'macos' || os === 'mac' ? 'macos' : os.startsWith('linux') ? 'linux' : 'windows';
+          await recordDownloadAnalytics(store, {
+            artifact: client ? 'client' : 'server',
+            os: analyticsOs,
+            version: latest.tag,
+            at: now,
+          });
         }
         // Never cached at the edge (14 Dec 2026): the answer depends on ?os and on which files the release holds, and a
         // shared cache entry was seen sending Linux arm64 / .tar.gz visitors to another build's file.
