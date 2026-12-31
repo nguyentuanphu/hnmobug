@@ -148,9 +148,17 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
   if (path.startsWith('/api/directory/') && req.method === 'GET') {
     if (directoryKilled) return json({ error: 'feature-disabled', feature: 'directory' }, 403);
-    const code = cleanShortCode(path.slice('/api/directory/'.length));
+    const rawParam = path.slice('/api/directory/'.length);
+    const code = cleanShortCode(rawParam);
+    const machineLookup = !code ? null : cleanMachine(rawParam);
     if (!code) return json({ error: 'not-found' }, 404);
-    const entry = (await store.get(`directory-codes/${code}`, { type: 'json' })) as DirectoryEntry | null;
+    let entry = (await store.get(`directory-codes/${code}`, { type: 'json' })) as DirectoryEntry | null;
+    if (!entry && machineLookup) {
+      const mappedCode = (await store.get(`directory-machine/${machineLookup}`, { type: 'text' })) as string | null;
+      if (mappedCode) {
+        entry = (await store.get(`directory-codes/${mappedCode}`, { type: 'json' })) as DirectoryEntry | null;
+      }
+    }
     if (entry && isDirectoryDisabledForHost(featurePolicy, entry.machine, entry.legacyMachine)) {
       return json({ error: 'feature-disabled', feature: 'directory' }, 403);
     }

@@ -132,6 +132,20 @@ function normalizeAuthMode(raw: unknown): DirectoryAuthMode {
   return raw === 'sso' || raw === 'direct' ? raw : 'both';
 }
 
+export function publicDirectoryServerId(machineId: string): string {
+  return `srv-${createHash('sha256').update(`hnmo-dir-public-id\n${machineId.trim().toLowerCase()}`).digest('hex').slice(0, 12)}`;
+}
+
+export function matchesDirectoryServerId(serverPublicId: string, queryId: string): boolean {
+  const clean = queryId.trim().toLowerCase();
+  if (!clean) return false;
+  if (serverPublicId.toLowerCase() === clean) return true;
+  if (/^[0-9a-f]{16}$/.test(clean)) {
+    return serverPublicId.toLowerCase() === publicDirectoryServerId(clean);
+  }
+  return false;
+}
+
 export async function listDirectoryServers(
   store: Store,
   now = new Date(),
@@ -185,7 +199,7 @@ export async function listDirectoryServers(
     const region = scrubPublicText(raw.region || 'GLOBAL', 16) || 'GLOBAL';
     const seasons = normalizeSeasons(raw.seasons);
 
-    const publicId = `srv-${createHash('sha256').update(`hnmo-dir-public-id\n${raw.machine}`).digest('hex').slice(0, 12)}`;
+    const publicId = publicDirectoryServerId(raw.machine);
     servers.push({
       id: publicId,
       name,

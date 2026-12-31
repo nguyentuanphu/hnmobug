@@ -1,4 +1,5 @@
 // HUB-110-06: Player ratings & votes endpoints (Turnstile-protected, 30-day rotating salt, CDN-cached summary).
+import { readAuthenticatedAccount } from '../lib/accounts.mts';
 import { CDN_HEADERS } from '../lib/cdn.mts';
 import { cleanShortCode } from '../lib/directory.mts';
 import { isKillSwitchActive, readFeaturePolicy } from '../lib/features.mts';
@@ -43,8 +44,17 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       return json({ error: 'votes_disabled' }, 403);
     }
 
-    const ipLim = await consumeRateLimit(store, `votes-1h/ip-${ipKey}`, 5, 3600_000, now);
+    const ipLim = await consumeRateLimit(store, `votes-1h/ip-${ipKey}`, 20, 3600_000, now);
     if (!ipLim.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(ipLim.retryAfterSeconds) });
+
+    const auth = await readAuthenticatedAccount(req, store, now).catch(() => null);
+    if (auth) {
+      const accLim = await consumeRateLimit(store, `votes-1h/acc-${auth.account.id}`, 5, 3600_000, now);
+      if (!accLim.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(accLim.retryAfterSeconds) });
+    } else if (typeof body.voterSessionId === 'string' && body.voterSessionId.trim()) {
+      const vLim = await consumeRateLimit(store, `votes-1h/voter-${ipHash(body.voterSessionId.trim())}`, 5, 3600_000, now);
+      if (!vLim.allowed) return json({ error: 'limit' }, 429, { 'Retry-After': String(vLim.retryAfterSeconds) });
+    }
 
     const turnstile = await verifyTurnstile(store, body.challengeToken, 'server_vote', url.hostname, ip, now);
     if (!turnstile.ok) return json({ error: turnstile.reason ?? 'bot-check-failed' }, 403);
