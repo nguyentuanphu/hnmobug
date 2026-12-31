@@ -2,6 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanDirectoryInput, cleanShortCode, listPublicDirectory, upsertDirectoryEntry, validatePublicServerUrl } from '../netlify/lib/directory.mts';
+import { publicDirectoryServerId } from '../netlify/lib/directory-servers.mts';
+import { REFERRAL_TIMEGATE_CONFIG_KEY, REFERRAL_TIMEGATE_RECORDS_KEY, defaultReferralTimeGateConfig } from '../netlify/lib/referral-timegate-entitlement.mts';
 import { usePurgerForTests } from '../netlify/lib/cdn.mts';
 import { useStoreForTests } from '../netlify/lib/hub.mts';
 import directoryFn from '../netlify/functions/directory.mts';
@@ -316,4 +318,69 @@ test('HUB-110-01 verification tiers: account-linked, immediate unlink/disable re
     assert.equal(upsertedChanged.entry.verificationTier, 'account-linked');
     assert.equal(upsertedChanged.entry.revocationReason, 'url-changed');
   }
+});
+
+test('GET /api/directory/:id resolves srv-... public IDs and POST /api/directory ignores host-supplied referral uptime/logins', async (t) => {
+  const store = memoryStore();
+  useStoreForTests(store);
+  usePurgerForTests(async () => {});
+  t.after(() => {
+    useStoreForTests(null);
+    usePurgerForTests(null);
+  });
+
+  const auth = await makeAuth(MACHINE_A, 's'.repeat(32));
+  await store.setJSON(REFERRAL_TIMEGATE_CONFIG_KEY, {
+    ...defaultReferralTimeGateConfig(),
+    enabled: true,
+  } as never);
+  await store.setJSON(REFERRAL_TIMEGATE_RECORDS_KEY, [{
+    attributionId: 'ref_test_1',
+    referrerGoogleIdHash: 'aaaaaaaaaaaaaaaa',
+    referredGoogleIdHash: 'bbbbbbbbbbbbbbbb',
+    referrerGoogleVerified: true,
+    referredGoogleVerified: true,
+    referrerMachineId: MACHINE_B,
+    referredMachineId: MACHINE_A,
+    stage: 'Installed',
+    installedAtUtc: new Date(Date.now() - 3600_000).toISOString(),
+    windowEndsAtUtc: new Date(Date.now() + 7 * 86400_000).toISOString(),
+    observedSydneyDays: [],
+    activeUptimeHours: 0,
+    realHumanLogins: 0,
+    qualifiedAtUtc: null,
+    revokedAtUtc: null,
+    revocationReason: null,
+  }] as never);
+
+  // Host sends inflated uptimeHoursDelta=24 and realHumanLoginsDelta=999 on first heartbeat -> Hub must ignore them.
+  const firstPost = await directoryFn(
+    post('/api/directory', {
+      ...auth,
+      code: 'srv-lookup-mu',
+      name: 'Srv Lookup MU',
+      connectUrl: 'https://play.srvlookup.example.com',
+      onlinePlayers: 2,
+      uptimeHoursDelta: 24,
+      realHumanLoginsDelta: 999,
+      isBotTraffic: true,
+    }),
+    CTX,
+  );
+  assert.equal(firstPost.status, 200);
+
+  const recsAfterFirst = (await store.get(REFERRAL_TIMEGATE_RECORDS_KEY, { type: 'json' })) as Array<{
+    activeUptimeHours: number;
+    realHumanLogins: number;
+  }>;
+  assert.equal(recsAfterFirst[0].activeUptimeHours, 0, 'first heartbeat has no prior Hub timestamp so uptime is 0');
+  assert.equal(recsAfterFirst[0].realHumanLogins, 1, 'Hub caps initial observed logins instead of trusting host 999');
+
+  // GET /api/directory/:id with srv-... public ID must resolve the entry.
+  const srvId = publicDirectoryServerId(MACHINE_A);
+  const bySrv = await directoryFn(new Request(`https://hnmo.au/api/directory/${srvId}`), CTX);
+  assert.equal(bySrv.status, 200);
+  const bySrvJson = (await bySrv.json()) as { code: string; name: string };
+  assert.equal(bySrvJson.code, 'srv-lookup-mu');
+  assert.equal(bySrvJson.name, 'Srv Lookup MU');
 });

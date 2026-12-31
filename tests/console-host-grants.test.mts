@@ -260,6 +260,20 @@ test('HMB-AD-01 referral end-to-end: account-portal referral-claim + heartbeat u
   const { ACCOUNT_COOKIE, HOST_ACCOUNT_AUDIENCE, signAccountValue } = await import('../netlify/lib/accounts.mts');
 
   const REFERRER = '1111111111111111';
+  await store.setJSON('accounts/acc-referrer', {
+    id: 'acc-referrer',
+    email: 'referrer@example.com',
+    googleSubHash: 'google-sub-referrer',
+    verifiedMethods: ['google'],
+    createdAt: '2026-12-28T00:00:00Z',
+  });
+  await store.setJSON(`host-links/${REFERRER}`, {
+    machine: REFERRER,
+    accountId: 'acc-referrer',
+    active: true,
+    rev: 1,
+    linkedAt: '2026-12-28T00:00:00Z',
+  });
   // Enable referral program via real console.mts
   const onRes = await consoleFn(
     new Request(`https://hub.example/c/${SLUG}/api/referral-program`, {
@@ -278,6 +292,8 @@ test('HMB-AD-01 referral end-to-end: account-portal referral-claim + heartbeat u
     await store.setJSON(`accounts/${accId}`, {
       id: accId,
       email: `host${i}@example.com`,
+      googleSubHash: `google-sub-invited-${i}`,
+      verifiedMethods: ['google'],
       verified: true,
       createdAt: '2026-12-28T00:00:00Z',
     });

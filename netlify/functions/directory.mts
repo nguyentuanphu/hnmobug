@@ -21,6 +21,7 @@ import { notFoundPage } from '../lib/console-page.mts';
 import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { recordReferralHeartbeatUptime } from '../lib/referral-timegate-entitlement.mts';
+import { publicDirectoryServerId } from '../lib/directory-servers.mts';
 
 const html = (body: string, status = 200) =>
   new Response(body, {
@@ -148,15 +149,26 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
   if (path.startsWith('/api/directory/') && req.method === 'GET') {
     if (directoryKilled) return json({ error: 'feature-disabled', feature: 'directory' }, 403);
-    const rawParam = path.slice('/api/directory/'.length);
+    const rawParam = decodeURIComponent(path.slice('/api/directory/'.length)).trim();
     const code = cleanShortCode(rawParam);
-    const machineLookup = !code ? null : cleanMachine(rawParam);
-    if (!code) return json({ error: 'not-found' }, 404);
-    let entry = (await store.get(`directory-codes/${code}`, { type: 'json' })) as DirectoryEntry | null;
+    const machineLookup = cleanMachine(rawParam);
+    const srvLookup = /^srv-[0-9a-f]{12}$/i.test(rawParam) ? rawParam.toLowerCase() : null;
+    if (!code && !machineLookup && !srvLookup) return json({ error: 'not-found' }, 404);
+    let entry = code ? ((await store.get(`directory-codes/${code}`, { type: 'json' })) as DirectoryEntry | null) : null;
     if (!entry && machineLookup) {
       const mappedCode = (await store.get(`directory-machine/${machineLookup}`, { type: 'text' })) as string | null;
       if (mappedCode) {
         entry = (await store.get(`directory-codes/${mappedCode}`, { type: 'json' })) as DirectoryEntry | null;
+      }
+    }
+    if (!entry && srvLookup) {
+      const listed = await store.list({ prefix: 'directory-codes/' });
+      for (const blob of listed.blobs) {
+        const candidate = (await store.get(blob.key, { type: 'json' })) as DirectoryEntry | null;
+        if (candidate && candidate.machine && publicDirectoryServerId(candidate.machine) === srvLookup) {
+          entry = candidate;
+          break;
+        }
       }
     }
     if (entry && isDirectoryDisabledForHost(featurePolicy, entry.machine, entry.legacyMachine)) {
@@ -238,22 +250,21 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const saved = await upsertDirectoryEntry(store, machine, input, now, effectiveLegacy);
     if (!saved.ok) return json({ error: saved.error }, saved.status);
 
-    let uptimeHoursDelta = 1;
-    if (typeof body.uptimeHoursDelta === 'number' && Number.isFinite(body.uptimeHoursDelta)) {
-      uptimeHoursDelta = Math.max(0, Math.min(24, body.uptimeHoursDelta));
-    } else if (prevEntry?.lastHeartbeatAt) {
+    let uptimeHoursDelta = 0;
+    if (prevEntry?.lastHeartbeatAt) {
       const elapsedH = (now.getTime() - Date.parse(prevEntry.lastHeartbeatAt)) / 3600_000;
-      if (Number.isFinite(elapsedH) && elapsedH > 0) uptimeHoursDelta = Math.max(0.25, Math.min(6, elapsedH));
+      if (Number.isFinite(elapsedH) && elapsedH > 0) uptimeHoursDelta = Math.min(6, elapsedH);
     }
-    const realHumanLoginsDelta =
-      typeof body.realHumanLoginsDelta === 'number' && Number.isFinite(body.realHumanLoginsDelta)
-        ? Math.max(0, Math.floor(body.realHumanLoginsDelta))
-        : (input.onlinePlayers > 0 ? 1 : 0);
+    const prevPlayers = prevEntry?.onlinePlayers ?? 0;
+    const playerIncrease = Math.max(0, input.onlinePlayers - prevPlayers);
+    const realHumanLoginsDelta = prevEntry
+      ? Math.min(5, playerIncrease)
+      : (input.onlinePlayers > 0 ? 1 : 0);
     await recordReferralHeartbeatUptime(store, {
       machineId: machine,
       uptimeHoursDelta,
       realHumanLoginsDelta,
-      isBotTraffic: body.isBotTraffic === true,
+      isBotTraffic: false,
       now,
     }).catch(() => null);
 

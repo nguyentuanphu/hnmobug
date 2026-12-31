@@ -110,6 +110,16 @@ async function tryBindReferralFromPortal(
   }
   if (!referrerMachine) return null;
   const referrerLink = await readHostLink(store, referrerMachine);
+  const referrerAccount =
+    referrerLink?.accountId && referrerLink.active !== false && !referrerLink.disabled && !referrerLink.deleted
+      ? ((await store.get(`accounts/${referrerLink.accountId}`, { type: 'json' })) as AccountRecord | null)
+      : null;
+  const referrerGoogleVerified = Boolean(
+    referrerAccount && (referrerAccount.googleSubHash || referrerAccount.verifiedMethods?.includes('google')),
+  );
+  const referredGoogleVerified = Boolean(
+    auth.account.googleSubHash || auth.account.verifiedMethods?.includes('google'),
+  );
   const referrerGoogleIdHash = createHash('sha256')
     .update(referrerLink?.accountId ?? referrerMachine)
     .digest('hex')
@@ -123,6 +133,8 @@ async function tryBindReferralFromPortal(
     referredMachineId: machine,
     referrerGoogleIdHash,
     referredGoogleIdHash,
+    referrerGoogleVerified,
+    referredGoogleVerified,
     now,
   });
 }
@@ -220,11 +232,25 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         });
       }
     }
+    const accountHostIndex = (await store.get(`account-host-links/${account.id}`, { type: 'json' })) as { machines?: string[] } | null;
+    for (const m of accountHostIndex?.machines ?? []) {
+      const hl = await readHostLink(store, m);
+      if (hl && hl.accountId === account.id && hl.active !== false && !hl.disabled && !hl.deleted && !hl.revokedAt && hl.machine) {
+        linkedMachines.add(hl.machine.toLowerCase());
+      }
+    }
     const hostLinks = await store.list({ prefix: 'host-links/' });
-    for (const b of hostLinks.blobs.slice(0, 200)) {
-      const hl = (await store.get(b.key, { type: 'json' })) as { accountId?: string; machineId?: string; revokedAt?: string } | null;
-      if (hl && hl.accountId === account.id && !hl.revokedAt && hl.machineId) {
-        linkedMachines.add(hl.machineId.toLowerCase());
+    for (const b of hostLinks.blobs) {
+      const hl = (await store.get(b.key, { type: 'json' })) as {
+        accountId?: string;
+        machine?: string;
+        active?: boolean;
+        disabled?: boolean;
+        deleted?: boolean;
+        revokedAt?: string;
+      } | null;
+      if (hl && hl.accountId === account.id && hl.active !== false && !hl.disabled && !hl.deleted && !hl.revokedAt && hl.machine) {
+        linkedMachines.add(hl.machine.toLowerCase());
       }
     }
     const linkedHosts: Array<{

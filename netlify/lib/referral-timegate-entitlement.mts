@@ -8,6 +8,7 @@ import { createHash, verify as edVerify } from 'node:crypto';
 import { sydneyDay } from './day.mts';
 import type { Store } from './hub.mts';
 import { signPayload } from './keys.mts';
+import { mutate } from './ledger.mts';
 import type { HmbFeatureKey } from './owner-switch-registry.mts';
 import {
   DEFAULT_MIN_CUMULATIVE_ONLINE_HOURS,
@@ -564,28 +565,39 @@ export async function upsertReferralLinkRecord(
     referredMachineId: string;
     referrerGoogleIdHash: string;
     referredGoogleIdHash: string;
+    referrerGoogleVerified?: boolean;
+    referredGoogleVerified?: boolean;
     now?: Date;
   },
 ): Promise<{ ok: true; record: ReferralTimeGateRecord } | { ok: false; error: string }> {
-  const { config, records } = await readReferralTimeGateState(store);
+  const cfg = (await store.get(REFERRAL_TIMEGATE_CONFIG_KEY, {
+    type: 'json',
+  })) as ReferralTimeGateConfig | null;
+  const config = cfg ?? defaultReferralTimeGateConfig();
   const refMachine = params.referrerMachineId.trim().toLowerCase();
   const newMachine = params.referredMachineId.trim().toLowerCase();
   const attributionId = `ref_${createHash('sha256').update(`${refMachine}:${newMachine}`).digest('hex').slice(0, 16)}`;
-  const res = installReferralTimeGate({
-    config,
-    existingRecords: records,
-    attributionId,
-    referrerGoogleIdHash: params.referrerGoogleIdHash,
-    referredGoogleIdHash: params.referredGoogleIdHash,
-    referrerGoogleVerified: true,
-    referredGoogleVerified: true,
-    referrerMachineId: refMachine,
-    referredMachineId: newMachine,
-    now: params.now,
-  });
-  if (!res.ok) return res;
-  await store.setJSON(REFERRAL_TIMEGATE_RECORDS_KEY, [...records, res.record]);
-  return { ok: true, record: res.record };
+  return mutate<ReferralTimeGateRecord[], { ok: true; record: ReferralTimeGateRecord } | { ok: false; error: string }>(
+    store,
+    REFERRAL_TIMEGATE_RECORDS_KEY,
+    async (current) => {
+      const records = Array.isArray(current) ? current : [];
+      const res = installReferralTimeGate({
+        config,
+        existingRecords: records,
+        attributionId,
+        referrerGoogleIdHash: params.referrerGoogleIdHash,
+        referredGoogleIdHash: params.referredGoogleIdHash,
+        referrerGoogleVerified: params.referrerGoogleVerified === true,
+        referredGoogleVerified: params.referredGoogleVerified === true,
+        referrerMachineId: refMachine,
+        referredMachineId: newMachine,
+        now: params.now,
+      });
+      if (!res.ok) return { keep: res };
+      return { next: [...records, res.record], result: { ok: true, record: res.record } };
+    },
+  );
 }
 
 export async function recordReferralHeartbeatUptime(
@@ -598,26 +610,35 @@ export async function recordReferralHeartbeatUptime(
     now?: Date;
   },
 ): Promise<{ ok: boolean; updated: boolean; record?: ReferralTimeGateRecord }> {
-  const { config, records } = await readReferralTimeGateState(store);
+  const cfg = (await store.get(REFERRAL_TIMEGATE_CONFIG_KEY, {
+    type: 'json',
+  })) as ReferralTimeGateConfig | null;
+  const config = cfg ?? defaultReferralTimeGateConfig();
   if (!config.enabled) return { ok: false, updated: false };
   const cleanM = params.machineId.trim().toLowerCase();
   if (!HEX16_RE.test(cleanM)) return { ok: false, updated: false };
-  const idx = records.findIndex(
-    (r) => r.referredMachineId === cleanM && (r.stage === 'Installed' || r.stage === 'Verifying'),
+  return mutate<ReferralTimeGateRecord[], { ok: boolean; updated: boolean; record?: ReferralTimeGateRecord }>(
+    store,
+    REFERRAL_TIMEGATE_RECORDS_KEY,
+    async (current) => {
+      const records = Array.isArray(current) ? current : [];
+      const idx = records.findIndex(
+        (r) => r.referredMachineId === cleanM && (r.stage === 'Installed' || r.stage === 'Verifying'),
+      );
+      if (idx < 0) return { keep: { ok: true, updated: false } };
+      const res = accumulateReferralUptime({
+        config,
+        records,
+        attributionId: records[idx].attributionId,
+        uptimeHoursDelta: params.uptimeHoursDelta,
+        realHumanLoginsDelta: params.realHumanLoginsDelta,
+        isBotTraffic: params.isBotTraffic,
+        now: params.now,
+      });
+      if (!res.ok) return { keep: { ok: false, updated: false } };
+      const nextRecords = [...records];
+      nextRecords[idx] = res.record;
+      return { next: nextRecords, result: { ok: true, updated: true, record: res.record } };
+    },
   );
-  if (idx < 0) return { ok: true, updated: false };
-  const res = accumulateReferralUptime({
-    config,
-    records,
-    attributionId: records[idx].attributionId,
-    uptimeHoursDelta: params.uptimeHoursDelta,
-    realHumanLoginsDelta: params.realHumanLoginsDelta,
-    isBotTraffic: params.isBotTraffic,
-    now: params.now,
-  });
-  if (!res.ok) return { ok: false, updated: false };
-  const nextRecords = [...records];
-  nextRecords[idx] = res.record;
-  await store.setJSON(REFERRAL_TIMEGATE_RECORDS_KEY, nextRecords);
-  return { ok: true, updated: true, record: res.record };
 }
