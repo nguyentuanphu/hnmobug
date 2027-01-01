@@ -69,7 +69,29 @@ const LATEST_KEYS = new Set(['schemaVersion', 'artifactType', 'channel', 'versio
  */
 export const PAK_SIGN_DOMAIN = 'HNMO-PAK-MANIFEST-V1\n';
 const PAK_FORMAT = 'HNMOPAK1';
-const PAK_KEYS = new Set(['schemaVersion', 'format', 'entryCount', 'indexOffset', 'indexSha256', 'pakSize']);
+const PAK_KEYS = new Set(['schemaVersion', 'format', 'entryCount', 'indexOffset', 'indexSha256', 'pakSize', 'packs']);
+/** The packs of the game's data since 1.1.0, in the order of the packer (client/web/tools/hnmo/pack-client-data.py). */
+const DATA_PACKS = ['hnmo.pak', 'hnmo-monster.pak', 'hnmo-character.pak', 'hnmo-map.pak', 'hnmo-sound.pak', 'hnmo-season9.pak'];
+const DATA_PACK_KEYS = ['entryCount', 'indexOffset', 'indexSha256', 'name', 'sha256', 'size'];
+const SHA256_HEX = /^[0-9a-f]{64}$/i;
+
+/** Why the list of packs may not be signed, or null. Exactly the known packs, and the first is the one the older fields describe. */
+function packsProblem(doc: Record<string, unknown>): string | null {
+  const packs = doc.packs;
+  if (!Array.isArray(packs) || packs.length !== DATA_PACKS.length) return 'bad-packs';
+  for (const [i, pack] of (packs as Record<string, unknown>[]).entries()) {
+    if (!pack || typeof pack !== 'object' || Array.isArray(pack) || Object.keys(pack).sort().join() !== DATA_PACK_KEYS.join()) return 'bad-packs';
+    if (pack.name !== DATA_PACKS[i]) return 'bad-packs';
+    if (!Number.isSafeInteger(pack.entryCount) || (pack.entryCount as number) <= 0) return 'bad-packs';
+    if (!Number.isSafeInteger(pack.indexOffset) || (pack.indexOffset as number) < 24) return 'bad-packs';
+    if (!Number.isSafeInteger(pack.size) || (pack.size as number) <= (pack.indexOffset as number)) return 'bad-packs';
+    if (![pack.sha256, pack.indexSha256].every((hash) => typeof hash === 'string' && SHA256_HEX.test(hash))) return 'bad-packs';
+  }
+  const first = packs[0] as Record<string, unknown>;
+  const isSame = first.entryCount === doc.entryCount && first.indexOffset === doc.indexOffset
+    && first.indexSha256 === doc.indexSha256 && first.size === doc.pakSize;
+  return isSame ? null : 'bad-packs';
+}
 export type SignKind = (typeof KINDS)[number];
 
 export interface PublicReleaseKey { publicPem: string; keyId: string; made: string }
@@ -178,7 +200,7 @@ function payloadProblem(bytes: Buffer, tag: string, kind: SignKind): string | nu
     if (!Number.isSafeInteger(doc.indexOffset) || (doc.indexOffset as number) < 24) return 'bad-index';
     if (typeof doc.indexSha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(doc.indexSha256)) return 'bad-index';
     if (!Number.isSafeInteger(doc.pakSize) || (doc.pakSize as number) <= (doc.indexOffset as number)) return 'bad-size';
-    return null;
+    return doc.packs === undefined ? null : packsProblem(doc);
   }
   if (doc.artifactType === LATEST_ARTIFACT || doc.artifactType === CLIENT_INTEGRITY_ARTIFACT || doc.format === PAK_FORMAT) return 'not-' + kind;
   if (kind === 'manifest') {
