@@ -231,7 +231,7 @@ test('MS-AF-02: signCustomModulePack enforces <= 5,120 B client slice, XSS/GitHu
 
     // Row 139: reject tampered envelope (403)
     process.env.STUDIO_SIGNER_PUBLIC_KEY_PEM = key.publicPem;
-    const tampered = structuredClone(signedMap.envelope) as { payload: { revision: number } };
+    const tampered = structuredClone(signedMap.envelope) as unknown as { payload: { revision: number } };
     tampered.payload.revision = 999;
     await store.setJSON(`${STUDIO_PACK_STORAGE_PREFIX}${HOST_ID}/map`, tampered);
     const tamperedRes = await studioSignedPackFn(

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ACCOUNT_COOKIE, HOST_ACCOUNT_AUDIENCE, signAccountValue } from '../netlify/lib/accounts.mts';
 import { sign, SESSION_DAYS } from '../netlify/lib/auth.mts';
-import { useStoreForTests } from '../netlify/lib/hub.mts';
+import { ensureLicenceKey, useStoreForTests } from '../netlify/lib/hub.mts';
 import { REFERRAL_TIMEGATE_CONFIG_KEY } from '../netlify/lib/referral-timegate-entitlement.mts';
+import { defaultOwnerSwitchRegistryState, updateOwnerSwitchRegistryCas } from '../netlify/lib/owner-switch-registry.mts';
 import consoleFn from '../netlify/functions/console.mts';
 import encyclopediaFn from '../netlify/functions/encyclopedia.mts';
 import studioPackFn from '../netlify/functions/studio-signed-pack.mts';
@@ -42,6 +43,12 @@ test('Item 3 (Hub): console signs Map Studio pack and /api/studio-signed-pack se
     updatedAtUtc: new Date().toISOString(),
   });
 
+  const prevPub = process.env.STUDIO_SIGNER_PUBLIC_KEY_PEM;
+  t.after(() => {
+    if (prevPub === undefined) delete process.env.STUDIO_SIGNER_PUBLIC_KEY_PEM;
+    else process.env.STUDIO_SIGNER_PUBLIC_KEY_PEM = prevPub;
+  });
+
   const signRes = await consoleFn(
     new Request(`https://hub.example/c/${SLUG}/api/studio-signed-pack`, {
       method: 'POST',
@@ -65,9 +72,47 @@ test('Item 3 (Hub): console signs Map Studio pack and /api/studio-signed-pack se
     CTX,
   );
   assert.equal(signRes.status, 200);
+  const licKey = await ensureLicenceKey(store);
+  process.env.STUDIO_SIGNER_PUBLIC_KEY_PEM = licKey.publicPem;
 
-  const getRes = await studioPackFn(new Request(`https://hub.example/api/studio-signed-pack?hostId=${hostId}&kind=map`));
-  assert.equal(getRes.status, 200);
+  const reg = updateOwnerSwitchRegistryCas({
+    current: defaultOwnerSwitchRegistryState(),
+    expectedRevision: 0,
+    updates: { 'map-studio:enabled': true },
+  });
+  assert.equal(reg.ok, true);
+  if (!reg.ok) return;
+  await store.setJSON('config/owner-switch-registry-v1', reg.state);
+  await store.setJSON('host-links/' + hostId, {
+    machine: hostId,
+    legacyMachine: null,
+    folder: 'valiant',
+    accountId: 'acc-host-1',
+    rev: 1,
+    active: true,
+    purpose: 'account',
+  });
+  await store.setJSON('accounts/acc-host-1', { id: 'acc-host-1', email: 'host@example.com', verified: true, createdAt: '2026-12-30T00:00:00Z' });
+  await store.setJSON('account-sessions/sess-host-1', {
+    id: 'sess-host-1',
+    accountId: 'acc-host-1',
+    aud: HOST_ACCOUNT_AUDIENCE,
+    expiresAt: new Date(Date.now() + DAY).toISOString(),
+    createdAt: new Date().toISOString(),
+  });
+  const hostCookie = `${ACCOUNT_COOKIE}=${signAccountValue({
+    sid: 'sess-host-1',
+    aid: 'acc-host-1',
+    aud: HOST_ACCOUNT_AUDIENCE,
+    exp: Date.now() + DAY,
+  })}`;
+
+  const getRes = await studioPackFn(
+    new Request(`https://hub.example/api/studio-signed-pack?hostId=${hostId}&kind=map`, {
+      headers: { Cookie: hostCookie },
+    }),
+  );
+  assert.equal(getRes.status, 200, await getRes.clone().text());
   const envJson = (await getRes.json()) as { domain: string; signatureBase64Url: string };
   assert.equal(envJson.domain, 'HNMO-MAP-OVERRIDE-V1');
   assert.ok(envJson.signatureBase64Url.length > 20);

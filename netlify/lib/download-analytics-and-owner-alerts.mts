@@ -286,32 +286,8 @@ export async function getDownloadAnalyticsCard(
   return buildDownloadAnalyticsCardViewModel(state, at);
 }
 
-function isHexIpv4MappedLoopbackOrPrivate(hostname: string): boolean {
-  const bare = hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
-  const low = bare.toLowerCase();
-  if (!low.startsWith('::ffff:')) return false;
-  const tail = low.slice('::ffff:'.length);
-  const hexMatch = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(tail);
-  if (!hexMatch) return false;
-  const hi = Number.parseInt(hexMatch[1], 16);
-  const lo = Number.parseInt(hexMatch[2], 16);
-  const a = (hi >> 8) & 0xff;
-  const b = hi & 0xff;
-  if (a === 0 || a === 10 || a === 127) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  if (a >= 224) return true;
-  void lo;
-  return false;
-}
-
 export function isValidPublicHttpsWebhookUrl(rawUrl: string | undefined | null): boolean {
-  const res = validateAlertWebhookUrl(rawUrl);
-  if (!res.ok) return false;
-  if (isHexIpv4MappedLoopbackOrPrivate(res.url.hostname)) return false;
-  return true;
+  return validateAlertWebhookUrl(rawUrl).ok;
 }
 
 export function createOwnerAlertRateLimiter(opts: {
@@ -553,73 +529,83 @@ export async function dispatchOwnerAlert(
   const tasks: Array<Promise<AlertChannelOutcome>> = [];
 
   if (config.discordWebhookUrl) {
-    const url = config.discordWebhookUrl;
-    const payload = buildDiscordAlertPayload(message);
-    tasks.push(
-      (async (): Promise<AlertChannelOutcome> => {
-        try {
-          const res = await fetchFn(url, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(payload),
-            redirect: 'error',
-            signal: AbortSignal.timeout(config.timeoutMs),
-          });
-          if (res.ok) {
-            return { channel: 'discord', enabled: true, sent: true, status: res.status };
+    const checked = validateAlertWebhookUrl(config.discordWebhookUrl);
+    if (!checked.ok) {
+      tasks.push(Promise.resolve({ channel: 'discord', enabled: true, sent: false, error: 'blocked_url' }));
+    } else {
+      const url = checked.url.toString();
+      const payload = buildDiscordAlertPayload(message);
+      tasks.push(
+        (async (): Promise<AlertChannelOutcome> => {
+          try {
+            const res = await fetchFn(url, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify(payload),
+              redirect: 'error',
+              signal: AbortSignal.timeout(config.timeoutMs),
+            });
+            if (res.ok) {
+              return { channel: 'discord', enabled: true, sent: true, status: res.status };
+            }
+            return {
+              channel: 'discord',
+              enabled: true,
+              sent: false,
+              status: res.status,
+              error: `http_${res.status}`,
+            };
+          } catch (err) {
+            return {
+              channel: 'discord',
+              enabled: true,
+              sent: false,
+              error: redactOwnerAlertSecrets(err instanceof Error ? err.message : String(err)),
+            };
           }
-          return {
-            channel: 'discord',
-            enabled: true,
-            sent: false,
-            status: res.status,
-            error: `http_${res.status}`,
-          };
-        } catch (err) {
-          return {
-            channel: 'discord',
-            enabled: true,
-            sent: false,
-            error: redactOwnerAlertSecrets(err instanceof Error ? err.message : String(err)),
-          };
-        }
-      })(),
-    );
+        })(),
+      );
+    }
   }
 
   if (config.telegramBotToken && config.telegramChatId) {
-    const url = `${config.telegramApiBaseUrl}/bot${config.telegramBotToken}/sendMessage`;
-    const payload = buildTelegramAlertPayload(config.telegramChatId, message);
-    tasks.push(
-      (async (): Promise<AlertChannelOutcome> => {
-        try {
-          const res = await fetchFn(url, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(payload),
-            redirect: 'error',
-            signal: AbortSignal.timeout(config.timeoutMs),
-          });
-          if (res.ok) {
-            return { channel: 'telegram', enabled: true, sent: true, status: res.status };
+    const checkedBase = validateAlertWebhookUrl(config.telegramApiBaseUrl);
+    if (!checkedBase.ok) {
+      tasks.push(Promise.resolve({ channel: 'telegram', enabled: true, sent: false, error: 'blocked_url' }));
+    } else {
+      const url = `${checkedBase.url.toString().replace(/\/+$/, '')}/bot${config.telegramBotToken}/sendMessage`;
+      const payload = buildTelegramAlertPayload(config.telegramChatId, message);
+      tasks.push(
+        (async (): Promise<AlertChannelOutcome> => {
+          try {
+            const res = await fetchFn(url, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify(payload),
+              redirect: 'error',
+              signal: AbortSignal.timeout(config.timeoutMs),
+            });
+            if (res.ok) {
+              return { channel: 'telegram', enabled: true, sent: true, status: res.status };
+            }
+            return {
+              channel: 'telegram',
+              enabled: true,
+              sent: false,
+              status: res.status,
+              error: `http_${res.status}`,
+            };
+          } catch (err) {
+            return {
+              channel: 'telegram',
+              enabled: true,
+              sent: false,
+              error: redactOwnerAlertSecrets(err instanceof Error ? err.message : String(err)),
+            };
           }
-          return {
-            channel: 'telegram',
-            enabled: true,
-            sent: false,
-            status: res.status,
-            error: `http_${res.status}`,
-          };
-        } catch (err) {
-          return {
-            channel: 'telegram',
-            enabled: true,
-            sent: false,
-            error: redactOwnerAlertSecrets(err instanceof Error ? err.message : String(err)),
-          };
-        }
-      })(),
-    );
+        })(),
+      );
+    }
   }
 
   const outcomes = await Promise.all(tasks);

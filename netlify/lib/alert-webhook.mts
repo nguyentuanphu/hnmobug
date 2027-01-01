@@ -60,6 +60,16 @@ function isPrivateOrReservedIp(host: string): boolean {
     if (low.startsWith('::ffff:')) {
       const mapped = low.slice('::ffff:'.length);
       if (isIP(mapped) === 4) return isPrivateOrReservedIpv4(mapped);
+      const hexMatch = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(mapped);
+      if (hexMatch) {
+        const hi = Number.parseInt(hexMatch[1], 16);
+        const lo = Number.parseInt(hexMatch[2], 16);
+        const a = (hi >> 8) & 0xff;
+        const b = hi & 0xff;
+        const c = (lo >> 8) & 0xff;
+        const d = lo & 0xff;
+        return isPrivateOrReservedIpv4(`${a}.${b}.${c}.${d}`);
+      }
     }
     return false;
   }

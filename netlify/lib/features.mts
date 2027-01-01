@@ -672,13 +672,6 @@ export async function saveFeaturePolicy(
         };
       }
     }
-    const nextGlobalEnableSet = new Set(normalizeFeatureIds(current.globalEnable));
-    if (patch.globalToggle) {
-      const [validId] = normalizeFeatureIds([patch.globalToggle.featureId]);
-      if (!validId) throw new Error('invalid featureId');
-      if (patch.globalToggle.enabled) nextGlobalEnableSet.add(validId);
-      else nextGlobalEnableSet.delete(validId);
-    }
     const nextGrants: Record<string, HostTimedGrant> = { ...(current.hostGrants ?? {}) };
     if (patch.hostGrant) {
       const m = cleanMachine(patch.hostGrant.machine);
@@ -1270,7 +1263,6 @@ export function evaluateHostFeatures(
   }
 
   const licensed = normalizeFeatureIds(licenceFeatures);
-  const globalEnable = normalizeFeatureIds(config.globalEnable);
   const hostEnable = mergeFeatureIds(primaryOverride?.enable, grantOverride?.enable);
   const extraUnlocks = mergeFeatureIds(globalEnable, activeGrantFeatures, normalizeFeatureIds(referralUnlocks));
   const candidates = config.enforceFeatureGates

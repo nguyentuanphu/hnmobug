@@ -1,6 +1,7 @@
 // HUB-110-07: Shared Settings Library 42-key allowlist validator, SHA-256 verification, and diff preview.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 import { usePurgerForTests } from '../netlify/lib/cdn.mts';
 import { useStoreForTests } from '../netlify/lib/hub.mts';
 import {
@@ -77,9 +78,18 @@ test('HUB-110-07 API upload, CDN-cached catalog, and previewPresetImport diff/re
   const store = memoryStore();
   useStoreForTests(store);
   usePurgerForTests(async () => {});
+  const { privateKey } = generateKeyPairSync('ed25519');
+  const prevPriv = process.env.STUDIO_SIGNER_PRIVATE_KEY_PEM;
+  const prevKid = process.env.STUDIO_SIGNER_KEY_ID;
+  process.env.STUDIO_SIGNER_PRIVATE_KEY_PEM = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+  process.env.STUDIO_SIGNER_KEY_ID = 'presets-test-kid-1';
   t.after(() => {
     useStoreForTests(null);
     usePurgerForTests(null);
+    if (prevPriv === undefined) delete process.env.STUDIO_SIGNER_PRIVATE_KEY_PEM;
+    else process.env.STUDIO_SIGNER_PRIVATE_KEY_PEM = prevPriv;
+    if (prevKid === undefined) delete process.env.STUDIO_SIGNER_KEY_ID;
+    else process.env.STUDIO_SIGNER_KEY_ID = prevKid;
   });
 
   const authA = await makeAuth(MACHINE_A, 'a'.repeat(32));

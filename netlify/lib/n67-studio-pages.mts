@@ -867,7 +867,6 @@ export async function handleStudioPagesRequest(
       googleAuthenticated: true,
       referralTier: clampReferralTier(tierInfo.referralTier),
       qualifiedHostsCount: tierInfo.qualifiedHostsCount,
-      activeBrandName: stored?.serverName ?? 'HNMO Server',
     };
     const summaryHtml = `<div id="n67-brand-saved" data-host="${session.hostId}"><strong>${brandName}</strong></div>`;
     return htmlResponse(

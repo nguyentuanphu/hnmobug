@@ -105,12 +105,6 @@ import {
   saveSeasonSwitchWithAudit,
   validateSeasonSwitchInput,
 } from '../lib/features.mts';
-import {
-  defaultOwnerSwitchRegistryState,
-  OWNER_SWITCH_REGISTRY,
-  updateOwnerSwitchRegistryCas,
-  type OwnerSwitchRegistryState,
-} from '../lib/owner-switch-registry.mts';
 import { HOST_FUNCTION_GROUPS, HOST_LIMIT_DEFAULTS, parseHostSwitches } from '../lib/host-rules.mts';
 import { consoleConfirmView, decideComputer, saveOwnerOnly } from '../lib/computer-confirm.mts';
 import { cleanMachine } from '../lib/report.mts';

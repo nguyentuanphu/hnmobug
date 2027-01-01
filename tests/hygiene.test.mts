@@ -89,7 +89,10 @@ test('tracked source, public pages, tests, and config contain zero banned vendor
         const isOidcEndpointLine =
           relPath === 'netlify/lib/github-oidc.mts' &&
           /^\s*export const GITHUB_OIDC_ISSUER = 'https:\/\/token\.actions\.githubusercontent\.com';\s*$/.test(line);
-        if (relPath !== 'netlify/lib/updates.mts' && !isOidcEndpointLine && /github\.com|githubusercontent\.com|github\.io/i.test(line)) {
+        const isDirectoryBlocklistLine =
+          relPath === 'netlify/lib/directory.mts' &&
+          /^\s*if \(hostLow === 'github\.com' \|\| hostLow\.endsWith\('\.github\.com'\) \|\| hostLow\.endsWith\('\.githubusercontent\.com'\)\) return null;\s*$/.test(line);
+        if (relPath !== 'netlify/lib/updates.mts' && !isOidcEndpointLine && !isDirectoryBlocklistLine && /github\.com|githubusercontent\.com|github\.io/i.test(line)) {
           violations.push(`${relPath}:${i + 1} [github-link]`);
         }
       }
