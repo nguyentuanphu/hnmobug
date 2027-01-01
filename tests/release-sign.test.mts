@@ -490,6 +490,28 @@ test('pak-manifest: prefixed pak manifest is signed, verifies only with prefix, 
   assert.deepEqual(notes.map((n) => n.kind), ['pak-manifest']);
 });
 
+test('pak-manifest: the six data packs of 1.1.0 are signed, and no other list of packs', async (t) => {
+  const { store } = setup(t);
+  await makeReleaseKey(store, false);
+  const pack = (name: string) => ({ name, size: 128, sha256: 'b'.repeat(64), entryCount: 1, indexOffset: 64, indexSha256: 'a'.repeat(64) });
+  const packs = ['hnmo.pak', 'hnmo-monster.pak', 'hnmo-character.pak', 'hnmo-map.pak', 'hnmo-sound.pak', 'hnmo-season9.pak'].map(pack);
+  const changed = (i: number, change: Record<string, unknown>) => packs.map((p, k) => (k === i ? { ...p, ...change } : p));
+  let stamp = NOW;
+  const sign = (list: unknown) => send(signed('1.1.0', 'pak-manifest', pakBytes(pakManifestDoc({ packs: list })), ++stamp));
+  assert.equal((await sign(packs)).status, 200);
+  const refused: unknown[] = [
+    null, [], {}, packs.slice(0, 5), [...packs, pack('other.pak')], [...packs].reverse(), [null, ...packs.slice(1)],
+    changed(5, { name: 'hnmo.pak' }), changed(1, { name: '../hnmo-monster.pak' }), changed(2, { size: 64 }), changed(3, { sha256: 'x' }),
+    changed(4, { entryCount: 0 }), changed(4, { indexOffset: 3 }), changed(4, { extra: 1 }), changed(4, { sha256: undefined }),
+    changed(0, { size: 129 }), // not the pack which the older fields describe
+  ];
+  for (const list of refused) {
+    const res = await sign(list);
+    assert.equal(res.status, 400, JSON.stringify(list));
+    assert.equal((await res.json() as { reason: string }).reason, 'bad-packs', JSON.stringify(list));
+  }
+});
+
 test('pak-manifest: no prefix, vacuous manifest, bad fields, and cross-kind mixes are refused', async (t) => {
   const { store } = setup(t);
   await makeReleaseKey(store, false);
