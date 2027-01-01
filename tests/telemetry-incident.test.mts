@@ -40,7 +40,7 @@ function makeIncidentPayload(overrides: Record<string, unknown> = {}): Record<st
   };
 }
 
-function postIncident(body: unknown, rawOverride?: string): Promise<Response> {
+function postIncident(body: unknown, rawOverride?: string, ip = '198.51.100.2'): Promise<Response> {
   const payload = rawOverride ?? JSON.stringify(body);
   return telemetryFn(
     new Request('https://hnmo.au/api/telemetry/incident', {
@@ -48,6 +48,7 @@ function postIncident(body: unknown, rawOverride?: string): Promise<Response> {
       headers: { 'content-type': 'application/json' },
       body: payload,
     }),
+    { ip },
   );
 }
 
@@ -99,7 +100,8 @@ test('ITL-T04 & ITL-T05: accepts all 4 categories, deduplicates by SHA-256 error
       const res = await postIncident(
         makeIncidentPayload({
           installId: 'aaaabbbbccccdddd',
-          errorFingerprint: fp,
+          code: 'EXIT_0xC0000409',
+          topFrameOrRule: 'scene_teardown',
         }),
       );
       assert.equal(res.status, 202);
@@ -110,10 +112,10 @@ test('ITL-T04 & ITL-T05: accepts all 4 categories, deduplicates by SHA-256 error
 
     // Per-installId sliding rate limit: 10/min -> 11th returns 429
     for (let i = 0; i < TELEMETRY_RATE_LIMIT_PER_MIN; i += 1) {
-      const okRes = await postIncident(makeIncidentPayload({ installId: '9999888877776666' }));
+      const okRes = await postIncident(makeIncidentPayload({ installId: '9999888877776666' }), undefined, '198.51.100.9');
       assert.equal(okRes.status, 202);
     }
-    const limitedRes = await postIncident(makeIncidentPayload({ installId: '9999888877776666' }));
+    const limitedRes = await postIncident(makeIncidentPayload({ installId: '9999888877776666' }), undefined, '198.51.100.9');
     assert.equal(limitedRes.status, 429);
     const limitedBody = (await limitedRes.json()) as { error: string; retryAfterMs: number };
     assert.equal(limitedBody.error, 'rate_limited');
@@ -180,10 +182,9 @@ test('ITL-T04 & ITL-T08: 30-day retention auto-prune and owner-only GET /api/tel
     const freshRes = await postIncident(makeIncidentPayload({ category: 'gameplay_bug', code: 'ALIVE_HP_ZERO' }));
     assert.equal(freshRes.status, 202);
 
-    // recordTelemetryIncident auto-pruned the expired incident on ingest
-    assert.equal(await store.get(`${TELEMETRY_STORE_PREFIX}${expiredFp}`), null);
+    // recordTelemetryIncident does NOT full-scan/prune on every POST (H2); explicit prune removes expired records
     const prunedAfter = await pruneExpiredTelemetryIncidents(store, new Date('2026-12-31T00:00:00Z'));
-    assert.equal(prunedAfter, 0);
+    assert.equal(prunedAfter, 1);
 
     // Unauthenticated GET -> 401
     const unauthRes = await telemetryFn(new Request('https://hnmo.au/api/telemetry/incidents', { method: 'GET' }));

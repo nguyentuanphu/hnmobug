@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import referralEntitlementFn from '../netlify/functions/referral-entitlement.mts';
+import accountPortalFn from '../netlify/functions/account-portal.mts';
+import { ACCOUNT_COOKIE, HOST_ACCOUNT_AUDIENCE, signAccountValue } from '../netlify/lib/accounts.mts';
 import { useStoreForTests } from '../netlify/lib/hub.mts';
 import { makeLicenceKey, privatePem } from '../netlify/lib/keys.mts';
 import { hashGoogleAccountId } from '../netlify/lib/host-referral-program.mts';
@@ -234,4 +236,112 @@ test('HUB-110-W5-REFERRAL-TIMEGATE: enforces Permanent vs 30/90-day expiry and H
     true,
   );
   useStoreForTests(null);
+});
+
+test('account-portal linkedHosts reads machine/active/disabled/deleted beyond 200, checks real Google link, and referral store uses CAS', async (t) => {
+  process.env.ACCOUNT_HASH_SALT ||= 'h'.repeat(32);
+  process.env.ACCOUNT_PII_SECRET ||= 'p'.repeat(40);
+  process.env.ACCOUNT_SESSION_SECRET ||= 'a'.repeat(40);
+
+  const store = memoryStore();
+  useStoreForTests(store);
+  t.after(() => useStoreForTests(null));
+
+  const { upsertReferralLinkRecord, recordReferralHeartbeatUptime } = await import(
+    '../netlify/lib/referral-timegate-entitlement.mts'
+  );
+
+  await store.setJSON(REFERRAL_TIMEGATE_CONFIG_KEY, {
+    ...defaultReferralTimeGateConfig(),
+    enabled: true,
+  } as never);
+
+  // Fault 2: >200 host-links/ entries, plus active vs disabled/deleted HostLinkRecord fields
+  for (let i = 0; i < 205; i++) {
+    const m = i.toString(16).padStart(16, '0');
+    await store.setJSON(`host-links/${m}`, {
+      machine: m,
+      accountId: 'other-acct',
+      active: true,
+      rev: 1,
+    });
+  }
+  const activeM = 'aaaa000000000001';
+  const disabledM = 'aaaa000000000002';
+  const deletedM = 'aaaa000000000003';
+  await store.setJSON(`host-links/${activeM}`, { machine: activeM, accountId: 'acct-me', active: true, rev: 1 });
+  await store.setJSON(`host-links/${disabledM}`, { machine: disabledM, accountId: 'acct-me', active: true, disabled: true, rev: 1 });
+  await store.setJSON(`host-links/${deletedM}`, { machine: deletedM, accountId: 'acct-me', active: true, deleted: true, rev: 1 });
+  await store.setJSON('hosts/' + activeM, { machine: activeM, lastSeenAt: new Date().toISOString(), latest: { game: { name: 'My S9', players: 3, seasons: ['s9'] } } });
+  await store.setJSON('accounts/acct-me', {
+    id: 'acct-me',
+    email: 'me@example.com',
+    verifiedMethods: ['email'],
+    createdAt: '2026-12-28T00:00:00Z',
+  });
+  await store.setJSON('account-sessions/sess-me', {
+    id: 'sess-me',
+    accountId: 'acct-me',
+    createdAt: '2026-12-28T00:00:00Z',
+    expiresAt: new Date(Date.now() + 86400_000).toISOString(),
+  });
+  const meCookie = `${ACCOUNT_COOKIE}=${signAccountValue({
+    aid: 'acct-me',
+    sid: 'sess-me',
+    exp: Date.now() + 86400_000,
+    aud: HOST_ACCOUNT_AUDIENCE,
+  })}`;
+
+  const meRes = await accountPortalFn(new Request('https://hub.example/api/account/me', { headers: { Cookie: meCookie } }));
+  assert.equal(meRes.status, 200);
+  const meBody = (await meRes.json()) as { linkedHosts: Array<{ hostId: string; serverName: string }> };
+  assert.deepEqual(meBody.linkedHosts.map((h) => h.hostId), [activeM]);
+
+  // Fault 3: referral-claim must NOT hardcode referrerGoogleVerified=true when referrer has no Google account
+  const refM = 'bbbb000000000001';
+  await store.setJSON(`host-links/${refM}`, { machine: refM, accountId: 'acct-nogoogle', active: true, rev: 1 });
+  await store.setJSON('accounts/acct-nogoogle', { id: 'acct-nogoogle', email: 'ng@example.com', verifiedMethods: ['email'] });
+  const claimNoGoogle = await accountPortalFn(
+    new Request('https://hub.example/api/account/referral-claim', {
+      method: 'POST',
+      headers: { Cookie: meCookie, Origin: 'https://hub.example', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ machine: activeM, referrerMachineId: refM }),
+    }),
+  );
+  assert.equal(claimNoGoogle.status, 400);
+
+  // Fault 4: concurrent upsertReferralLinkRecord + recordReferralHeartbeatUptime via CAS do not lose updates
+  const [r1, r2] = await Promise.all([
+    upsertReferralLinkRecord(store, {
+      referrerMachineId: 'cccc000000000001',
+      referredMachineId: 'dddd000000000001',
+      referrerGoogleIdHash: '1111111111111111',
+      referredGoogleIdHash: '2222222222222222',
+      referrerGoogleVerified: true,
+      referredGoogleVerified: true,
+    }),
+    upsertReferralLinkRecord(store, {
+      referrerMachineId: 'cccc000000000001',
+      referredMachineId: 'dddd000000000002',
+      referrerGoogleIdHash: '1111111111111111',
+      referredGoogleIdHash: '3333333333333333',
+      referrerGoogleVerified: true,
+      referredGoogleVerified: true,
+    }),
+  ]);
+  assert.equal(r1.ok, true);
+  assert.equal(r2.ok, true);
+
+  const storedRecs = (await store.get(REFERRAL_TIMEGATE_RECORDS_KEY, { type: 'json' })) as ReferralTimeGateRecord[];
+  assert.equal(storedRecs.length, 2, 'CAS must preserve both concurrent referral records');
+
+  const [u1, u2] = await Promise.all([
+    recordReferralHeartbeatUptime(store, { machineId: 'dddd000000000001', uptimeHoursDelta: 1, realHumanLoginsDelta: 1 }),
+    recordReferralHeartbeatUptime(store, { machineId: 'dddd000000000002', uptimeHoursDelta: 2, realHumanLoginsDelta: 1 }),
+  ]);
+  assert.equal(u1.updated, true);
+  assert.equal(u2.updated, true);
+  const afterUptime = (await store.get(REFERRAL_TIMEGATE_RECORDS_KEY, { type: 'json' })) as ReferralTimeGateRecord[];
+  assert.equal(afterUptime.find((r) => r.referredMachineId === 'dddd000000000001')?.activeUptimeHours, 1);
+  assert.equal(afterUptime.find((r) => r.referredMachineId === 'dddd000000000002')?.activeUptimeHours, 2);
 });

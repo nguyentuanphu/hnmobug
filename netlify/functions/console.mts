@@ -85,9 +85,20 @@ import { deleteLicence, deleteMachine, listLimitFlags, readLimits, saveLimits, s
 import { PaymentPolicyError, readPaymentPolicy, readPaymentPolicyAudit, savePaymentPolicyWithAudit } from '../lib/payment-policy.mts';
 import { cleanShortCode, resolveDirectoryVerification, validatePublicServerUrl, type DirectoryEntry } from '../lib/directory.mts';
 import {
+  defaultOwnerSwitchRegistryState,
+  OWNER_SWITCH_REGISTRY,
+  updateOwnerSwitchRegistryCas,
+  type OwnerSwitchRegistryState,
+} from '../lib/owner-switch-registry.mts';
+import { DEV_QA_CONFIG_KEY, readDevQaConfig } from '../lib/dev-qa-lease.mts';
+import {
   buildConsoleSeasonView,
+  buildHmbSwitchMap,
+  DEFAULT_OFF_FEATURE_CATALOG,
   evaluateHostFeatures,
   FEATURE_CATALOG,
+  HMB_SWITCH_KEYS,
+  listActiveHostGrants,
   readFeaturePolicy,
   readSeasonSwitchAuditWithStatus,
   saveFeaturePolicy,
@@ -113,6 +124,14 @@ import {
   type LicenceBootsRecord,
 } from '../lib/licence-concurrency.mts';
 import { licenceOrdersCsv, listLicenceOrders, parseLicenceOrderFilters } from '../lib/licence-orders.mts';
+import {
+  readReferralTimeGateState,
+  REFERRAL_TIMEGATE_CONFIG_KEY,
+  toggleReferralProgramSwitch,
+} from '../lib/referral-timegate-entitlement.mts';
+
+const bilingualError = (code: string, en: string, vi: string, status: number) =>
+  json({ error: code, errorEn: en, errorVi: vi }, status);
 
 interface Session { exp: number; d: string; aud?: string; sid?: unknown; aid?: unknown; sv?: number; iat?: number; absExp?: number }
 interface Trust { exp: number; d: string; aud?: string; sid?: unknown; aid?: unknown }
@@ -392,7 +411,20 @@ self.addEventListener('notificationclick', (event) => {
     if (headerErr) return headerErr;
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
-    return json({ ...stripSeasonSwitches(await readFeaturePolicy(store)), catalog: FEATURE_CATALOG });
+    const [policy, tgState] = await Promise.all([
+      readFeaturePolicy(store),
+      readReferralTimeGateState(store),
+    ]);
+    return json({
+      ...stripSeasonSwitches(policy),
+      catalog: FEATURE_CATALOG,
+      switches: buildHmbSwitchMap(policy),
+      grants: listActiveHostGrants(policy, new Date()),
+      referralProgram: {
+        enabled: tgState.config.enabled,
+        qualifiedCount: tgState.records.filter((r) => r.stage === 'Qualified').length,
+      },
+    });
   }
   if (req.method === 'GET' && action === 'seasons') {
     const headerErr = requireConsoleHeader(req);
@@ -790,22 +822,126 @@ self.addEventListener('notificationclick', (event) => {
   if (action === 'features-policy') {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
+    if (body?.switchKey !== undefined) {
+      const switchKey = typeof body.switchKey === 'string' ? body.switchKey.trim() : '';
+      const allowedKeys = new Set<string>([
+        ...HMB_SWITCH_KEYS,
+        ...DEFAULT_OFF_FEATURE_CATALOG.map((f) => f.id),
+        ...OWNER_SWITCH_REGISTRY.map((s) => s.key),
+      ]);
+      if (!allowedKeys.has(switchKey) || typeof body.enabled !== 'boolean') {
+        return bilingualError('switchKey', 'Unknown or invalid feature switch key.', 'Khóa công tắc tính năng không hợp lệ.', 400);
+      }
+      try {
+        let registry: OwnerSwitchRegistryState | undefined;
+        if (OWNER_SWITCH_REGISTRY.some((s) => s.key === switchKey)) {
+          const curReg =
+            ((await store.get('config/owner-switch-registry-v1', { type: 'json' })) as OwnerSwitchRegistryState | null) ??
+            defaultOwnerSwitchRegistryState();
+          const casRes = updateOwnerSwitchRegistryCas({
+            current: curReg,
+            expectedRevision: curReg.revision,
+            updates: { [switchKey]: body.enabled },
+          });
+          if (!casRes.ok) return json({ error: casRes.error }, casRes.status);
+          await store.setJSON('config/owner-switch-registry-v1', casRes.state);
+          registry = casRes.state;
+        }
+        const featureSet = new Set<string>([...HMB_SWITCH_KEYS, ...DEFAULT_OFF_FEATURE_CATALOG.map((f) => f.id)]);
+        const saved = featureSet.has(switchKey)
+          ? await saveFeaturePolicy(store, { globalToggle: { featureId: switchKey, enabled: body.enabled } })
+          : await readFeaturePolicy(store);
+        if (switchKey === 'referral:host-program') {
+          const tgState = await readReferralTimeGateState(store);
+          const nextCfg = toggleReferralProgramSwitch(tgState.config, body.enabled);
+          await store.setJSON(REFERRAL_TIMEGATE_CONFIG_KEY, nextCfg);
+        }
+        await Promise.all([purge('licence-packages'), purge('directory')]);
+        return json({ ok: true, ...stripSeasonSwitches(saved), catalog: FEATURE_CATALOG, switches: buildHmbSwitchMap(saved), ...(registry ? { registry } : {}) });
+      } catch {
+        return bilingualError('save_failed', 'Could not save feature switch changes. Please try again.', 'Không thể lưu thay đổi công tắc tính năng. Vui lòng thử lại.', 500);
+      }
+    }
     if (body?.enforceFeatureGates !== undefined && typeof body.enforceFeatureGates !== 'boolean') {
-      return json({ error: 'enforceFeatureGates' }, 400);
+      return bilingualError('enforceFeatureGates', 'enforceFeatureGates must be true or false.', 'enforceFeatureGates phải là đúng hoặc sai.', 400);
     }
     if (body?.globalDisable !== undefined && !Array.isArray(body.globalDisable)) {
-      return json({ error: 'globalDisable' }, 400);
+      return bilingualError('globalDisable', 'globalDisable must be a list of feature IDs.', 'globalDisable phải là danh sách mã tính năng.', 400);
     }
-    const saved = await saveFeaturePolicy(store, {
-      ...(typeof body?.enforceFeatureGates === 'boolean' ? { enforceFeatureGates: body.enforceFeatureGates } : {}),
-      ...(Array.isArray(body?.globalDisable) ? { globalDisable: normalizeFeatureIds(body.globalDisable) } : {}),
-    });
-    await Promise.all([purge('licence-packages'), purge('directory')]);
-    return json({ ok: true, ...stripSeasonSwitches(saved), catalog: FEATURE_CATALOG });
+    try {
+      const saved = await saveFeaturePolicy(store, {
+        ...(typeof body?.enforceFeatureGates === 'boolean' ? { enforceFeatureGates: body.enforceFeatureGates } : {}),
+        ...(Array.isArray(body?.globalDisable) ? { globalDisable: normalizeFeatureIds(body.globalDisable) } : {}),
+      });
+      await Promise.all([purge('licence-packages'), purge('directory')]);
+      return json({ ok: true, ...stripSeasonSwitches(saved), catalog: FEATURE_CATALOG, switches: buildHmbSwitchMap(saved) });
+    } catch {
+      return bilingualError('save_failed', 'Could not save feature policy. Please try again.', 'Không thể lưu chính sách tính năng. Vui lòng thử lại.', 500);
+    }
+  }
+  if (action === 'referral-program') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const now = new Date();
+    if (body?.op === 'toggle') {
+      if (typeof body.enabled !== 'boolean') {
+        return bilingualError('enabled', 'Enabled flag must be true or false.', 'Trạng thái bật/tắt phải là đúng hoặc sai.', 400);
+      }
+      try {
+        const tgState = await readReferralTimeGateState(store);
+        const nextCfg = toggleReferralProgramSwitch(tgState.config, body.enabled, now);
+        await store.setJSON(REFERRAL_TIMEGATE_CONFIG_KEY, nextCfg);
+        await saveFeaturePolicy(store, { globalToggle: { featureId: 'referral:host-program', enabled: body.enabled } }, now);
+        await Promise.all([purge('licence-packages'), purge('directory')]);
+        return json({ ok: true, config: nextCfg });
+      } catch {
+        return bilingualError('save_failed', 'Could not save referral program setting. Please try again.', 'Không thể lưu cài đặt chương trình giới thiệu. Vui lòng thử lại.', 500);
+      }
+    }
+    const tgState = await readReferralTimeGateState(store);
+    return json({ ok: true, config: tgState.config, records: tgState.records });
   }
   if (action === 'host-features') {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
+    const now = new Date();
+    if (body?.op === 'grant' || body?.op === 'revoke') {
+      const machine = cleanMachine(body?.hostId ?? body?.machine);
+      if (!machine) {
+        return bilingualError('hostId', 'Please select or enter a valid 16-character Host ID.', 'Vui lòng chọn hoặc nhập Host ID hợp lệ gồm 16 ký tự.', 400);
+      }
+      if (body.op === 'revoke') {
+        const featureKey = typeof body?.featureKey === 'string' ? body.featureKey.trim() : undefined;
+        const featureKeys = Array.isArray(body?.featureKeys) ? normalizeFeatureIds(body.featureKeys) : undefined;
+        try {
+          const saved = await saveFeaturePolicy(store, { hostGrant: { op: 'revoke', machine, featureKey, featureKeys } }, now);
+          await Promise.all([purge('licence-packages'), purge('directory')]);
+          return json({ ok: true, policy: stripSeasonSwitches(saved), grants: listActiveHostGrants(saved, now) });
+        } catch {
+          return bilingualError('save_failed', 'Could not revoke host grant. Please try again.', 'Không thể thu hồi quyền của host. Vui lòng thử lại.', 500);
+        }
+      }
+      const featureKeys = Array.isArray(body?.featureKeys) ? normalizeFeatureIds(body.featureKeys) : [];
+      if (featureKeys.length === 0) {
+        return bilingualError('featureKeys', 'Please select at least one feature to grant.', 'Vui lòng chọn ít nhất một tính năng để cấp quyền.', 400);
+      }
+      const ttl = typeof body?.ttl === 'string' ? body.ttl : (body?.permanent === true ? 'permanent' : '7d');
+      const permanent = body?.permanent === true || ttl === 'permanent';
+      const ttlDays = ttl === '30d' ? 30 : ttl === '7d' ? 7 : null;
+      if (!permanent && ttlDays === null) {
+        return bilingualError('ttl', 'Please choose a valid grant duration (7 days, 30 days, or permanent).', 'Vui lòng chọn thời hạn hợp lệ (7 ngày, 30 ngày, hoặc vĩnh viễn).', 400);
+      }
+      const expiresAtUtc = permanent ? null : new Date(now.getTime() + ttlDays! * 86_400_000).toISOString();
+      try {
+        const saved = await saveFeaturePolicy(store, {
+          hostGrant: { op: 'grant', machine, featureKeys, permanent, expiresAtUtc },
+        }, now);
+        await Promise.all([purge('licence-packages'), purge('directory')]);
+        return json({ ok: true, policy: stripSeasonSwitches(saved), grants: listActiveHostGrants(saved, now) });
+      } catch {
+        return bilingualError('save_failed', 'Could not save per-host grant. Please try again.', 'Không thể lưu quyền cấp cho host. Vui lòng thử lại.', 500);
+      }
+    }
     const machine = cleanMachine(body?.machine);
     if (!machine) return json({ error: 'machine' }, 400);
     if (body?.enable !== undefined && !Array.isArray(body.enable)) return json({ error: 'enable' }, 400);
@@ -1706,12 +1842,37 @@ self.addEventListener('notificationclick', (event) => {
     return json({ ok: true, ...res });
   }
 
+  if (action === 'canary-pilot-start') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const tag = cleanText(body.tag, 40);
+    if (!/^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9._-]+)?$/.test(tag)) {
+      return json({ error: 'invalid_tag' }, 400);
+    }
+    const testMachineIds = Array.isArray(body.testMachineIds)
+      ? body.testMachineIds.map((m: unknown) => cleanMachine(m)).filter((m): m is string => Boolean(m))
+      : [];
+    const existing = await readPilotRelease(store);
+    const pilotRecord = {
+      tag,
+      status: 'pilot' as const,
+      testMachineIds,
+      revision: (existing?.revision ?? 0) + 1,
+      startedAtUtc: new Date().toISOString(),
+    };
+    await store.setJSON('canary/pilot-release', pilotRecord);
+    return json({ ok: true, pilot: pilotRecord });
+  }
+
   if (action === 'canary-promote') {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
     if (body.confirmPromote !== true) return json({ error: 'confirm_promote_required' }, 400);
     const pilot = await readPilotRelease(store);
     if (!pilot) return json({ error: 'no_pilot_release' }, 404);
+    const stepUpToken = typeof body.stepUpToken === 'string' ? body.stepUpToken : '';
+    const stepUp = await consumeStepUpToken(store, trusted, stepUpToken, pilot.tag, new Date(), process.env, 'canary-promote');
+    if (!stepUp.ok) return json({ error: stepUp.reason }, stepUp.reason === 'step-up-required' ? 403 : 400);
     const expectedRevision = typeof body.expectedRevision === 'number' ? body.expectedRevision : pilot.revision;
     const promoted = await promotePilotToLatest(store, pilot.tag, trusted, new Date(), expectedRevision);
     if (!promoted.ok) return json({ error: promoted.error }, promoted.status);
@@ -1919,12 +2080,20 @@ async function readDevQaPolicy(store: Store): Promise<DevQaPolicyRecord> {
 
 async function saveDevQaPolicy(store: Store, enabled: boolean): Promise<DevQaPolicyRecord> {
   const current = await readDevQaPolicy(store);
+  const nowIso = new Date().toISOString();
   const next: DevQaPolicyRecord = {
     featureSwitchEnabled: enabled,
     policyRevision: current.policyRevision + 1,
-    updatedAtUtc: new Date().toISOString(),
+    updatedAtUtc: nowIso,
   };
   await store.setJSON(DEV_QA_POLICY_KEY, next);
+  const unified = await readDevQaConfig(store);
+  await store.setJSON(DEV_QA_CONFIG_KEY, {
+    ...unified,
+    enabled,
+    revision: next.policyRevision,
+    updatedAt: nowIso,
+  });
   return next;
 }
 
@@ -2072,6 +2241,14 @@ async function revokeDevQaLease(store: Store, leaseId: string): Promise<{ leaseI
   const policy = await readDevQaPolicy(store);
   const nextRevision = policy.policyRevision + 1;
   await store.setJSON(DEV_QA_POLICY_KEY, { ...policy, policyRevision: nextRevision, updatedAtUtc: nowIso });
+  const unified = await readDevQaConfig(store);
+  const unifiedRevoked = Array.from(new Set([leaseId, ...unified.revokedLeaseIds])).slice(0, 500);
+  await store.setJSON(DEV_QA_CONFIG_KEY, {
+    ...unified,
+    revokedLeaseIds: unifiedRevoked,
+    revision: nextRevision,
+    updatedAt: nowIso,
+  });
   return { leaseId, policyRevision: nextRevision };
 }
 

@@ -271,7 +271,27 @@ export const DEFAULT_OFF_FEATURE_CATALOG: readonly FeatureMeta[] = [
     summary: { en: 'Opt-in public high-value item trail & provenance (default OFF)', vi: 'Tra cứu lịch sử & nguồn gốc vật phẩm công khai (mặc định TẮT)' },
     defaultOff: true,
   },
+  {
+    id: 'autoplay_human_loop',
+    name: { en: 'Human-Like AutoPlay Loop (1.1.0)', vi: 'AutoPlay Giống Người (1.1.0)' },
+    summary: { en: 'Human-like AutoPlay loop: auto-reset, auto-stat, map progression, anti-PK (default OFF)', vi: 'Tự đánh giống người: tự reset, cộng điểm, chuyển map, tránh PK (mặc định TẮT)' },
+    defaultOff: true,
+  },
+  {
+    id: 'smart_bots_v2',
+    name: { en: 'Smart Bots v2 (1.1.0)', vi: 'Bot Thông minh v2 (1.1.0)' },
+    summary: { en: 'Yield-to-player smart bots with dynamic population & natural cycle (default OFF)', vi: 'Bot thông minh nhường bãi, điều chỉnh số lượng và chu kỳ tự nhiên (mặc định TẮT)' },
+    defaultOff: true,
+  },
+  {
+    id: 'mobile_afk_companion',
+    name: { en: 'Mobile AFK Companion (1.1.0)', vi: 'Trợ lý AFK Di động (1.1.0)' },
+    summary: { en: 'Zero-3D mobile AFK status, loot feed & 4 quick actions (default OFF)', vi: 'Theo dõi AFK di động siêu nhẹ, vật phẩm & 4 thao tác nhanh (mặc định TẮT)' },
+    defaultOff: true,
+  },
 ];
+
+export const HMB_SWITCH_KEYS = ['autoplay_human_loop', 'smart_bots_v2', 'mobile_afk_companion'] as const;
 
 export const ALL_CATALOG_FEATURE_IDS = FEATURE_CATALOG.map((f) => f.id);
 export const DEFAULT_ON_CATALOG_FEATURE_IDS = ALL_CATALOG_FEATURE_IDS;
@@ -285,10 +305,28 @@ export interface HostFeatureOverride {
   updatedAt?: string;
 }
 
+export interface HostFeatureGrantEntry {
+  featureKey: string;
+  permanent: boolean;
+  expiresAtUtc: string | null;
+  issuedAtUtc: string;
+}
+
+export interface HostTimedGrant {
+  hostId: string;
+  featureKeys: string[];
+  permanent: boolean;
+  expiresAtUtc: string | null;
+  issuedAtUtc: string;
+  perFeature?: Record<string, HostFeatureGrantEntry>;
+}
+
 export interface FeaturePolicyConfig {
   enforceFeatureGates: boolean;
   globalDisable: string[];
+  globalEnable?: string[];
   hostOverrides: Record<string, HostFeatureOverride>;
+  hostGrants?: Record<string, HostTimedGrant>;
   seasonSwitches: Partial<Record<Season, SeasonSwitchRule>>;
   /** What hosts without and with a Google account may use, and single hosts. */
   hostRules: HostRulesConfig;
@@ -320,6 +358,8 @@ export interface SignedFeaturePolicy extends FeatureEvaluation {
   developerMachine?: boolean;
   /** The switched functions and limits for this host (HNMO 1.0.9); left out when nothing is switched. */
   hostRules?: SignedHostRules;
+  /** Active timed feature expiries (UTC ISO) for offline verification, keyed by featureId. */
+  featureExpiries?: Record<string, string>;
   /** Base64 UTF-8 JSON of the signed claims above (omitted only if no hub licence key exists yet). */
   payload?: string;
   /** Base64 Ed25519 signature over `HNMO-FEATURE-POLICY-V1\n` + payload UTF-8 bytes. */
@@ -329,7 +369,9 @@ export interface SignedFeaturePolicy extends FeatureEvaluation {
 export const DEFAULT_FEATURE_POLICY: FeaturePolicyConfig = {
   enforceFeatureGates: false,
   globalDisable: [],
+  globalEnable: [],
   hostOverrides: {},
+  hostGrants: {},
   seasonSwitches: {},
   hostRules: normalizeHostRules(null),
   revision: 0,
@@ -472,15 +514,112 @@ export function normalizeFeatureConfig(raw: unknown): FeaturePolicyConfig {
       };
     }
   }
+  const hostGrants: Record<string, HostTimedGrant> = {};
+  if (obj.hostGrants && typeof obj.hostGrants === 'object' && !Array.isArray(obj.hostGrants)) {
+    for (const [k, v] of Object.entries(obj.hostGrants as Record<string, unknown>)) {
+      if (Object.keys(hostGrants).length >= 500) break;
+      const m = cleanMachine(k);
+      if (!m || !v || typeof v !== 'object' || Array.isArray(v)) continue;
+      const entry = v as Record<string, unknown>;
+      const perFeature: Record<string, HostFeatureGrantEntry> = {};
+      if (entry.perFeature && typeof entry.perFeature === 'object' && !Array.isArray(entry.perFeature)) {
+        for (const [fk, fv] of Object.entries(entry.perFeature as Record<string, unknown>)) {
+          const [normKey] = normalizeFeatureIds([fk]);
+          if (!normKey || !fv || typeof fv !== 'object' || Array.isArray(fv)) continue;
+          const fe = fv as Record<string, unknown>;
+          const perm = fe.permanent === true;
+          const exp = perm ? null : parseIsoUtcTimestamp(fe.expiresAtUtc);
+          const iss = parseIsoUtcTimestamp(fe.issuedAtUtc) ?? '';
+          if (!perm && !exp) continue;
+          perFeature[normKey] = { featureKey: normKey, permanent: perm, expiresAtUtc: exp, issuedAtUtc: iss };
+        }
+      }
+      const legacyKeys = normalizeFeatureIds(entry.featureKeys);
+      const legacyPerm = entry.permanent === true;
+      const legacyExp = legacyPerm ? null : parseIsoUtcTimestamp(entry.expiresAtUtc);
+      const legacyIss = parseIsoUtcTimestamp(entry.issuedAtUtc) ?? '';
+      if (Object.keys(perFeature).length === 0 && legacyKeys.length > 0 && (legacyPerm || legacyExp)) {
+        for (const fk of legacyKeys) {
+          perFeature[fk] = { featureKey: fk, permanent: legacyPerm, expiresAtUtc: legacyExp, issuedAtUtc: legacyIss };
+        }
+      }
+      const keys = Object.keys(perFeature).sort();
+      if (keys.length === 0) continue;
+      const allPerm = keys.every((fk) => perFeature[fk].permanent);
+      const earliestExp = keys
+        .map((fk) => perFeature[fk].expiresAtUtc)
+        .filter((x): x is string => Boolean(x))
+        .sort()[0] ?? null;
+      hostGrants[m] = {
+        hostId: m,
+        featureKeys: keys,
+        permanent: allPerm,
+        expiresAtUtc: allPerm ? null : earliestExp,
+        issuedAtUtc: legacyIss,
+        perFeature,
+      };
+    }
+  }
   return {
     enforceFeatureGates: obj.enforceFeatureGates === true,
     globalDisable: normalizeFeatureIds(obj.globalDisable),
+    globalEnable: normalizeFeatureIds(obj.globalEnable),
     hostOverrides,
+    hostGrants,
     seasonSwitches: normalizeSeasonSwitches(obj.seasonSwitches),
     hostRules: normalizeHostRules(obj.hostRules),
     revision: typeof obj.revision === 'number' && Number.isInteger(obj.revision) && obj.revision >= 0 ? obj.revision : 0,
     updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt.slice(0, 40) : null,
   };
+}
+
+export function buildHmbSwitchMap(config: FeaturePolicyConfig): Record<(typeof HMB_SWITCH_KEYS)[number], boolean> {
+  const enabled = new Set(normalizeFeatureIds(config.globalEnable));
+  return {
+    autoplay_human_loop: enabled.has('autoplay_human_loop'),
+    smart_bots_v2: enabled.has('smart_bots_v2'),
+    mobile_afk_companion: enabled.has('mobile_afk_companion'),
+  };
+}
+
+export function listActiveHostGrants(config: FeaturePolicyConfig, now = new Date()): HostTimedGrant[] {
+  const nowMs = now.getTime();
+  const out: HostTimedGrant[] = [];
+  for (const grant of Object.values(config.hostGrants ?? {})) {
+    const activePerFeature: Record<string, HostFeatureGrantEntry> = {};
+    if (grant.perFeature) {
+      for (const [fk, fe] of Object.entries(grant.perFeature)) {
+        if (fe.permanent || (fe.expiresAtUtc && Date.parse(fe.expiresAtUtc) > nowMs)) {
+          activePerFeature[fk] = fe;
+        }
+      }
+    } else if (grant.permanent || (grant.expiresAtUtc && Date.parse(grant.expiresAtUtc) > nowMs)) {
+      for (const fk of grant.featureKeys) {
+        activePerFeature[fk] = {
+          featureKey: fk,
+          permanent: grant.permanent,
+          expiresAtUtc: grant.expiresAtUtc,
+          issuedAtUtc: grant.issuedAtUtc,
+        };
+      }
+    }
+    const keys = Object.keys(activePerFeature).sort();
+    if (keys.length === 0) continue;
+    const allPerm = keys.every((fk) => activePerFeature[fk].permanent);
+    const earliestExp = keys
+      .map((fk) => activePerFeature[fk].expiresAtUtc)
+      .filter((x): x is string => Boolean(x))
+      .sort()[0] ?? null;
+    out.push({
+      hostId: grant.hostId,
+      featureKeys: keys,
+      permanent: allPerm,
+      expiresAtUtc: allPerm ? null : earliestExp,
+      issuedAtUtc: grant.issuedAtUtc,
+      perFeature: activePerFeature,
+    });
+  }
+  return out;
 }
 
 export async function readFeaturePolicy(store: Store): Promise<FeaturePolicyConfig> {
@@ -490,12 +629,16 @@ export async function readFeaturePolicy(store: Store): Promise<FeaturePolicyConf
 export interface FeaturePolicyPatch {
   enforceFeatureGates?: boolean;
   globalDisable?: string[];
+  globalToggle?: { featureId: string; enabled: boolean };
   hostOverride?: {
     machine: string;
     disable?: string[];
     enable?: string[];
     note?: string;
   };
+  hostGrant?:
+    | { op: 'grant'; machine: string; featureKeys: string[]; permanent: boolean; expiresAtUtc: string | null }
+    | { op: 'revoke'; machine: string; featureKey?: string; featureKeys?: string[] };
   /** Replaces the switches of a kind of host, or of one host. */
   hostRules?: Partial<Record<HostKind, HostSwitches>> & { host?: { machine: string; switches: HostSwitches } };
 }
@@ -526,6 +669,78 @@ export async function saveFeaturePolicy(
         };
       }
     }
+    const nextGlobalEnableSet = new Set(normalizeFeatureIds(current.globalEnable));
+    if (patch.globalToggle) {
+      const [validId] = normalizeFeatureIds([patch.globalToggle.featureId]);
+      if (!validId) throw new Error('invalid featureId');
+      if (patch.globalToggle.enabled) nextGlobalEnableSet.add(validId);
+      else nextGlobalEnableSet.delete(validId);
+    }
+    const nextGrants: Record<string, HostTimedGrant> = { ...(current.hostGrants ?? {}) };
+    if (patch.hostGrant) {
+      const m = cleanMachine(patch.hostGrant.machine);
+      if (!m) throw new Error('invalid machine');
+      const existing = nextGrants[m];
+      const perFeature: Record<string, HostFeatureGrantEntry> = { ...(existing?.perFeature ?? {}) };
+      if (!existing?.perFeature && existing) {
+        for (const fk of existing.featureKeys) {
+          perFeature[fk] = {
+            featureKey: fk,
+            permanent: existing.permanent,
+            expiresAtUtc: existing.expiresAtUtc,
+            issuedAtUtc: existing.issuedAtUtc,
+          };
+        }
+      }
+      if (patch.hostGrant.op === 'revoke') {
+        const revokeKeys = normalizeFeatureIds([
+          ...(patch.hostGrant.featureKey ? [patch.hostGrant.featureKey] : []),
+          ...(patch.hostGrant.featureKeys ?? []),
+        ]);
+        if (revokeKeys.length === 0) {
+          delete nextGrants[m];
+        } else {
+          for (const rk of revokeKeys) delete perFeature[rk];
+          const remaining = Object.keys(perFeature).sort();
+          if (remaining.length === 0) {
+            delete nextGrants[m];
+          } else {
+            const allPerm = remaining.every((fk) => perFeature[fk].permanent);
+            const earliestExp = remaining.map((fk) => perFeature[fk].expiresAtUtc).filter((x): x is string => Boolean(x)).sort()[0] ?? null;
+            nextGrants[m] = {
+              hostId: m,
+              featureKeys: remaining,
+              permanent: allPerm,
+              expiresAtUtc: allPerm ? null : earliestExp,
+              issuedAtUtc: existing?.issuedAtUtc ?? at,
+              perFeature,
+            };
+          }
+        }
+      } else {
+        const keys = normalizeFeatureIds(patch.hostGrant.featureKeys);
+        if (keys.length === 0) throw new Error('invalid featureKeys');
+        for (const fk of keys) {
+          perFeature[fk] = {
+            featureKey: fk,
+            permanent: patch.hostGrant.permanent,
+            expiresAtUtc: patch.hostGrant.permanent ? null : patch.hostGrant.expiresAtUtc,
+            issuedAtUtc: at,
+          };
+        }
+        const allKeys = Object.keys(perFeature).sort();
+        const allPerm = allKeys.every((fk) => perFeature[fk].permanent);
+        const earliestExp = allKeys.map((fk) => perFeature[fk].expiresAtUtc).filter((x): x is string => Boolean(x)).sort()[0] ?? null;
+        nextGrants[m] = {
+          hostId: m,
+          featureKeys: allKeys,
+          permanent: allPerm,
+          expiresAtUtc: allPerm ? null : earliestExp,
+          issuedAtUtc: at,
+          perFeature,
+        };
+      }
+    }
     const hostRules = { ...current.hostRules, ...(patch.hostRules?.offline ? { offline: patch.hostRules.offline } : {}), ...(patch.hostRules?.linked ? { linked: patch.hostRules.linked } : {}) };
     if (patch.hostRules?.host) {
       const m = cleanMachine(patch.hostRules.host.machine);
@@ -537,14 +752,16 @@ export async function saveFeaturePolicy(
     const next: StoredFeaturePolicyDoc = {
       enforceFeatureGates: typeof patch.enforceFeatureGates === 'boolean' ? patch.enforceFeatureGates : current.enforceFeatureGates,
       globalDisable: patch.globalDisable !== undefined ? normalizeFeatureIds(patch.globalDisable) : current.globalDisable,
+      globalEnable: [...nextGlobalEnableSet].sort(),
       hostOverrides: nextOverrides,
+      hostGrants: nextGrants,
       seasonSwitches: current.seasonSwitches,
       hostRules,
       revision: current.revision + 1,
       updatedAt: at,
       ...(pendingAudit.length ? { pendingSeasonAudit: pendingAudit } : {}),
     };
-    return { next, result: { enforceFeatureGates: next.enforceFeatureGates, globalDisable: next.globalDisable, hostOverrides: next.hostOverrides, seasonSwitches: next.seasonSwitches, hostRules: next.hostRules, revision: next.revision, updatedAt: next.updatedAt } };
+    return { next, result: { enforceFeatureGates: next.enforceFeatureGates, globalDisable: next.globalDisable, globalEnable: next.globalEnable, hostOverrides: next.hostOverrides, hostGrants: next.hostGrants, seasonSwitches: next.seasonSwitches, hostRules: next.hostRules, revision: next.revision, updatedAt: next.updatedAt } };
   });
 }
 
@@ -999,10 +1216,16 @@ export function hostDisabledFeatures(
  * Unverified `legacy.restrict` IDs may only disable features; `legacy.grant` must only be passed after verifying ownership.
  */
 export function evaluateHostFeatures(
-  config: Pick<FeaturePolicyConfig, 'enforceFeatureGates' | 'globalDisable'> & { hostOverrides?: FeaturePolicyConfig['hostOverrides'] },
+  config: Pick<FeaturePolicyConfig, 'enforceFeatureGates' | 'globalDisable'> & {
+    globalEnable?: FeaturePolicyConfig['globalEnable'];
+    hostOverrides?: FeaturePolicyConfig['hostOverrides'];
+    hostGrants?: FeaturePolicyConfig['hostGrants'];
+  },
   machine: string,
   licenceFeatures: readonly string[] = [],
   legacy?: LegacyMachineScope | null,
+  now = new Date(),
+  referralUnlocks: readonly string[] = [],
 ): FeatureEvaluation {
   const cleanM = cleanMachine(machine);
   const grantL = distinctLegacyMachine(cleanM, legacy?.grant);
@@ -1010,17 +1233,36 @@ export function evaluateHostFeatures(
   const primaryOverride = cleanM ? config.hostOverrides?.[cleanM] : undefined;
   const grantOverride = grantL ? config.hostOverrides?.[grantL] : undefined;
   const globalDisable = normalizeFeatureIds(config.globalDisable);
+  const globalEnable = normalizeFeatureIds(config.globalEnable);
   const disabledFeatures = mergeFeatureIds(
     hostDisabledFeatures(config, cleanM, grantL),
     restrictL && restrictL !== grantL ? config.hostOverrides?.[restrictL]?.disable : undefined,
   );
   const disabledSet = new Set(disabledFeatures);
 
+  const nowMs = now.getTime();
+  const activeGrantFeatures: string[] = [];
+  for (const gMachine of [cleanM, grantL]) {
+    if (!gMachine) continue;
+    const grant = config.hostGrants?.[gMachine];
+    if (!grant) continue;
+    if (grant.perFeature) {
+      for (const [fk, fe] of Object.entries(grant.perFeature)) {
+        if (fe.permanent || (fe.expiresAtUtc && Date.parse(fe.expiresAtUtc) > nowMs)) {
+          activeGrantFeatures.push(fk);
+        }
+      }
+    } else if (grant.permanent || (grant.expiresAtUtc && Date.parse(grant.expiresAtUtc) > nowMs)) {
+      activeGrantFeatures.push(...grant.featureKeys);
+    }
+  }
+
   const licensed = normalizeFeatureIds(licenceFeatures);
   const hostEnable = mergeFeatureIds(primaryOverride?.enable, grantOverride?.enable);
+  const extraUnlocks = mergeFeatureIds(globalEnable, activeGrantFeatures, normalizeFeatureIds(referralUnlocks));
   const candidates = config.enforceFeatureGates
-    ? mergeFeatureIds(licensed, hostEnable)
-    : mergeFeatureIds(DEFAULT_ON_CATALOG_FEATURE_IDS, licensed, hostEnable);
+    ? mergeFeatureIds(licensed, hostEnable, extraUnlocks)
+    : mergeFeatureIds(DEFAULT_ON_CATALOG_FEATURE_IDS, licensed, hostEnable, extraUnlocks);
 
   const enabledFeatures = candidates.filter((id) => !isFeatureDisabledInSet(id, disabledSet));
   return {
@@ -1041,7 +1283,16 @@ export async function buildSignedFeaturePolicy(
 ): Promise<SignedFeaturePolicy> {
   const config = preloadedConfig ?? await readFeaturePolicy(store);
   const cleanM = cleanMachine(machine) ?? '0'.repeat(16);
-  const evaluated = evaluateHostFeatures(config, cleanM, licenceFeatures, legacy);
+  const { readReferralTimeGateState, evaluateReferralTierEntitlements } = await import('./referral-timegate-entitlement.mts');
+  const tgState = await readReferralTimeGateState(store);
+  const refEntitlement = evaluateReferralTierEntitlements({
+    config: tgState.config,
+    records: tgState.records,
+    machineId: cleanM,
+    now,
+  });
+  const referralUnlocks = refEntitlement.revoked ? [] : (refEntitlement.hmbUnlocks ?? []);
+  const evaluated = evaluateHostFeatures(config, cleanM, licenceFeatures, legacy, now, referralUnlocks);
   const seasonSwitches = evaluateSeasonSwitches(config, cleanM, now, legacy);
   // Only the mark set in the console counts, never what a server says about itself.
   const mark = (await store.get(`marks/${cleanM}`, { type: 'json' })) as MachineMark | null;
@@ -1052,6 +1303,31 @@ export async function buildSignedFeaturePolicy(
   const enabledFeatures = hostRules?.host?.features['test-bots'] === true && !isFeatureDisabledInSet(TEST_BOTS_FEATURE_ID, new Set(evaluated.disabledFeatures))
     ? mergeFeatureIds(evaluated.enabledFeatures, [TEST_BOTS_FEATURE_ID])
     : evaluated.enabledFeatures;
+
+  const featureExpiries: Record<string, string> = {};
+  const nowMs = now.getTime();
+  for (const gMachine of [cleanM, cleanMachine(legacy?.grant)]) {
+    if (!gMachine) continue;
+    const grant = config.hostGrants?.[gMachine];
+    if (!grant) continue;
+    const entries = grant.perFeature
+      ? Object.values(grant.perFeature)
+      : grant.featureKeys.map((fk) => ({
+          featureKey: fk,
+          permanent: grant.permanent,
+          expiresAtUtc: grant.expiresAtUtc,
+        }));
+    for (const fe of entries) {
+      if (!enabledFeatures.includes(fe.featureKey)) continue;
+      if (!fe.permanent && fe.expiresAtUtc && Date.parse(fe.expiresAtUtc) > nowMs) {
+        const prev = featureExpiries[fe.featureKey];
+        if (!prev || Date.parse(fe.expiresAtUtc) > Date.parse(prev)) {
+          featureExpiries[fe.featureKey] = fe.expiresAtUtc;
+        }
+      }
+    }
+  }
+
   const issuedAt = now.toISOString();
   const expiresAt = new Date(now.getTime() + FEATURE_POLICY_TTL_DAYS * DAY_MS).toISOString();
   const claims = {
@@ -1068,6 +1344,7 @@ export async function buildSignedFeaturePolicy(
     folderLimitEnforced: !developerMachine && (await readLimits(store)).enforce,
     ...(developerMachine ? { developerMachine } : {}),
     ...(hostRules ? { hostRules } : {}),
+    ...(Object.keys(featureExpiries).length > 0 ? { featureExpiries } : {}),
   };
 
   const hasWrapSecret = typeof process.env.LICENCE_KEY_SECRET === 'string' && process.env.LICENCE_KEY_SECRET.length >= 32;

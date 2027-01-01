@@ -1,6 +1,7 @@
 // Netlify Function: Hub Host Account Portal & Claim Linking (tracker i122).
 // Serves: GET /account, GET /account/claim, GET /api/account/me, POST /api/account/link-server,
 // GET /account?confirm=computer with GET/POST /api/account/confirm-computer, POST /api/account/trial-claim, GET /api/account/licence/:id, DELETE /api/account/me.
+import { createHash } from 'node:crypto';
 import { HOST_POLICY_SECONDS, hostPolicy } from './host-policy.mts';
 import {
   ACCOUNT_COOKIE,
@@ -41,6 +42,7 @@ import {
 import { readAcceptances, storeAcceptances } from '../lib/host-agreement.mts';
 import { cleanFolder, wipeAccountHostIps } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
+import { upsertReferralLinkRecord } from '../lib/referral-timegate-entitlement.mts';
 import { claimMachine, endedSessionAccount, isForOtherServer, renewSession } from '../lib/server-sessions.mts';
 import { licenceForLinkedHost } from '../lib/shop.mts';
 import { turnstileSiteKey, verifyTurnstile } from '../lib/turnstile.mts';
@@ -89,6 +91,52 @@ async function machineInBody(req: Request): Promise<unknown> {
   } catch {
     return null;
   }
+}
+
+async function tryBindReferralFromPortal(
+  store: Store,
+  auth: AuthenticatedAccount,
+  machine: string,
+  body: Record<string, unknown>,
+  now: Date,
+): Promise<{ ok: true; record?: unknown } | { ok: false; error: string } | null> {
+  let referrerMachine = cleanMachine(body.referrerMachineId);
+  if (!referrerMachine && typeof body.referralCode === 'string') {
+    const code = body.referralCode.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    if (code) {
+      const dirEntry = (await store.get(`directory-codes/${code}`, { type: 'json' })) as { machine?: string } | null;
+      referrerMachine = cleanMachine(dirEntry?.machine);
+    }
+  }
+  if (!referrerMachine) return null;
+  const referrerLink = await readHostLink(store, referrerMachine);
+  const referrerAccount =
+    referrerLink?.accountId && referrerLink.active !== false && !referrerLink.disabled && !referrerLink.deleted
+      ? ((await store.get(`accounts/${referrerLink.accountId}`, { type: 'json' })) as AccountRecord | null)
+      : null;
+  const referrerGoogleVerified = Boolean(
+    referrerAccount && (referrerAccount.googleSubHash || referrerAccount.verifiedMethods?.includes('google')),
+  );
+  const referredGoogleVerified = Boolean(
+    auth.account.googleSubHash || auth.account.verifiedMethods?.includes('google'),
+  );
+  const referrerGoogleIdHash = createHash('sha256')
+    .update(referrerLink?.accountId ?? referrerMachine)
+    .digest('hex')
+    .slice(0, 16);
+  const referredGoogleIdHash = createHash('sha256')
+    .update(auth.account.id)
+    .digest('hex')
+    .slice(0, 16);
+  return upsertReferralLinkRecord(store, {
+    referrerMachineId: referrerMachine,
+    referredMachineId: machine,
+    referrerGoogleIdHash,
+    referredGoogleIdHash,
+    referrerGoogleVerified,
+    referredGoogleVerified,
+    now,
+  });
 }
 
 export default async (req: Request, context: { ip?: string } = {}) => {
@@ -169,9 +217,11 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const trialRecord = (await store.get(`trials-accounts/${account.id}`, { type: 'json' })) as { at?: string } | null;
     const linked = (await store.get(`account-licences/${account.id}`, { type: 'json' })) as { licenceIds?: string[] } | null;
     const licences = [];
+    const linkedMachines = new Set<string>();
     for (const lid of linked?.licenceIds ?? []) {
       const rec = (await store.get(`licences/${lid}`, { type: 'json' })) as LicenceRecord | null;
       if (rec) {
+        if (rec.machine) linkedMachines.add(rec.machine.toLowerCase());
         licences.push({
           id: rec.id,
           licensee: rec.licensee,
@@ -181,6 +231,62 @@ export default async (req: Request, context: { ip?: string } = {}) => {
           revoked: Boolean(rec.revoked),
         });
       }
+    }
+    const accountHostIndex = (await store.get(`account-host-links/${account.id}`, { type: 'json' })) as { machines?: string[] } | null;
+    for (const m of accountHostIndex?.machines ?? []) {
+      const hl = await readHostLink(store, m);
+      if (hl && hl.accountId === account.id && hl.active !== false && !hl.disabled && !hl.deleted && !hl.revokedAt && hl.machine) {
+        linkedMachines.add(hl.machine.toLowerCase());
+      }
+    }
+    const hostLinks = await store.list({ prefix: 'host-links/' });
+    for (const b of hostLinks.blobs) {
+      const hl = (await store.get(b.key, { type: 'json' })) as {
+        accountId?: string;
+        machine?: string;
+        active?: boolean;
+        disabled?: boolean;
+        deleted?: boolean;
+        revokedAt?: string;
+      } | null;
+      if (hl && hl.accountId === account.id && hl.active !== false && !hl.disabled && !hl.deleted && !hl.revokedAt && hl.machine) {
+        linkedMachines.add(hl.machine.toLowerCase());
+      }
+    }
+    const linkedHosts: Array<{
+      hostId: string;
+      serverName: string;
+      status: 'online' | 'offline';
+      playerCount: number;
+      cpuPercent: number;
+      ramMb: number;
+      uptimeSeconds: number;
+      activeSeasons: string[];
+    }> = [];
+    const nowMs = now.getTime();
+    for (const m of linkedMachines) {
+      const h = (await store.get(`hosts/${m}`, { type: 'json' })) as {
+        machine?: string;
+        lastSeenAt?: string;
+        latest?: {
+          game?: { name?: string; players?: number; cpuPercent?: number; ramMb?: number; uptimeSeconds?: number; seasons?: string[] };
+          seasons?: string[];
+        };
+      } | null;
+      const lastMs = h?.lastSeenAt ? Date.parse(h.lastSeenAt) : NaN;
+      const isOnline = Number.isFinite(lastMs) && nowMs - lastMs <= 15 * 60_000;
+      linkedHosts.push({
+        hostId: m,
+        serverName: h?.latest?.game?.name?.trim() || m,
+        status: isOnline ? 'online' : 'offline',
+        playerCount: Number(h?.latest?.game?.players ?? 0),
+        cpuPercent: Number(h?.latest?.game?.cpuPercent ?? 0),
+        ramMb: Number(h?.latest?.game?.ramMb ?? 0),
+        uptimeSeconds: Number(h?.latest?.game?.uptimeSeconds ?? 0),
+        activeSeasons: Array.isArray(h?.latest?.game?.seasons)
+          ? h.latest.game.seasons
+          : Array.isArray(h?.latest?.seasons) ? h.latest.seasons : ['s6'],
+      });
     }
     const mePayload = {
       signedIn: true,
@@ -193,6 +299,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         trialUsedAt: trialRecord?.at ?? null,
       },
       licences,
+      linkedHosts,
     };
     if (!hasHint) {
       return json(mePayload, 200, { 'Set-Cookie': accountSignedInHintCookie(true, ACCOUNT_SESSION_DAYS * 86400, origin) });
@@ -437,9 +544,32 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         }
         return json({ ok: true, accountClaim });
       }
-      return json({ ok: true, accountClaim, hostLink: issued.hostLink });
+      const referralResult = await tryBindReferralFromPortal(store, auth, machine, body, now).catch(() => null);
+      return json({ ok: true, accountClaim, hostLink: issued.hostLink, ...(referralResult ? { referral: referralResult } : {}) });
     }
     return json({ ok: true, accountClaim });
+  }
+
+  if (path === '/api/account/referral-claim' && req.method === 'POST') {
+    if (!passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
+    const auth = await readAuthenticatedAccount(req, store, now);
+    if (!auth) return json({ error: 'sign-in-required' }, 401);
+    const raw = await req.text();
+    if (raw.length > 4096) return json({ error: 'too-big' }, 413);
+    let body: Record<string, unknown>;
+    try {
+      body = JSON.parse(raw) as Record<string, unknown>;
+    } catch {
+      return json({ error: 'invalid-json' }, 400);
+    }
+    const machine = cleanMachine(body.machine);
+    if (!machine) return json({ error: 'machine-required' }, 400);
+    const link = await readHostLink(store, machine);
+    if (!isLinkedTo(link, auth.account.id)) return json({ error: 'not-linked' }, 403);
+    const referralResult = await tryBindReferralFromPortal(store, auth, machine, body, now);
+    if (!referralResult) return json({ error: 'referrer-required' }, 400);
+    if (!referralResult.ok) return json({ error: referralResult.error }, 400);
+    return json({ ok: true, referral: referralResult.record });
   }
 
   if (path.startsWith('/api/account/licence/') && req.method === 'GET') {

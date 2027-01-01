@@ -33,7 +33,10 @@
       turnOff: 'Turn OFF',
       refreshBtn: 'Refresh',
       langToggle: 'EN / VI',
+      saveFailed: 'Could not save switch. Please try again.',
       errGeneric: 'Failed to update switch state.',
+      referralTitle: 'Host Referral Prize Program (AutoPlay at 5 qualified hosts)',
+      referralSub: 'Opt-in referral program: invited hosts linked via Account Portal accumulate days & uptime from server heartbeats.',
     },
     vi: {
       tabLabel: 'AutoPlay & Bot v2',
@@ -45,7 +48,10 @@
       turnOff: 'Tắt',
       refreshBtn: 'Làm mới',
       langToggle: 'EN / VI',
+      saveFailed: 'Không thể lưu công tắc. Vui lòng thử lại.',
       errGeneric: 'Không thể cập nhật trạng thái công tắc.',
+      referralTitle: 'Chương trình Thưởng Giới thiệu Host (AutoPlay ở mốc 5 host)',
+      referralSub: 'Chương trình giới thiệu tự nguyện: host được mời liên kết qua Cổng Tài khoản sẽ tích lũy ngày và giờ hoạt động từ heartbeat.',
     },
   };
 
@@ -114,6 +120,7 @@
       smart_bots_v2: false,
       mobile_afk_companion: false,
     };
+    var referralEnabled = Boolean(opts.initialReferralEnabled);
     var loadError = '';
 
     var requestApi = opts.api || function (action, body) {
@@ -124,7 +131,10 @@
         : { method: 'GET', credentials: 'same-origin', headers: { 'X-Console': '1' } };
       return fetch(base + '/api/' + action, init).then(function (r) {
         return r.json().then(function (d) {
-          if (!r.ok) throw new Error(d && d.error ? d.error : 'request_failed');
+          if (!r.ok) {
+            var msg = (d && (lang === 'vi' ? d.errorVi : d.errorEn)) || (d && (d.errorEn || d.errorVi)) || str(lang, 'saveFailed');
+            throw new Error(msg);
+          }
           return d;
         });
       });
@@ -161,8 +171,23 @@
         btn.addEventListener('click', function () {
           btn.disabled = true;
           requestApi('features-policy', { switchKey: item.key, enabled: !enabled })
-            .then(function () { switchState[item.key] = !enabled; loadError = ''; draw(); })
-            .catch(function (err) { loadError = err && err.message ? err.message : str(lang, 'errGeneric'); draw(); });
+            .then(function (res) {
+              if (!res || res.ok === false) throw new Error(str(lang, 'saveFailed'));
+              if (res.switches && typeof res.switches === 'object') {
+                HMB_SWITCH_CATALOG.forEach(function (entry) {
+                  switchState[entry.key] = Boolean(res.switches[entry.key]);
+                });
+              } else {
+                switchState[item.key] = !enabled;
+              }
+              loadError = '';
+              draw();
+            })
+            .catch(function (err) {
+              btn.disabled = false;
+              loadError = err && err.message ? err.message : str(lang, 'saveFailed');
+              draw();
+            });
         });
         return makeEl(doc, 'div', { class: 'hms-card', 'data-switch-card': item.key }, [
           makeEl(doc, 'div', { class: 'hms-row' }, [
@@ -178,6 +203,39 @@
       });
 
       rootWrap.appendChild(makeEl(doc, 'div', { class: 'hms-grid' }, cards));
+
+      var refBtn = makeEl(doc, 'button', {
+        type: 'button',
+        class: 'hms-btn ' + (referralEnabled ? 'hms-btn-off' : 'hms-btn-on'),
+        'data-referral-toggle': 'true',
+        text: str(lang, referralEnabled ? 'turnOff' : 'turnOn'),
+      });
+      refBtn.addEventListener('click', function () {
+        refBtn.disabled = true;
+        requestApi('referral-program', { op: 'toggle', enabled: !referralEnabled })
+          .then(function (res) {
+            referralEnabled = Boolean(res && res.config ? res.config.enabled : !referralEnabled);
+            loadError = '';
+            draw();
+          })
+          .catch(function (err) {
+            refBtn.disabled = false;
+            loadError = err && err.message ? err.message : str(lang, 'saveFailed');
+            draw();
+          });
+      });
+      rootWrap.appendChild(makeEl(doc, 'div', { class: 'hms-card', 'data-referral-card': 'true' }, [
+        makeEl(doc, 'div', { class: 'hms-row' }, [
+          makeEl(doc, 'div', {}, [
+            makeEl(doc, 'strong', { text: str(lang, 'referralTitle') }),
+            ' ',
+            makeEl(doc, 'span', { class: 'hms-badge ' + (referralEnabled ? 'hms-on' : 'hms-off'), text: str(lang, referralEnabled ? 'statusOn' : 'statusOff') }),
+            makeEl(doc, 'p', { text: str(lang, 'referralSub'), style: 'margin:6px 0 0 0;font-size:13px;opacity:.85' }),
+          ]),
+          refBtn,
+        ]),
+      ]));
+
       container.appendChild(rootWrap);
     }
 
@@ -188,6 +246,9 @@
           HMB_SWITCH_CATALOG.forEach(function (item) {
             switchState[item.key] = Boolean(res.switches[item.key]);
           });
+        }
+        if (res && res.referralProgram) {
+          referralEnabled = Boolean(res.referralProgram.enabled);
         }
         draw();
       }).catch(function (err) {
