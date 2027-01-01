@@ -175,3 +175,103 @@ test('N67: preset list signature covers domain, keyId, issuedAtUtc, expiresAtUtc
   });
   assert.equal(verifyPresetListEnvelope(futureEnv, pubPem, now), false, 'future issuedAtUtc');
 });
+
+test('N67: POST /studio/map and /studio/custom ignore browser-supplied tier, expiry, and disabled switches', async () => {
+  const { privateKey } = generateKeyPairSync('ed25519');
+  const privPem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+
+  const state = defaultOwnerSwitchRegistryState();
+  state.switches['map-studio:enabled'] = true;
+  state.switches['custom:titles-and-crest-glow'] = true;
+  // custom:monster-invasion-builder intentionally left OFF
+  const store = makeStore({ [N67_OWNER_SWITCH_REGISTRY_KEY]: state });
+  const baseDeps = makeDeps('acct-1', ['0011223344556677'], { priv: privPem, keyId: 'k1' });
+
+  // Tier 1 host trying to spoof tier_4_verified_partner -> 403
+  const deniedMap = await handleStudioPagesRequest(
+    new Request('https://hnmo.au/studio/map', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        hostId: 'ffffffffffffffff',
+        realmKey: 's6',
+        seasonCode: 's6.3',
+        tier: 'tier_4_verified_partner',
+        mapId: 0,
+        presetId: 'custom',
+        revision: 1,
+        expiresAtUtc: '2099-01-01T00:00:00.000Z',
+        tileOverrides: [],
+        objectOverrides: [],
+      }),
+    }),
+    store,
+    { ...baseDeps, getReferralTier: async () => ({ referralTier: 1, qualifiedHostsCount: 1 }) },
+  );
+  assert.equal(deniedMap.status, 403);
+
+  // Tier 2 host trying to spoof tier_4_verified_partner, foreign hostId, and year-2099 expiry -> signed with server values
+  const okMap = await handleStudioPagesRequest(
+    new Request('https://hnmo.au/studio/map', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        hostId: 'ffffffffffffffff',
+        realmKey: 's6',
+        seasonCode: 's6.3',
+        tier: 'tier_4_verified_partner',
+        mapId: 0,
+        presetId: 'custom',
+        revision: 1,
+        expiresAtUtc: '2099-01-01T00:00:00.000Z',
+        tileOverrides: [],
+        objectOverrides: [],
+      }),
+    }),
+    store,
+    { ...baseDeps, getReferralTier: async () => ({ referralTier: 2, qualifiedHostsCount: 3 }) },
+  );
+  assert.equal(okMap.status, 200);
+  const mapJson = (await okMap.json()) as { envelope: { payload: { hostId: string; tier: string; expiresAtUtc: string } } };
+  assert.equal(mapJson.envelope.payload.hostId, '0011223344556677');
+  assert.equal(mapJson.envelope.payload.tier, 'tier_2_map_studio');
+  assert.equal(mapJson.envelope.payload.expiresAtUtc, '2027-01-31T00:00:00.000Z');
+
+  // Tier 3 host trying to spoof tier_4_verified_partner and enable an OFF switch -> clamped to tier_3 & OFF switch stays false
+  const okCustom = await handleStudioPagesRequest(
+    new Request('https://hnmo.au/studio/custom', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        hostId: 'ffffffffffffffff',
+        realmKey: 's6',
+        seasonCode: 's6.3',
+        tier: 'tier_4_verified_partner',
+        revision: 1,
+        expiresAtUtc: '2099-01-01T00:00:00.000Z',
+        switches: {
+          'custom:titles-and-crest-glow': true,
+          'custom:shader-tint-reskin': false,
+          'custom:monster-invasion-builder': true,
+          'custom:map-weather-festival': false,
+          'custom:rank-badge-and-rings': false,
+        },
+        titlesConfig: [],
+        tintsConfig: { presets: [] },
+        weatherConfig: [],
+        monstersConfig: [],
+      }),
+    }),
+    store,
+    { ...baseDeps, getReferralTier: async () => ({ referralTier: 3, qualifiedHostsCount: 5 }) },
+  );
+  assert.equal(okCustom.status, 200);
+  const customJson = (await okCustom.json()) as {
+    envelope: { payload: { hostId: string; tier: string; expiresAtUtc: string; switches: Record<string, boolean> } };
+  };
+  assert.equal(customJson.envelope.payload.hostId, '0011223344556677');
+  assert.equal(customJson.envelope.payload.tier, 'tier_3_custom_modules');
+  assert.equal(customJson.envelope.payload.expiresAtUtc, '2027-01-31T00:00:00.000Z');
+  assert.equal(customJson.envelope.payload.switches['custom:titles-and-crest-glow'], true);
+  assert.equal(customJson.envelope.payload.switches['custom:monster-invasion-builder'], false);
+});

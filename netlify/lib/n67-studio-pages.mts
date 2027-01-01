@@ -273,6 +273,23 @@ function escapeHtmlAttr(value: string): string {
   );
 }
 
+function serverTierName(referralTier: number): string {
+  if (referralTier >= 4) return 'tier_4_verified_partner';
+  if (referralTier >= 3) return 'tier_3_custom_modules';
+  if (referralTier >= 2) return 'tier_2_map_studio';
+  if (referralTier >= 1) return 'tier_1_brand_and_hd';
+  return 'tier_0_none';
+}
+
+function clampExpiryIso(raw: unknown, now: Date, maxDays = 30): string {
+  const maxMs = now.getTime() + maxDays * 86_400_000;
+  const parsed = typeof raw === 'string' ? Date.parse(raw) : Number.NaN;
+  if (!Number.isFinite(parsed) || parsed <= now.getTime() || parsed > maxMs) {
+    return new Date(maxMs).toISOString();
+  }
+  return new Date(parsed).toISOString();
+}
+
 function clampReferralTier(tier: number): 0 | 1 | 2 | 3 | 4 {
   if (tier >= 4) return 4;
   if (tier >= 3) return 3;
@@ -654,8 +671,19 @@ export async function handleStudioPagesRequest(
       } catch {
         return jsonResponse({ error: 'invalid_json' }, 400);
       }
+      const tierInfo = deps.getReferralTier
+        ? await deps.getReferralTier(store, session.accountId)
+        : { referralTier: 0, qualifiedHostsCount: 0 };
+      if (tierInfo.referralTier < 2) {
+        return jsonResponse({ error: 'referral_tier_insufficient', requiredTier: 2 }, 403);
+      }
       const signed = signMapOverridePack({
-        input: { ...input, hostId: session.hostId },
+        input: {
+          ...input,
+          hostId: session.hostId,
+          tier: serverTierName(tierInfo.referralTier),
+          expiresAtUtc: clampExpiryIso(input.expiresAtUtc, now),
+        },
         privateKeyPem: deps.signerPrivateKeyPem,
         publicKeyPem: pubPem,
         now,
@@ -709,8 +737,27 @@ export async function handleStudioPagesRequest(
       } catch {
         return jsonResponse({ error: 'invalid_json' }, 400);
       }
+      const tierInfo = deps.getReferralTier
+        ? await deps.getReferralTier(store, session.accountId)
+        : { referralTier: 0, qualifiedHostsCount: 0 };
+      if (tierInfo.referralTier < 3) {
+        return jsonResponse({ error: 'referral_tier_insufficient', requiredTier: 3 }, 403);
+      }
+      const serverSwitches = {
+        'custom:titles-and-crest-glow': Boolean(input.switches?.['custom:titles-and-crest-glow']) && isSwitchOn(switchState, 'custom:titles-and-crest-glow', session.hostId),
+        'custom:shader-tint-reskin': Boolean(input.switches?.['custom:shader-tint-reskin']) && isSwitchOn(switchState, 'custom:shader-tint-reskin', session.hostId),
+        'custom:monster-invasion-builder': Boolean(input.switches?.['custom:monster-invasion-builder']) && isSwitchOn(switchState, 'custom:monster-invasion-builder', session.hostId),
+        'custom:map-weather-festival': Boolean(input.switches?.['custom:map-weather-festival']) && isSwitchOn(switchState, 'custom:map-weather-festival', session.hostId),
+        'custom:rank-badge-and-rings': Boolean(input.switches?.['custom:rank-badge-and-rings']) && isSwitchOn(switchState, 'custom:rank-badge-and-rings', session.hostId),
+      };
       const signed = signCustomModulePack({
-        input: { ...input, hostId: session.hostId },
+        input: {
+          ...input,
+          hostId: session.hostId,
+          tier: serverTierName(tierInfo.referralTier),
+          expiresAtUtc: clampExpiryIso(input.expiresAtUtc, now),
+          switches: serverSwitches,
+        },
         privateKeyPem: deps.signerPrivateKeyPem,
         publicKeyPem: pubPem,
         now,
