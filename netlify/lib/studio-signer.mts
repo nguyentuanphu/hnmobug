@@ -351,17 +351,63 @@ export function verifyStudioEnvelope(
   envelope: SignedStudioEnvelope<Record<string, unknown>>,
   expectedDomain: 'HNMO-MAP-OVERRIDE-V1' | 'HNMO-CUSTOM-PACK-V1',
   publicKeyPem: string,
+  now: Date = new Date(),
 ): boolean {
-  if (!envelope || envelope.domain !== expectedDomain || !envelope.signatureBase64Url || !envelope.payload) {
+  if (!envelope || typeof envelope !== 'object') {
     return false;
   }
+  if (envelope.schemaVersion !== 1 || envelope.domain !== expectedDomain) {
+    return false;
+  }
+  if (typeof envelope.kid !== 'string' || !envelope.kid.trim()) {
+    return false;
+  }
+  if (typeof envelope.signatureBase64Url !== 'string' || !/^[A-Za-z0-9_-]{86}$/.test(envelope.signatureBase64Url)) {
+    return false;
+  }
+  if (!envelope.payload || typeof envelope.payload !== 'object' || Array.isArray(envelope.payload)) {
+    return false;
+  }
+  if (typeof publicKeyPem !== 'string' || !publicKeyPem.trim()) {
+    return false;
+  }
+
+  let expectedKid: string;
+  try {
+    expectedKid = keyIdOf(publicKeyPem);
+  } catch {
+    return false;
+  }
+  if (envelope.kid !== expectedKid) {
+    return false;
+  }
+
+  const expiresRaw = envelope.payload.expiresAtUtc;
+  if (typeof expiresRaw !== 'string' || !Number.isFinite(Date.parse(expiresRaw)) || Date.parse(expiresRaw) <= now.getTime()) {
+    return false;
+  }
+
+  const sig = Buffer.from(envelope.signatureBase64Url, 'base64url');
+  if (sig.length !== 64) {
+    return false;
+  }
+
+  if (typeof envelope.payload.sha256 === 'string') {
+    const core = { ...envelope.payload };
+    delete core.sha256;
+    const expectedSha = createHash('sha256').update(JSON.stringify(core)).digest('hex');
+    if (envelope.payload.sha256 !== expectedSha) {
+      return false;
+    }
+  }
+
   const prefix = expectedDomain === 'HNMO-MAP-OVERRIDE-V1' ? MAP_OVERRIDE_DOMAIN : CUSTOM_PACK_DOMAIN;
   const bytes = Buffer.concat([
     Buffer.from(prefix, 'utf8'),
     Buffer.from(JSON.stringify(envelope.payload), 'utf8'),
   ]);
   try {
-    return edVerify(null, bytes, publicKeyPem, Buffer.from(envelope.signatureBase64Url, 'base64url'));
+    return edVerify(null, bytes, publicKeyPem, sig);
   } catch {
     return false;
   }

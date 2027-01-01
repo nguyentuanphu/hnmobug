@@ -11,7 +11,13 @@ import {
   type OwnerSwitchRegistryState,
 } from '../lib/owner-switch-registry.mts';
 import { readReferralTimeGateState } from '../lib/referral-timegate-entitlement.mts';
-import { MAX_MAP_OVERRIDE_BYTES, STUDIO_PACK_STORAGE_PREFIX } from '../lib/studio-signer.mts';
+import {
+  MAX_CUSTOM_SERVER_BYTES,
+  MAX_MAP_OVERRIDE_BYTES,
+  STUDIO_PACK_STORAGE_PREFIX,
+  verifyStudioEnvelope,
+  type SignedStudioEnvelope,
+} from '../lib/studio-signer.mts';
 
 const HEX16_RE = /^[0-9a-f]{16}$/;
 const REALM_KEY_RE = /^[a-z0-9_-]{1,32}$/;
@@ -85,8 +91,19 @@ export default async (req: Request): Promise<Response> => {
     return json({ error: 'not-found' }, 404);
   }
 
-  if (Buffer.byteLength(JSON.stringify(stored), 'utf8') > MAX_MAP_OVERRIDE_BYTES) {
+  const maxBytes = kind === 'custom' ? MAX_CUSTOM_SERVER_BYTES : MAX_MAP_OVERRIDE_BYTES;
+  if (Buffer.byteLength(JSON.stringify(stored), 'utf8') > maxBytes) {
     return json({ error: 'envelope_oversized' }, 500);
+  }
+
+  const publicKeyPem = (process.env.STUDIO_SIGNER_PUBLIC_KEY_PEM ?? '').trim();
+  if (!publicKeyPem) {
+    return json({ error: 'verifier_not_configured' }, 503);
+  }
+
+  const expectedDomain = kind === 'custom' ? 'HNMO-CUSTOM-PACK-V1' : 'HNMO-MAP-OVERRIDE-V1';
+  if (!verifyStudioEnvelope(stored as SignedStudioEnvelope<Record<string, unknown>>, expectedDomain, publicKeyPem)) {
+    return json({ error: 'signature_invalid_or_expired' }, 403);
   }
 
   return json(stored, 200);
