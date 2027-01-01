@@ -47,8 +47,8 @@ export const EXCLUSIVE_4_TIER_PRIZE_LADDER: readonly ReferralPrizeTier[] = [
     defaultOff: true,
     titleEn: 'Tier 3 · Custom Boss/Invasion + 5 Custom Modules',
     titleVi: 'Bậc 3 · Custom Boss/Invasion + 5 Custom Modules',
-    summaryEn: 'Unlock Custom Boss/Invasion, 5 Custom Modules, and Human-Like AutoPlay (autoplay_human_loop).',
-    summaryVi: 'Mở khóa Custom Boss/Invasion, 5 Custom Modules và AutoPlay Giống Người (autoplay_human_loop).',
+    summaryEn: 'Unlock Custom Boss/Invasion, 5 Custom Modules, Human-Like AutoPlay (autoplay_human_loop), Smart Bots v2 (smart_bots_v2), AI GM Assistant, Transmog Wardrobe & 25-player free cap (90-day validity).',
+    summaryVi: 'Mở khóa Custom Boss/Invasion, 5 Custom Modules, AutoPlay Giống Người (autoplay_human_loop), Bot Thông minh v2 (smart_bots_v2), Trợ lý AI GM, Tủ đồ Transmog & giới hạn miễn phí 25 người (hiệu lực 90 ngày).',
   },
   {
     tier: 4,

@@ -56,6 +56,8 @@ export interface HostSwitches {
   features: Record<string, boolean>;
   players: number | null;
   bots: number | null;
+  /** Optional signed raised free player cap from the 5-host referral gift (Row 49). Ignored by 1.0.9 servers. */
+  referralPlayers?: number | null;
 }
 
 export type HostKind = 'offline' | 'linked';
@@ -76,7 +78,8 @@ export interface SignedHostRules {
 const limit = (value: unknown, min: number): number | null =>
   typeof value === 'number' && Number.isInteger(value) && value >= min && value <= MAX_HOST_LIMIT ? value : null;
 
-export const isEmptySwitches = (s: HostSwitches): boolean => Object.keys(s.features).length === 0 && s.players === null && s.bots === null;
+export const isEmptySwitches = (s: HostSwitches): boolean =>
+  Object.keys(s.features).length === 0 && s.players === null && s.bots === null && (s.referralPlayers ?? null) === null;
 
 /** Takes known functions and sensible numbers; for a kind of host, what equals the default is left out. */
 export function normalizeHostSwitches(raw: unknown, kind?: HostKind): HostSwitches {
@@ -150,6 +153,45 @@ export function developerRules(rules: SignedHostRules | undefined): SignedHostRu
       features: { ...Object.fromEntries(HOST_FUNCTION_KEYS.map((key) => [key, true])), ...own?.features },
       players: own?.players ?? MAX_HOST_LIMIT,
       bots: own?.bots ?? MAX_HOST_LIMIT,
+      ...(own?.referralPlayers != null ? { referralPlayers: own.referralPlayers } : {}),
+    },
+  };
+}
+
+export const FIVE_HOST_REFERRAL_PLAYER_LIMIT = 25;
+const FREE_LINKED_PLAYER_LIMIT = 10;
+
+/**
+ * Attaches `host.referralPlayers = 25` (a signed field of its own, separate from lower-only `host.players`)
+ * when a linked host has at least 5 qualified referred hosts (Row 49). 1.0.9 servers ignore the field.
+ * Does NOT attach the gift when the owner explicitly set a lower limit (< 10) for this host or for linked hosts.
+ */
+export function applyReferralPlayerLimit(
+  rules: SignedHostRules | undefined,
+  qualifiedReferredHosts: number,
+): SignedHostRules | undefined {
+  if (!Number.isFinite(qualifiedReferredHosts) || qualifiedReferredHosts < 5) {
+    return rules;
+  }
+
+  const hostLimit = rules?.host?.players ?? null;
+  if (hostLimit !== null && hostLimit < FREE_LINKED_PLAYER_LIMIT) {
+    return rules;
+  }
+
+  const linkedLimit = rules?.linked?.players ?? null;
+  if (hostLimit === null && linkedLimit !== null && linkedLimit < FREE_LINKED_PLAYER_LIMIT) {
+    return rules;
+  }
+
+  return {
+    offline: rules?.offline ?? null,
+    linked: rules?.linked ?? null,
+    host: {
+      features: { ...(rules?.host?.features ?? {}) },
+      players: hostLimit,
+      bots: rules?.host?.bots ?? null,
+      referralPlayers: FIVE_HOST_REFERRAL_PLAYER_LIMIT,
     },
   };
 }
