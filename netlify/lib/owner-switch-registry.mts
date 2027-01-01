@@ -180,6 +180,57 @@ export function updateOwnerSwitchRegistryCas(params: {
   };
 }
 
+/**
+ * Row 105 (draft): one owner switch for ALL non-revoked hosts at once.
+ * Sets `switches[switchKey]` and clears per-host overrides for `switchKey` by default
+ * so every host follows the single global value immediately.
+ */
+export function applyGlobalSwitchForAllHosts(params: {
+  current: OwnerSwitchRegistryState;
+  expectedRevision: number;
+  switchKey: string;
+  enabled: boolean;
+  clearHostOverrides?: boolean;
+  now?: Date;
+}):
+  | { ok: true; state: OwnerSwitchRegistryState; clearedOverrides: number }
+  | { ok: false; status: 400 | 409; error: 'revision_conflict' | 'unknown_switch_key' | 'parked_switch_locked' } {
+  const base = updateOwnerSwitchRegistryCas({
+    current: params.current,
+    expectedRevision: params.expectedRevision,
+    updates: { [params.switchKey]: params.enabled === true },
+    now: params.now,
+  });
+  if (!base.ok) {
+    return base;
+  }
+
+  let clearedOverrides = 0;
+  const nextOverrides: Record<string, Record<string, boolean>> = {};
+  const shouldClear = params.clearHostOverrides !== false;
+  for (const [hostId, overrides] of Object.entries(base.state.hostOverrides)) {
+    if (shouldClear && params.switchKey in overrides) {
+      const copy = { ...overrides };
+      delete copy[params.switchKey];
+      clearedOverrides++;
+      if (Object.keys(copy).length > 0) {
+        nextOverrides[hostId] = copy;
+      }
+    } else {
+      nextOverrides[hostId] = overrides;
+    }
+  }
+
+  return {
+    ok: true,
+    state: {
+      ...base.state,
+      hostOverrides: nextOverrides,
+    },
+    clearedOverrides,
+  };
+}
+
 // HMB-AF-01: Per-Host Ed25519 Test Grants (HNMO-FEATURE-POLICY-V1\n) & Hub-BLOCKED Lockdown
 export const HMB_FEATURE_KEYS = [
   'autoplay_human_loop',
