@@ -7,6 +7,7 @@ import {
   buildDownloadAnalyticsCardViewModel,
   buildTelegramAlertPayload,
   createOwnerAlertRateLimiter,
+  dispatchOwnerAlert,
   formatFirstServerOnlineMessage,
   formatHostDisplayName,
   formatNewHostAlertMessage,
@@ -22,6 +23,7 @@ import {
   sendOwnerDailyDigest,
   type AlertFetchFn,
 } from '../netlify/lib/download-analytics-and-owner-alerts.mts';
+import { validateAlertWebhookUrl } from '../netlify/lib/alert-webhook.mts';
 import { memoryStore } from './memory-store.mts';
 
 test('HUB-110-DOWNLOAD-ANALYTICS: aggregates total & today downloads by artifact, OS, and version', async () => {
@@ -342,4 +344,63 @@ test('HUB-110-OWNER-ALERTS: disambiguates legacy default "HenryN Mu Online" serv
     hostId: 'abcdef0123456789',
   });
   assert.equal(srvMsg.lines[0], 'Server: HenryN Mu Online (host abcdef01)');
+});
+
+test('shared validateAlertWebhookUrl blocks hex IPv4-mapped IPv6, private hosts, and enforces redirect:error in dispatchOwnerAlert', async () => {
+  const blocked = [
+    'http://discord.com/api/webhooks/1/abc',
+    'https://user:pass@discord.com/api/webhooks/1/abc',
+    'https://localhost/hook',
+    'https://127.0.0.1/hook',
+    'https://[::ffff:7f00:1]/hook',
+    'https://[::ffff:a9fe:a9fe]/latest/meta-data',
+    'https://[::ffff:127.0.0.1]/hook',
+    'https://metadata.google.internal/hook',
+  ];
+  for (const url of blocked) {
+    assert.equal(validateAlertWebhookUrl(url).ok, false, `validateAlertWebhookUrl should block ${url}`);
+    assert.equal(isValidPublicHttpsWebhookUrl(url), false, `isValidPublicHttpsWebhookUrl should block ${url}`);
+  }
+
+  let fetchCalls = 0;
+  const blockedRes = await dispatchOwnerAlert(
+    {
+      discordWebhookUrl: 'https://[::ffff:7f00:1]/hook',
+      telegramBotToken: '123:ABCDEFGHJKLMNP',
+      telegramChatId: '42',
+      telegramApiBaseUrl: 'http://127.0.0.1:8080',
+      timeoutMs: 1000,
+    },
+    { title: 't', lines: ['l'] },
+    async () => {
+      fetchCalls += 1;
+      return new Response('ok', { status: 200 });
+    },
+    { rateLimiter: null },
+  );
+  assert.equal(fetchCalls, 0);
+  assert.equal(blockedRes.dispatched, false);
+  assert.deepEqual(blockedRes.outcomes, [
+    { channel: 'discord', enabled: true, sent: false, error: 'blocked_url' },
+    { channel: 'telegram', enabled: true, sent: false, error: 'blocked_url' },
+  ]);
+
+  const seenRedirects: Array<RequestRedirect | undefined> = [];
+  const okRes = await dispatchOwnerAlert(
+    {
+      discordWebhookUrl: 'https://discord.com/api/webhooks/1/abc',
+      telegramBotToken: '123:ABCDEFGHJKLMNP',
+      telegramChatId: '42',
+      telegramApiBaseUrl: 'https://api.telegram.org',
+      timeoutMs: 1000,
+    },
+    { title: 't', lines: ['l'] },
+    async (_input, init) => {
+      seenRedirects.push(init?.redirect);
+      return new Response('ok', { status: 200 });
+    },
+    { rateLimiter: null },
+  );
+  assert.equal(okRes.dispatched, true);
+  assert.deepEqual(seenRedirects, ['error', 'error']);
 });
