@@ -175,6 +175,10 @@ export async function handleAdminAuth(
     if (rawLegacyFolder && !parsedLegacyFolder) return json({ error: 'invalid-legacy-folder' }, 400, NO_STORE_HEADERS);
     const legacyFolder = parsedLegacyFolder && parsedLegacyFolder !== folder ? parsedLegacyFolder : '';
 
+    const wantsSelectAccount = body.chooseAccount === true
+      || (typeof body.prompt === 'string' && body.prompt.trim() === 'select_account');
+    const prompt = wantsSelectAccount ? 'select_account' : 'select_account';
+
     if (
       !CHALLENGE_RE.test(challenge)
       || !NONCE_HASH_RE.test(nonceHash)
@@ -202,6 +206,7 @@ export async function handleAdminAuth(
       legacyMachine,
       folder,
       legacyFolder,
+      prompt,
       createdAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + ADMIN_TX_TTL_MS).toISOString(),
     };
@@ -261,7 +266,7 @@ export async function handleAdminAuth(
       nonce: googleNonce,
       code_challenge: pkceS256(googleVerifier),
       code_challenge_method: 'S256',
-      prompt: 'select_account',
+      prompt: tx.prompt ?? 'select_account',
     });
 
     return redirect302(`https://accounts.google.com/o/oauth2/v2/auth?${googleParams.toString()}`, {

@@ -40,6 +40,7 @@ export interface AdminAuthTxRecord {
   legacyMachine: string | null;
   folder: string;
   legacyFolder: string;
+  prompt?: string | null;
   createdAt: string;
   expiresAt: string;
 }

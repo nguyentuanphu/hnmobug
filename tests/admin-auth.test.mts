@@ -570,3 +570,19 @@ test('4. "One key, one purpose": refuses package/licence keys when admin-auth ke
   assert.equal(pubJson.keyId, expectedKeyId);
   assert.equal(cryptoVerify(null, signedMsg, createPublicKey(pubJson.publicPem), sigBytes), true);
 });
+
+test('5. /api/admin-auth/start with chooseAccount=true forwards prompt=select_account on relay', async (t) => {
+  setupEnv(t);
+  const { payload } = validStartBody();
+  const sRes = await adminAuthFn(postJson('/api/admin-auth/start', {
+    ...payload,
+    chooseAccount: true,
+    prompt: 'select_account',
+  }), CTX);
+  assert.equal(sRes.status, 200);
+  const { relayStartUrl } = (await sRes.json()) as { relayStartUrl: string };
+  const rRes = await adminAuthFn(new Request(relayStartUrl), CTX);
+  assert.equal(rRes.status, 302);
+  const gUrl = new URL(rRes.headers.get('location')!);
+  assert.equal(gUrl.searchParams.get('prompt'), 'select_account');
+});
