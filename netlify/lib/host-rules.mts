@@ -153,3 +153,33 @@ export function developerRules(rules: SignedHostRules | undefined): SignedHostRu
     },
   };
 }
+
+export const FIVE_HOST_REFERRAL_PLAYER_LIMIT = 25;
+
+/**
+ * Raises the signed `host.players` limit to 25 when a linked host has at least 5 qualified referred hosts
+ * (Row 49). Never lowers a higher explicit owner limit; returns rules unchanged when below 5 or revoked.
+ */
+export function applyReferralPlayerLimit(
+  rules: SignedHostRules | undefined,
+  qualifiedReferredHosts: number,
+): SignedHostRules | undefined {
+  if (!Number.isFinite(qualifiedReferredHosts) || qualifiedReferredHosts < 5) {
+    return rules;
+  }
+
+  const currentPlayers = rules?.host?.players ?? null;
+  const effectivePlayers = currentPlayers !== null && currentPlayers > FIVE_HOST_REFERRAL_PLAYER_LIMIT
+    ? currentPlayers
+    : FIVE_HOST_REFERRAL_PLAYER_LIMIT;
+
+  return {
+    offline: rules?.offline ?? null,
+    linked: rules?.linked ?? null,
+    host: {
+      features: { ...(rules?.host?.features ?? {}) },
+      players: effectivePlayers,
+      bots: rules?.host?.bots ?? null,
+    },
+  };
+}
