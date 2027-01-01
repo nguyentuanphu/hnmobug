@@ -2,6 +2,7 @@
 import { CDN_HEADERS } from '../lib/cdn.mts';
 import { isKillSwitchActive, readFeaturePolicy } from '../lib/features.mts';
 import { authenticRequest, clientIp, hub, ipHash, json } from '../lib/hub.mts';
+import { signPresetListEnvelope } from '../lib/n67-studio-pages.mts';
 import {
   listPresets,
   PRESET_PREFIX,
@@ -22,8 +23,19 @@ export default async (req: Request, context: { ip?: string } = {}) => {
   const ipKey = ipHash(ip || 'unknown');
 
   if (path === '/api/presets' && req.method === 'GET') {
+    const privPem = process.env.STUDIO_SIGNER_PRIVATE_KEY_PEM;
+    const keyId = process.env.STUDIO_SIGNER_KEY_ID;
+    if (!privPem || !keyId) {
+      return json({ error: 'presets_signer_unconfigured' }, 503, { 'Cache-Control': 'no-store' });
+    }
     const presets = await listPresets(store);
-    return json({ presets }, 200, CDN_HEADERS('presets'));
+    const signedEnvelope = signPresetListEnvelope({
+      presets: presets as unknown as readonly Record<string, unknown>[],
+      privateKeyPem: privPem,
+      keyId,
+      nowUtc: now,
+    });
+    return json({ presets, signedEnvelope }, 200, CDN_HEADERS('presets'));
   }
 
   if (path.startsWith('/api/presets/') && req.method === 'GET') {

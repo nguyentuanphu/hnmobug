@@ -21,6 +21,7 @@ export interface OwnerSwitchDefinition {
 export const OWNER_SWITCH_REGISTRY: readonly OwnerSwitchDefinition[] = [
   // Tab 1 — Releases & Rollout
   { key: 'communityLinks.masterEnabled', tab: 1, defaultValue: false, titleEn: 'Community Links', titleVi: 'Liên kết Cộng đồng', signingDomain: 'HNMO-BRAIN-MANIFEST-V2\n' },
+  { key: 'site:whats-new-110', tab: 1, defaultValue: false, titleEn: "What's New 1.1.0 Page", titleVi: 'Trang Có gì mới 1.1.0', signingDomain: 'HNMO-BRAIN-MANIFEST-V2\n' },
 
   // Tab 2 — Features & Kill-Switches
   { key: 'remote-admin', tab: 2, defaultValue: false, titleEn: 'Remote Admin Relay', titleVi: 'Điều khiển Từ xa', signingDomain: 'HNMO-REMOTE-ADMIN-V1\n' },
@@ -176,6 +177,57 @@ export function updateOwnerSwitchRegistryCas(params: {
       revision: params.current.revision + 1,
       updatedAtUtc: (params.now ?? new Date()).toISOString(),
     },
+  };
+}
+
+/**
+ * Row 105 (draft): one owner switch for ALL non-revoked hosts at once.
+ * Sets `switches[switchKey]` and clears per-host overrides for `switchKey` by default
+ * so every host follows the single global value immediately.
+ */
+export function applyGlobalSwitchForAllHosts(params: {
+  current: OwnerSwitchRegistryState;
+  expectedRevision: number;
+  switchKey: string;
+  enabled: boolean;
+  clearHostOverrides?: boolean;
+  now?: Date;
+}):
+  | { ok: true; state: OwnerSwitchRegistryState; clearedOverrides: number }
+  | { ok: false; status: 400 | 409; error: 'revision_conflict' | 'unknown_switch_key' | 'parked_switch_locked' } {
+  const base = updateOwnerSwitchRegistryCas({
+    current: params.current,
+    expectedRevision: params.expectedRevision,
+    updates: { [params.switchKey]: params.enabled === true },
+    now: params.now,
+  });
+  if (!base.ok) {
+    return base;
+  }
+
+  let clearedOverrides = 0;
+  const nextOverrides: Record<string, Record<string, boolean>> = {};
+  const shouldClear = params.clearHostOverrides !== false;
+  for (const [hostId, overrides] of Object.entries(base.state.hostOverrides)) {
+    if (shouldClear && params.switchKey in overrides) {
+      const copy = { ...overrides };
+      delete copy[params.switchKey];
+      clearedOverrides++;
+      if (Object.keys(copy).length > 0) {
+        nextOverrides[hostId] = copy;
+      }
+    } else {
+      nextOverrides[hostId] = overrides;
+    }
+  }
+
+  return {
+    ok: true,
+    state: {
+      ...base.state,
+      hostOverrides: nextOverrides,
+    },
+    clearedOverrides,
   };
 }
 

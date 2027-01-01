@@ -2,11 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import studioSignedPackFn from '../netlify/functions/studio-signed-pack.mts';
+import { accountCookie, createSession, upsertVerifiedAccount } from '../netlify/lib/accounts.mts';
+import { HOST_LINK_PREFIX } from '../netlify/lib/host-links.mts';
 import { useStoreForTests } from '../netlify/lib/hub.mts';
 import { makeLicenceKey, privatePem } from '../netlify/lib/keys.mts';
+import { defaultOwnerSwitchRegistryState } from '../netlify/lib/owner-switch-registry.mts';
+import { defaultReferralTimeGateConfig, REFERRAL_TIMEGATE_CONFIG_KEY } from '../netlify/lib/referral-timegate-entitlement.mts';
 import {
   MAX_CUSTOM_CLIENT_SLICE_BYTES,
   MAX_MAP_OVERRIDE_BYTES,
+  STUDIO_PACK_STORAGE_PREFIX,
   signCustomModulePack,
   signMapOverridePack,
   verifyStudioEnvelope,
@@ -143,12 +148,157 @@ test('MS-AF-02: signCustomModulePack enforces <= 5,120 B client slice, XSS/GitHu
   assert.equal(xssDenied.ok, false);
   if (!xssDenied.ok) assert.equal(xssDenied.error, 'invalid_custom_title');
 
-  // Outbound pull endpoint fails closed (403) when studio/referral is disabled (default OFF)
+  // Outbound pull endpoint fails closed (401 when unauthenticated, 403 when studio/switch disabled or wrong host, 200 for own pack when enabled)
   const store = memoryStore();
   useStoreForTests(store);
-  const res = await studioSignedPackFn(
-    new Request(`https://hnmo.au/api/studio-signed-pack?hostId=${HOST_ID}&kind=map`),
-  );
-  assert.equal(res.status, 403);
-  useStoreForTests(null);
+  try {
+    const unauthRes = await studioSignedPackFn(
+      new Request(`https://hnmo.au/api/studio-signed-pack?hostId=${HOST_ID}&kind=map`),
+    );
+    assert.equal(unauthRes.status, 401);
+
+    const hostAccount = await upsertVerifiedAccount(store, { email: 'host@example.com', method: 'email' });
+    const otherAccount = await upsertVerifiedAccount(store, { email: 'other@example.com', method: 'email' });
+    await store.setJSON(`${HOST_LINK_PREFIX}${HOST_ID}`, {
+      machine: HOST_ID,
+      accountId: hostAccount.id,
+      active: true,
+      linkedAt: new Date().toISOString(),
+    });
+
+    const { bearerToken: hostToken } = await createSession(store, hostAccount.id, 'server', '127.0.0.1');
+    const { bearerToken: otherToken } = await createSession(store, otherAccount.id, 'server', '127.0.0.1');
+
+    // Wrong host account -> 403
+    const wrongHostRes = await studioSignedPackFn(
+      new Request(`https://hnmo.au/api/studio-signed-pack?hostId=${HOST_ID}&kind=map`, {
+        headers: { Authorization: `Bearer ${otherToken}` },
+      }),
+    );
+    assert.equal(wrongHostRes.status, 403);
+
+    // Signed-in owner, but referral/studio disabled -> 403
+    const disabledRes = await studioSignedPackFn(
+      new Request(`https://hnmo.au/api/studio-signed-pack?hostId=${HOST_ID}&kind=map`, {
+        headers: { Authorization: `Bearer ${hostToken}` },
+      }),
+    );
+    assert.equal(disabledRes.status, 403);
+
+    // Enable referral timegate, but map-studio:enabled owner switch still OFF -> 403
+    await store.setJSON(REFERRAL_TIMEGATE_CONFIG_KEY, { ...defaultReferralTimeGateConfig(), enabled: true });
+    const switchOffRes = await studioSignedPackFn(
+      new Request(`https://hnmo.au/api/studio-signed-pack?hostId=${HOST_ID}&kind=map`, {
+        headers: { Authorization: `Bearer ${hostToken}` },
+      }),
+    );
+    assert.equal(switchOffRes.status, 403);
+
+    // Enable map-studio:enabled + store signed map pack -> 200 with valid HNMO-MAP-OVERRIDE-V1 envelope <= 32 KB
+    const sw = defaultOwnerSwitchRegistryState();
+    sw.switches['map-studio:enabled'] = true;
+    await store.setJSON('config/owner-switch-registry-v1', sw);
+
+    const signedMap = signMapOverridePack({
+      input: {
+        hostId: HOST_ID,
+        realmKey: 's6',
+        seasonCode: 's6.3',
+        tier: 'tier_2_map_studio',
+        mapId: 0,
+        presetId: 'lorencia-fire-pit',
+        revision: 7,
+        expiresAtUtc: '2027-01-29T00:00:00Z',
+        tileOverrides: [{ x1: 124, y1: 124, x2: 126, y2: 126, flag: 'pk_free' }],
+        objectOverrides: [{ op: 'hide', instanceRef: 'obj_1', objectId: 24 }],
+      },
+      privateKeyPem: privatePem(key),
+      publicKeyPem: key.publicPem,
+    });
+    assert.equal(signedMap.ok, true);
+    if (!signedMap.ok) return;
+    await store.setJSON(`${STUDIO_PACK_STORAGE_PREFIX}${HOST_ID}/map`, signedMap.envelope);
+
+    const okRes = await studioSignedPackFn(
+      new Request(`https://hnmo.au/api/studio-signed-pack?hostId=${HOST_ID}&kind=map`, {
+        headers: { Cookie: accountCookie(hostToken, 3600).split(';')[0] },
+      }),
+    );
+    assert.equal(okRes.status, 200);
+    const body = (await okRes.json()) as {
+      schemaVersion: number;
+      domain: string;
+      kid: string;
+      signatureBase64Url: string;
+      payload: { hostId: string; realmKey: string; revision: number; expiresAtUtc: string; nonce: string };
+    };
+    assert.equal(body.schemaVersion, 1);
+    assert.equal(body.domain, 'HNMO-MAP-OVERRIDE-V1');
+    assert.ok(body.kid.length > 0);
+    assert.equal(body.payload.hostId, HOST_ID);
+    assert.equal(body.payload.realmKey, 's6');
+    assert.equal(body.payload.revision, 7);
+    assert.ok(body.payload.nonce.startsWith('n_'));
+    assert.ok(Buffer.byteLength(JSON.stringify(body), 'utf8') <= MAX_MAP_OVERRIDE_BYTES);
+    assert.equal(verifyStudioEnvelope(body as never, 'HNMO-MAP-OVERRIDE-V1', key.publicPem), true);
+
+    // Invalid realmKey (uppercase, slash, or > 32 chars) -> 400 before store lookup
+    for (const badRealm of ['../other', 'S6', 'a'.repeat(33)]) {
+      const badRealmRes = await studioSignedPackFn(
+        new Request(`https://hnmo.au/api/studio-signed-pack?hostId=${HOST_ID}&kind=map&realmKey=${encodeURIComponent(badRealm)}`, {
+          headers: { Authorization: `Bearer ${hostToken}` },
+        }),
+      );
+      assert.equal(badRealmRes.status, 400, `Expected 400 for realmKey=${badRealm}`);
+    }
+
+    // kind=custom must also check custom:* owner switches (403 when only map-studio:enabled is on, 200 when a custom switch is on)
+    const signedCustom = signCustomModulePack({
+      input: {
+        hostId: HOST_ID,
+        realmKey: 's6-main',
+        seasonCode: 's6.3',
+        tier: 'tier_3_custom_modules',
+        revision: 3,
+        expiresAtUtc: '2027-01-29T00:00:00Z',
+        switches: {
+          'custom:titles-and-crest-glow': true,
+          'custom:shader-tint-reskin': false,
+          'custom:monster-invasion-builder': false,
+          'custom:map-weather-festival': false,
+          'custom:rank-badge-and-rings': false,
+        },
+        titlesConfig: [{ sourceKind: 'reset_milestone', titleEn: 'Legend', titleVi: 'Huyền Thoại' }],
+        tintsConfig: { presets: [] },
+        weatherConfig: [],
+        monstersConfig: [],
+      },
+      privateKeyPem: privatePem(key),
+      publicKeyPem: key.publicPem,
+    });
+    assert.equal(signedCustom.ok, true);
+    if (!signedCustom.ok) return;
+    await store.setJSON(`${STUDIO_PACK_STORAGE_PREFIX}${HOST_ID}/custom/s6-main`, signedCustom.envelope);
+
+    const customOffRes = await studioSignedPackFn(
+      new Request(`https://hnmo.au/api/studio-signed-pack?hostId=${HOST_ID}&kind=custom&realmKey=s6-main`, {
+        headers: { Authorization: `Bearer ${hostToken}` },
+      }),
+    );
+    assert.equal(customOffRes.status, 403);
+
+    sw.switches['custom:titles-and-crest-glow'] = true;
+    await store.setJSON('config/owner-switch-registry-v1', sw);
+
+    const customOnRes = await studioSignedPackFn(
+      new Request(`https://hnmo.au/api/studio-signed-pack?hostId=${HOST_ID}&kind=custom&realmKey=s6-main`, {
+        headers: { Authorization: `Bearer ${hostToken}` },
+      }),
+    );
+    assert.equal(customOnRes.status, 200);
+    const customBody = (await customOnRes.json()) as { domain: string };
+    assert.equal(customBody.domain, 'HNMO-CUSTOM-PACK-V1');
+  } finally {
+    useStoreForTests(null);
+  }
 });
