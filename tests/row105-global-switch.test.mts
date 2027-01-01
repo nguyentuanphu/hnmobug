@@ -70,3 +70,13 @@ test('Row 105: console draft exposes EN/VI global ON/OFF buttons for all hosts',
   assert.match(src, /flipAll\(true\)/);
   assert.match(src, /flipAll\(false\)/);
 });
+
+test('Row 105: console draft exposes EN/VI single-host ON/OFF buttons inside hostFunctionsOf', () => {
+  const src = fs.readFileSync(new URL('../netlify/lib/console-page.mts', import.meta.url), 'utf8');
+  assert.match(src, /hfHostAllOn:'Turn all ON \(this host\)'/);
+  assert.match(src, /hfHostAllOff:'Turn all OFF \(this host\)'/);
+  assert.match(src, /hfHostAllOn:'Bật tất cả \(host này\)'/);
+  assert.match(src, /hfHostAllOff:'Tắt tất cả \(host này\)'/);
+  assert.match(src, /flipHostAll\(true\)/);
+  assert.match(src, /flipHostAll\(false\)/);
+});
