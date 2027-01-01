@@ -52,6 +52,8 @@ export interface PublicPlayerProfile {
   updatedAtUtc: string;
   noticeEn: string;
   noticeVi: string;
+  privacyEn: string;
+  privacyVi: string;
 }
 
 export function defaultPlayerProfileConfig(): PlayerProfileConfig {
@@ -78,6 +80,8 @@ export function toPublicPlayerProfile(record: PlayerProfileRecord | null | undef
     updatedAtUtc: record.updatedAtUtc,
     noticeEn: 'Cosmetic showcase only — no in-game items or power.',
     noticeVi: 'Chỉ để trưng bày — không có vật phẩm hay sức mạnh trong game.',
+    privacyEn: 'Your email and IP address are kept privately until you delete this profile. Deleting your profile permanently deletes them immediately.',
+    privacyVi: 'Email và địa chỉ IP của bạn được giữ riêng tư cho đến khi bạn xóa hồ sơ này. Khi xóa, mọi dữ liệu đó bị xóa vĩnh viễn ngay lập tức.',
   };
 }
 
@@ -194,6 +198,7 @@ export function renderPlayerProfileHtml(profile: PublicPlayerProfile): string {
     <p>${esc(profile.serverName)} (${esc(profile.season)})</p>
     <ul>${badgesHtml}</ul>
     <p><small>${esc(profile.noticeEn)} · ${esc(profile.noticeVi)}</small></p>
+    <p id="profile-privacy-notice"><small>${esc(profile.privacyEn)} · ${esc(profile.privacyVi)}</small></p>
   </main>
 </body>
 </html>`;

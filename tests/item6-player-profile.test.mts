@@ -68,6 +68,8 @@ test('Item 6: HNMO player profile defaults OFF, hides email/IP in public respons
   assert.equal(htmlText.includes('secret@example.com'), false);
   assert.equal(htmlText.includes('198.51.100.77'), false);
   assert.ok(htmlText.includes('Cosmetic showcase only'));
+  assert.ok(htmlText.includes('Your email and IP address are kept privately until you delete this profile.'));
+  assert.ok(htmlText.includes('Email và địa chỉ IP của bạn được giữ riêng tư cho đến khi bạn xóa hồ sơ này.'));
 
   // Self-service erasure deletes profile, email, and IP permanently
   const delRes = await playerProfileFn(
@@ -80,4 +82,13 @@ test('Item 6: HNMO player profile defaults OFF, hides email/IP in public respons
   assert.equal(delRes.status, 200);
   const afterDel = await playerProfileFn(new Request('https://hub.example/api/player-profile/hero_one'), CTX);
   assert.equal(afterDel.status, 404);
+  const afterDelMe = await playerProfileFn(
+    new Request('https://hub.example/api/player-profile/me', {
+      headers: { Cookie: accCookie },
+    }),
+    CTX,
+  );
+  assert.equal(afterDelMe.status, 404);
+  assert.equal(await store.get('player-profiles/hero_one', { type: 'json' }), null);
+  assert.equal(await store.get('player-profile-accounts/acc-1', { type: 'text' }), null);
 });
