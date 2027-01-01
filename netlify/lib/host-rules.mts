@@ -56,6 +56,8 @@ export interface HostSwitches {
   features: Record<string, boolean>;
   players: number | null;
   bots: number | null;
+  /** Optional signed raised free player cap from the 5-host referral gift (Row 49). Ignored by 1.0.9 servers. */
+  referralPlayers?: number | null;
 }
 
 export type HostKind = 'offline' | 'linked';
@@ -76,7 +78,8 @@ export interface SignedHostRules {
 const limit = (value: unknown, min: number): number | null =>
   typeof value === 'number' && Number.isInteger(value) && value >= min && value <= MAX_HOST_LIMIT ? value : null;
 
-export const isEmptySwitches = (s: HostSwitches): boolean => Object.keys(s.features).length === 0 && s.players === null && s.bots === null;
+export const isEmptySwitches = (s: HostSwitches): boolean =>
+  Object.keys(s.features).length === 0 && s.players === null && s.bots === null && (s.referralPlayers ?? null) === null;
 
 /** Takes known functions and sensible numbers; for a kind of host, what equals the default is left out. */
 export function normalizeHostSwitches(raw: unknown, kind?: HostKind): HostSwitches {
@@ -150,6 +153,7 @@ export function developerRules(rules: SignedHostRules | undefined): SignedHostRu
       features: { ...Object.fromEntries(HOST_FUNCTION_KEYS.map((key) => [key, true])), ...own?.features },
       players: own?.players ?? MAX_HOST_LIMIT,
       bots: own?.bots ?? MAX_HOST_LIMIT,
+      ...(own?.referralPlayers != null ? { referralPlayers: own.referralPlayers } : {}),
     },
   };
 }
@@ -157,8 +161,9 @@ export function developerRules(rules: SignedHostRules | undefined): SignedHostRu
 export const FIVE_HOST_REFERRAL_PLAYER_LIMIT = 25;
 
 /**
- * Raises the signed `host.players` limit to 25 when a linked host has at least 5 qualified referred hosts
- * (Row 49). Never lowers a higher explicit owner limit; returns rules unchanged when below 5 or revoked.
+ * Attaches `host.referralPlayers = 25` (a signed field of its own, separate from lower-only `host.players`)
+ * when a linked host has at least 5 qualified referred hosts (Row 49). 1.0.9 servers ignore the field.
+ * Leaves `host.players` untouched (so developer `MAX_HOST_LIMIT` never grants 100,000 players without a licence).
  */
 export function applyReferralPlayerLimit(
   rules: SignedHostRules | undefined,
@@ -168,18 +173,14 @@ export function applyReferralPlayerLimit(
     return rules;
   }
 
-  const currentPlayers = rules?.host?.players ?? null;
-  const effectivePlayers = currentPlayers !== null && currentPlayers > FIVE_HOST_REFERRAL_PLAYER_LIMIT
-    ? currentPlayers
-    : FIVE_HOST_REFERRAL_PLAYER_LIMIT;
-
   return {
     offline: rules?.offline ?? null,
     linked: rules?.linked ?? null,
     host: {
       features: { ...(rules?.host?.features ?? {}) },
-      players: effectivePlayers,
+      players: rules?.host?.players ?? null,
       bots: rules?.host?.bots ?? null,
+      referralPlayers: FIVE_HOST_REFERRAL_PLAYER_LIMIT,
     },
   };
 }

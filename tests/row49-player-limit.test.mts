@@ -1,25 +1,81 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyReferralPlayerLimit, FIVE_HOST_REFERRAL_PLAYER_LIMIT } from '../netlify/lib/host-rules.mts';
+import { buildSignedFeaturePolicy } from '../netlify/lib/features.mts';
+import { applyReferralPlayerLimit, developerRules, FIVE_HOST_REFERRAL_PLAYER_LIMIT } from '../netlify/lib/host-rules.mts';
+import { REFERRAL_TIMEGATE_RECORDS_KEY, type ReferralTimeGateRecord } from '../netlify/lib/referral-timegate-entitlement.mts';
+import type { Store } from '../netlify/lib/hub.mts';
 
-test('Row 49: applyReferralPlayerLimit raises playerLimit to 25 only at 5+ qualified referred hosts', () => {
-  // 4 hosts -> unchanged (normal free limit 10)
+function makeMemoryStore(initial: Record<string, unknown> = {}): Store {
+  const map = new Map<string, unknown>(Object.entries(initial));
+  return {
+    async get(key: string) {
+      return (map.get(key) ?? null) as never;
+    },
+    async setJSON(key: string, value: unknown) {
+      map.set(key, value);
+    },
+    async delete(key: string) {
+      map.delete(key);
+    },
+    async list() {
+      return { blobs: [], directories: [] } as never;
+    },
+  } as unknown as Store;
+}
+
+function makeRecords(machineId: string, count: number, stage: ReferralTimeGateRecord['stage'] = 'Qualified'): ReferralTimeGateRecord[] {
+  return Array.from({ length: count }, (_, i) => ({
+    attributionId: `attr-${i}`,
+    referrerGoogleIdHash: 'a'.repeat(16),
+    referredGoogleIdHash: 'b'.repeat(16),
+    referrerMachineId: machineId,
+    referredMachineId: `${i}`.padStart(16, '0'),
+    stage,
+    observedSydneyDays: [],
+    activeUptimeHours: 48,
+    realHumanLogins: 5,
+    installedAtUtc: '2027-01-01T00:00:00Z',
+    windowEndsAtUtc: '2027-01-15T00:00:00Z',
+    qualifiedAtUtc: stage === 'Qualified' ? '2027-01-02T00:00:00Z' : null,
+    revocationReason: null,
+  }));
+}
+
+test('Row 49: applyReferralPlayerLimit uses separate referralPlayers=25 and leaves host.players untouched', () => {
   assert.equal(applyReferralPlayerLimit(undefined, 4), undefined);
-
-  // 5 hosts -> signed host.players = 25
   const raised = applyReferralPlayerLimit(undefined, 5);
-  assert.equal(raised?.host?.players, FIVE_HOST_REFERRAL_PLAYER_LIMIT);
-  assert.equal(raised?.host?.players, 25);
+  assert.equal(raised?.host?.players, null);
+  assert.equal(raised?.host?.referralPlayers, FIVE_HOST_REFERRAL_PLAYER_LIMIT);
 
-  // Host drops back to 4 -> no raise (normal free limit 10)
-  const dropped = applyReferralPlayerLimit(undefined, 4);
-  assert.equal(dropped?.host?.players ?? null, null);
+  // Developer machine keeps players=MAX_HOST_LIMIT (100,000) and preserves referralPlayers independently
+  const devWithoutGift = developerRules(undefined);
+  assert.equal(devWithoutGift.host?.players, 100_000);
+  assert.equal(devWithoutGift.host?.referralPlayers ?? null, null);
+});
 
-  // Existing higher owner limit (e.g. 50) is never lowered
-  const higher = applyReferralPlayerLimit({ offline: null, linked: null, host: { features: {}, players: 50, bots: null } }, 5);
-  assert.equal(higher?.host?.players, 50);
+test('Row 49: buildSignedFeaturePolicy puts referralPlayers=25 in the real signed policy only at 5+ qualified hosts', async () => {
+  const hostMachine = 'a1b2c3d4e5f60708';
+  const prevSecret = process.env.LICENCE_KEY_SECRET;
+  delete process.env.LICENCE_KEY_SECRET;
+  try {
+    // 4 qualified hosts -> no referralPlayers in policy
+    const store4 = makeMemoryStore({ [REFERRAL_TIMEGATE_RECORDS_KEY]: makeRecords(hostMachine, 4) });
+    const policy4 = await buildSignedFeaturePolicy(store4, hostMachine);
+    assert.equal(policy4.hostRules?.host?.referralPlayers ?? null, null);
+    assert.equal(policy4.hostRules?.host?.players ?? null, null);
 
-  // Existing lower override (e.g. 10) is raised to 25 at 5 hosts
-  const lower = applyReferralPlayerLimit({ offline: null, linked: null, host: { features: {}, players: 10, bots: null } }, 5);
-  assert.equal(lower?.host?.players, 25);
+    // 5 qualified hosts -> referralPlayers = 25 in policy
+    const store5 = makeMemoryStore({ [REFERRAL_TIMEGATE_RECORDS_KEY]: makeRecords(hostMachine, 5) });
+    const policy5 = await buildSignedFeaturePolicy(store5, hostMachine);
+    assert.equal(policy5.hostRules?.host?.referralPlayers, 25);
+    assert.equal(policy5.hostRules?.host?.players ?? null, null);
+
+    // Drop back to 4 qualified + 1 revoked -> no referralPlayers in policy
+    const recordsDropped = makeRecords(hostMachine, 4).concat(makeRecords(hostMachine, 1, 'Revoked'));
+    const storeDropped = makeMemoryStore({ [REFERRAL_TIMEGATE_RECORDS_KEY]: recordsDropped });
+    const policyDropped = await buildSignedFeaturePolicy(storeDropped, hostMachine);
+    assert.equal(policyDropped.hostRules?.host?.referralPlayers ?? null, null);
+  } finally {
+    if (prevSecret !== undefined) process.env.LICENCE_KEY_SECRET = prevSecret;
+  }
 });

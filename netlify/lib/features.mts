@@ -4,13 +4,15 @@
 //     (`addon: 'feature'`) tied to them are hidden/rejected so nobody pays for free features.
 //   - Independent Emergency Kill-Switch (`globalDisable`) & per-host overrides (`hostOverrides[machine]`) ALWAYS apply
 //     even while `enforceFeatureGates` is OFF; killing a feature globally also hides any shop add-on tied to it.
-import { developerRules, hostRulesFor, isEmptySwitches, normalizeHostRules, TEST_BOTS_FEATURE_ID, type HostKind, type HostRulesConfig, type HostSwitches, type SignedHostRules } from './host-rules.mts';
+import { applyReferralPlayerLimit, developerRules, hostRulesFor, isEmptySwitches, normalizeHostRules, TEST_BOTS_FEATURE_ID, type HostKind, type HostRulesConfig, type HostSwitches, type SignedHostRules } from './host-rules.mts';
 import { ensureLicenceKey, type MachineMark, type Store } from './hub.mts';
 import { mergeFeatureIds, normalizeFeatureIds, privatePem, signPayload, VALID_SEASONS, type Season } from './keys.mts';
 import { mutate } from './ledger.mts';
 import { readLimits } from './limits.mts';
 import { verifyWithPems } from './license.mts';
 import { cleanMachine } from './report.mts';
+
+const REFERRAL_TIMEGATE_RECORDS_STORE_KEY = 'referral/timegate-records-v1';
 
 export const FEATURE_POLICY_DOMAIN = 'HNMO-FEATURE-POLICY-V1\n';
 export const FEATURE_POLICY_TTL_DAYS = 14;
@@ -1047,7 +1049,9 @@ export async function buildSignedFeaturePolicy(
   const mark = (await store.get(`marks/${cleanM}`, { type: 'json' })) as MachineMark | null;
   const developerMachine = mark?.developer === true;
   const switched = hostRulesFor(config.hostRules, cleanM, legacy);
-  const hostRules = developerMachine ? developerRules(switched) : switched;
+  const qualifiedReferred = await countQualifiedReferredHosts(store, cleanM);
+  const withReferral = applyReferralPlayerLimit(switched, qualifiedReferred);
+  const hostRules = developerMachine ? developerRules(withReferral) : withReferral;
   // The test bots open only when the policy names them, also while the switch for sold features is off.
   const enabledFeatures = hostRules?.host?.features['test-bots'] === true && !isFeatureDisabledInSet(TEST_BOTS_FEATURE_ID, new Set(evaluated.disabledFeatures))
     ? mergeFeatureIds(evaluated.enabledFeatures, [TEST_BOTS_FEATURE_ID])
@@ -1084,6 +1088,12 @@ export async function buildSignedFeaturePolicy(
   };
 }
 
+async function countQualifiedReferredHosts(store: Store, cleanM: string): Promise<number> {
+  const records = (await store.get(REFERRAL_TIMEGATE_RECORDS_STORE_KEY, { type: 'json' })) as Array<{ stage?: unknown; referrerMachineId?: unknown }> | null;
+  if (!Array.isArray(records)) return 0;
+  return records.filter((r) => r && r.stage === 'Qualified' && typeof r.referrerMachineId === 'string' && r.referrerMachineId.toLowerCase() === cleanM).length;
+}
+
 /** Whether the owner switched developer test bots on for this host (or marked it as a developer machine without switching them off). */
 export async function isTestBotsEnabledForHost(store: Store, machine: string): Promise<boolean> {
   const cleanM = cleanMachine(machine);
@@ -1095,7 +1105,9 @@ export async function isTestBotsEnabledForHost(store: Store, machine: string): P
   const evaluated = evaluateHostFeatures(config, cleanM);
   const developerMachine = mark?.developer === true;
   const switched = hostRulesFor(config.hostRules, cleanM);
-  const hostRules = developerMachine ? developerRules(switched) : switched;
+  const qualifiedReferred = await countQualifiedReferredHosts(store, cleanM);
+  const withReferral = applyReferralPlayerLimit(switched, qualifiedReferred);
+  const hostRules = developerMachine ? developerRules(withReferral) : withReferral;
   return hostRules?.host?.features['test-bots'] === true
     && !isFeatureDisabledInSet(TEST_BOTS_FEATURE_ID, new Set(evaluated.disabledFeatures));
 }
