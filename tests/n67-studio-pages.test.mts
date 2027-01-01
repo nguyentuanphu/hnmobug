@@ -90,7 +90,7 @@ test('N67: save & load round-trip works for /studio/brand and AF-signed /studio/
   const store = makeStore({ [N67_OWNER_SWITCH_REGISTRY_KEY]: state });
   const deps = makeDeps('acct-1', ['0011223344556677'], { priv: privPem, keyId: 'k1' });
 
-  // Save brand then GET renders saved serverName.
+  // Save brand then GET renders saved serverName + working form/script (EN + VI).
   const saveBrand = await handleStudioPagesRequest(
     new Request('https://hnmo.au/studio/brand', {
       method: 'POST',
@@ -101,9 +101,40 @@ test('N67: save & load round-trip works for /studio/brand and AF-signed /studio/
     deps,
   );
   assert.equal(saveBrand.status, 200);
-  const getBrand = await handleStudioPagesRequest(new Request('https://hnmo.au/studio/brand?lang=vi'), store, deps);
+  const getBrand = await handleStudioPagesRequest(new Request('https://hnmo.au/studio/brand?lang=vi'), store, {
+    ...deps,
+    getReferralTier: async () => ({ referralTier: 3, qualifiedHostsCount: 5 }),
+  });
   assert.equal(getBrand.status, 200);
-  assert.match(await getBrand.text(), /Valiant Saved MU/);
+  const brandHtml = await getBrand.text();
+  assert.match(brandHtml, /Valiant Saved MU/);
+  assert.match(brandHtml, /id="n67-brand-form"/);
+  assert.match(brandHtml, /id="n67-brand-save"/);
+  assert.match(brandHtml, /id="n67-brand-status"/);
+  assert.match(brandHtml, /Đã lưu thương hiệu máy chủ thành công!/);
+
+  // /studio/map and /studio/custom render working save forms + scripts + EN/VI messages.
+  const getMapEn = await handleStudioPagesRequest(new Request('https://hnmo.au/studio/map?lang=en'), store, {
+    ...deps,
+    getReferralTier: async () => ({ referralTier: 2, qualifiedHostsCount: 3 }),
+  });
+  assert.equal(getMapEn.status, 200);
+  const mapHtml = await getMapEn.text();
+  assert.match(mapHtml, /id="n67-map-form"/);
+  assert.match(mapHtml, /id="n67-map-save"/);
+  assert.match(mapHtml, /id="n67-map-status"/);
+  assert.match(mapHtml, /Map override signed and saved!/);
+
+  const getCustomVi = await handleStudioPagesRequest(new Request('https://hnmo.au/studio/custom?lang=vi'), store, {
+    ...deps,
+    getReferralTier: async () => ({ referralTier: 3, qualifiedHostsCount: 5 }),
+  });
+  assert.equal(getCustomVi.status, 200);
+  const customHtml = await getCustomVi.text();
+  assert.match(customHtml, /id="n67-custom-form"/);
+  assert.match(customHtml, /id="n67-custom-save"/);
+  assert.match(customHtml, /id="n67-custom-status"/);
+  assert.match(customHtml, /Đã ký và lưu 5 module tùy chỉnh thành công!/);
 
   // Public routes still render when ON.
   for (const path of ['/studio/presets', '/whats-new-110']) {
