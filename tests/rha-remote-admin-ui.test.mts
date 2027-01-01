@@ -27,8 +27,24 @@ test('RHA-AD-01: remote-admin.js exposes all 4 events, EN/VI strings, 375px grid
   const ui = sandbox.HnmoRemoteAdminUi!;
   assert.deepStrictEqual([...ui.RHA_EVENTS.map((e) => e.id)], ['BloodCastle', 'DevilSquare', 'ChaosCastle', 'WorldBoss']);
   assert.equal(ui.formatUptime(3660), '1h 1m');
-  for (const key of ['noticeTitle', 'eventTitle', 'modTitle', 'restartTitle', 'auditTitle']) {
+  for (const key of ['noticeTitle', 'eventTitle', 'modTitle', 'restartTitle', 'auditTitle', 'comingSoon', 'timingNote', 'modUnbanComingSoon']) {
     assert.ok(ui.RHA_STRINGS.en[key], `en.${key} missing`);
     assert.ok(ui.RHA_STRINGS.vi[key], `vi.${key} missing`);
+  }
+  assert.match(ui.RHA_STRINGS.en.timingNote, /5 minutes/i);
+  assert.match(ui.RHA_STRINGS.en.timingNote, /15 seconds/i);
+  assert.match(src, /rha-event-coming-soon-/);
+  assert.match(src, /value:\s*'unban',\s*disabled:\s*true/);
+});
+
+test('i514 Visual & 375px Mobile QA: download-grid baseline alignment and console 375px overflow guards', () => {
+  const showcaseCss = readFileSync(new URL('../public/showcase.css', import.meta.url), 'utf8');
+  assert.match(showcaseCss, /\.download-grid \.download-variants\s*\{\s*min-height:\s*3\.1em/);
+  assert.match(showcaseCss, /\.button\s*\{[^}]*white-space:\s*normal/);
+
+  for (const rel of ['../public/console/incidents.js', '../public/console/canary.js', '../public/console/dev-qa.js']) {
+    const js = readFileSync(new URL(rel, import.meta.url), 'utf8');
+    assert.match(js, /min-width:0;max-width:100%/);
+    assert.match(js, /text-overflow:ellipsis/);
   }
 });

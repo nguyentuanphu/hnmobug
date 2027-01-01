@@ -27,12 +27,15 @@
       eventTitle: 'Toggle Event',
       eventEnableBtn: 'Turn Event ON',
       eventDisableBtn: 'Turn Event OFF',
-      modTitle: 'Kick / Ban / Unban Player',
+      comingSoon: 'Coming soon',
+      timingNote: 'First command on an idle server can take up to 5 minutes; subsequent commands run within ~15 seconds.',
+      modTitle: 'Kick / Ban Player',
       modTargetPlaceholder: 'Character / Account name',
       modReasonPlaceholder: 'Reason (optional)',
       modKick: 'Kick',
       modBan: 'Ban',
       modUnban: 'Unban',
+      modUnbanComingSoon: 'Unban (Coming soon)',
       modSubmit: 'Apply Action',
       restartTitle: 'Safe Restart',
       restartGraceLabel: 'Grace delay (seconds)',
@@ -65,12 +68,15 @@
       eventTitle: 'Bật / Tắt Sự kiện',
       eventEnableBtn: 'Bật Sự kiện',
       eventDisableBtn: 'Tắt Sự kiện',
-      modTitle: 'Kick / Khóa / Mở khóa Người chơi',
+      comingSoon: 'Sắp ra mắt',
+      timingNote: 'Lệnh đầu tiên trên server đang nghỉ có thể mất tới 5 phút; các lệnh tiếp theo chạy trong khoảng ~15 giây.',
+      modTitle: 'Kick / Khóa Người chơi',
       modTargetPlaceholder: 'Tên nhân vật / tài khoản',
       modReasonPlaceholder: 'Lý do (tùy chọn)',
       modKick: 'Kick',
       modBan: 'Khóa (Ban)',
       modUnban: 'Mở khóa',
+      modUnbanComingSoon: 'Mở khóa (Sắp ra mắt)',
       modSubmit: 'Thực hiện',
       restartTitle: 'Khởi động lại An toàn',
       restartGraceLabel: 'Thời gian chờ (giây)',
@@ -130,16 +136,17 @@
     style.id = 'rha-panel-styles';
     style.textContent = [
       '.rha-wrap{display:grid;gap:14px;max-width:100%;box-sizing:border-box}',
-      '.rha-card{border:1px solid var(--line,rgba(148,163,184,.3));border-radius:10px;padding:14px;background:var(--panel,rgba(255,255,255,.03));box-sizing:border-box}',
+      '.rha-card{border:1px solid var(--line,rgba(148,163,184,.3));border-radius:10px;padding:14px;background:var(--panel,rgba(255,255,255,.03));box-sizing:border-box;min-width:0;max-width:100%;overflow-wrap:anywhere}',
       '.rha-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}',
       '.rha-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:10px}',
       '.rha-badges{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}',
       '.rha-badge{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid var(--line,rgba(148,163,184,.35))}',
       '.rha-online{background:#16a34a;color:#fff;border-color:#16a34a}',
       '.rha-offline{background:#6b7280;color:#fff;border-color:#6b7280}',
-      '.rha-control{border-top:1px solid var(--line,rgba(148,163,184,.25));padding-top:10px;margin-top:10px;display:grid;gap:8px}',
-      '.rha-input,.rha-select{min-height:44px;padding:8px 10px;border-radius:8px;border:1px solid var(--line,rgba(148,163,184,.35));background:var(--surface,#111411);color:var(--text,#f5f1e7);box-sizing:border-box;width:100%}',
-      '.rha-btn{min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line,rgba(148,163,184,.35));cursor:pointer;font-weight:600}',
+      '.rha-control{border-top:1px solid var(--line,rgba(148,163,184,.25));padding-top:10px;margin-top:10px;display:grid;gap:8px;min-width:0;max-width:100%}',
+      '.rha-input,.rha-select{min-height:44px;padding:8px 10px;border-radius:8px;border:1px solid var(--line,rgba(148,163,184,.35));background:var(--surface,#111411);color:var(--text,#f5f1e7);box-sizing:border-box;width:100%;max-width:100%}',
+      '.rha-btn{min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line,rgba(148,163,184,.35));cursor:pointer;font-weight:600;max-width:100%;white-space:normal;text-align:center}',
+      '.rha-btn:disabled{opacity:.52;cursor:not-allowed}',
       '.rha-btn-danger{background:#dc2626;color:#fff;border-color:#dc2626}',
       '.rha-table-wrap{overflow-x:auto;max-width:100%}',
       '.rha-table{width:100%;border-collapse:collapse;font-size:13px}',
@@ -237,6 +244,7 @@
       rootWrap.appendChild(makeEl(doc, 'div', { class: 'rha-card' }, [
         makeEl(doc, 'h2', { text: str(lang, 'sectionTitle'), style: 'margin:0 0 6px 0' }),
         makeEl(doc, 'p', { text: str(lang, 'sectionLead'), style: 'margin:0;opacity:.85;font-size:14px' }),
+        makeEl(doc, 'p', { role: 'note', 'data-testid': 'rha-timing-note', text: str(lang, 'timingNote'), style: 'margin:8px 0 0 0;font-size:13px;opacity:.9' }),
         loadError ? makeEl(doc, 'p', { role: 'alert', style: 'margin:8px 0 0 0;color:#fca5a5;font-size:13px', text: loadError }) : null,
       ]));
 
@@ -288,35 +296,24 @@
           });
         });
 
-        // 2. Toggle Event
-        var eventSelect = makeEl(doc, 'select', { class: 'rha-select', 'data-testid': 'rha-event-select-' + host.hostId }, RHA_EVENTS.map(function (ev) {
+        // 2. Toggle Event (Coming soon — disabled until server action is wired)
+        var eventSelect = makeEl(doc, 'select', { class: 'rha-select', disabled: true, 'aria-disabled': 'true', 'data-testid': 'rha-event-select-' + host.hostId }, RHA_EVENTS.map(function (ev) {
           return makeEl(doc, 'option', { value: ev.id, text: lang === 'vi' ? ev.labelVi : ev.labelEn });
         }));
-        var evOnBtn = makeEl(doc, 'button', { type: 'button', class: 'rha-btn', text: str(lang, 'eventEnableBtn') });
-        var evOffBtn = makeEl(doc, 'button', { type: 'button', class: 'rha-btn', text: str(lang, 'eventDisableBtn') });
-        evOnBtn.addEventListener('click', function () {
-          sendCommand(host.hostId, 'event_toggle', { eventId: eventSelect.value, enabled: true }).then(function () {
-            statusByHost[host.hostId] = str(lang, 'queuedOk');
-            return reloadHostAudit(host.hostId);
-          });
-        });
-        evOffBtn.addEventListener('click', function () {
-          sendCommand(host.hostId, 'event_toggle', { eventId: eventSelect.value, enabled: false }).then(function () {
-            statusByHost[host.hostId] = str(lang, 'queuedOk');
-            return reloadHostAudit(host.hostId);
-          });
-        });
+        var evOnBtn = makeEl(doc, 'button', { type: 'button', class: 'rha-btn', disabled: true, 'aria-disabled': 'true', 'data-testid': 'rha-event-on-' + host.hostId, text: str(lang, 'eventEnableBtn') });
+        var evOffBtn = makeEl(doc, 'button', { type: 'button', class: 'rha-btn', disabled: true, 'aria-disabled': 'true', 'data-testid': 'rha-event-off-' + host.hostId, text: str(lang, 'eventDisableBtn') });
 
-        // 3. Kick / Ban / Unban Player
+        // 3. Kick / Ban Player (Unban marked Coming soon & disabled until wired)
         var modOpSelect = makeEl(doc, 'select', { class: 'rha-select', 'data-testid': 'rha-mod-op-' + host.hostId }, [
           makeEl(doc, 'option', { value: 'kick', text: str(lang, 'modKick') }),
           makeEl(doc, 'option', { value: 'ban', text: str(lang, 'modBan') }),
-          makeEl(doc, 'option', { value: 'unban', text: str(lang, 'modUnban') }),
+          makeEl(doc, 'option', { value: 'unban', disabled: true, text: str(lang, 'modUnbanComingSoon') }),
         ]);
         var modTargetInput = makeEl(doc, 'input', { type: 'text', maxlength: '32', class: 'rha-input', placeholder: str(lang, 'modTargetPlaceholder'), 'data-testid': 'rha-mod-target-' + host.hostId });
         var modReasonInput = makeEl(doc, 'input', { type: 'text', maxlength: '160', class: 'rha-input', placeholder: str(lang, 'modReasonPlaceholder') });
         var modBtn = makeEl(doc, 'button', { type: 'button', class: 'rha-btn button secondary', text: str(lang, 'modSubmit') });
         modBtn.addEventListener('click', function () {
+          if (modOpSelect.value === 'unban') return;
           sendCommand(host.hostId, 'player_moderation', {
             op: modOpSelect.value,
             target: modTargetInput.value.trim(),
@@ -384,8 +381,11 @@
               noticeInput,
               noticeBtn,
             ]),
-            makeEl(doc, 'div', { class: 'rha-control' }, [
-              makeEl(doc, 'strong', { text: str(lang, 'eventTitle') }),
+            makeEl(doc, 'div', { class: 'rha-control', 'data-testid': 'rha-event-section-' + host.hostId }, [
+              makeEl(doc, 'div', { class: 'rha-row' }, [
+                makeEl(doc, 'strong', { text: str(lang, 'eventTitle') }),
+                makeEl(doc, 'span', { class: 'rha-badge', 'data-testid': 'rha-event-coming-soon-' + host.hostId, text: str(lang, 'comingSoon') }),
+              ]),
               eventSelect,
               makeEl(doc, 'div', { class: 'rha-row' }, [evOnBtn, evOffBtn]),
             ]),

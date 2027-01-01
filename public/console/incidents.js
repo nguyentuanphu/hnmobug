@@ -118,12 +118,12 @@
     style.id = 'incident-console-styles';
     style.textContent = [
       '.inc-wrap{display:grid;gap:14px;max-width:100%;box-sizing:border-box}',
-      '.inc-card{border:1px solid rgba(128,128,128,.28);border-radius:10px;padding:14px;background:rgba(255,255,255,.03);box-sizing:border-box}',
+      '.inc-card{border:1px solid rgba(128,128,128,.28);border-radius:10px;padding:14px;background:rgba(255,255,255,.03);box-sizing:border-box;min-width:0;max-width:100%;overflow-wrap:anywhere}',
       '.inc-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}',
       '.inc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:10px}',
-      '.inc-field{display:grid;gap:4px;font-size:13px}',
-      '.inc-field select{min-height:44px;padding:8px 10px;border-radius:8px;border:1px solid rgba(128,128,128,.35);box-sizing:border-box;width:100%}',
-      '.inc-btn{min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid rgba(128,128,128,.35);cursor:pointer;font-weight:600}',
+      '.inc-field{display:grid;gap:4px;font-size:13px;min-width:0;max-width:100%}',
+      '.inc-field select{min-height:44px;padding:8px 10px;border-radius:8px;border:1px solid rgba(128,128,128,.35);box-sizing:border-box;width:100%;max-width:100%;text-overflow:ellipsis}',
+      '.inc-btn{min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid rgba(128,128,128,.35);cursor:pointer;font-weight:600;max-width:100%;white-space:normal;text-align:center}',
       '.inc-badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700}',
       '.inc-p0{background:#dc2626;color:#fff}',
       '.inc-p1{background:#d97706;color:#fff}',

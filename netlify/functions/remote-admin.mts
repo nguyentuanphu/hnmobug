@@ -1,7 +1,7 @@
 // RHA-AF-01 (i514): Outbound-only Remote Hub <-> Host Admin Panel API
 // - POST /api/remote-admin/command (authenticated host owner in My Servers)
-// - GET  /api/remote-admin/poll    (Host HNMO Server with signed host Bearer token)
-// - POST /api/remote-admin/ack     (Host HNMO Server with signed host Bearer token)
+// - POST /api/remote-admin/poll    (the linked HNMO server, with its own account sign-in)
+// - POST /api/remote-admin/ack     (the linked HNMO server, with its own account sign-in)
 // - GET  /api/remote-admin/audit   (authenticated host owner 30-day audit query)
 import { hub, json } from '../lib/hub.mts';
 import {
@@ -12,7 +12,7 @@ import {
   RHA_ALLOWED_ACTIONS,
   type RhaAction,
   validateRhaParams,
-  verifyHostBearerToken,
+  verifyHostServer,
   verifyHostOwnerAccount,
 } from '../lib/remote-admin.mts';
 
@@ -68,27 +68,30 @@ export default async (req: Request): Promise<Response> => {
   }
 
   if (path === '/api/remote-admin/poll') {
-    if (req.method !== 'GET') {
-      return json({ error: 'method-not-allowed' }, 405, { Allow: 'GET', ...NO_STORE_HEADERS });
+    if (req.method !== 'POST') {
+      return json({ error: 'method-not-allowed' }, 405, { Allow: 'POST', ...NO_STORE_HEADERS });
     }
-    const hostAuth = await verifyHostBearerToken(req, store);
-    if (!hostAuth.ok) return hostAuth.response;
+    const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return json({ error: 'invalid_json_body' }, 400, NO_STORE_HEADERS);
+    }
+    const host = await verifyHostServer(req, store, body);
+    if (!host.ok) return host.response;
 
-    const commands = await pollRemoteAdminCommands(store, hostAuth.hostId);
-    return json({ ok: true, hostId: hostAuth.hostId, commands }, 200, NO_STORE_HEADERS);
+    const commands = await pollRemoteAdminCommands(store, host.server);
+    return json({ ok: true, hostId: host.server.hostId, commands }, 200, NO_STORE_HEADERS);
   }
 
   if (path === '/api/remote-admin/ack') {
     if (req.method !== 'POST') {
       return json({ error: 'method-not-allowed' }, 405, { Allow: 'POST', ...NO_STORE_HEADERS });
     }
-    const hostAuth = await verifyHostBearerToken(req, store);
-    if (!hostAuth.ok) return hostAuth.response;
-
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return json({ error: 'invalid_json_body' }, 400, NO_STORE_HEADERS);
     }
+    const host = await verifyHostServer(req, store, body);
+    if (!host.ok) return host.response;
 
     const commandId = typeof body.commandId === 'string' ? body.commandId.trim() : '';
     const nonce = typeof body.nonce === 'string' ? body.nonce.trim() : '';
@@ -98,7 +101,7 @@ export default async (req: Request): Promise<Response> => {
     }
 
     const acked = await ackRemoteAdminCommand(store, {
-      hostId: hostAuth.hostId,
+      server: host.server,
       commandId,
       nonce,
       status,
