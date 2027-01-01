@@ -130,6 +130,8 @@ export function validatePublicServerUrl(raw: unknown): string | null {
   if (url.protocol !== 'https:') return null;
   if (url.username || url.password || url.hash) return null;
   if (isUnsafeNonLoopbackHost(url.hostname)) return null;
+  const hostLow = url.hostname.toLowerCase();
+  if (hostLow === 'github.com' || hostLow.endsWith('.github.com') || hostLow.endsWith('.githubusercontent.com')) return null;
 
   return url.origin + (url.pathname === '/' ? '/' : url.pathname.replace(/\/+$/, '')) + url.search;
 }
