@@ -8,6 +8,7 @@ import {
   ACCOUNT_SESSION_DAYS,
   ACCOUNT_SIGNED_IN_COOKIE,
   RECENT_AUTH_WINDOW_MS,
+  accountEmail,
   accountSignedInHintCookie,
   appendAccountCookies,
   hubSiteOrigin,
@@ -43,6 +44,7 @@ import { readAcceptances, storeAcceptances } from '../lib/host-agreement.mts';
 import { cleanFolder, wipeAccountHostIps } from '../lib/limits.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { upsertReferralLinkRecord } from '../lib/referral-timegate-entitlement.mts';
+import { notifyOwnerNewHost, resolveOwnerAlertsConfig } from '../lib/download-analytics-and-owner-alerts.mts';
 import { claimMachine, endedSessionAccount, isForOtherServer, renewSession } from '../lib/server-sessions.mts';
 import { licenceForLinkedHost } from '../lib/shop.mts';
 import { turnstileSiteKey, verifyTurnstile } from '../lib/turnstile.mts';
@@ -532,6 +534,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
     const accountClaim = await issueAccountClaimToken(store, auth.account, machine, folder, requestId, now);
     if (path === '/api/account/link-server') {
       const legacyMachine = cleanMachine(body.legacyMachine);
+      const hadPriorLink = Boolean(await readHostLink(store, machine));
       const issued = await issueAccountHostLinkReceipt(store, { account: auth.account, machine, legacyMachine, folder, now });
       if (!issued.ok) {
         if (issued.reason === 'account-disabled') return json({ error: 'account-disabled' }, 403);
@@ -545,6 +548,15 @@ export default async (req: Request, context: { ip?: string } = {}) => {
         return json({ ok: true, accountClaim });
       }
       const referralResult = await tryBindReferralFromPortal(store, auth, machine, body, now).catch(() => null);
+      if (!hadPriorLink) {
+        await notifyOwnerNewHost(resolveOwnerAlertsConfig(process.env), {
+          hostName: folder || machine,
+          email: accountEmail(auth.account) ?? undefined,
+          region: typeof body.region === 'string' && body.region.trim() ? body.region.trim().slice(0, 16) : 'ZZ',
+          hostId: machine,
+          at: now.toISOString(),
+        }).catch(() => null);
+      }
       return json({ ok: true, accountClaim, hostLink: issued.hostLink, ...(referralResult ? { referral: referralResult } : {}) });
     }
     return json({ ok: true, accountClaim });

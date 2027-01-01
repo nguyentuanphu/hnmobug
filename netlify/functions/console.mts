@@ -105,6 +105,12 @@ import {
   saveSeasonSwitchWithAudit,
   validateSeasonSwitchInput,
 } from '../lib/features.mts';
+import {
+  defaultOwnerSwitchRegistryState,
+  OWNER_SWITCH_REGISTRY,
+  updateOwnerSwitchRegistryCas,
+  type OwnerSwitchRegistryState,
+} from '../lib/owner-switch-registry.mts';
 import { HOST_FUNCTION_GROUPS, HOST_LIMIT_DEFAULTS, parseHostSwitches } from '../lib/host-rules.mts';
 import { consoleConfirmView, decideComputer, saveOwnerOnly } from '../lib/computer-confirm.mts';
 import { cleanMachine } from '../lib/report.mts';
@@ -129,6 +135,23 @@ import {
   REFERRAL_TIMEGATE_CONFIG_KEY,
   toggleReferralProgramSwitch,
 } from '../lib/referral-timegate-entitlement.mts';
+import {
+  buildPublicCommunityLinksPayload,
+  defaultCommunityLinksConfig,
+  updateCommunityLinksConfig,
+  type CommunityLinksConfig,
+} from '../lib/community-links-guard.mts';
+import {
+  recordStudioSignerAudit,
+  signCustomModulePack,
+  signMapOverridePack,
+  STUDIO_PACK_STORAGE_PREFIX,
+  type CustomPackInput,
+  type MapOverrideInput,
+} from '../lib/studio-signer.mts';
+import { getDownloadAnalyticsCard } from '../lib/download-analytics-and-owner-alerts.mts';
+import { aggregateWorldHeatmap, type HostTelemetrySample, type HeatmapWindow } from '../lib/world-heatmap.mts';
+import { PLAYER_PROFILE_CONFIG_KEY } from '../lib/player-profile.mts';
 
 const bilingualError = (code: string, en: string, vi: string, status: number) =>
   json({ error: code, errorEn: en, errorVi: vi }, status);
@@ -602,6 +625,48 @@ self.addEventListener('notificationclick', (event) => {
     return json(await readIncidentTelemetryState(store));
   }
 
+  if (req.method === 'GET' && action === 'community-links') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const cur =
+      ((await store.get('config/community-links-v1', { type: 'json' }).catch(() => null)) as CommunityLinksConfig | null) ??
+      defaultCommunityLinksConfig();
+    return json({ ok: true, config: cur, publicPayload: buildPublicCommunityLinksPayload(cur) });
+  }
+
+  if (req.method === 'GET' && action === 'download-analytics') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    return json(await getDownloadAnalyticsCard(store));
+  }
+
+  if (req.method === 'GET' && action === 'world-heatmap') {
+    const headerErr = requireConsoleHeader(req);
+    if (headerErr) return headerErr;
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const rawWin = url.searchParams.get('window');
+    const window: HeatmapWindow = rawWin === '7d' ? '7d' : '48h';
+    const [hosts, dirEntries] = await Promise.all([
+      listJson<HostRecord>(store, 'hosts/'),
+      listJson<DirectoryEntry>(store, 'directory-codes/'),
+    ]);
+    const dirByMachine = new Map(dirEntries.map((d) => [d.machine.toLowerCase(), d]));
+    const samples: HostTelemetrySample[] = hosts.map((h) => {
+      const dir = dirByMachine.get(h.machine.toLowerCase());
+      return {
+        countryCode: dir?.region || 'ZZ',
+        activePlayers: h.latest?.players?.online ?? 0,
+        lastSeenIso: h.lastSeen,
+      };
+    });
+    return json({ ok: true, window, report: aggregateWorldHeatmap(samples, { window }) });
+  }
+
   if (action === 'state' && req.method === 'GET') {
     const headerErr = requireConsoleHeader(req);
     if (headerErr) return headerErr;
@@ -868,10 +933,14 @@ self.addEventListener('notificationclick', (event) => {
     if (body?.globalDisable !== undefined && !Array.isArray(body.globalDisable)) {
       return bilingualError('globalDisable', 'globalDisable must be a list of feature IDs.', 'globalDisable phải là danh sách mã tính năng.', 400);
     }
+    if (body?.globalEnable !== undefined && !Array.isArray(body.globalEnable)) {
+      return bilingualError('globalEnable', 'globalEnable must be a list of feature IDs.', 'globalEnable phải là danh sách mã tính năng.', 400);
+    }
     try {
       const saved = await saveFeaturePolicy(store, {
         ...(typeof body?.enforceFeatureGates === 'boolean' ? { enforceFeatureGates: body.enforceFeatureGates } : {}),
         ...(Array.isArray(body?.globalDisable) ? { globalDisable: normalizeFeatureIds(body.globalDisable) } : {}),
+        ...(Array.isArray(body?.globalEnable) ? { globalEnable: normalizeFeatureIds(body.globalEnable) } : {}),
       });
       await Promise.all([purge('licence-packages'), purge('directory')]);
       return json({ ok: true, ...stripSeasonSwitches(saved), catalog: FEATURE_CATALOG, switches: buildHmbSwitchMap(saved) });
@@ -1889,6 +1958,96 @@ self.addEventListener('notificationclick', (event) => {
     const updated = await updateIncidentStatus(store, fingerprint, op === 'resolve' ? 'resolved' : op === 'mute' ? 'muted' : 'open', trusted);
     if (!updated) return json({ error: 'incident_not_found' }, 404);
     return json({ ok: true, incident: updated });
+  }
+
+  if (action === 'community-links') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const cur =
+      ((await store.get('config/community-links-v1', { type: 'json' }).catch(() => null)) as CommunityLinksConfig | null) ??
+      defaultCommunityLinksConfig();
+    const updated = updateCommunityLinksConfig({
+      actorRole: 'owner_superadmin',
+      isOwnerTrustedDevice: true,
+      next: {
+        discordEnabled: typeof body.discordEnabled === 'boolean' ? body.discordEnabled : undefined,
+        discordUrl: typeof body.discordUrl === 'string' ? body.discordUrl : undefined,
+        zaloEnabled: typeof body.zaloEnabled === 'boolean' ? body.zaloEnabled : undefined,
+        zaloUrl: typeof body.zaloUrl === 'string' ? body.zaloUrl : undefined,
+      },
+      current: cur,
+    });
+    if (!updated.ok) return json({ error: updated.error }, updated.status);
+    await store.setJSON('config/community-links-v1', updated.config);
+    await Promise.all([purge('latest'), purge('community-links')]);
+    return json({ ok: true, config: updated.config, publicPayload: buildPublicCommunityLinksPayload(updated.config) });
+  }
+
+  if (action === 'studio-signed-pack') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    const kind = typeof body.kind === 'string' ? body.kind.trim().toLowerCase() : '';
+    const input = body.input as Record<string, unknown> | undefined;
+    if ((kind !== 'map' && kind !== 'custom') || !input || typeof input !== 'object') {
+      return json({ error: 'invalid_pack_request' }, 400);
+    }
+    const key = await ensureLicenceKey(store);
+    const now = new Date();
+    if (kind === 'map') {
+      const signed = signMapOverridePack({
+        input: input as unknown as MapOverrideInput,
+        privateKeyPem: privatePem(key),
+        publicKeyPem: key.publicPem,
+        now,
+      });
+      if (!signed.ok) return json({ error: signed.error }, 400);
+      const hostId = String(input.hostId ?? '').trim().toLowerCase();
+      await store.setJSON(`${STUDIO_PACK_STORAGE_PREFIX}${hostId}/map`, signed.envelope);
+      await recordStudioSignerAudit(store, {
+        atUtc: now.toISOString(),
+        actorHash: ipHash(trusted),
+        hostId,
+        realmKey: String(input.realmKey ?? ''),
+        domain: 'HNMO-MAP-OVERRIDE-V1',
+        kid: signed.envelope.kid,
+        revision: Number(input.revision ?? 1),
+        byteSize: signed.byteSize,
+        expiresAtUtc: String(input.expiresAtUtc ?? ''),
+        nonce: String((signed.envelope.payload as { nonce?: string }).nonce ?? ''),
+      }).catch(() => null);
+      return json({ ok: true, envelope: signed.envelope, byteSize: signed.byteSize });
+    }
+    const signed = signCustomModulePack({
+      input: input as unknown as CustomPackInput,
+      privateKeyPem: privatePem(key),
+      publicKeyPem: key.publicPem,
+      now,
+    });
+    if (!signed.ok) return json({ error: signed.error }, 400);
+    const hostId = String(input.hostId ?? '').trim().toLowerCase();
+    await store.setJSON(`${STUDIO_PACK_STORAGE_PREFIX}${hostId}/custom`, signed.envelope);
+    await recordStudioSignerAudit(store, {
+      atUtc: now.toISOString(),
+      actorHash: ipHash(trusted),
+      hostId,
+      realmKey: String(input.realmKey ?? ''),
+      domain: 'HNMO-CUSTOM-PACK-V1',
+      kid: signed.envelope.kid,
+      revision: Number(input.revision ?? 1),
+      byteSize: signed.totalBytes,
+      expiresAtUtc: String(input.expiresAtUtc ?? ''),
+      nonce: String((signed.envelope.payload as { nonce?: string }).nonce ?? ''),
+    }).catch(() => null);
+    return json({ ok: true, envelope: signed.envelope, totalBytes: signed.totalBytes });
+  }
+
+  if (action === 'player-profile-toggle') {
+    const trusted = await requireTrustedDevice(req, store, session);
+    if (trusted instanceof Response) return trusted;
+    if (typeof body.enabled !== 'boolean') return json({ error: 'enabled' }, 400);
+    const nextCfg = { enabled: body.enabled, updatedAtUtc: new Date().toISOString() };
+    await store.setJSON(PLAYER_PROFILE_CONFIG_KEY, nextCfg);
+    return json({ ok: true, config: nextCfg });
   }
 
   return json({ error: 'unknown' }, 404);

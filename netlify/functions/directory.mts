@@ -22,6 +22,7 @@ import { consumeRateLimit } from '../lib/rate-limit.mts';
 import { cleanMachine } from '../lib/report.mts';
 import { recordReferralHeartbeatUptime } from '../lib/referral-timegate-entitlement.mts';
 import { publicDirectoryServerId } from '../lib/directory-servers.mts';
+import { notifyOwnerFirstServerOnline, resolveOwnerAlertsConfig } from '../lib/download-analytics-and-owner-alerts.mts';
 
 const html = (body: string, status = 200) =>
   new Response(body, {
@@ -247,6 +248,7 @@ export default async (req: Request, context: { ip?: string } = {}) => {
 
     const prevCode = (await store.get(`directory-machine/${machine}`, { type: 'text' })) as string | null;
     const prevEntry = prevCode ? (await store.get(`directory-codes/${prevCode}`, { type: 'json' })) as DirectoryEntry | null : null;
+    const hadPriorDir = Boolean(prevCode);
     const saved = await upsertDirectoryEntry(store, machine, input, now, effectiveLegacy);
     if (!saved.ok) return json({ error: saved.error }, saved.status);
 
@@ -267,6 +269,16 @@ export default async (req: Request, context: { ip?: string } = {}) => {
       isBotTraffic: false,
       now,
     }).catch(() => null);
+
+    if (!hadPriorDir) {
+      await notifyOwnerFirstServerOnline(resolveOwnerAlertsConfig(process.env), {
+        serverName: input.name,
+        version: typeof body.version === 'string' && body.version.trim() ? body.version.trim().slice(0, 32) : '1.1.0',
+        region: input.region,
+        hostId: machine,
+        at: now.toISOString(),
+      }).catch(() => null);
+    }
 
     return json({
       ok: true,
