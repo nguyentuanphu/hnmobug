@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
 import {
   applyGlobalSwitchForAllHosts,
@@ -58,4 +59,14 @@ test('Row 105: single global switch flips all non-revoked hosts at once and clea
     }).ok,
     false,
   );
+});
+
+test('Row 105: console draft exposes EN/VI global ON/OFF buttons for all hosts', () => {
+  const src = fs.readFileSync(new URL('../netlify/lib/console-page.mts', import.meta.url), 'utf8');
+  assert.match(src, /hfAllOn:'Turn all ON \(all hosts\)'/);
+  assert.match(src, /hfAllOff:'Turn all OFF \(all hosts\)'/);
+  assert.match(src, /hfAllOn:'Bật tất cả \(mọi host\)'/);
+  assert.match(src, /hfAllOff:'Tắt tất cả \(mọi host\)'/);
+  assert.match(src, /flipAll\(true\)/);
+  assert.match(src, /flipAll\(false\)/);
 });
