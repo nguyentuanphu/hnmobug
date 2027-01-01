@@ -159,11 +159,12 @@ export function developerRules(rules: SignedHostRules | undefined): SignedHostRu
 }
 
 export const FIVE_HOST_REFERRAL_PLAYER_LIMIT = 25;
+const FREE_LINKED_PLAYER_LIMIT = 10;
 
 /**
  * Attaches `host.referralPlayers = 25` (a signed field of its own, separate from lower-only `host.players`)
  * when a linked host has at least 5 qualified referred hosts (Row 49). 1.0.9 servers ignore the field.
- * Leaves `host.players` untouched (so developer `MAX_HOST_LIMIT` never grants 100,000 players without a licence).
+ * Does NOT attach the gift when the owner explicitly set a lower limit (< 10) for this host or for linked hosts.
  */
 export function applyReferralPlayerLimit(
   rules: SignedHostRules | undefined,
@@ -173,12 +174,22 @@ export function applyReferralPlayerLimit(
     return rules;
   }
 
+  const hostLimit = rules?.host?.players ?? null;
+  if (hostLimit !== null && hostLimit < FREE_LINKED_PLAYER_LIMIT) {
+    return rules;
+  }
+
+  const linkedLimit = rules?.linked?.players ?? null;
+  if (hostLimit === null && linkedLimit !== null && linkedLimit < FREE_LINKED_PLAYER_LIMIT) {
+    return rules;
+  }
+
   return {
     offline: rules?.offline ?? null,
     linked: rules?.linked ?? null,
     host: {
       features: { ...(rules?.host?.features ?? {}) },
-      players: rules?.host?.players ?? null,
+      players: hostLimit,
       bots: rules?.host?.bots ?? null,
       referralPlayers: FIVE_HOST_REFERRAL_PLAYER_LIMIT,
     },

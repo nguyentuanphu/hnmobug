@@ -51,6 +51,16 @@ test('Row 49: applyReferralPlayerLimit uses separate referralPlayers=25 and leav
   const devWithoutGift = developerRules(undefined);
   assert.equal(devWithoutGift.host?.players, 100_000);
   assert.equal(devWithoutGift.host?.referralPlayers ?? null, null);
+
+  // Explicit lower host limit (e.g. 5) or linked limit (e.g. 8) must NOT receive referralPlayers=25
+  const loweredHost = { offline: null, linked: null, host: { features: {}, players: 5, bots: null } };
+  assert.equal(applyReferralPlayerLimit(loweredHost, 5)?.host?.referralPlayers ?? null, null);
+  const loweredLinked = { offline: null, linked: { features: {}, players: 8, bots: null }, host: null };
+  assert.equal(applyReferralPlayerLimit(loweredLinked, 5)?.host?.referralPlayers ?? null, null);
+
+  // Linked limit >= 10 (e.g. 10) MAY receive referralPlayers=25
+  const freeLinked = { offline: null, linked: { features: {}, players: 10, bots: null }, host: null };
+  assert.equal(applyReferralPlayerLimit(freeLinked, 5)?.host?.referralPlayers, 25);
 });
 
 test('Row 49: buildSignedFeaturePolicy puts referralPlayers=25 in the real signed policy only at 5+ qualified hosts', async () => {
