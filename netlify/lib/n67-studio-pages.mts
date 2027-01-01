@@ -273,6 +273,27 @@ function escapeHtmlAttr(value: string): string {
   );
 }
 
+export const ALLOWED_SEASON_CODES = ['s6', 's9', 'arena', 'classic'] as const;
+export type AllowedSeasonCode = (typeof ALLOWED_SEASON_CODES)[number];
+
+function isAllowedSeasonCode(value: unknown): value is AllowedSeasonCode {
+  return typeof value === 'string' && (ALLOWED_SEASON_CODES as readonly string[]).includes(value.trim().toLowerCase());
+}
+
+function renderSeasonCodeSelect(selected: string): string {
+  const current = isAllowedSeasonCode(selected) ? selected.trim().toLowerCase() : 's6';
+  const labels: Record<AllowedSeasonCode, string> = {
+    s6: 's6 (Season 6.3)',
+    s9: 's9 (Season 9)',
+    arena: 'arena (Arena)',
+    classic: 'classic (Classic 0.97d)',
+  };
+  const opts = ALLOWED_SEASON_CODES.map(
+    (code) => `<option value="${code}"${code === current ? ' selected' : ''}>${labels[code]}</option>`,
+  ).join('');
+  return `<select name="seasonCode" required style="display:block;width:100%;margin-top:4px;">${opts}</select>`;
+}
+
 function serverTierName(referralTier: number): string {
   if (referralTier >= 4) return 'tier_4_verified_partner';
   if (referralTier >= 3) return 'tier_3_custom_modules';
@@ -319,7 +340,7 @@ function renderMapStudioForm(
 ): string {
   const isVi = locale === 'vi';
   const realm = escapeHtmlAttr(String(storedPayload?.realmKey ?? 's6'));
-  const seasonCode = escapeHtmlAttr(String(storedPayload?.seasonCode ?? 's6.3'));
+  const seasonCode = isAllowedSeasonCode(storedPayload?.seasonCode) ? storedPayload!.seasonCode.trim().toLowerCase() : 's6';
   const mapId = Number.isInteger(storedPayload?.mapId) ? String(storedPayload?.mapId) : '0';
   const presetId = escapeHtmlAttr(String(storedPayload?.presetId ?? 'custom'));
   const nextRevision = (Number.isInteger(storedPayload?.revision) ? Number(storedPayload?.revision) : 0) + 1;
@@ -337,7 +358,7 @@ function renderMapStudioForm(
   <form id="n67-map-form" method="post" action="${escapeHtmlAttr(endpoint)}">
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:10px;">
       <label>${isVi ? 'Máy chủ (realm)' : 'Realm'}<input name="realmKey" value="${realm}" required style="display:block;width:100%;margin-top:4px;" /></label>
-      <label>${isVi ? 'Phiên bản' : 'Season code'}<input name="seasonCode" value="${seasonCode}" required style="display:block;width:100%;margin-top:4px;" /></label>
+      <label>${isVi ? 'Phiên bản' : 'Season code'}${renderSeasonCodeSelect(seasonCode)}</label>
       <label>${isVi ? 'Mã bản đồ (Map ID)' : 'Map ID'}<input name="mapId" type="number" min="0" max="255" value="${mapId}" required style="display:block;width:100%;margin-top:4px;" /></label>
       <label>${isVi ? 'Preset ID' : 'Preset ID'}<input name="presetId" value="${presetId}" required style="display:block;width:100%;margin-top:4px;" /></label>
       <label>${isVi ? 'Phiên bản lưu (rev)' : 'Revision'}<input name="revision" type="number" min="1" value="${nextRevision}" required style="display:block;width:100%;margin-top:4px;" /></label>
@@ -365,8 +386,8 @@ function renderMapStudioForm(
         return;
       }
       const body = {
-        realmKey: String(fd.get('realmKey') || 's6').trim(),
-        seasonCode: String(fd.get('seasonCode') || 's6.3').trim(),
+        realmKey: String(fd.get('realmKey') || 's6').trim().toLowerCase(),
+        seasonCode: String(fd.get('seasonCode') || 's6').trim().toLowerCase(),
         tier: 'tier_2',
         mapId: Number(fd.get('mapId') || 0),
         presetId: String(fd.get('presetId') || 'custom').trim(),
@@ -403,7 +424,7 @@ function renderCustomModulesForm(
 ): string {
   const isVi = locale === 'vi';
   const realm = escapeHtmlAttr(String(storedPayload?.realmKey ?? 's6'));
-  const seasonCode = escapeHtmlAttr(String(storedPayload?.seasonCode ?? 's6.3'));
+  const seasonCode = isAllowedSeasonCode(storedPayload?.seasonCode) ? storedPayload!.seasonCode.trim().toLowerCase() : 's6';
   const nextRevision = (Number.isInteger(storedPayload?.revision) ? Number(storedPayload?.revision) : 0) + 1;
   const sw = storedPayload?.switches ?? ({} as Partial<CustomPackInput['switches']>);
   const titlesJson = escapeHtmlAttr(JSON.stringify(storedPayload?.titlesConfig ?? [], null, 2));
@@ -435,7 +456,7 @@ function renderCustomModulesForm(
   <form id="n67-custom-form" method="post" action="${escapeHtmlAttr(endpoint)}">
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:10px;">
       <label>${isVi ? 'Máy chủ (realm)' : 'Realm'}<input name="realmKey" value="${realm}" required style="display:block;width:100%;margin-top:4px;" /></label>
-      <label>${isVi ? 'Phiên bản' : 'Season code'}<input name="seasonCode" value="${seasonCode}" required style="display:block;width:100%;margin-top:4px;" /></label>
+      <label>${isVi ? 'Phiên bản' : 'Season code'}${renderSeasonCodeSelect(seasonCode)}</label>
       <label>${isVi ? 'Phiên bản lưu (rev)' : 'Revision'}<input name="revision" type="number" min="1" value="${nextRevision}" required style="display:block;width:100%;margin-top:4px;" /></label>
     </div>
     <fieldset style="margin-bottom:10px;border:1px solid #475569;padding:8px 12px;">
@@ -472,8 +493,8 @@ function renderCustomModulesForm(
       const switches = {};
       for (const k of keys) { switches[k] = fd.get('sw_' + k) === 'on'; }
       const body = {
-        realmKey: String(fd.get('realmKey') || 's6').trim(),
-        seasonCode: String(fd.get('seasonCode') || 's6.3').trim(),
+        realmKey: String(fd.get('realmKey') || 's6').trim().toLowerCase(),
+        seasonCode: String(fd.get('seasonCode') || 's6').trim().toLowerCase(),
         tier: 'tier_3',
         revision: Number(fd.get('revision') || 1),
         expiresAtUtc: new Date(Date.now() + 30 * 86400 * 1000).toISOString(),
@@ -677,10 +698,15 @@ export async function handleStudioPagesRequest(
       if (tierInfo.referralTier < 2) {
         return jsonResponse({ error: 'referral_tier_insufficient', requiredTier: 2 }, 403);
       }
+      const normalizedMapSeason = typeof input.seasonCode === 'string' ? input.seasonCode.trim().toLowerCase() : '';
+      if (!isAllowedSeasonCode(normalizedMapSeason)) {
+        return jsonResponse({ error: 'invalid_season_code', allowed: ALLOWED_SEASON_CODES }, 400);
+      }
       const signed = signMapOverridePack({
         input: {
           ...input,
           hostId: session.hostId,
+          seasonCode: normalizedMapSeason,
           tier: serverTierName(tierInfo.referralTier),
           expiresAtUtc: clampExpiryIso(input.expiresAtUtc, now),
         },
@@ -750,10 +776,15 @@ export async function handleStudioPagesRequest(
         'custom:map-weather-festival': Boolean(input.switches?.['custom:map-weather-festival']) && isSwitchOn(switchState, 'custom:map-weather-festival', session.hostId),
         'custom:rank-badge-and-rings': Boolean(input.switches?.['custom:rank-badge-and-rings']) && isSwitchOn(switchState, 'custom:rank-badge-and-rings', session.hostId),
       };
+      const normalizedCustomSeason = typeof input.seasonCode === 'string' ? input.seasonCode.trim().toLowerCase() : '';
+      if (!isAllowedSeasonCode(normalizedCustomSeason)) {
+        return jsonResponse({ error: 'invalid_season_code', allowed: ALLOWED_SEASON_CODES }, 400);
+      }
       const signed = signCustomModulePack({
         input: {
           ...input,
           hostId: session.hostId,
+          seasonCode: normalizedCustomSeason,
           tier: serverTierName(tierInfo.referralTier),
           expiresAtUtc: clampExpiryIso(input.expiresAtUtc, now),
           switches: serverSwitches,

@@ -218,7 +218,7 @@ test('N67: POST /studio/map and /studio/custom ignore browser-supplied tier, exp
       body: JSON.stringify({
         hostId: 'ffffffffffffffff',
         realmKey: 's6',
-        seasonCode: 's6.3',
+        seasonCode: 's6',
         tier: 'tier_4_verified_partner',
         mapId: 0,
         presetId: 'custom',
@@ -237,6 +237,26 @@ test('N67: POST /studio/map and /studio/custom ignore browser-supplied tier, exp
   assert.equal(mapJson.envelope.payload.tier, 'tier_2_map_studio');
   assert.equal(mapJson.envelope.payload.expiresAtUtc, '2027-01-31T00:00:00.000Z');
 
+  // Invalid seasonCode ('s6.3', 's10') must be refused with 400 invalid_season_code
+  const badMapSeason = await handleStudioPagesRequest(
+    new Request('https://hnmo.au/studio/map', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        realmKey: 's6',
+        seasonCode: 's6.3',
+        mapId: 0,
+        presetId: 'custom',
+        revision: 1,
+        tileOverrides: [],
+        objectOverrides: [],
+      }),
+    }),
+    store,
+    { ...baseDeps, getReferralTier: async () => ({ referralTier: 2, qualifiedHostsCount: 3 }) },
+  );
+  assert.equal(badMapSeason.status, 400);
+
   // Tier 3 host trying to spoof tier_4_verified_partner and enable an OFF switch -> clamped to tier_3 & OFF switch stays false
   const okCustom = await handleStudioPagesRequest(
     new Request('https://hnmo.au/studio/custom', {
@@ -245,7 +265,7 @@ test('N67: POST /studio/map and /studio/custom ignore browser-supplied tier, exp
       body: JSON.stringify({
         hostId: 'ffffffffffffffff',
         realmKey: 's6',
-        seasonCode: 's6.3',
+        seasonCode: 's6',
         tier: 'tier_4_verified_partner',
         revision: 1,
         expiresAtUtc: '2099-01-01T00:00:00.000Z',
@@ -274,4 +294,24 @@ test('N67: POST /studio/map and /studio/custom ignore browser-supplied tier, exp
   assert.equal(customJson.envelope.payload.expiresAtUtc, '2027-01-31T00:00:00.000Z');
   assert.equal(customJson.envelope.payload.switches['custom:titles-and-crest-glow'], true);
   assert.equal(customJson.envelope.payload.switches['custom:monster-invasion-builder'], false);
+
+  const badCustomSeason = await handleStudioPagesRequest(
+    new Request('https://hnmo.au/studio/custom', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        realmKey: 's6',
+        seasonCode: 's10',
+        revision: 1,
+        switches: {},
+        titlesConfig: [],
+        tintsConfig: { presets: [] },
+        weatherConfig: [],
+        monstersConfig: [],
+      }),
+    }),
+    store,
+    { ...baseDeps, getReferralTier: async () => ({ referralTier: 3, qualifiedHostsCount: 5 }) },
+  );
+  assert.equal(badCustomSeason.status, 400);
 });
