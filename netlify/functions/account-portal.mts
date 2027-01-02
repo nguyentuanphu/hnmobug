@@ -1,6 +1,7 @@
 // Netlify Function: Hub Host Account Portal & Claim Linking (tracker i122).
 // Serves: GET /account, GET /account/claim, GET /api/account/me, POST /api/account/link-server,
 // GET /account?confirm=computer with GET/POST /api/account/confirm-computer, POST /api/account/trial-claim, GET /api/account/licence/:id, DELETE /api/account/me.
+import { hashGoogleAccountId } from '../lib/referral-steps.mts';
 import { createHash } from 'node:crypto';
 import { HOST_POLICY_SECONDS, hostPolicy } from './host-policy.mts';
 import {
@@ -122,14 +123,8 @@ async function tryBindReferralFromPortal(
   const referredGoogleVerified = Boolean(
     auth.account.googleSubHash || auth.account.verifiedMethods?.includes('google'),
   );
-  const referrerGoogleIdHash = createHash('sha256')
-    .update(referrerLink?.accountId ?? referrerMachine)
-    .digest('hex')
-    .slice(0, 16);
-  const referredGoogleIdHash = createHash('sha256')
-    .update(auth.account.id)
-    .digest('hex')
-    .slice(0, 16);
+  const referrerGoogleIdHash = hashGoogleAccountId(referrerLink?.accountId ?? referrerMachine);
+  const referredGoogleIdHash = hashGoogleAccountId(auth.account.id);
   return upsertReferralLinkRecord(store, {
     referrerMachineId: referrerMachine,
     referredMachineId: machine,

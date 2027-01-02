@@ -93,19 +93,24 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
   // The computer's automatic error key, the first time only (the server keeps it; it asks /api/licence for a new one).
   const autoErrorKey = await firstAutoErrorKey(store, machine);
   const activeFeatures = await activeMachineLicenceFeatures(store, machine, today, licence, issued, authenticatedLegacy);
-  const featurePolicy = await buildSignedFeaturePolicy(
-    store,
-    machine,
-    activeFeatures,
-    receivedAt,
-    undefined,
-    { grant: authenticatedLegacy, restrict: legacyClean },
-  );
+  let featurePolicy: Awaited<ReturnType<typeof buildSignedFeaturePolicy>> | undefined;
+  try {
+    featurePolicy = await buildSignedFeaturePolicy(
+      store,
+      machine,
+      activeFeatures,
+      receivedAt,
+      undefined,
+      { grant: authenticatedLegacy, restrict: legacyClean },
+    );
+  } catch (err) {
+    console.error('setup: skipping featurePolicy due to read error:', err);
+  }
   const hostLink = await readHostLinkStatus(store, machine);
   return json({
     ok: true,
     limits: await readLimits(store),
-    featurePolicy,
+    ...(featurePolicy ? { featurePolicy } : {}),
     reports: await readReportSettings(store),
     ...(autoErrorKey ? { autoErrorKey } : {}),
     ...(hostLink.exists ? { hostLinkActive: hostLink.active, hostLinkRevoked: hostLink.revoked, hostLinkRev: hostLink.rev } : {}),

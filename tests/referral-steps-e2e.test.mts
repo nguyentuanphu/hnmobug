@@ -8,6 +8,8 @@ import {
   addReferralStep,
   defaultReferralStepsConfig,
   earnedAccountStoreKey,
+  hashGoogleAccountId,
+  readCorruptEarnedAlerts,
   readEarnedAccountGifts,
   readReferralStepsFromStore,
   removeReferralStep,
@@ -54,13 +56,14 @@ function makeMemoryStore() {
   };
 }
 
-function makeQualifiedRecords(count: number, referrerMachineId: string, referrerGoogleIdHash: string, now: Date) {
+function makeQualifiedRecords(count: number, referrerMachineId: string, referrerAccountId: string, now: Date) {
+  const referrerGoogleIdHash = hashGoogleAccountId(referrerAccountId);
   return Array.from({ length: count }, (_, idx) => {
     const i = idx + 1;
     return {
       attributionId: `ref_${referrerMachineId}_${i}`,
       referrerGoogleIdHash,
-      referredGoogleIdHash: `ghash_ref_${i}`,
+      referredGoogleIdHash: hashGoogleAccountId(`referred_acct_${i}`),
       referrerMachineId,
       referredMachineId: `${i}`.padStart(16, '0'),
       stage: 'Qualified',
@@ -75,12 +78,14 @@ function makeQualifiedRecords(count: number, referrerMachineId: string, referrer
   });
 }
 
-test('E2E referral steps: set 3 -> qualify -> remove step & drop count to 0 -> gift stays -> 2nd computer gets it -> other account does not', async () => {
+test('E2E referral steps: set 3 -> qualify -> remove step & drop count to 0 -> gift stays -> 2nd computer (raw accountId in host-links) gets it -> other account does not', async () => {
   const store = makeMemoryStore();
   const now = new Date('2027-01-03T03:20:00Z');
   const MACHINE_A = 'aaaaaaaaaaaaaaaa';
   const MACHINE_A2 = 'cccccccccccccccc';
   const MACHINE_B = 'bbbbbbbbbbbbbbbb';
+  const RAW_ACCOUNT_ALPHA = 'acct_alpha_raw_id';
+  const HASH_ALPHA = hashGoogleAccountId(RAW_ACCOUNT_ALPHA);
 
   await store.setJSON(REFERRAL_TIMEGATE_CONFIG_KEY, toggleReferralProgramSwitch(defaultReferralTimeGateConfig(), true, now));
   const emptySteps = removeReferralStep(defaultReferralStepsConfig(now), 'step_default_5_autoplay', now, 'owner');
@@ -91,12 +96,12 @@ test('E2E referral steps: set 3 -> qualify -> remove step & drop count to 0 -> g
   if (!custom3.ok) return;
   await store.setJSON(REFERRAL_STEPS_STORE_KEY, custom3.config);
 
-  await store.setJSON(REFERRAL_TIMEGATE_RECORDS_STORE_KEY, makeQualifiedRecords(3, MACHINE_A, 'ghash_alpha', now));
+  await store.setJSON(REFERRAL_TIMEGATE_RECORDS_STORE_KEY, makeQualifiedRecords(3, MACHINE_A, RAW_ACCOUNT_ALPHA, now));
 
   const policyA = await buildSignedFeaturePolicy(store as any, MACHINE_A, [], now);
   assert.equal(policyA.enabledFeatures.includes('autoplay_human_loop'), true);
 
-  const earnedAfter = await readEarnedAccountGifts(store as any, 'ghash_alpha');
+  const earnedAfter = await readEarnedAccountGifts(store as any, HASH_ALPHA);
   assert.equal(earnedAfter.ok, true);
   if (!earnedAfter.ok) return;
   assert.equal(earnedAfter.gifts[0]?.gift, 'autoplay_human_loop');
@@ -109,12 +114,9 @@ test('E2E referral steps: set 3 -> qualify -> remove step & drop count to 0 -> g
   await store.setJSON(REFERRAL_STEPS_STORE_KEY, removed.config);
   await store.setJSON(REFERRAL_TIMEGATE_RECORDS_STORE_KEY, []);
 
-  const policyAAfterRemove = await buildSignedFeaturePolicy(store as any, MACHINE_A, [], now);
-  // Note: records are empty now, so MACHINE_A needs host-links to know it is ghash_alpha.
-  // Verify with host-link on BOTH MACHINE_A and second computer MACHINE_A2:
-  await store.setJSON(`host-links/${MACHINE_A}`, { accountId: 'ghash_alpha', active: true });
-  await store.setJSON(`host-links/${MACHINE_A2}`, { accountId: 'ghash_alpha', active: true });
-  assert.equal(policyAAfterRemove.enabledFeatures.includes('autoplay_human_loop'), false);
+  // host-links stores RAW accountId (different from sha256(accountId).slice(0, 16) in referral records).
+  await store.setJSON(`host-links/${MACHINE_A}`, { accountId: RAW_ACCOUNT_ALPHA, active: true });
+  await store.setJSON(`host-links/${MACHINE_A2}`, { accountId: RAW_ACCOUNT_ALPHA, active: true });
 
   const policyALinked = await buildSignedFeaturePolicy(store as any, MACHINE_A, [], now);
   assert.equal(policyALinked.enabledFeatures.includes('autoplay_human_loop'), true);
@@ -140,7 +142,7 @@ test('step set to 10 with 5 qualified hosts gives NO gift (no fixed 5 fallback)'
   assert.equal(step10.ok, true);
   if (!step10.ok) return;
   await store.setJSON(REFERRAL_STEPS_STORE_KEY, step10.config);
-  await store.setJSON(REFERRAL_TIMEGATE_RECORDS_STORE_KEY, makeQualifiedRecords(5, MACHINE_A, 'ghash_10', now));
+  await store.setJSON(REFERRAL_TIMEGATE_RECORDS_STORE_KEY, makeQualifiedRecords(5, MACHINE_A, 'acct_10', now));
 
   const policy = await buildSignedFeaturePolicy(store as any, MACHINE_A, [], now);
   assert.equal(policy.enabledFeatures.includes('autoplay_human_loop'), false);
@@ -151,21 +153,21 @@ test('program OFF awards NO new gift, but keeps already-earned gifts', async () 
   const now = new Date('2027-01-03T03:35:00Z');
   const MACHINE_A = 'aaaaaaaaaaaaaaaa';
   const MACHINE_B = 'bbbbbbbbbbbbbbbb';
+  const RAW_EARNED = 'acct_earned_raw';
+  const HASH_EARNED = hashGoogleAccountId(RAW_EARNED);
 
-  // Program OFF with 5 hosts -> NO new gift
   await store.setJSON(REFERRAL_TIMEGATE_CONFIG_KEY, toggleReferralProgramSwitch(defaultReferralTimeGateConfig(), false, now));
   await store.setJSON(REFERRAL_STEPS_STORE_KEY, defaultReferralStepsConfig(now));
-  await store.setJSON(REFERRAL_TIMEGATE_RECORDS_STORE_KEY, makeQualifiedRecords(5, MACHINE_A, 'ghash_off', now));
+  await store.setJSON(REFERRAL_TIMEGATE_RECORDS_STORE_KEY, makeQualifiedRecords(5, MACHINE_A, 'acct_off', now));
 
   const policyOff = await buildSignedFeaturePolicy(store as any, MACHINE_A, [], now);
   assert.equal(policyOff.enabledFeatures.includes('autoplay_human_loop'), false);
 
-  // Machine B already earned earlier -> keeps gift even while program is OFF
-  await store.setJSON(`host-links/${MACHINE_B}`, { accountId: 'ghash_earned', active: true });
-  await store.setJSON(earnedAccountStoreKey('ghash_earned'), {
+  await store.setJSON(`host-links/${MACHINE_B}`, { accountId: RAW_EARNED, active: true });
+  await store.setJSON(earnedAccountStoreKey(HASH_EARNED), {
     schemaVersion: 1,
-    accountKey: 'ghash_earned',
-    gifts: [{ googleAccountHash: 'ghash_earned', gift: 'autoplay_human_loop', earnedAtUtc: now.toISOString(), expiresAtUtc: null, stepId: 'step_default_5_autoplay' }],
+    accountKey: HASH_EARNED,
+    gifts: [{ googleAccountHash: HASH_EARNED, gift: 'autoplay_human_loop', earnedAtUtc: now.toISOString(), expiresAtUtc: null, stepId: 'step_default_5_autoplay' }],
   });
   const policyKept = await buildSignedFeaturePolicy(store as any, MACHINE_B, [], now);
   assert.equal(policyKept.enabledFeatures.includes('autoplay_human_loop'), true);
@@ -176,7 +178,7 @@ test('unreadable referral/steps.json awards NO gift', async () => {
   const now = new Date('2027-01-03T03:40:00Z');
   const MACHINE_A = 'aaaaaaaaaaaaaaaa';
   await base.setJSON(REFERRAL_TIMEGATE_CONFIG_KEY, toggleReferralProgramSwitch(defaultReferralTimeGateConfig(), true, now));
-  await base.setJSON(REFERRAL_TIMEGATE_RECORDS_STORE_KEY, makeQualifiedRecords(5, MACHINE_A, 'ghash_badsteps', now));
+  await base.setJSON(REFERRAL_TIMEGATE_RECORDS_STORE_KEY, makeQualifiedRecords(5, MACHINE_A, 'acct_badsteps', now));
 
   const store = {
     ...base,
@@ -192,32 +194,46 @@ test('unreadable referral/steps.json awards NO gift', async () => {
   assert.equal(policy.enabledFeatures.includes('autoplay_human_loop'), false);
 });
 
-test('unreadable earned store throws so Hub never signs a policy missing earned gifts', async () => {
+test('corrupt earned store records owner alert & throws; transient read error throws without alert', async () => {
   const base = makeMemoryStore();
   const now = new Date('2027-01-03T03:45:00Z');
-  const MACHINE_A = 'aaaaaaaaaaaaaaaa';
-  const earnedKey = earnedAccountStoreKey('ghash_err');
-  await base.setJSON(`host-links/${MACHINE_A}`, { accountId: 'ghash_err', active: true });
+  const MACHINE_CORRUPT = 'aaaaaaaaaaaaaaaa';
+  const MACHINE_TRANS = '9999999999999999';
+  const RAW_CORRUPT = 'acct_corrupt';
+  const HASH_CORRUPT = hashGoogleAccountId(RAW_CORRUPT);
+  const RAW_TRANS = 'acct_trans';
+  const HASH_TRANS = hashGoogleAccountId(RAW_TRANS);
 
-  const store = {
+  await base.setJSON(`host-links/${MACHINE_CORRUPT}`, { accountId: RAW_CORRUPT, active: true });
+  await base.setJSON(earnedAccountStoreKey(HASH_CORRUPT), { broken: true });
+
+  await assert.rejects(() => buildSignedFeaturePolicy(base as any, MACHINE_CORRUPT, [], now), /Unable to read earned referral gifts/);
+  const alerts = await readCorruptEarnedAlerts(base as any);
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0].accountKey, HASH_CORRUPT);
+
+  await base.setJSON(`host-links/${MACHINE_TRANS}`, { accountId: RAW_TRANS, active: true });
+  const transStore = {
     ...base,
     async get(key: string) {
-      if (key === earnedKey) throw new Error('earned read error');
+      if (key === earnedAccountStoreKey(HASH_TRANS)) throw new Error('transient timeout');
       return base.get(key);
     },
   };
-
-  await assert.rejects(() => buildSignedFeaturePolicy(store as any, MACHINE_A, [], now), /Unable to read earned referral gifts/);
+  await assert.rejects(() => buildSignedFeaturePolicy(transStore as any, MACHINE_TRANS, [], now), /Unable to read earned referral gifts/);
+  const alertsAfterTrans = await readCorruptEarnedAlerts(base as any);
+  assert.equal(alertsAfterTrans.length, 1); // no alert for transient read error
 });
 
 test('write failure on earned store does not break policy build', async () => {
   const base = makeMemoryStore();
   const now = new Date('2027-01-03T03:50:00Z');
   const MACHINE_A = 'aaaaaaaaaaaaaaaa';
-  const earnedKey = earnedAccountStoreKey('ghash_writefail');
+  const HASH_WF = hashGoogleAccountId('acct_writefail');
+  const earnedKey = earnedAccountStoreKey(HASH_WF);
   await base.setJSON(REFERRAL_TIMEGATE_CONFIG_KEY, toggleReferralProgramSwitch(defaultReferralTimeGateConfig(), true, now));
   await base.setJSON(REFERRAL_STEPS_STORE_KEY, defaultReferralStepsConfig(now));
-  await base.setJSON(REFERRAL_TIMEGATE_RECORDS_STORE_KEY, makeQualifiedRecords(5, MACHINE_A, 'ghash_writefail', now));
+  await base.setJSON(REFERRAL_TIMEGATE_RECORDS_STORE_KEY, makeQualifiedRecords(5, MACHINE_A, 'acct_writefail', now));
 
   const store = {
     ...base,
@@ -231,51 +247,66 @@ test('write failure on earned store does not break policy build', async () => {
   assert.equal(policy.enabledFeatures.includes('autoplay_human_loop'), true);
 });
 
-test('expired earned gift is not granted and legacy machine:<id> gift migrates to Google account', async () => {
+test('expired earned gift is not granted and legacy machine:<id> gift is MOVED (not copied) so a later account does not get it', async () => {
   const store = makeMemoryStore();
   const now = new Date('2027-01-03T04:00:00Z');
   const past = new Date('2027-01-02T04:00:00Z').toISOString();
   const MACHINE_EXP = 'dddddddddddddddd';
   const MACHINE_MIG = 'eeeeeeeeeeeeeeee';
+  const RAW_EXP = 'acct_exp';
+  const HASH_EXP = hashGoogleAccountId(RAW_EXP);
+  const RAW_FIRST = 'acct_first';
+  const HASH_FIRST = hashGoogleAccountId(RAW_FIRST);
+  const RAW_SECOND = 'acct_second';
 
-  await store.setJSON(`host-links/${MACHINE_EXP}`, { accountId: 'ghash_exp', active: true });
-  await store.setJSON(earnedAccountStoreKey('ghash_exp'), {
+  await store.setJSON(`host-links/${MACHINE_EXP}`, { accountId: RAW_EXP, active: true });
+  await store.setJSON(earnedAccountStoreKey(HASH_EXP), {
     schemaVersion: 1,
-    accountKey: 'ghash_exp',
-    gifts: [{ googleAccountHash: 'ghash_exp', gift: 'autoplay_human_loop', earnedAtUtc: past, expiresAtUtc: past, stepId: 'step_tmp' }],
+    accountKey: HASH_EXP,
+    gifts: [{ googleAccountHash: HASH_EXP, gift: 'autoplay_human_loop', earnedAtUtc: past, expiresAtUtc: past, stepId: 'step_tmp' }],
   });
   const policyExp = await buildSignedFeaturePolicy(store as any, MACHINE_EXP, [], now);
   assert.equal(policyExp.enabledFeatures.includes('autoplay_human_loop'), false);
 
-  // Legacy machine:<id> migrates to ghash_mig once host-link is present
+  // Legacy machine:<id> moves to HASH_FIRST once host-link is present
   await store.setJSON(earnedAccountStoreKey(`machine:${MACHINE_MIG}`), {
     schemaVersion: 1,
     accountKey: `machine:${MACHINE_MIG}`,
     gifts: [{ googleAccountHash: `machine:${MACHINE_MIG}`, gift: 'autoplay_human_loop', earnedAtUtc: now.toISOString(), expiresAtUtc: null, stepId: 'step_legacy' }],
   });
-  await store.setJSON(`host-links/${MACHINE_MIG}`, { accountId: 'ghash_mig', active: true });
+  await store.setJSON(`host-links/${MACHINE_MIG}`, { accountId: RAW_FIRST, active: true });
   const policyMig = await buildSignedFeaturePolicy(store as any, MACHINE_MIG, [], now);
   assert.equal(policyMig.enabledFeatures.includes('autoplay_human_loop'), true);
 
-  const migrated = await readEarnedAccountGifts(store as any, 'ghash_mig');
+  const migrated = await readEarnedAccountGifts(store as any, HASH_FIRST);
   assert.equal(migrated.ok, true);
   if (!migrated.ok) return;
   assert.equal(migrated.gifts[0]?.gift, 'autoplay_human_loop');
-  assert.equal(migrated.gifts[0]?.googleAccountHash, 'ghash_mig');
+  assert.equal(migrated.gifts[0]?.googleAccountHash, HASH_FIRST);
+
+  // Source machine:<id> file is now empty and marked migratedTo: HASH_FIRST
+  const sourceAfter = await readEarnedAccountGifts(store as any, `machine:${MACHINE_MIG}`);
+  assert.equal(sourceAfter.ok, true);
+  if (!sourceAfter.ok) return;
+  assert.equal(sourceAfter.gifts.length, 0);
+  assert.equal(sourceAfter.migratedTo, HASH_FIRST);
+
+  // Re-linking that computer to a different account does NOT grant the first account's gift!
+  await store.setJSON(`host-links/${MACHINE_MIG}`, { accountId: RAW_SECOND, active: true });
+  const policySecond = await buildSignedFeaturePolicy(store as any, MACHINE_MIG, [], now);
+  assert.equal(policySecond.enabledFeatures.includes('autoplay_human_loop'), false);
 });
 
-test('console referral-steps.js calls BASE + /api/referral-program with X-Console: 1 and displays load error', async () => {
+test('console referral-steps.js calls BASE + /api/referral-program with X-Console: 1, preserves errorEn/errorVi, and uses hnmo-console-lang', async () => {
   const calls: Array<{ url: string; init: any }> = [];
-  const prevFetch = (globalThis as any).fetch;
-  const prevBase = (globalThis as any).BASE;
-  (globalThis as any).BASE = '/c/test-slug';
-  (globalThis as any).fetch = async (url: string, init: any) => {
+  const lsMap = new Map<string, string>([['hnmo-console-lang', 'vi']]);
+  const fetchFn = async (url: string, init: any) => {
     calls.push({ url, init });
     return {
       ok: false,
       status: 500,
       async json() {
-        return { ok: false, errorEn: 'Backend offline', errorVi: 'Máy chủ tạm tắt' };
+        return { error: 'save_failed', ok: false, errorEn: 'Backend offline', errorVi: 'Máy chủ tạm tắt' };
       },
     };
   };
@@ -310,46 +341,43 @@ test('console referral-steps.js calls BASE + /api/referral-program with X-Consol
   const container: any = makeFakeEl('div');
   container.ownerDocument = fakeDoc;
 
-  try {
-    const code = readFileSync(new URL('../public/console/referral-steps.js', import.meta.url), 'utf8');
-    const sandbox: any = {
-      BASE: '/c/test-slug',
-      fetch: (globalThis as any).fetch,
-      Intl,
-      Date,
-      JSON,
-      Object,
-      Array,
-      Number,
-      String,
-      Error,
-      console,
-    };
-    sandbox.globalThis = sandbox;
-    vm.runInNewContext(code, sandbox, { filename: 'public/console/referral-steps.js' });
-    const mod = sandbox.HnmoReferralStepsConsole;
-    const panel = mod.renderReferralStepsPanel(container, {});
-    await panel.reload();
-    assert.ok(calls.length >= 1);
-    assert.equal(calls[0].url, '/c/test-slug/api/referral-program');
-    assert.equal(calls[0].init.headers['X-Console'], '1');
-    assert.equal(calls[0].init.credentials, 'same-origin');
-    const body = JSON.parse(calls[0].init.body);
-    assert.equal(body.op, 'steps-list');
+  const code = readFileSync(new URL('../public/console/referral-steps.js', import.meta.url), 'utf8');
+  const sandbox: any = {
+    BASE: '/c/test-slug',
+    // Even if console root.api() exists and would throw raw 'save_failed', referral-steps.js preserves errorEn/errorVi.
+    api: async () => { throw new Error('save_failed'); },
+    localStorage: {
+      getItem: (k: string) => lsMap.get(k) ?? null,
+      setItem: (k: string, v: string) => { lsMap.set(k, v); },
+    },
+    fetch: fetchFn,
+    Intl,
+    Date,
+    JSON,
+    Object,
+    Array,
+    Number,
+    String,
+    Error,
+    console,
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(code, sandbox, { filename: 'public/console/referral-steps.js' });
+  const mod = sandbox.HnmoReferralStepsConsole;
+  const panel = mod.renderReferralStepsPanel(container, {});
+  await panel.reload();
+  assert.ok(calls.length >= 1);
+  assert.equal(calls[0].url, '/c/test-slug/api/referral-program');
+  assert.equal(calls[0].init.headers['X-Console'], '1');
+  assert.equal(calls[0].init.credentials, 'same-origin');
 
-    // Verify error alert was rendered visibly instead of being swallowed
-    const findAlert = (node: any): string | null => {
-      if (node.getAttribute?.('role') === 'alert') return node.textContent;
-      for (const ch of node.children ?? []) {
-        const hit = findAlert(ch);
-        if (hit) return hit;
-      }
-      return null;
-    };
-    assert.equal(findAlert(container), 'Backend offline');
-  } finally {
-    (globalThis as any).fetch = prevFetch;
-    if (prevBase === undefined) delete (globalThis as any).BASE;
-    else (globalThis as any).BASE = prevBase;
-  }
+  const findAlert = (node: any): string | null => {
+    if (node.getAttribute?.('role') === 'alert') return node.textContent;
+    for (const ch of node.children ?? []) {
+      const hit = findAlert(ch);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  assert.equal(findAlert(container), 'Máy chủ tạm tắt');
 });

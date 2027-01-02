@@ -172,7 +172,10 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
       now,
       undefined,
       { grant: authenticatedLegacy, restrict: legacy },
-    ),
+    ).catch((err) => {
+      console.error('weekly: skipping featurePolicy due to read error:', err);
+      return undefined;
+    }),
     withdrawalsForReport(store, licence, issued, {
       machine,
       claimedLegacy: legacy,
@@ -188,7 +191,7 @@ export default async (req: Request, context: { ip?: string; geo?: Geo }) => {
     revoked,
     ...(withdrawals ? { withdrawals } : {}),
     limits: await readLimits(store),
-    featurePolicy,
+    ...(featurePolicy ? { featurePolicy } : {}),
     reports,
     next: new Date(now.getTime() + reports.weeklyMinDays * DAY).toISOString(),
     ...(hostLink.exists ? { hostLinkActive: hostLink.active, hostLinkRevoked: hostLink.revoked, hostLinkRev: hostLink.rev } : {}),

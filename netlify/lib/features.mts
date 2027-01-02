@@ -6,12 +6,13 @@
 //     even while `enforceFeatureGates` is OFF; killing a feature globally also hides any shop add-on tied to it.
 import {
   evaluateEarnedReferralGifts,
+  hashGoogleAccountId,
   isEarnedGiftActive,
   migrateLegacyMachineEarnedGifts,
   persistEarnedAccountGifts,
   readEarnedAccountGifts,
-  readEarnedStoreFromStore,
   readReferralStepsFromStore,
+  recordCorruptEarnedAlert,
   type ReferralEarnedGiftRecord,
 } from './referral-steps.mts';
 import { developerRules, hostRulesFor, isEmptySwitches, normalizeHostRules, TEST_BOTS_FEATURE_ID, type HostKind, type HostRulesConfig, type HostSwitches, type SignedHostRules } from './host-rules.mts';
@@ -1301,7 +1302,7 @@ export async function buildSignedFeaturePolicy(
   const { readReferralTimeGateState, evaluateReferralTierEntitlements } = await import('./referral-timegate-entitlement.mts');
   const tgState = await readReferralTimeGateState(store);
 
-  // Resolve Google account hash from referral records or host-links so a second computer of the same account shares earned gifts.
+  // Resolve Google account hash from referral records or host-links using the exact same hash helper as account-portal.mts.
   const matchedRec = tgState.records.find(
     (r) => typeof r.referrerMachineId === 'string' && r.referrerMachineId.toLowerCase() === cleanM && typeof r.referrerGoogleIdHash === 'string' && r.referrerGoogleIdHash.length > 0,
   );
@@ -1309,7 +1310,7 @@ export async function buildSignedFeaturePolicy(
   if (!googleAccountHash) {
     const link = (await store.get(`host-links/${cleanM}`, { type: 'json' })) as { accountId?: unknown; active?: unknown; deleted?: unknown; disabled?: unknown } | null;
     if (link && link.active !== false && link.deleted !== true && link.disabled !== true && typeof link.accountId === 'string' && link.accountId.trim().length > 0) {
-      googleAccountHash = link.accountId.trim();
+      googleAccountHash = hashGoogleAccountId(link.accountId.trim());
     }
   }
   const accountKey = googleAccountHash ?? `machine:${cleanM}`;
@@ -1322,31 +1323,36 @@ export async function buildSignedFeaturePolicy(
     now,
   });
 
-  // Strict read of earned gifts: throw on read/parse failure so Hub never signs a policy missing earned gifts.
+  // Strict read of earned gifts: record owner alert on corruption and throw so Hub never signs a policy missing earned gifts.
   const earnedRead = await readEarnedAccountGifts(store, accountKey);
   if (!earnedRead.ok) {
+    if (earnedRead.corrupt) {
+      await recordCorruptEarnedAlert(store, accountKey, now);
+    }
     throw new Error(`Unable to read earned referral gifts for ${accountKey}`);
   }
   let earnedRecords: ReferralEarnedGiftRecord[] = [...earnedRead.gifts];
 
-  // If Google account hash is now known, migrate any legacy machine:<id> gifts (and legacy single-file referral/earned.json entry) into the account file.
+  // If Google account hash is known, move (not copy) any legacy machine:<id> gifts into the account file.
   if (googleAccountHash) {
     const legacyMachineRead = await readEarnedAccountGifts(store, `machine:${cleanM}`);
     if (!legacyMachineRead.ok) {
+      if (legacyMachineRead.corrupt) {
+        await recordCorruptEarnedAlert(store, `machine:${cleanM}`, now);
+      }
       throw new Error(`Unable to read legacy earned referral gifts for machine:${cleanM}`);
     }
-    const legacyFileRead = await readEarnedStoreFromStore(store);
-    const legacyEntries: ReferralEarnedGiftRecord[] = [
-      ...legacyMachineRead.gifts,
-      ...(legacyFileRead.ok ? (legacyFileRead.store.byGoogleAccount[googleAccountHash] ?? []) : []),
-      ...(legacyFileRead.ok ? (legacyFileRead.store.byGoogleAccount[`machine:${cleanM}`] ?? []) : []),
-    ].filter((g) => isEarnedGiftActive(g, now));
+    const activeLegacy = legacyMachineRead.migratedTo
+      ? []
+      : legacyMachineRead.gifts.filter((g) => isEarnedGiftActive(g, now));
 
-    if (legacyEntries.length > 0) {
-      // Include them for evaluation immediately even if migration write fails.
-      earnedRecords = [...earnedRecords, ...legacyEntries];
+    if (activeLegacy.length > 0) {
+      earnedRecords = [...earnedRecords, ...activeLegacy];
       try {
-        earnedRecords = await migrateLegacyMachineEarnedGifts(store, cleanM, googleAccountHash, now);
+        const migrated = await migrateLegacyMachineEarnedGifts(store, cleanM, googleAccountHash, now);
+        if (migrated !== null) {
+          earnedRecords = migrated;
+        }
       } catch (err) {
         console.error('Failed to migrate legacy earned referral gifts:', err);
       }

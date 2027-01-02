@@ -1,5 +1,11 @@
+import { createHash } from 'node:crypto';
 import type { Store } from './hub.mts';
 import { mutate } from './ledger.mts';
+
+/** Single shared hash helper used across referral records, host-links lookup, and earned-gift files. */
+export function hashGoogleAccountId(accountId: string): string {
+  return createHash('sha256').update(accountId).digest('hex').slice(0, 16);
+}
 
 // Single source of truth for owner-configurable Hub referral reward steps (DEFAULT OFF, no second copy in code).
 
@@ -59,6 +65,7 @@ export interface ReferralStepValidationError {
 
 export const REFERRAL_EARNED_STORE_KEY = 'referral/earned.json';
 export const REFERRAL_EARNED_ACCOUNT_PREFIX = 'referral/earned/';
+export const REFERRAL_EARNED_CORRUPT_ALERTS_KEY = 'referral/earned-corrupt-alerts.json';
 
 export function earnedAccountStoreKey(accountKey: string): string {
   return `${REFERRAL_EARNED_ACCOUNT_PREFIX}${encodeURIComponent(accountKey)}.json`;
@@ -68,6 +75,12 @@ export interface ReferralEarnedAccountDoc {
   schemaVersion: 1;
   accountKey: string;
   gifts: ReferralEarnedGiftRecord[];
+  migratedTo?: string;
+}
+
+export interface ReferralCorruptEarnedAlert {
+  accountKey: string;
+  detectedAtUtc: string;
 }
 
 export function isEarnedGiftActive(record: ReferralEarnedGiftRecord, now: Date = new Date()): boolean {
@@ -361,6 +374,7 @@ export interface ReferralStepsReadError {
 export interface ReferralEarnedAccountReadResult {
   ok: true;
   gifts: ReferralEarnedGiftRecord[];
+  migratedTo?: string;
 }
 
 export interface ReferralEarnedStoreReadResult {
@@ -370,6 +384,7 @@ export interface ReferralEarnedStoreReadResult {
 
 export interface ReferralEarnedStoreReadError {
   ok: false;
+  corrupt?: boolean;
 }
 
 /**
@@ -426,7 +441,7 @@ function isValidEarnedDoc(raw: unknown): raw is ReferralEarnedAccountDoc {
 
 /**
  * Reads one account's earned gifts file (`referral/earned/<accountKey>.json`).
- * Returns `{ ok: false }` if the store throws or contains corrupt data so callers never sign a policy missing earned gifts.
+ * Distinguishes corrupt data (`corrupt: true`) from transient read errors (`corrupt: false`).
  */
 export async function readEarnedAccountGifts(
   store: Store,
@@ -439,11 +454,40 @@ export async function readEarnedAccountGifts(
       return { ok: true, gifts: [] };
     }
     if (!isValidEarnedDoc(raw)) {
-      return { ok: false };
+      return { ok: false, corrupt: true };
+    }
+    if (typeof raw.migratedTo === 'string' && raw.migratedTo.length > 0) {
+      return { ok: true, gifts: [], migratedTo: raw.migratedTo };
     }
     return { ok: true, gifts: raw.gifts };
   } catch {
-    return { ok: false };
+    return { ok: false, corrupt: false };
+  }
+}
+
+export async function readCorruptEarnedAlerts(store: Store): Promise<ReferralCorruptEarnedAlert[]> {
+  try {
+    const raw = (await store.get(REFERRAL_EARNED_CORRUPT_ALERTS_KEY, { type: 'json' })) as ReferralCorruptEarnedAlert[] | null | undefined;
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function recordCorruptEarnedAlert(store: Store, accountKey: string, now: Date = new Date()): Promise<void> {
+  try {
+    await mutate<ReferralCorruptEarnedAlert[], void>(store, REFERRAL_EARNED_CORRUPT_ALERTS_KEY, async (current) => {
+      const list = Array.isArray(current) ? current : [];
+      if (list.some((a) => a.accountKey === accountKey)) {
+        return { keep: undefined };
+      }
+      return {
+        next: [{ accountKey, detectedAtUtc: now.toISOString() }, ...list].slice(0, 50),
+        result: undefined,
+      };
+    });
+  } catch (err) {
+    console.error('Failed to record corrupt earned alert:', err);
   }
 }
 
@@ -523,23 +567,29 @@ export async function persistEarnedAccountGifts(
 }
 
 /**
- * Migrates any legacy `machine:<id>` earned gifts into the Google account's own file when the account hash is known.
+ * Moves (not copies) any legacy `machine:<id>` earned gifts into the Google account's own file
+ * and marks the `machine:<id>` file with `migratedTo: googleAccountHash` so linking this computer
+ * to another account later can never copy the first account's gift.
  */
 export async function migrateLegacyMachineEarnedGifts(
   store: Store,
   machineId: string,
   googleAccountHash: string,
   now: Date = new Date(),
-): Promise<ReferralEarnedGiftRecord[]> {
+): Promise<ReferralEarnedGiftRecord[] | null> {
   const legacyKey = `machine:${machineId}`;
   const legacyRes = await readEarnedAccountGifts(store, legacyKey);
   if (!legacyRes.ok) {
     throw new Error(`unreadable legacy earned referral store for ${legacyKey}`);
   }
+  if (legacyRes.migratedTo) {
+    return null;
+  }
   const activeLegacy = legacyRes.gifts.filter((g) => isEarnedGiftActive(g, now));
-  if (activeLegacy.length === 0) return [];
+  if (activeLegacy.length === 0) return null;
+
   const targetKey = earnedAccountStoreKey(googleAccountHash);
-  return mutate<ReferralEarnedAccountDoc, ReferralEarnedGiftRecord[]>(store, targetKey, async (current) => {
+  const mergedResult = await mutate<ReferralEarnedAccountDoc, ReferralEarnedGiftRecord[]>(store, targetKey, async (current) => {
     if (current !== null && !isValidEarnedDoc(current)) {
       throw new Error(`corrupt earned referral store for ${googleAccountHash}`);
     }
@@ -553,6 +603,15 @@ export async function migrateLegacyMachineEarnedGifts(
       result: merged,
     };
   });
+
+  // Mark the source machine:<id> file as moved so a future account linked to this machine never receives it.
+  const srcKey = earnedAccountStoreKey(legacyKey);
+  await mutate<ReferralEarnedAccountDoc, void>(store, srcKey, async () => ({
+    next: { schemaVersion: 1, accountKey: legacyKey, gifts: [], migratedTo: googleAccountHash },
+    result: undefined,
+  }));
+
+  return mergedResult;
 }
 
 /**

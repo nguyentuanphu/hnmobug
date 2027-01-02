@@ -29,6 +29,7 @@
       loadFailed: 'Could not load referral steps.',
       saveFailed: 'Could not save step.',
       removeFailed: 'Could not remove step.',
+      corruptAlertPrefix: 'Warning: unreadable earned-gift file(s) detected. Please inspect before the 14-day policy expires: ',
       added: 'Added',
       edited: 'Edited',
       removed: 'Removed',
@@ -61,6 +62,7 @@
       loadFailed: 'Không thể tải bậc thưởng giới thiệu.',
       saveFailed: 'Không thể lưu bậc thưởng.',
       removeFailed: 'Không thể xóa bậc thưởng.',
+      corruptAlertPrefix: 'Cảnh báo: phát hiện tệp quà đã nhận bị hỏng. Vui lòng kiểm tra trước khi policy 14 ngày hết hạn: ',
       added: 'Thêm',
       edited: 'Sửa',
       removed: 'Xóa',
@@ -72,7 +74,7 @@
     if (overrideLang === 'vi' || overrideLang === 'en') return overrideLang;
     try {
       if (typeof localStorage !== 'undefined') {
-        var saved = localStorage.getItem('hnmo_console_lang');
+        var saved = localStorage.getItem('hnmo-console-lang');
         if (saved === 'vi' || saved === 'en') return saved;
       }
     } catch (_e) { /* ignore */ }
@@ -137,7 +139,7 @@
   function makeRequestApi(opts, getCurrentLang) {
     if (opts && typeof opts.api === 'function') return opts.api;
     return function (action, body) {
-      if (typeof root.api === 'function') return root.api(action, body);
+      // Call fetch directly (same URL/header/credentials as console api()) so errorEn/errorVi are preserved instead of raw code.
       var base = typeof root.BASE === 'string' ? root.BASE : '';
       var init = body !== undefined
         ? {
@@ -174,6 +176,7 @@
       steps: Array.isArray(opts.initialSteps) ? opts.initialSteps.slice() : [],
       history: Array.isArray(opts.initialHistory) ? opts.initialHistory.slice() : [],
       allowedGifts: Array.isArray(opts.allowedGifts) ? opts.allowedGifts.slice() : [],
+      corruptAlerts: Array.isArray(opts.corruptAlerts) ? opts.corruptAlerts.slice() : [],
       editingId: null,
       confirmDeleteId: null,
       error: '',
@@ -211,7 +214,7 @@
       langBtn.addEventListener('click', function () {
         lang = lang === 'en' ? 'vi' : 'en';
         try {
-          if (typeof localStorage !== 'undefined') localStorage.setItem('hnmo_console_lang', lang);
+          if (typeof localStorage !== 'undefined') localStorage.setItem('hnmo-console-lang', lang);
         } catch (_e) { /* ignore */ }
         draw();
       });
@@ -226,6 +229,14 @@
       header.appendChild(titleBox);
       header.appendChild(topActions);
       section.appendChild(header);
+
+      if (state.corruptAlerts.length > 0) {
+        var warn = doc.createElement('div');
+        warn.setAttribute('role', 'alert');
+        warn.style.cssText = 'padding:8px 12px;border:1px solid #c99d55;border-radius:6px;background:#2b2416;color:#f7e2b5;font-size:13px;';
+        warn.textContent = str(lang, 'corruptAlertPrefix') + state.corruptAlerts.map(function (a) { return a.accountKey; }).join(', ');
+        section.appendChild(warn);
+      }
 
       if (state.error) {
         var err = doc.createElement('div');
@@ -452,6 +463,7 @@
         state.steps = res.steps || [];
         state.history = res.history || [];
         state.allowedGifts = res.allowedGifts || [];
+        state.corruptAlerts = Array.isArray(res.corruptAlerts) ? res.corruptAlerts : [];
         draw();
       }).catch(function (e) {
         state.loading = false;

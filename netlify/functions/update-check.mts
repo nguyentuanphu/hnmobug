@@ -121,20 +121,25 @@ export default async (req: Request, context: { ip?: string }) => {
   };
   await store.setJSON(`update-checks/${licenceId}/${machineId}`, record);
 
-  const featurePolicy = await buildSignedFeaturePolicy(
-    store,
-    machineId,
-    checked.features,
-    now,
-    undefined,
-    { grant: checked.authenticatedLegacy, restrict: legacyMachineId },
-  );
+  let featurePolicy: Awaited<ReturnType<typeof buildSignedFeaturePolicy>> | undefined;
+  try {
+    featurePolicy = await buildSignedFeaturePolicy(
+      store,
+      machineId,
+      checked.features,
+      now,
+      undefined,
+      { grant: checked.authenticatedLegacy, restrict: legacyMachineId },
+    );
+  } catch (err) {
+    console.error('update-check: skipping featurePolicy due to read error:', err);
+  }
   const [{ policy }, limits] = await Promise.all([
     readDownloadPolicySafe(store),
     readLimits(store),
   ]);
   if (!policy.autoUpdates) {
-    return json({ available: false, limits, featurePolicy });
+    return json({ available: false, limits, ...(featurePolicy ? { featurePolicy } : {}) });
   }
   const latest = normalizeLatest(await store.get('config/latest', { type: 'json' }));
   // A tester (lib/test-release.mts) or canary pilot host (lib/canary-rollout.mts) gets the staged release; others stay on public config/latest.
@@ -142,7 +147,7 @@ export default async (req: Request, context: { ip?: string }) => {
   const test = waiting && (target !== 'macos' || waiting.hasMacos) ? waiting : null;
   const pilot = !test ? await pilotReleaseForMachine(store, machineId, latest) : null;
   if (!latest?.tag && !test && !pilot) {
-    return json({ error: 'none', limits, featurePolicy }, 404);
+    return json({ error: 'none', limits, ...(featurePolicy ? { featurePolicy } : {}) }, 404);
   }
 
   const staged = test ?? pilot;

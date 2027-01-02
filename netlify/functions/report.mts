@@ -50,15 +50,20 @@ export default async (req: Request, context: { ip?: string }) => {
     const reqBound = cleanMachine(record.machine);
     const authenticatedLegacy = distinctLegacy ? verifiedLegacyMachine(machine, distinctLegacy, parsedIssued, issuedRec, today) : null;
     const activeFeatures = await activeMachineLicenceFeatures(store, machine, today, parsedIssued, issuedRec, authenticatedLegacy);
-    const featurePolicy = await buildSignedFeaturePolicy(
-      store,
-      machine,
-      activeFeatures,
-      new Date(),
-      undefined,
-      { grant: authenticatedLegacy, restrict: distinctLegacy ?? reqBound },
-    );
-    return json({ status: record.status, licence: record.status === 'issued' ? record.licence : null, licenceRevision: record.status === 'issued' ? record.licenceRevision ?? null : null, featurePolicy, ...info, ...(autoErrorKey ? { autoErrorKey } : {}) });
+    let featurePolicy: Awaited<ReturnType<typeof buildSignedFeaturePolicy>> | undefined;
+    try {
+      featurePolicy = await buildSignedFeaturePolicy(
+        store,
+        machine,
+        activeFeatures,
+        new Date(),
+        undefined,
+        { grant: authenticatedLegacy, restrict: distinctLegacy ?? reqBound },
+      );
+    } catch (err) {
+      console.error('report: skipping featurePolicy due to read error:', err);
+    }
+    return json({ status: record.status, licence: record.status === 'issued' ? record.licence : null, licenceRevision: record.status === 'issued' ? record.licenceRevision ?? null : null, ...(featurePolicy ? { featurePolicy } : {}), ...info, ...(autoErrorKey ? { autoErrorKey } : {}) });
   }
 
   const request = cleanRequest(body);
