@@ -440,28 +440,54 @@ function isValidEarnedDoc(raw: unknown): raw is ReferralEarnedAccountDoc {
 }
 
 /**
- * Reads one account's earned gifts file (`referral/earned/<accountKey>.json`).
- * Distinguishes corrupt data (`corrupt: true`) from transient read errors (`corrupt: false`).
+ * Reads one account's earned gifts file (`referral/earned/<accountKey>.json`) as text and parses JSON itself
+ * so malformed non-JSON files are reported as `corrupt: true` (triggering an owner alert), distinct from
+ * transient store read errors (`corrupt: false`).
  */
 export async function readEarnedAccountGifts(
   store: Store,
   accountKey: string,
 ): Promise<ReferralEarnedAccountReadResult | ReferralEarnedStoreReadError> {
+  let raw: unknown;
   try {
     const key = earnedAccountStoreKey(accountKey);
-    const raw = (await store.get(key, { type: 'json' })) as ReferralEarnedAccountDoc | null | undefined;
-    if (raw === null || raw === undefined) {
-      return { ok: true, gifts: [] };
-    }
-    if (!isValidEarnedDoc(raw)) {
-      return { ok: false, corrupt: true };
-    }
-    if (typeof raw.migratedTo === 'string' && raw.migratedTo.length > 0) {
-      return { ok: true, gifts: [], migratedTo: raw.migratedTo };
-    }
-    return { ok: true, gifts: raw.gifts };
+    raw = await store.get(key, { type: 'text' });
   } catch {
     return { ok: false, corrupt: false };
+  }
+  if (raw === null || raw === undefined) {
+    return { ok: true, gifts: [] };
+  }
+  let parsed: unknown = raw;
+  if (typeof raw === 'string') {
+    if (raw.trim() === '') return { ok: false, corrupt: true };
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return { ok: false, corrupt: true };
+    }
+  }
+  if (!isValidEarnedDoc(parsed)) {
+    return { ok: false, corrupt: true };
+  }
+  if (typeof parsed.migratedTo === 'string' && parsed.migratedTo.length > 0) {
+    return { ok: true, gifts: [], migratedTo: parsed.migratedTo };
+  }
+  return { ok: true, gifts: parsed.gifts };
+}
+
+export async function clearCorruptEarnedAlert(store: Store, accountKey: string): Promise<void> {
+  try {
+    const existing = await readCorruptEarnedAlerts(store);
+    if (!existing.some((a) => a.accountKey === accountKey)) return;
+    await mutate<ReferralCorruptEarnedAlert[], void>(store, REFERRAL_EARNED_CORRUPT_ALERTS_KEY, async (current) => {
+      const list = Array.isArray(current) ? current : [];
+      const next = list.filter((a) => a.accountKey !== accountKey);
+      if (next.length === list.length) return { keep: undefined };
+      return { next, result: undefined };
+    });
+  } catch (err) {
+    console.error('Failed to clear corrupt earned alert:', err);
   }
 }
 
@@ -551,6 +577,10 @@ export async function persistEarnedAccountGifts(
   return mutate<ReferralEarnedAccountDoc, ReferralEarnedGiftRecord[]>(store, key, async (current) => {
     if (current !== null && !isValidEarnedDoc(current)) {
       throw new Error(`corrupt earned referral store for ${accountKey}`);
+    }
+    // Never award or overwrite a machine:<id> file that has already been moved to an account.
+    if (current && typeof current.migratedTo === 'string' && current.migratedTo.length > 0) {
+      return { keep: [] };
     }
     const base = current ? current.gifts : [];
     const merged = extraToMerge.length > 0 ? mergeGiftRecords(base, extraToMerge, accountKey, now) : base;

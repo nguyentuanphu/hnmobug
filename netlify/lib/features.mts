@@ -5,6 +5,7 @@
 //   - Independent Emergency Kill-Switch (`globalDisable`) & per-host overrides (`hostOverrides[machine]`) ALWAYS apply
 //     even while `enforceFeatureGates` is OFF; killing a feature globally also hides any shop add-on tied to it.
 import {
+  clearCorruptEarnedAlert,
   evaluateEarnedReferralGifts,
   hashGoogleAccountId,
   isEarnedGiftActive,
@@ -1331,6 +1332,7 @@ export async function buildSignedFeaturePolicy(
     }
     throw new Error(`Unable to read earned referral gifts for ${accountKey}`);
   }
+  await clearCorruptEarnedAlert(store, accountKey);
   let earnedRecords: ReferralEarnedGiftRecord[] = [...earnedRead.gifts];
 
   // If Google account hash is known, move (not copy) any legacy machine:<id> gifts into the account file.

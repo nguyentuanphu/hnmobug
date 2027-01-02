@@ -136,11 +136,17 @@
     return key;
   }
 
+  function getConsoleBase() {
+    if (typeof BASE === 'string') return BASE;
+    if (typeof root.BASE === 'string') return root.BASE;
+    return '';
+  }
+
   function makeRequestApi(opts, getCurrentLang) {
     if (opts && typeof opts.api === 'function') return opts.api;
     return function (action, body) {
       // Call fetch directly (same URL/header/credentials as console api()) so errorEn/errorVi are preserved instead of raw code.
-      var base = typeof root.BASE === 'string' ? root.BASE : '';
+      var base = getConsoleBase();
       var init = body !== undefined
         ? {
             method: 'POST',
@@ -154,6 +160,10 @@
             headers: { 'X-Console': '1' },
           };
       return fetch(base + '/api/' + action, init).then(function (r) {
+        if (r.status === 401) {
+          if (typeof showLogin === 'function') showLogin();
+          else if (typeof root.showLogin === 'function') root.showLogin();
+        }
         return r.json().catch(function () { return {}; }).then(function (d) {
           if (!r.ok || (d && d.ok === false)) {
             var lang = getCurrentLang();

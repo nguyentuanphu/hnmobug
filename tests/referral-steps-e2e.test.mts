@@ -291,20 +291,63 @@ test('expired earned gift is not granted and legacy machine:<id> gift is MOVED (
   assert.equal(sourceAfter.gifts.length, 0);
   assert.equal(sourceAfter.migratedTo, HASH_FIRST);
 
-  // Re-linking that computer to a different account does NOT grant the first account's gift!
+  // Unlink, run policy again with 5 hosts while unlinked (must keep migratedTo and award nothing into machine:<id>),
+  // then link to Account B — B must still get NOTHING!
+  store.map.delete(`host-links/${MACHINE_MIG}`);
+  await store.setJSON(REFERRAL_TIMEGATE_CONFIG_KEY, toggleReferralProgramSwitch(defaultReferralTimeGateConfig(), true, now));
+  await store.setJSON(REFERRAL_STEPS_STORE_KEY, defaultReferralStepsConfig(now));
+  await store.setJSON(REFERRAL_TIMEGATE_RECORDS_STORE_KEY, makeQualifiedRecords(5, MACHINE_MIG, 'unlinked_tmp', now));
+  const afterUnlink = await readEarnedAccountGifts(store as any, `machine:${MACHINE_MIG}`);
+  assert.equal(afterUnlink.ok, true);
+  if (afterUnlink.ok) assert.equal(afterUnlink.migratedTo, HASH_FIRST);
+
+  await store.setJSON(REFERRAL_TIMEGATE_RECORDS_STORE_KEY, []);
   await store.setJSON(`host-links/${MACHINE_MIG}`, { accountId: RAW_SECOND, active: true });
   const policySecond = await buildSignedFeaturePolicy(store as any, MACHINE_MIG, [], now);
   assert.equal(policySecond.enabledFeatures.includes('autoplay_human_loop'), false);
+
+  // Also test persistEarnedAccountGifts directly against the moved machine:<id> file
+  const { persistEarnedAccountGifts } = await import('../netlify/lib/referral-steps.mts');
+  await persistEarnedAccountGifts(store as any, `machine:${MACHINE_MIG}`, defaultReferralStepsConfig(now), 5, now);
+  const stillMoved = await readEarnedAccountGifts(store as any, `machine:${MACHINE_MIG}`);
+  assert.equal(stillMoved.ok, true);
+  if (stillMoved.ok) {
+    assert.equal(stillMoved.gifts.length, 0);
+    assert.equal(stillMoved.migratedTo, HASH_FIRST);
+  }
 });
 
-test('console referral-steps.js calls BASE + /api/referral-program with X-Console: 1, preserves errorEn/errorVi, and uses hnmo-console-lang', async () => {
+test('non-JSON text file is detected as corrupt (alert recorded) and cleared once readable again', async () => {
+  const store = makeMemoryStore();
+  const now = new Date('2027-01-03T04:10:00Z');
+  const MACHINE = 'f1f1f1f1f1f1f1f1';
+  const RAW = 'acct_malformed';
+  const HASH = hashGoogleAccountId(RAW);
+  await store.setJSON(`host-links/${MACHINE}`, { accountId: RAW, active: true });
+  await store.set(earnedAccountStoreKey(HASH), '{not valid json');
+
+  await assert.rejects(() => buildSignedFeaturePolicy(store as any, MACHINE, [], now), /Unable to read earned referral gifts/);
+  const alerts1 = await readCorruptEarnedAlerts(store as any);
+  assert.equal(alerts1.length, 1);
+  assert.equal(alerts1[0].accountKey, HASH);
+
+  // Repair the file -> alert is automatically cleared on next clean read
+  await store.setJSON(earnedAccountStoreKey(HASH), { schemaVersion: 1, accountKey: HASH, gifts: [] });
+  await buildSignedFeaturePolicy(store as any, MACHINE, [], now);
+  const alerts2 = await readCorruptEarnedAlerts(store as any);
+  assert.equal(alerts2.length, 0);
+});
+
+test('console referral-steps.js reads top-level const BASE via vm.runInContext, handles 401 showLogin, preserves errorEn/errorVi, and uses hnmo-console-lang', async () => {
   const calls: Array<{ url: string; init: any }> = [];
+  let nextStatus = 500;
+  let showLoginCalls = 0;
   const lsMap = new Map<string, string>([['hnmo-console-lang', 'vi']]);
   const fetchFn = async (url: string, init: any) => {
     calls.push({ url, init });
     return {
       ok: false,
-      status: 500,
+      status: nextStatus,
       async json() {
         return { error: 'save_failed', ok: false, errorEn: 'Backend offline', errorVi: 'Máy chủ tạm tắt' };
       },
@@ -342,9 +385,9 @@ test('console referral-steps.js calls BASE + /api/referral-program with X-Consol
   container.ownerDocument = fakeDoc;
 
   const code = readFileSync(new URL('../public/console/referral-steps.js', import.meta.url), 'utf8');
-  const sandbox: any = {
-    BASE: '/c/test-slug',
-    // Even if console root.api() exists and would throw raw 'save_failed', referral-steps.js preserves errorEn/errorVi.
+  const ctx = vm.createContext({
+    // Do NOT put BASE on global object as a property — declare `const BASE` in its own classic script just like console-page.mts!
+    showLogin: () => { showLoginCalls++; },
     api: async () => { throw new Error('save_failed'); },
     localStorage: {
       getItem: (k: string) => lsMap.get(k) ?? null,
@@ -360,14 +403,15 @@ test('console referral-steps.js calls BASE + /api/referral-program with X-Consol
     String,
     Error,
     console,
-  };
-  sandbox.globalThis = sandbox;
-  vm.runInNewContext(code, sandbox, { filename: 'public/console/referral-steps.js' });
-  const mod = sandbox.HnmoReferralStepsConsole;
+  });
+  vm.runInContext('this.globalThis = this;', ctx);
+  vm.runInContext("const BASE = '/c/x';", ctx, { filename: 'console-page.inline.js' });
+  vm.runInContext(code, ctx, { filename: 'public/console/referral-steps.js' });
+  const mod = vm.runInContext('HnmoReferralStepsConsole', ctx);
   const panel = mod.renderReferralStepsPanel(container, {});
   await panel.reload();
   assert.ok(calls.length >= 1);
-  assert.equal(calls[0].url, '/c/test-slug/api/referral-program');
+  assert.equal(calls[0].url, '/c/x/api/referral-program');
   assert.equal(calls[0].init.headers['X-Console'], '1');
   assert.equal(calls[0].init.credentials, 'same-origin');
 
@@ -380,4 +424,9 @@ test('console referral-steps.js calls BASE + /api/referral-program with X-Consol
     return null;
   };
   assert.equal(findAlert(container), 'Máy chủ tạm tắt');
+
+  // Verify 401 calls showLogin()
+  nextStatus = 401;
+  await panel.reload();
+  assert.equal(showLoginCalls, 1);
 });
