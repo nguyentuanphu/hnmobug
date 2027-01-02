@@ -13,6 +13,8 @@ import {
   readGuidesManifest,
   saveGuidesManifestOverride,
   stripAdminOnlyGuidesForPublic,
+  undoGuidesManifestOverrideWithAudit,
+  updateGuideYouTubeLinksWithAudit,
   validateGuidesManifest,
   type GuidesManifest,
 } from '../netlify/lib/guides-manifest.mts';
@@ -109,4 +111,54 @@ test('VG-AF-01: normalizeYouTubeEmbedUrl converts youtu.be and watch?v= links to
   assert.equal(normalizeYouTubeEmbedUrl(`https://evil.example.com/watch?v=${id}`), null);
   assert.equal(normalizeYouTubeEmbedUrl(`https://github.com/org/repo/watch?v=${id}`), null);
   assert.equal(normalizeYouTubeEmbedUrl('not-a-url'), null);
+});
+
+test('VG-AF-01: owner YouTube link overrides normalize, audit, undo, and never expose g21 publicly', async () => {
+  const store = memoryStore();
+  const updated = await updateGuideYouTubeLinksWithAudit(
+    store,
+    [
+      { guideId: 'g01-first-time-setup', en: 'https://youtu.be/dQw4w9WgXcQ', vi: 'https://www.youtube.com/watch?v=9bZkp7q19f0' },
+      { guideId: 'g21-ai-player-bots', en: 'https://www.youtube.com/shorts/kJQP7kiw5Fk' },
+    ],
+    'owner-dev-1',
+    '2027-01-02T01:45:00Z',
+  );
+  assert.equal(updated.ok, true);
+  if (!updated.ok) return;
+  assert.equal(updated.canUndo, true);
+  assert.equal(updated.audit.length, 1);
+  assert.equal(updated.audit[0].action, 'update');
+  assert.deepEqual(updated.audit[0].guideIds, ['g01-first-time-setup', 'g21-ai-player-bots']);
+  assert.equal(
+    updated.manifest.guides.find((g) => g.guideId === 'g01-first-time-setup')?.videoSources.en.url,
+    'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+  );
+
+  // Public view still strips g21 completely and exposes g01 YouTube embed URL.
+  const pub = stripAdminOnlyGuidesForPublic(await readGuidesManifest(store));
+  assert.equal(pub.guides.some((g) => g.guideId === 'g21-ai-player-bots'), false);
+  assert.doesNotMatch(JSON.stringify(pub), /\bbots?\b/i);
+  assert.equal(
+    pub.guides.find((g) => g.guideId === 'g01-first-time-setup')?.videoSources.vi.url,
+    'https://www.youtube-nocookie.com/embed/9bZkp7q19f0',
+  );
+
+  // Invalid link is rejected without changing saved manifest.
+  const bad = await updateGuideYouTubeLinksWithAudit(
+    store,
+    [{ guideId: 'g01-first-time-setup', en: 'https://github.com/org/repo/watch?v=dQw4w9WgXcQ' }],
+    'owner-dev-1',
+  );
+  assert.equal(bad.ok, false);
+
+  // Undo restores previous manifest cleanly.
+  const undone = await undoGuidesManifestOverrideWithAudit(store, 'owner-dev-1', '2027-01-02T01:46:00Z');
+  assert.equal(undone.ok, true);
+  assert.equal(undone.canUndo, false);
+  assert.equal(undone.audit[0].action, 'undo');
+  assert.equal(
+    undone.manifest.guides.find((g) => g.guideId === 'g01-first-time-setup')?.videoSources.en.kind,
+    'cdn-mp4',
+  );
 });

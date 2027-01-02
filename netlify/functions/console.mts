@@ -37,6 +37,14 @@ import { consolePage, notFoundPage } from '../lib/console-page.mts';
 import { makeReleaseKey, publicReleaseKey, releaseKey, signNotes } from '../lib/release-sign.mts';
 import { purge } from '../lib/cdn.mts';
 import { changesServers, markServers } from '../lib/host-mark.mts';
+import {
+  GUIDES_MANIFEST_PREVIOUS_KEY,
+  readGuidesManifest,
+  readGuidesManifestAudit,
+  undoGuidesManifestOverrideWithAudit,
+  updateGuideYouTubeLinksWithAudit,
+  type GuideLinkUpdate,
+} from '../lib/guides-manifest.mts';
 import { DOWNLOAD_POLICY_FIELDS, purgeDownloadPolicy, readDownloadPolicyAuditSafe, readDownloadPolicySafe, readLatestSafe, resolveDownloadStatus, saveDownloadPolicyWithAudit, type DownloadPolicy, type DownloadPolicyAuditEntry, type DownloadPolicyPatch } from '../lib/download-policy.mts';
 import { releaseTestToEveryone } from '../lib/publish-release.mts';
 import {
@@ -470,6 +478,14 @@ self.addEventListener('notificationclick', (event) => {
     });
   }
   if (req.method === 'GET' && action === 'download-policy') return json(await consoleDownloadPolicy(store));
+  if (req.method === 'GET' && action === 'guides-manifest') {
+    const [manifest, audit, prev] = await Promise.all([
+      readGuidesManifest(store),
+      readGuidesManifestAudit(store, 30),
+      store.get(GUIDES_MANIFEST_PREVIOUS_KEY, { type: 'json' }).catch(() => null),
+    ]);
+    return json({ manifest, audit, canUndo: prev !== null });
+  }
   if (req.method === 'GET' && action === 'directory') {
     const entries = (await listJson<DirectoryEntry>(store, 'directory-codes/')).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     return json({ entries });
@@ -845,6 +861,16 @@ self.addEventListener('notificationclick', (event) => {
   if (action === 'limits-enforce') {
     if (typeof body?.enforce !== 'boolean') return json({ error: 'enforce' }, 400);
     return json({ ok: true, ...(await saveLimits(store, body.enforce)) });
+  }
+  if (action === 'guides-manifest') {
+    if (body?.undo === true) {
+      const undone = await undoGuidesManifestOverrideWithAudit(store, session.d);
+      return json(undone);
+    }
+    const updates = Array.isArray(body?.updates) ? (body.updates as GuideLinkUpdate[]) : [];
+    const updated = await updateGuideYouTubeLinksWithAudit(store, updates, session.d);
+    if (!updated.ok) return json({ error: updated.error }, 400);
+    return json(updated);
   }
   if (action === 'download-policy') {
     const patch: DownloadPolicyPatch = {};

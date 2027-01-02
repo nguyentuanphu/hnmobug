@@ -9,6 +9,21 @@ import { isValidLowerSha256 } from './manifest-integrity.mts';
 export const GUIDES_MANIFEST_SCHEMA_VERSION = 2;
 export const GUIDES_CDN_BASE_URL = 'https://download.hnmo.au/guides/';
 export const GUIDES_MANIFEST_STORAGE_KEY = 'config/guides-manifest-v2';
+export const GUIDES_MANIFEST_PREVIOUS_KEY = 'config/guides-manifest-v2-prev';
+export const GUIDES_MANIFEST_AUDIT_KEY = 'config/guides-manifest-audit-v1';
+
+export interface GuideLinkUpdate {
+  guideId: string;
+  en?: string | null;
+  vi?: string | null;
+}
+
+export interface GuidesManifestAuditEntry {
+  at: string;
+  deviceId: string;
+  action: 'update' | 'undo';
+  guideIds: string[];
+}
 
 const ALLOWED_CDN_ORIGIN = 'https://download.hnmo.au';
 const ALLOWED_YOUTUBE_EMBED_PREFIX = 'https://www.youtube-nocookie.com/embed/';
@@ -437,4 +452,113 @@ export async function saveGuidesManifestOverride(
   if (!checked.ok) return checked;
   await store.setJSON(GUIDES_MANIFEST_STORAGE_KEY, candidate as never);
   return { ok: true, etag: computeGuidesManifestEtag(candidate) };
+}
+
+export async function readGuidesManifestAudit(store: Store, limit = 30): Promise<GuidesManifestAuditEntry[]> {
+  try {
+    const raw = (await store.get(GUIDES_MANIFEST_AUDIT_KEY, { type: 'json' })) as GuidesManifestAuditEntry[] | null;
+    if (!Array.isArray(raw)) return [];
+    return raw.slice(0, Math.max(1, limit));
+  } catch {
+    return [];
+  }
+}
+
+async function appendGuidesManifestAudit(store: Store, entry: GuidesManifestAuditEntry): Promise<GuidesManifestAuditEntry[]> {
+  const prev = await readGuidesManifestAudit(store, 50);
+  const next = [entry, ...prev].slice(0, 50);
+  await store.setJSON(GUIDES_MANIFEST_AUDIT_KEY, next as never);
+  return next;
+}
+
+export async function updateGuideYouTubeLinksWithAudit(
+  store: Store,
+  updates: GuideLinkUpdate[],
+  deviceId: string,
+  nowIso = new Date().toISOString(),
+): Promise<
+  | { ok: true; etag: string; manifest: GuidesManifest; audit: GuidesManifestAuditEntry[]; canUndo: boolean }
+  | { ok: false; error: string }
+> {
+  if (!Array.isArray(updates) || updates.length === 0) {
+    return { ok: false, error: 'empty_updates' };
+  }
+
+  const current = await readGuidesManifest(store);
+  const next: GuidesManifest = structuredClone(current);
+  const byId = new Map(next.guides.map((g) => [g.guideId, g]));
+  const changedIds: string[] = [];
+
+  for (const item of updates) {
+    if (!item || typeof item.guideId !== 'string') return { ok: false, error: 'invalid_guide_id' };
+    const entry = byId.get(item.guideId);
+    if (!entry) return { ok: false, error: `unknown_guide_id:${item.guideId}` };
+
+    let touched = false;
+    for (const lang of ['en', 'vi'] as const) {
+      const rawVal = item[lang];
+      if (rawVal === undefined) continue;
+      if (rawVal === null || (typeof rawVal === 'string' && !rawVal.trim())) {
+        // Empty value restores the default CDN placeholder URL.
+        const fallback = DEFAULT_GUIDES_MANIFEST.guides.find((g) => g.guideId === item.guideId)?.videoSources[lang];
+        if (fallback) {
+          entry.videoSources[lang] = structuredClone(fallback);
+          touched = true;
+        }
+        continue;
+      }
+      const embedUrl = normalizeYouTubeEmbedUrl(rawVal);
+      if (!embedUrl) return { ok: false, error: `invalid_youtube_url:${item.guideId}:${lang}` };
+      entry.videoSources[lang] = {
+        kind: 'youtube-unlisted',
+        url: embedUrl,
+        webmFallbackUrl: null,
+        posterUrl: entry.videoSources[lang].posterUrl,
+        sha256: null,
+      };
+      touched = true;
+    }
+
+    if (touched && !changedIds.includes(item.guideId)) {
+      changedIds.push(item.guideId);
+    }
+  }
+
+  if (changedIds.length === 0) return { ok: false, error: 'no_changes' };
+  next.updatedAtUtc = nowIso;
+
+  const saved = await saveGuidesManifestOverride(store, next);
+  if (!saved.ok) return saved;
+  await store.setJSON(GUIDES_MANIFEST_PREVIOUS_KEY, current as never);
+  const audit = await appendGuidesManifestAudit(store, {
+    at: nowIso,
+    deviceId: String(deviceId || 'owner'),
+    action: 'update',
+    guideIds: changedIds,
+  });
+  return { ok: true, etag: saved.etag, manifest: next, audit, canUndo: true };
+}
+
+export async function undoGuidesManifestOverrideWithAudit(
+  store: Store,
+  deviceId: string,
+  nowIso = new Date().toISOString(),
+): Promise<{ ok: true; etag: string; manifest: GuidesManifest; audit: GuidesManifestAuditEntry[]; canUndo: boolean }> {
+  const prev = (await store.get(GUIDES_MANIFEST_PREVIOUS_KEY, { type: 'json' }).catch(() => null)) as GuidesManifest | null;
+  const target = prev && validateGuidesManifest(prev).ok ? prev : DEFAULT_GUIDES_MANIFEST;
+  await store.setJSON(GUIDES_MANIFEST_STORAGE_KEY, target as never);
+  await store.delete(GUIDES_MANIFEST_PREVIOUS_KEY).catch(() => {});
+  const audit = await appendGuidesManifestAudit(store, {
+    at: nowIso,
+    deviceId: String(deviceId || 'owner'),
+    action: 'undo',
+    guideIds: [],
+  });
+  return {
+    ok: true,
+    etag: computeGuidesManifestEtag(target),
+    manifest: target,
+    audit,
+    canUndo: false,
+  };
 }
