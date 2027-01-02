@@ -71,11 +71,9 @@ test('HUB-W3-CUSTOM-BRANDING: fails closed without Milestone 1 or owner override
     referrerGoogleIdHash: REF_HASH,
     referralRecords: [qualifiedRecord],
   });
-  assert.equal(viaMilestone.ok, true);
-  if (viaMilestone.ok) {
-    assert.equal(viaMilestone.entitlement.unlockedBy, 'referral_milestone_1');
-    assert.match(viaMilestone.entitlement.contentDigestSha256, /^[0-9a-f]{64}$/);
-  }
+  // Unapproved 1-host custom-branding gift was removed by owner decision: only owner override unlocks it.
+  assert.equal(viaMilestone.ok, false);
+  if (!viaMilestone.ok) assert.equal(viaMilestone.error, 'branding_not_entitled');
 
   const viaOverride = issueCustomBrandingEntitlement({
     pack: samplePack(),

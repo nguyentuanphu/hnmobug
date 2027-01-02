@@ -74,10 +74,10 @@ test('Row 49: buildSignedFeaturePolicy puts referralPlayers=25 in the real signe
     assert.equal(policy4.hostRules?.host?.referralPlayers ?? null, null);
     assert.equal(policy4.hostRules?.host?.players ?? null, null);
 
-    // 5 qualified hosts -> referralPlayers = 25 in policy
+    // 5 qualified hosts -> NO unapproved referralPlayers=25 in policy (owner decision)
     const store5 = makeMemoryStore({ [REFERRAL_TIMEGATE_RECORDS_KEY]: makeRecords(hostMachine, 5) });
     const policy5 = await buildSignedFeaturePolicy(store5, hostMachine);
-    assert.equal(policy5.hostRules?.host?.referralPlayers, 25);
+    assert.equal(policy5.hostRules?.host?.referralPlayers ?? null, null);
     assert.equal(policy5.hostRules?.host?.players ?? null, null);
 
     // Drop back to 4 qualified + 1 revoked -> no referralPlayers in policy
