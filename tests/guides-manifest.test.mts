@@ -11,6 +11,7 @@ import {
   isAllowedGuideMediaUrl,
   readGuidesManifest,
   saveGuidesManifestOverride,
+  stripAdminOnlyGuidesForPublic,
   validateGuidesManifest,
   type GuidesManifest,
 } from '../netlify/lib/guides-manifest.mts';
@@ -65,11 +66,15 @@ test('VG-AF-01: GET /api/guides-manifest returns schemaVersion 2 with CDN s-maxa
   assert.match(res.headers.get('cache-control') ?? '', /s-maxage=3600/);
 
   const etag = res.headers.get('etag');
-  assert.equal(etag, computeGuidesManifestEtag(DEFAULT_GUIDES_MANIFEST));
+  const expectedPublic = stripAdminOnlyGuidesForPublic(DEFAULT_GUIDES_MANIFEST);
+  assert.equal(etag, computeGuidesManifestEtag(expectedPublic));
 
-  const body = (await res.json()) as GuidesManifest;
+  const rawBody = await res.text();
+  assert.doesNotMatch(rawBody, /\bbots?\b/i, 'Public /api/guides-manifest must never name bots');
+  const body = JSON.parse(rawBody) as GuidesManifest;
   assert.equal(body.schemaVersion, 2);
-  assert.equal(body.guides.length, 30);
+  assert.equal(body.guides.length, 29);
+  assert.equal(body.guides.some((g) => g.guideId === 'g21-ai-player-bots'), false);
 
   const notModified = await guidesManifestFn(
     new Request('https://hnmo.au/api/guides-manifest', {

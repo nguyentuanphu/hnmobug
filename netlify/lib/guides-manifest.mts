@@ -346,6 +346,31 @@ export function computeGuidesManifestEtag(manifest: GuidesManifest): string {
   return `"guides-v2-${hash}"`;
 }
 
+export const ADMIN_ONLY_GUIDE_IDS = new Set<string>(['g21-ai-player-bots']);
+
+/** Strips admin-only bot guides and bot labels from public Hub responses. */
+export function stripAdminOnlyGuidesForPublic(manifest: GuidesManifest): GuidesManifest {
+  return {
+    ...manifest,
+    categories: manifest.categories.map((cat) =>
+      cat.categoryId === 'bots-events-bosses'
+        ? {
+            ...cat,
+            categoryId: 'events-bosses' as GuideCategory['categoryId'],
+            title: { en: 'AutoPlay, Events & Bosses', vi: 'AutoPlay, Sự kiện & Boss' },
+          }
+        : cat,
+    ),
+    guides: manifest.guides
+      .filter((g) => !ADMIN_ONLY_GUIDE_IDS.has(g.guideId))
+      .map((g) =>
+        g.categoryId === 'bots-events-bosses'
+          ? { ...g, categoryId: 'events-bosses' as GuideCategory['categoryId'] }
+          : g,
+      ),
+  };
+}
+
 export async function readGuidesManifest(store: Store): Promise<GuidesManifest> {
   try {
     const stored = (await store.get(GUIDES_MANIFEST_STORAGE_KEY, {

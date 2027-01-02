@@ -4,6 +4,7 @@
 import {
   computeGuidesManifestEtag,
   readGuidesManifest,
+  stripAdminOnlyGuidesForPublic,
 } from '../lib/guides-manifest.mts';
 import { hub, json } from '../lib/hub.mts';
 
@@ -15,7 +16,7 @@ export default async (req: Request): Promise<Response> => {
     return json({ error: 'method-not-allowed' }, 405, { Allow: 'GET, HEAD' });
   }
 
-  const manifest = await readGuidesManifest(hub());
+  const manifest = stripAdminOnlyGuidesForPublic(await readGuidesManifest(hub()));
   const etag = computeGuidesManifestEtag(manifest);
   const ifNoneMatch = req.headers.get('if-none-match')?.trim();
 
