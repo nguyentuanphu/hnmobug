@@ -40,8 +40,8 @@ export const HOST_REFERRAL_MILESTONE_LADDER: readonly ReferralMilestoneTier[] = 
     requiredQualifiedHosts: 5,
     titleEn: '5 Hosts · Advanced Auto Play',
     titleVi: '5 Host · Tự động chơi nâng cao',
-    summaryEn: 'Unlocks Advanced Auto Play (90-day validity).',
-    summaryVi: 'Mở khóa Tự động chơi nâng cao (hiệu lực 90 ngày).',
+    summaryEn: 'Unlocks Advanced Auto Play (forever).',
+    summaryVi: 'Mở khóa Tự động chơi nâng cao (vĩnh viễn).',
   },
 ] as const;
 

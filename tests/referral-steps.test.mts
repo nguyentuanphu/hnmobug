@@ -3,21 +3,45 @@ import assert from 'node:assert/strict';
 import {
   ALLOWED_REFERRAL_GIFTS,
   DEFAULT_REFERRAL_STEPS,
+  REFERRAL_EARNED_STORE_KEY,
   REFERRAL_STEPS_STORE_KEY,
   addReferralStep,
+  defaultReferralEarnedStore,
   defaultReferralStepsConfig,
   editReferralStep,
   evaluateEarnedReferralGifts,
+  recordEarnedReferralGift,
   removeReferralStep,
 } from '../netlify/lib/referral-steps.mts';
 
-test('default referral steps contain only 5 hosts -> Advanced Auto Play (90 days)', () => {
+test('default referral steps contain only 5 hosts -> Advanced Auto Play (forever)', () => {
   assert.equal(DEFAULT_REFERRAL_STEPS.length, 1);
   assert.equal(DEFAULT_REFERRAL_STEPS[0].requiredHosts, 5);
   assert.equal(DEFAULT_REFERRAL_STEPS[0].gift, 'autoplay_human_loop');
-  assert.equal(DEFAULT_REFERRAL_STEPS[0].durationDays, 90);
+  assert.equal(DEFAULT_REFERRAL_STEPS[0].durationDays, null);
   assert.deepEqual(ALLOWED_REFERRAL_GIFTS.map((g) => g.key), ['autoplay_human_loop']);
   assert.equal(REFERRAL_STEPS_STORE_KEY, 'referral/steps.json');
+  assert.equal(REFERRAL_EARNED_STORE_KEY, 'referral/earned.json');
+});
+
+test('earned gifts are stored per Google account hash and survive step edits/removals', () => {
+  const t0 = new Date('2027-01-02T14:30:00Z');
+  const earned = recordEarnedReferralGift(defaultReferralEarnedStore(), 'ghash_abc', DEFAULT_REFERRAL_STEPS[0], t0);
+  assert.equal(earned.byGoogleAccount.ghash_abc.length, 1);
+  assert.equal(earned.byGoogleAccount.ghash_abc[0].gift, 'autoplay_human_loop');
+  assert.equal(earned.byGoogleAccount.ghash_abc[0].expiresAtUtc, null);
+
+  // Removing or tightening the step later never removes the already-earned forever gift
+  const base = defaultReferralStepsConfig(t0);
+  const removed = removeReferralStep(base, 'step_default_5_autoplay', t0, 'owner-test');
+  assert.equal(removed.ok, true);
+  if (!removed.ok) return;
+  const kept = evaluateEarnedReferralGifts(
+    removed.config,
+    0,
+    earned.byGoogleAccount.ghash_abc.map((r) => r.gift),
+  );
+  assert.deepEqual(kept, ['autoplay_human_loop']);
 });
 
 test('add, edit, remove record history and validate hosts (1..1000), gift allowlist, and duration', () => {

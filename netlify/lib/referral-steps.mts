@@ -54,14 +54,67 @@ export interface ReferralStepValidationError {
   errorVi: string;
 }
 
+export const REFERRAL_EARNED_STORE_KEY = 'referral/earned.json';
+
 export const DEFAULT_REFERRAL_STEPS: readonly ReferralStep[] = [
   {
     id: 'step_default_5_autoplay',
     requiredHosts: 5,
     gift: 'autoplay_human_loop',
-    durationDays: 90,
+    durationDays: null, // Owner decision: Advanced Auto Play for 5 hosts is forever ("vĩnh viễn").
   },
 ] as const;
+
+export interface ReferralEarnedGiftRecord {
+  googleAccountHash: string;
+  gift: ReferralGiftKey;
+  earnedAtUtc: string;
+  expiresAtUtc: string | null; // null = forever
+  stepId: string;
+}
+
+export interface ReferralEarnedStore {
+  schemaVersion: 1;
+  byGoogleAccount: Record<string, ReferralEarnedGiftRecord[]>;
+}
+
+export function defaultReferralEarnedStore(): ReferralEarnedStore {
+  return { schemaVersion: 1, byGoogleAccount: {} };
+}
+
+/**
+ * Records a newly earned gift keyed by Google account hash so it survives step edits,
+ * a new licence, and changing computers on the same Google account. Never removes existing entries.
+ */
+export function recordEarnedReferralGift(
+  store: ReferralEarnedStore,
+  googleAccountHash: string,
+  step: ReferralStep,
+  now: Date = new Date(),
+): ReferralEarnedStore {
+  const existing = store.byGoogleAccount[googleAccountHash] ?? [];
+  if (existing.some((g) => g.gift === step.gift && (g.expiresAtUtc === null || step.durationDays !== null))) {
+    return store;
+  }
+
+  const expiresAtUtc = step.durationDays === null
+    ? null
+    : new Date(now.getTime() + step.durationDays * 86_400_000).toISOString();
+  const nextEntry: ReferralEarnedGiftRecord = {
+    googleAccountHash,
+    gift: step.gift,
+    earnedAtUtc: now.toISOString(),
+    expiresAtUtc,
+    stepId: step.id,
+  };
+  return {
+    schemaVersion: 1,
+    byGoogleAccount: {
+      ...store.byGoogleAccount,
+      [googleAccountHash]: [...existing.filter((g) => g.gift !== step.gift), nextEntry],
+    },
+  };
+}
 
 const ALLOWED_GIFT_KEYS = new Set<string>(ALLOWED_REFERRAL_GIFTS.map((g) => g.key));
 const MAX_HISTORY_ENTRIES = 100;
