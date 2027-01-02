@@ -62,55 +62,11 @@ export interface ReferralMilestoneTier {
 
 export const REFERRAL_MILESTONE_LADDER: readonly ReferralMilestoneTier[] = [
   {
-    tierId: 'tier_1_brand_and_hd',
-    requiredQualifiedHosts: 1,
-    badgeCode: 'brand_hd_host',
-    title: { en: 'Brand & HD Visual Pack', vi: 'Gói Thương Hiệu & Hình Ảnh HD' },
-    unlocks: [
-      'custom-branding',
-      'classic-plus15-transparent-effect',
-      'exclusive-hd-visual-pack',
-    ],
-    zeroGameplayStatChange: true,
-  },
-  {
-    tierId: 'tier_3_engagement_early_access',
-    requiredQualifiedHosts: 3,
-    badgeCode: 'engagement_pioneer',
-    title: { en: 'Engagement Pack Early Access', vi: 'Quyền Trải Nghiệm Sớm Gói Tương Tác' },
-    unlocks: [
-      'engagement:daily-quests-pass',
-      'engagement:off-store',
-      'engagement:weekly-rankings',
-    ],
-    zeroGameplayStatChange: true,
-  },
-  {
     tierId: 'tier_5_ai_transmog_scale',
     requiredQualifiedHosts: 5,
-    badgeCode: 'ai_scale_host',
-    title: { en: 'AI GM + Transmog + 25-Player Free Cap', vi: 'AI GM + Transmog + Giới Hạn 25 Người' },
-    unlocks: [
-      'hub-pro-ai-gm-assistant',
-      'cosmetic-transmog-wardrobe',
-      'free-cap-25-players-2-seasons',
-      'verified-host-venue-eligibility',
-    ],
-    raisedFreePlayerCap: 25,
-    raisedFreeSeasonCap: 2,
-    zeroGameplayStatChange: true,
-  },
-  {
-    tierId: 'tier_10_founding_partner',
-    requiredQualifiedHosts: 10,
-    badgeCode: 'founding_partner',
-    title: { en: 'Founding Partner', vi: 'Đối Tác Sáng Lập' },
-    unlocks: [
-      'early-access-upcoming-seasons',
-      'branded-mobile-testflight-access',
-      'priority-1on1-support',
-      'homepage-spotlight',
-    ],
+    badgeCode: 'advanced_autoplay_host',
+    title: { en: 'Advanced Auto Play', vi: 'Tự động chơi nâng cao' },
+    unlocks: [],
     zeroGameplayStatChange: true,
   },
 ] as const;

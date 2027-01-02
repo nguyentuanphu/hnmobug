@@ -15,13 +15,12 @@ describe('4-Tier Exclusive Prize Ladder & Referral Time-Gate Progress UI (EN & V
     assert.equal(renderReferralTimeGatePanel(DEFAULT_REFERRAL_TIMEGATE_UI_STATE, 'en'), '');
     assert.equal(renderReferralTimeGatePanel(DEFAULT_REFERRAL_TIMEGATE_UI_STATE, 'vi'), '');
 
-    assert.equal(EXCLUSIVE_4_TIER_PRIZE_LADDER.length, 4);
-    for (const tier of EXCLUSIVE_4_TIER_PRIZE_LADDER) {
-      assert.equal(tier.defaultOff, true);
-    }
+    assert.equal(EXCLUSIVE_4_TIER_PRIZE_LADDER.length, 1);
+    assert.equal(EXCLUSIVE_4_TIER_PRIZE_LADDER[0].requiredHosts, 5);
+    assert.equal(EXCLUSIVE_4_TIER_PRIZE_LADDER[0].defaultOff, true);
   });
 
-  it('renders all 4 prize tiers (Branding, HNMO Map Studio Chảo lửa & Swap Object, Custom Boss/5 Modules, Verified Partner) in EN & VI', () => {
+  it('renders only the approved 5-host Advanced Auto Play step in EN & VI', () => {
     const htmlEn = renderReferralTimeGatePanel(
       { enabled: true, qualifiedHostsCount: 3, hosts: [] },
       'en',
@@ -31,16 +30,14 @@ describe('4-Tier Exclusive Prize Ladder & Referral Time-Gate Progress UI (EN & V
       'vi',
     );
 
+    assert.ok(htmlEn.includes('5 Hosts · Advanced Auto Play'));
+    assert.ok(htmlVi.includes('5 Host · Tự động chơi nâng cao'));
     for (const html of [htmlEn, htmlVi]) {
-      assert.ok(html.includes('HNMO Map Studio (Chảo lửa &amp; Swap Object)'));
-      assert.ok(html.includes('Custom Boss/Invasion + 5 Custom Modules'));
-      assert.ok(html.includes('data-tier="1" data-tier-id="tier_1_custom_branding" data-default-off="true" data-unlocked="true"'));
-      assert.ok(html.includes('data-tier="2" data-tier-id="tier_2_map_studio" data-default-off="true" data-unlocked="true"'));
       assert.ok(html.includes('data-tier="3" data-tier-id="tier_3_custom_boss_modules" data-default-off="true" data-unlocked="false"'));
-      assert.ok(html.includes('data-tier="4" data-tier-id="tier_4_verified_partner_featured" data-default-off="true" data-unlocked="false"'));
+      assert.equal(html.includes('tier_1_custom_branding'), false);
+      assert.equal(html.includes('tier_2_map_studio'), false);
+      assert.equal(html.includes('tier_4_verified_partner_featured'), false);
     }
-    assert.ok(htmlEn.includes('Verified Partner Badge &amp; Featured Listing'));
-    assert.ok(htmlVi.includes('Huy hiệu Đối tác Xác minh &amp; Hiển thị Nổi bật'));
   });
 
   it('renders live host time-gate states, Permanent vs 30/90d countdown, and Hub Owner Toggle/Revoke controls', () => {

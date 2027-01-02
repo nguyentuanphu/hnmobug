@@ -21,44 +21,14 @@ export interface ReferralPrizeTier {
 
 export const EXCLUSIVE_4_TIER_PRIZE_LADDER: readonly ReferralPrizeTier[] = [
   {
-    tier: 1,
-    tierId: 'tier_1_custom_branding',
-    requiredHosts: 1,
-    defaultOff: true,
-    titleEn: 'Tier 1 · Custom Branding',
-    titleVi: 'Bậc 1 · Thương hiệu Tùy chỉnh (Custom Branding)',
-    summaryEn: 'Unlock custom server banner, accent theme, and brand tagline.',
-    summaryVi: 'Mở khóa banner, màu chủ đạo và khẩu hiệu thương hiệu riêng.',
-  },
-  {
-    tier: 2,
-    tierId: 'tier_2_map_studio',
-    requiredHosts: 3,
-    defaultOff: true,
-    titleEn: 'Tier 2 · HNMO Map Studio (Chảo lửa & Swap Object)',
-    titleVi: 'Bậc 2 · HNMO Map Studio (Chảo lửa & Swap Object)',
-    summaryEn: 'Unlock HNMO Map Studio (Chảo lửa & Swap Object).',
-    summaryVi: 'Mở khóa HNMO Map Studio (Chảo lửa & Swap Object).',
-  },
-  {
     tier: 3,
     tierId: 'tier_3_custom_boss_modules',
     requiredHosts: 5,
     defaultOff: true,
-    titleEn: 'Tier 3 · Custom Boss/Invasion + 5 Custom Modules',
-    titleVi: 'Bậc 3 · Custom Boss/Invasion + 5 Custom Modules',
-    summaryEn: 'Unlock Custom Boss/Invasion, 5 Custom Modules, Human-Like AutoPlay (autoplay_human_loop), Smart Bots v2 (smart_bots_v2), AI GM Assistant, Transmog Wardrobe & 25-player free cap (90-day validity).',
-    summaryVi: 'Mở khóa Custom Boss/Invasion, 5 Custom Modules, AutoPlay Giống Người (autoplay_human_loop), Bot Thông minh v2 (smart_bots_v2), Trợ lý AI GM, Tủ đồ Transmog & giới hạn miễn phí 25 người (hiệu lực 90 ngày).',
-  },
-  {
-    tier: 4,
-    tierId: 'tier_4_verified_partner_featured',
-    requiredHosts: 10,
-    defaultOff: true,
-    titleEn: 'Tier 4 · Verified Partner Badge & Featured Listing',
-    titleVi: 'Bậc 4 · Huy hiệu Đối tác Xác minh & Hiển thị Nổi bật',
-    summaryEn: 'Unlock Verified Partner Badge and Featured Directory Listing.',
-    summaryVi: 'Mở khóa Huy hiệu Đối tác Xác minh và vị trí Hiển thị Nổi bật.',
+    titleEn: '5 Hosts · Advanced Auto Play',
+    titleVi: '5 Host · Tự động chơi nâng cao',
+    summaryEn: 'Unlock Advanced Auto Play (90-day validity).',
+    summaryVi: 'Mở khóa Tự động chơi nâng cao (hiệu lực 90 ngày).',
   },
 ] as const;
 

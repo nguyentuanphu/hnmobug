@@ -52,28 +52,28 @@ export const REFERRAL_4TIER_DEFINITIONS: readonly ReferralTierDefinition[] = [
     requiredQualifiedHosts: 1,
     expiryPolicy: 'permanent',
     ttlDays: null,
-    features: REFERRAL_MILESTONE_LADDER[0].unlocks,
+    features: [],
   },
   {
     tier: 2,
     requiredQualifiedHosts: 3,
     expiryPolicy: '30d',
     ttlDays: 30,
-    features: REFERRAL_MILESTONE_LADDER[1].unlocks,
+    features: [],
   },
   {
     tier: 3,
     requiredQualifiedHosts: 5,
     expiryPolicy: '90d',
     ttlDays: 90,
-    features: REFERRAL_MILESTONE_LADDER[2].unlocks,
+    features: [],
   },
   {
     tier: 4,
     requiredQualifiedHosts: 10,
     expiryPolicy: 'permanent',
     ttlDays: null,
-    features: REFERRAL_MILESTONE_LADDER[3].unlocks,
+    features: [],
   },
 ] as const;
 

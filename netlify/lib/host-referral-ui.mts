@@ -36,36 +36,12 @@ export interface HostReferralUiState {
 
 export const HOST_REFERRAL_MILESTONE_LADDER: readonly ReferralMilestoneTier[] = [
   {
-    tierId: 'tier_1_brand_and_hd',
-    requiredQualifiedHosts: 1,
-    titleEn: '1 Host · Brand & HD Visuals',
-    titleVi: '1 Host · Thương hiệu & Đồ họa HD',
-    summaryEn: 'Unlocks custom brand badge & HD visual pack access.',
-    summaryVi: 'Mở khóa huy hiệu thương hiệu & gói đồ họa HD.',
-  },
-  {
-    tierId: 'tier_3_engagement_early_access',
-    requiredQualifiedHosts: 3,
-    titleEn: '3 Hosts · Engagement Early Access',
-    titleVi: '3 Host · Truy cập sớm Bộ Tương tác',
-    summaryEn: 'Unlocks Part A Engagement Suite early access.',
-    summaryVi: 'Mở khóa sớm Bộ Tương tác Phần A.',
-  },
-  {
     tierId: 'tier_5_ai_transmog_scale',
     requiredQualifiedHosts: 5,
-    titleEn: '5 Hosts · AI, Transmog & Scale',
-    titleVi: '5 Host · AI, Transmog & Mở rộng',
-    summaryEn: 'Unlocks AI GM, Transmog & raised caps (25 players / 2 seasons).',
-    summaryVi: 'Mở khóa AI GM, Transmog & nâng giới hạn (25 người chơi / 2 mùa).',
-  },
-  {
-    tierId: 'tier_10_founding_partner',
-    requiredQualifiedHosts: 10,
-    titleEn: '10 Hosts · Founding Partner',
-    titleVi: '10 Host · Đối tác Sáng lập',
-    summaryEn: 'Unlocks Founding Partner badge & priority feature previews.',
-    summaryVi: 'Mở khóa huy hiệu Đối tác Sáng lập & xem trước tính năng mới.',
+    titleEn: '5 Hosts · Advanced Auto Play',
+    titleVi: '5 Host · Tự động chơi nâng cao',
+    summaryEn: 'Unlocks Advanced Auto Play (90-day validity).',
+    summaryVi: 'Mở khóa Tự động chơi nâng cao (hiệu lực 90 ngày).',
   },
 ] as const;
 

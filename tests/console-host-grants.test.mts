@@ -29,9 +29,11 @@ test('HMB-AD-01: Tab 2 switches & Referral Prize Ladder surface autoplay_human_l
   }
 
   const ladderText = JSON.stringify(EXCLUSIVE_4_TIER_PRIZE_LADDER);
-  assert.ok(ladderText.includes('autoplay_human_loop'));
+  assert.ok(ladderText.includes('Advanced Auto Play'));
   assert.equal(ladderText.includes('mobile_afk_companion'), false);
-  assert.equal(ladderText.includes('smart_bots_v2'), true);
+  assert.equal(ladderText.includes('smart_bots_v2'), false);
+  assert.equal(EXCLUSIVE_4_TIER_PRIZE_LADDER.length, 1);
+  assert.equal(EXCLUSIVE_4_TIER_PRIZE_LADDER[0].requiredHosts, 5);
 });
 
 test('HMB-AD-01: Console HTML injects switches.js & host-picker-grants.js and both modules pass 375px/EN-VI/0-GitHub checks', async (t) => {

@@ -140,7 +140,8 @@ test('HUB-110-W5-REFERRAL-TIMEGATE: Installed -> Verifying -> Qualified lifecycl
   assert.equal(ent.tiers[0].enabled, true);
   assert.equal(ent.tiers[0].expiryPolicy, 'permanent');
   assert.equal(ent.tiers[0].expiresAtUtc, null);
-  assert.ok(ent.activeFeatures.includes('custom-branding'));
+  // Unapproved gifts (including custom-branding) are no longer unlocked by referral tiers.
+  assert.equal(ent.activeFeatures.includes('custom-branding'), false);
 
   // Ed25519 sign & verify + tamper detection
   const key = makeLicenceKey();

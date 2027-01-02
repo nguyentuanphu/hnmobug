@@ -35,10 +35,10 @@ describe('Host Referral Progress & Exclusive-Unlock Milestone Ladder UI (Wave 3)
     assert.equal(renderHostReferralCard(null, 'en'), '');
   });
 
-  it('renders 1 / 3 / 5 / 10 milestone ladder, copyable hnmo.au/?ref= link, and day X/3 progress in EN & VI', () => {
+  it('renders only the approved 5-host Advanced Auto Play step, copyable hnmo.au/?ref= link, and day X/3 progress in EN & VI', () => {
     assert.deepEqual(
       HOST_REFERRAL_MILESTONE_LADDER.map((t) => t.requiredQualifiedHosts),
-      [1, 3, 5, 10],
+      [5],
     );
     assert.equal(buildHostReferralLink('HNMO2026'), 'https://hnmo.au/?ref=HNMO2026');
     assert.equal(buildHostReferralLink('bad-code!'), null);
@@ -49,10 +49,10 @@ describe('Host Referral Progress & Exclusive-Unlock Milestone Ladder UI (Wave 3)
     assert.ok(enHtml.includes('https://hnmo.au/?ref=HNMO2026'));
     assert.ok(enHtml.includes('data-copy-ref="https://hnmo.au/?ref=HNMO2026"'));
     assert.ok(enHtml.includes('day 2/3'));
-    assert.ok(enHtml.includes('data-tier-id="tier_1_brand_and_hd" data-unlocked="true"'));
-    assert.ok(enHtml.includes('data-tier-id="tier_3_engagement_early_access" data-unlocked="true"'));
     assert.ok(enHtml.includes('data-tier-id="tier_5_ai_transmog_scale" data-unlocked="false"'));
-    assert.ok(enHtml.includes('data-tier-id="tier_10_founding_partner" data-unlocked="false"'));
+    assert.equal(enHtml.includes('tier_1_brand_and_hd'), false);
+    assert.equal(enHtml.includes('tier_3_engagement_early_access'), false);
+    assert.equal(enHtml.includes('tier_10_founding_partner'), false);
 
     assert.ok(viHtml.includes('ngày 2/3'));
     assert.ok(viHtml.includes('Sao chép liên kết'));

@@ -260,8 +260,8 @@ test('HUB-111-REFERRAL: 3-day / 6h / >=1 real human threshold, bot exclusion, ow
   if (!step3.ok) return;
   assert.equal(step3.value.newlyQualified, true);
   assert.equal(step3.value.record.status, 'qualified');
-  assert.deepEqual(step3.value.rewards.unlockedTiers, ['tier_1_brand_and_hd']);
-  assert.ok(step3.value.rewards.unlockedFeatures.includes('custom-branding'));
+  assert.deepEqual(step3.value.rewards.unlockedTiers, []);
+  assert.equal(step3.value.rewards.unlockedFeatures.includes('custom-branding'), false);
   assert.equal(alertPayloads.length, 1);
   assert.match(alertPayloads[0], /referral_host_qualified/);
 
@@ -290,15 +290,10 @@ test('HUB-111-REFERRAL: 3-day / 6h / >=1 real human threshold, bot exclusion, ow
   const tenQualified = Array.from({ length: 10 }, (_, i) => mkQualified(i + 1));
   const tier10 = computeHostReferralRewards(tenQualified, gRef);
   assert.equal(tier10.qualifiedCount, 10);
-  assert.deepEqual(tier10.unlockedTiers, [
-    'tier_1_brand_and_hd',
-    'tier_3_engagement_early_access',
-    'tier_5_ai_transmog_scale',
-    'tier_10_founding_partner',
-  ]);
-  assert.equal(tier10.raisedFreePlayerCap, 25);
-  assert.equal(tier10.raisedFreeSeasonCap, 2);
-  assert.ok(tier10.unlockedFeatures.includes('homepage-spotlight'));
+  assert.deepEqual(tier10.unlockedTiers, ['tier_5_ai_transmog_scale']);
+  assert.equal(tier10.raisedFreePlayerCap, 10);
+  assert.equal(tier10.raisedFreeSeasonCap, 1);
+  assert.equal(tier10.unlockedFeatures.includes('homepage-spotlight'), false);
 
   // Monthly cap (10/month) blocks 11th binding in same month
   const eleventh = bindReferralAttribution({
