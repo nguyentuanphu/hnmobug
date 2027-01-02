@@ -196,7 +196,8 @@ test('HUB-110-W5-REFERRAL-TIMEGATE: enforces Permanent vs 30/90-day expiry and H
   });
   assert.equal(entDay95.tiers[0].enabled, true);
   assert.equal(entDay95.tiers[1].enabled, false);
-  assert.equal(entDay95.tiers[2].enabled, false);
+  // Tier 3 (5 hosts -> Advanced Auto Play) is permanent per owner decision ("vĩnh viễn").
+  assert.equal(entDay95.tiers[2].enabled, true);
 
   // Instant revoke immediately fails closed
   const revoked = revokeReferralEntitlementInstant({

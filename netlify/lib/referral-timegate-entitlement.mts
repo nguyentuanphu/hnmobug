@@ -64,8 +64,8 @@ export const REFERRAL_4TIER_DEFINITIONS: readonly ReferralTierDefinition[] = [
   {
     tier: 3,
     requiredQualifiedHosts: 5,
-    expiryPolicy: '90d',
-    ttlDays: 90,
+    expiryPolicy: 'permanent',
+    ttlDays: null,
     features: [],
   },
   {
