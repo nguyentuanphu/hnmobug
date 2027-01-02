@@ -268,5 +268,5 @@ export function renderMaster6TabOwnerSwitchRegistryUi(locale: HbxLocale = 'en'):
     return `<section role="tabpanel" id="reg-panel-${tab.tabId}" aria-labelledby="reg-tab-${tab.tabId}" tabindex="0"${tab.tabOrder === 1 ? '' : ' hidden'}><h3>${escapeHtml(locale === 'vi' ? tab.titleVi : tab.titleEn)}</h3><ul>${items}</ul></section>`;
   }).join('');
 
-  return `<div class="hnmo-master-switch-registry" lang="${locale}"><nav role="tablist" aria-label="${escapeHtml(locale === 'vi' ? 'Đăng ký Công tắc Owner 6 Tab' : 'Master 6-Tab Owner Switch Registry')}" style="display:flex;gap:.5rem;overflow-x:auto">${nav}</nav>${panels}</div>`;
+  return `<div class="hnmo-master-switch-registry" lang="${locale}"><nav role="tablist" aria-label="${escapeHtml(locale === 'vi' ? 'Đăng ký Công tắc Owner 6 Tab' : 'Master 6-Tab Owner Switch Registry')}" style="display:flex;flex-wrap:wrap;gap:.5rem">${nav}</nav>${panels}</div>`;
 }
