@@ -137,6 +137,7 @@ import {
 } from '../lib/community-links-guard.mts';
 import {
   recordStudioSignerAudit,
+  resolveStudioPackSigningKey,
   signCustomModulePack,
   signMapOverridePack,
   STUDIO_PACK_STORAGE_PREFIX,
@@ -1985,7 +1986,7 @@ self.addEventListener('notificationclick', (event) => {
     if ((kind !== 'map' && kind !== 'custom') || !input || typeof input !== 'object') {
       return json({ error: 'invalid_pack_request' }, 400);
     }
-    const key = await ensureLicenceKey(store);
+    const key = await resolveStudioPackSigningKey(store);
     const now = new Date();
     if (kind === 'map') {
       const signed = signMapOverridePack({

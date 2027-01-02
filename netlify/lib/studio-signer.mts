@@ -3,7 +3,7 @@
 // Binds hostId, realmKey, seasonCode, tier, expiresAtUtc, nonce, kid, and records audit log.
 
 import { createHash, randomBytes, sign as edSign, verify as edVerify } from 'node:crypto';
-import type { Store } from './hub.mts';
+import { ensureLicenceKey, licenceKey, type Store } from './hub.mts';
 import { keyIdOf } from './keys.mts';
 import { mutate } from './ledger.mts';
 
@@ -17,6 +17,18 @@ export const MAX_TILE_OPS_PER_MAP = 256;
 export const MAX_OBJECT_OPS_PER_MAP = 128;
 export const STUDIO_SIGNER_AUDIT_KEY = 'audit/studio-signer-v1';
 export const STUDIO_PACK_STORAGE_PREFIX = 'studio-packs/';
+
+/** Single source of truth for signing Studio packs (`keys/licence`, created atomically if absent). */
+export async function resolveStudioPackSigningKey(store: Store): ReturnType<typeof ensureLicenceKey> {
+  return ensureLicenceKey(store);
+}
+
+/** Single source of truth for verifying Studio packs (`keys/licence`, read-only; returns null when absent). */
+export async function resolveStudioPackVerifyPublicKey(store: Store): Promise<string | null> {
+  const key = await licenceKey(store);
+  const pem = key?.publicPem?.trim() ?? '';
+  return pem.length > 0 ? pem : null;
+}
 
 const HEX16_RE = /^[0-9a-f]{16}$/;
 const HEX_RGB_RE = /^#[0-9a-fA-F]{6}$/;

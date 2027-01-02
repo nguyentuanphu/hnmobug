@@ -14,6 +14,7 @@ import { readReferralTimeGateState } from '../lib/referral-timegate-entitlement.
 import {
   MAX_CUSTOM_SERVER_BYTES,
   MAX_MAP_OVERRIDE_BYTES,
+  resolveStudioPackVerifyPublicKey,
   STUDIO_PACK_STORAGE_PREFIX,
   verifyStudioEnvelope,
   type SignedStudioEnvelope,
@@ -96,7 +97,7 @@ export default async (req: Request): Promise<Response> => {
     return json({ error: 'envelope_oversized' }, 500);
   }
 
-  const publicKeyPem = (process.env.STUDIO_SIGNER_PUBLIC_KEY_PEM ?? '').trim();
+  const publicKeyPem = await resolveStudioPackVerifyPublicKey(store);
   if (!publicKeyPem) {
     return json({ error: 'verifier_not_configured' }, 503);
   }

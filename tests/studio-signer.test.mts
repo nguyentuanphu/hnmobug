@@ -219,18 +219,17 @@ test('MS-AF-02: signCustomModulePack enforces <= 5,120 B client slice, XSS/GitHu
     if (!signedMap.ok) return;
     await store.setJSON(`${STUDIO_PACK_STORAGE_PREFIX}${HOST_ID}/map`, signedMap.envelope);
 
-    // Row 139: fail closed when verifier public key is not configured (503)
-    const prevPub = process.env.STUDIO_SIGNER_PUBLIC_KEY_PEM;
-    delete process.env.STUDIO_SIGNER_PUBLIC_KEY_PEM;
+    // Row 139: fail closed when the shared licence/studio key is missing (503)
     const noKeyRes = await studioSignedPackFn(
       new Request(`https://hnmo.au/api/studio-signed-pack?hostId=${HOST_ID}&kind=map`, {
         headers: { Cookie: accountCookie(hostToken, 3600).split(';')[0] },
       }),
     );
     assert.equal(noKeyRes.status, 503);
+    assert.deepEqual(await noKeyRes.json(), { error: 'verifier_not_configured' });
 
-    // Row 139: reject tampered envelope (403)
-    process.env.STUDIO_SIGNER_PUBLIC_KEY_PEM = key.publicPem;
+    // Row 139: reject tampered envelope (403) when shared keys/licence is present
+    await store.setJSON('keys/licence', key);
     const tampered = structuredClone(signedMap.envelope) as unknown as { payload: { revision: number } };
     tampered.payload.revision = 999;
     await store.setJSON(`${STUDIO_PACK_STORAGE_PREFIX}${HOST_ID}/map`, tampered);
@@ -241,6 +240,15 @@ test('MS-AF-02: signCustomModulePack enforces <= 5,120 B client slice, XSS/GitHu
     );
     assert.equal(tamperedRes.status, 403);
 
+    // Row 139: restore untampered pack -> 200 OK using the single shared key
+    await store.setJSON(`${STUDIO_PACK_STORAGE_PREFIX}${HOST_ID}/map`, signedMap.envelope);
+    const validRes = await studioSignedPackFn(
+      new Request(`https://hnmo.au/api/studio-signed-pack?hostId=${HOST_ID}&kind=map`, {
+        headers: { Cookie: accountCookie(hostToken, 3600).split(';')[0] },
+      }),
+    );
+    assert.equal(validRes.status, 200);
+
     // Row 139: wrong key / expired pack rejected by verifyStudioEnvelope
     const otherKey = makeLicenceKey();
     assert.equal(verifyStudioEnvelope(signedMap.envelope, 'HNMO-MAP-OVERRIDE-V1', otherKey.publicPem), false);
@@ -248,7 +256,6 @@ test('MS-AF-02: signCustomModulePack enforces <= 5,120 B client slice, XSS/GitHu
 
     // Restore valid signed envelope -> 200
     await store.setJSON(`${STUDIO_PACK_STORAGE_PREFIX}${HOST_ID}/map`, signedMap.envelope);
-    try {
     const okRes = await studioSignedPackFn(
       new Request(`https://hnmo.au/api/studio-signed-pack?hostId=${HOST_ID}&kind=map`, {
         headers: { Cookie: accountCookie(hostToken, 3600).split(';')[0] },
@@ -328,10 +335,6 @@ test('MS-AF-02: signCustomModulePack enforces <= 5,120 B client slice, XSS/GitHu
     assert.equal(customOnRes.status, 200);
     const customBody = (await customOnRes.json()) as { domain: string };
     assert.equal(customBody.domain, 'HNMO-CUSTOM-PACK-V1');
-    } finally {
-      if (prevPub === undefined) delete process.env.STUDIO_SIGNER_PUBLIC_KEY_PEM;
-      else process.env.STUDIO_SIGNER_PUBLIC_KEY_PEM = prevPub;
-    }
   } finally {
     useStoreForTests(null);
   }
