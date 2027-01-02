@@ -137,8 +137,10 @@ import {
   REFERRAL_STEPS_STORE_KEY,
   addReferralStep,
   defaultReferralStepsConfig,
+  clearCorruptEarnedAlert,
   editReferralStep,
   readCorruptEarnedAlerts,
+  readEarnedAccountGifts,
   removeReferralStep,
   type ReferralStepsConfig,
 } from '../lib/referral-steps.mts';
@@ -1006,7 +1008,16 @@ self.addEventListener('notificationclick', (event) => {
       }
     }
     if (body?.op === 'steps-list') {
-      const [stepsCfg, corruptAlerts] = await Promise.all([loadSteps(), readCorruptEarnedAlerts(store)]);
+      const [stepsCfg, rawAlerts] = await Promise.all([loadSteps(), readCorruptEarnedAlerts(store)]);
+      const corruptAlerts = [];
+      for (const a of rawAlerts) {
+        const check = await readEarnedAccountGifts(store, a.accountKey);
+        if (check.ok) {
+          await clearCorruptEarnedAlert(store, a.accountKey);
+        } else {
+          corruptAlerts.push(a);
+        }
+      }
       return json({ ok: true, steps: stepsCfg.steps, history: stepsCfg.history, allowedGifts: ALLOWED_REFERRAL_GIFTS, corruptAlerts });
     }
     if (body?.op === 'step-add' || body?.op === 'step-edit' || body?.op === 'step-remove') {

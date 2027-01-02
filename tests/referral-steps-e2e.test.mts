@@ -331,9 +331,12 @@ test('non-JSON text file is detected as corrupt (alert recorded) and cleared onc
   assert.equal(alerts1.length, 1);
   assert.equal(alerts1[0].accountKey, HASH);
 
-  // Repair the file -> alert is automatically cleared on next clean read
+  // Repair the file -> alert is cleared when the console tab loads (not on every host policy read)
+  const { clearCorruptEarnedAlert } = await import('../netlify/lib/referral-steps.mts');
   await store.setJSON(earnedAccountStoreKey(HASH), { schemaVersion: 1, accountKey: HASH, gifts: [] });
   await buildSignedFeaturePolicy(store as any, MACHINE, [], now);
+  assert.equal((await readCorruptEarnedAlerts(store as any)).length, 1);
+  await clearCorruptEarnedAlert(store as any, HASH);
   const alerts2 = await readCorruptEarnedAlerts(store as any);
   assert.equal(alerts2.length, 0);
 });
