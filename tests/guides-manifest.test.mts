@@ -9,6 +9,7 @@ import {
   DEFAULT_GUIDES_MANIFEST,
   GUIDES_MANIFEST_SCHEMA_VERSION,
   isAllowedGuideMediaUrl,
+  normalizeYouTubeEmbedUrl,
   readGuidesManifest,
   saveGuidesManifestOverride,
   stripAdminOnlyGuidesForPublic,
@@ -90,4 +91,22 @@ test('VG-AF-01: GET /api/guides-manifest returns schemaVersion 2 with CDN s-maxa
   assert.equal(badMethod.status, 405);
 
   useStoreForTests(null);
+});
+
+test('VG-AF-01: normalizeYouTubeEmbedUrl converts youtu.be and watch?v= links to youtube-nocookie embed URLs', () => {
+  const id = 'dQw4w9WgXcQ';
+  const expected = `https://www.youtube-nocookie.com/embed/${id}`;
+  assert.equal(normalizeYouTubeEmbedUrl(`https://youtu.be/${id}`), expected);
+  assert.equal(normalizeYouTubeEmbedUrl(`https://youtu.be/${id}?si=abc123&t=15`), expected);
+  assert.equal(normalizeYouTubeEmbedUrl(`https://www.youtube.com/watch?v=${id}`), expected);
+  assert.equal(normalizeYouTubeEmbedUrl(`https://m.youtube.com/watch?v=${id}&list=PL123`), expected);
+  assert.equal(normalizeYouTubeEmbedUrl(`https://www.youtube.com/embed/${id}`), expected);
+  assert.equal(normalizeYouTubeEmbedUrl(`https://www.youtube-nocookie.com/embed/${id}`), expected);
+  assert.equal(normalizeYouTubeEmbedUrl(`https://www.youtube.com/shorts/${id}`), expected);
+
+  assert.equal(normalizeYouTubeEmbedUrl(`http://youtu.be/${id}`), null);
+  assert.equal(normalizeYouTubeEmbedUrl('https://youtu.be/short'), null);
+  assert.equal(normalizeYouTubeEmbedUrl(`https://evil.example.com/watch?v=${id}`), null);
+  assert.equal(normalizeYouTubeEmbedUrl(`https://github.com/org/repo/watch?v=${id}`), null);
+  assert.equal(normalizeYouTubeEmbedUrl('not-a-url'), null);
 });

@@ -213,6 +213,50 @@ export const DEFAULT_GUIDES_MANIFEST: GuidesManifest = {
   guides: GUIDE_SEEDS.map(buildGuideEntry),
 };
 
+const YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+const YOUTUBE_HOSTS = new Set([
+  'youtu.be',
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'youtube-nocookie.com',
+  'www.youtube-nocookie.com',
+]);
+
+/**
+ * Normalizes a pasted YouTube URL (youtu.be, watch?v=, embed/, shorts/) into
+ * a strict privacy-enhanced https://www.youtube-nocookie.com/embed/<id> URL.
+ */
+export function normalizeYouTubeEmbedUrl(rawUrl: unknown): string | null {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || FORBIDDEN_CODE_HOST_RE.test(trimmed)) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
+
+  const host = parsed.hostname.toLowerCase();
+  if (!YOUTUBE_HOSTS.has(host)) return null;
+
+  const segments = parsed.pathname.split('/').filter(Boolean);
+  let videoId: string | null = null;
+  if (host === 'youtu.be') {
+    videoId = segments.length === 1 ? segments[0] : null;
+  } else if (parsed.pathname === '/watch') {
+    videoId = parsed.searchParams.get('v');
+  } else if (segments.length === 2 && (segments[0] === 'embed' || segments[0] === 'shorts')) {
+    videoId = segments[1];
+  }
+
+  if (!videoId || !YOUTUBE_ID_RE.test(videoId)) return null;
+  return `${ALLOWED_YOUTUBE_EMBED_PREFIX}${videoId}`;
+}
+
 export function isAllowedGuideMediaUrl(
   rawUrl: unknown,
   kind: 'cdn' | 'youtube-unlisted' = 'cdn',
