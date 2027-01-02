@@ -145,7 +145,8 @@ test('HMB-T02 & HMB-T03: referral ladder unlocks HMB features and Hub-BLOCKED/RE
     referrerGoogleIdHash: 'ref_hash_a',
     now,
   });
-  assert.deepEqual(entTier3.hmbUnlocks, ['autoplay_human_loop']);
+  // Hardcoded 5-host ladder removed: unlocks are controlled solely by owner-saved referral/steps.json.
+  assert.deepEqual(entTier3.hmbUnlocks, []);
 
   // HMB-T03: Hub-BLOCKED locks down GameServer + local Admin + Remote Admin + all 3 entitlements
   const registryState = defaultOwnerSwitchRegistryState();

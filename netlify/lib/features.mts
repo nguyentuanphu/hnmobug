@@ -6,8 +6,13 @@
 //     even while `enforceFeatureGates` is OFF; killing a feature globally also hides any shop add-on tied to it.
 import {
   evaluateEarnedReferralGifts,
-  persistEarnedReferralSteps,
+  isEarnedGiftActive,
+  migrateLegacyMachineEarnedGifts,
+  persistEarnedAccountGifts,
+  readEarnedAccountGifts,
+  readEarnedStoreFromStore,
   readReferralStepsFromStore,
+  type ReferralEarnedGiftRecord,
 } from './referral-steps.mts';
 import { developerRules, hostRulesFor, isEmptySwitches, normalizeHostRules, TEST_BOTS_FEATURE_ID, type HostKind, type HostRulesConfig, type HostSwitches, type SignedHostRules } from './host-rules.mts';
 import { ensureLicenceKey, type MachineMark, type Store } from './hub.mts';
@@ -1295,24 +1300,90 @@ export async function buildSignedFeaturePolicy(
   const cleanM = cleanMachine(machine) ?? '0'.repeat(16);
   const { readReferralTimeGateState, evaluateReferralTierEntitlements } = await import('./referral-timegate-entitlement.mts');
   const tgState = await readReferralTimeGateState(store);
+
+  // Resolve Google account hash from referral records or host-links so a second computer of the same account shares earned gifts.
+  const matchedRec = tgState.records.find(
+    (r) => typeof r.referrerMachineId === 'string' && r.referrerMachineId.toLowerCase() === cleanM && typeof r.referrerGoogleIdHash === 'string' && r.referrerGoogleIdHash.length > 0,
+  );
+  let googleAccountHash = matchedRec?.referrerGoogleIdHash ?? null;
+  if (!googleAccountHash) {
+    const link = (await store.get(`host-links/${cleanM}`, { type: 'json' })) as { accountId?: unknown; active?: unknown; deleted?: unknown; disabled?: unknown } | null;
+    if (link && link.active !== false && link.deleted !== true && link.disabled !== true && typeof link.accountId === 'string' && link.accountId.trim().length > 0) {
+      googleAccountHash = link.accountId.trim();
+    }
+  }
+  const accountKey = googleAccountHash ?? `machine:${cleanM}`;
+
   const refEntitlement = evaluateReferralTierEntitlements({
     config: tgState.config,
     records: tgState.records,
     machineId: cleanM,
+    referrerGoogleIdHash: googleAccountHash ?? undefined,
     now,
   });
-  const stepsConfig = await readReferralStepsFromStore(store, now);
-  const qualifiedReferred = await countQualifiedReferredHosts(store, cleanM);
-  const matchedRec = tgState.records.find(
-    (r) => typeof r.referrerMachineId === 'string' && r.referrerMachineId.toLowerCase() === cleanM && typeof r.referrerGoogleIdHash === 'string' && r.referrerGoogleIdHash.length > 0,
-  );
-  const accountKey = matchedRec?.referrerGoogleIdHash ?? `machine:${cleanM}`;
-  const earnedRes = await persistEarnedReferralSteps(store, accountKey, stepsConfig, qualifiedReferred, now);
-  const alreadyEarned = earnedRes.ok ? (earnedRes.store.byGoogleAccount[accountKey] ?? []).map((g) => g.gift) : [];
-  const stepUnlocks = evaluateEarnedReferralGifts(stepsConfig, qualifiedReferred, alreadyEarned);
-  const referralUnlocks = refEntitlement.revoked
-    ? []
-    : [...new Set([...(refEntitlement.hmbUnlocks ?? []), ...stepUnlocks])];
+
+  // Strict read of earned gifts: throw on read/parse failure so Hub never signs a policy missing earned gifts.
+  const earnedRead = await readEarnedAccountGifts(store, accountKey);
+  if (!earnedRead.ok) {
+    throw new Error(`Unable to read earned referral gifts for ${accountKey}`);
+  }
+  let earnedRecords: ReferralEarnedGiftRecord[] = [...earnedRead.gifts];
+
+  // If Google account hash is now known, migrate any legacy machine:<id> gifts (and legacy single-file referral/earned.json entry) into the account file.
+  if (googleAccountHash) {
+    const legacyMachineRead = await readEarnedAccountGifts(store, `machine:${cleanM}`);
+    if (!legacyMachineRead.ok) {
+      throw new Error(`Unable to read legacy earned referral gifts for machine:${cleanM}`);
+    }
+    const legacyFileRead = await readEarnedStoreFromStore(store);
+    const legacyEntries: ReferralEarnedGiftRecord[] = [
+      ...legacyMachineRead.gifts,
+      ...(legacyFileRead.ok ? (legacyFileRead.store.byGoogleAccount[googleAccountHash] ?? []) : []),
+      ...(legacyFileRead.ok ? (legacyFileRead.store.byGoogleAccount[`machine:${cleanM}`] ?? []) : []),
+    ].filter((g) => isEarnedGiftActive(g, now));
+
+    if (legacyEntries.length > 0) {
+      // Include them for evaluation immediately even if migration write fails.
+      earnedRecords = [...earnedRecords, ...legacyEntries];
+      try {
+        earnedRecords = await migrateLegacyMachineEarnedGifts(store, cleanM, googleAccountHash, now);
+      } catch (err) {
+        console.error('Failed to migrate legacy earned referral gifts:', err);
+      }
+    }
+  }
+
+  // Filter out expired gifts (Auto Play itself stays permanent with expiresAtUtc === null).
+  const activeEarnedGifts = earnedRecords.filter((g) => isEarnedGiftActive(g, now)).map((g) => g.gift);
+
+  let stepUnlocks: string[] = [];
+  if (refEntitlement.revoked) {
+    // Revoked machine/account gets no referral unlocks and no new awards written.
+    stepUnlocks = [];
+  } else if (!tgState.config.enabled) {
+    // Program OFF: already-earned active gifts stay, no new gifts may be awarded.
+    stepUnlocks = evaluateEarnedReferralGifts({ schemaVersion: 1, steps: [], history: [], updatedAtUtc: now.toISOString() }, 0, activeEarnedGifts);
+  } else {
+    const stepsRes = await readReferralStepsFromStore(store, now);
+    if (!stepsRes.ok) {
+      // Unreadable/corrupt steps: award nothing, keep only already-earned active gifts.
+      stepUnlocks = evaluateEarnedReferralGifts({ schemaVersion: 1, steps: [], history: [], updatedAtUtc: now.toISOString() }, 0, activeEarnedGifts);
+    } else {
+      const qualifiedReferred = countQualifiedReferredHostsFromRecords(tgState.records, cleanM, googleAccountHash);
+      try {
+        const persisted = await persistEarnedAccountGifts(store, accountKey, stepsRes.config, qualifiedReferred, now, earnedRecords.filter((g) => isEarnedGiftActive(g, now)));
+        const activeAfterPersist = persisted.filter((g) => isEarnedGiftActive(g, now)).map((g) => g.gift);
+        stepUnlocks = evaluateEarnedReferralGifts(stepsRes.config, qualifiedReferred, activeAfterPersist);
+      } catch (err) {
+        // Write failure must not break the whole policy; still compute unlocks from what we read.
+        console.error('Failed to persist earned referral gifts:', err);
+        stepUnlocks = evaluateEarnedReferralGifts(stepsRes.config, qualifiedReferred, activeEarnedGifts);
+      }
+    }
+  }
+
+  // Use ONLY saved steps (never hardcoded DEFAULT_HMB_REFERRAL_LADDER / refEntitlement.hmbUnlocks).
+  const referralUnlocks = refEntitlement.revoked ? [] : stepUnlocks;
   const evaluated = evaluateHostFeatures(config, cleanM, licenceFeatures, legacy, now, referralUnlocks);
   const seasonSwitches = evaluateSeasonSwitches(config, cleanM, now, legacy);
   // Only the mark set in the console counts, never what a server says about itself.
@@ -1382,10 +1453,19 @@ export async function buildSignedFeaturePolicy(
   };
 }
 
-async function countQualifiedReferredHosts(store: Store, cleanM: string): Promise<number> {
-  const records = (await store.get(REFERRAL_TIMEGATE_RECORDS_STORE_KEY, { type: 'json' })) as Array<{ stage?: unknown; referrerMachineId?: unknown }> | null;
+function countQualifiedReferredHostsFromRecords(
+  records: ReadonlyArray<{ stage?: unknown; referrerMachineId?: unknown; referrerGoogleIdHash?: unknown }>,
+  cleanM: string,
+  googleAccountHash: string | null,
+): number {
   if (!Array.isArray(records)) return 0;
-  return records.filter((r) => r && r.stage === 'Qualified' && typeof r.referrerMachineId === 'string' && r.referrerMachineId.toLowerCase() === cleanM).length;
+  return records.filter((r) => {
+    if (!r || r.stage !== 'Qualified') return false;
+    if (googleAccountHash) {
+      return typeof r.referrerGoogleIdHash === 'string' && r.referrerGoogleIdHash === googleAccountHash;
+    }
+    return typeof r.referrerMachineId === 'string' && r.referrerMachineId.toLowerCase() === cleanM;
+  }).length;
 }
 
 /** Whether the owner switched developer test bots on for this host (or marked it as a developer machine without switching them off). */

@@ -1,3 +1,6 @@
+import type { Store } from './hub.mts';
+import { mutate } from './ledger.mts';
+
 // Single source of truth for owner-configurable Hub referral reward steps (DEFAULT OFF, no second copy in code).
 
 export const REFERRAL_STEPS_STORE_KEY = 'referral/steps.json';
@@ -55,6 +58,23 @@ export interface ReferralStepValidationError {
 }
 
 export const REFERRAL_EARNED_STORE_KEY = 'referral/earned.json';
+export const REFERRAL_EARNED_ACCOUNT_PREFIX = 'referral/earned/';
+
+export function earnedAccountStoreKey(accountKey: string): string {
+  return `${REFERRAL_EARNED_ACCOUNT_PREFIX}${encodeURIComponent(accountKey)}.json`;
+}
+
+export interface ReferralEarnedAccountDoc {
+  schemaVersion: 1;
+  accountKey: string;
+  gifts: ReferralEarnedGiftRecord[];
+}
+
+export function isEarnedGiftActive(record: ReferralEarnedGiftRecord, now: Date = new Date()): boolean {
+  if (record.expiresAtUtc === null) return true;
+  const expMs = Date.parse(record.expiresAtUtc);
+  return Number.isFinite(expMs) && expMs > now.getTime();
+}
 
 export const DEFAULT_REFERRAL_STEPS: readonly ReferralStep[] = [
   {
@@ -93,7 +113,7 @@ export function recordEarnedReferralGift(
   now: Date = new Date(),
 ): ReferralEarnedStore {
   const existing = store.byGoogleAccount[googleAccountHash] ?? [];
-  if (existing.some((g) => g.gift === step.gift && (g.expiresAtUtc === null || step.durationDays !== null))) {
+  if (existing.some((g) => g.gift === step.gift && isEarnedGiftActive(g, now) && (g.expiresAtUtc === null || step.durationDays !== null))) {
     return store;
   }
 
@@ -329,6 +349,20 @@ export function removeReferralStep(
   };
 }
 
+export interface ReferralStepsReadResult {
+  ok: true;
+  config: ReferralStepsConfig;
+}
+
+export interface ReferralStepsReadError {
+  ok: false;
+}
+
+export interface ReferralEarnedAccountReadResult {
+  ok: true;
+  gifts: ReferralEarnedGiftRecord[];
+}
+
 export interface ReferralEarnedStoreReadResult {
   ok: true;
   store: ReferralEarnedStore;
@@ -338,36 +372,35 @@ export interface ReferralEarnedStoreReadError {
   ok: false;
 }
 
-interface MinimalBlobStore {
-  get: (key: string, opts?: { type?: string }) => Promise<unknown>;
-  setJSON: (key: string, value: unknown, opts?: unknown) => Promise<unknown>;
-}
-
 /**
  * Reads the single stored referral steps setting (`referral/steps.json`).
- * Returns the default 5-host forever Advanced Auto Play step only when the key is missing.
+ * Returns the default 5-host forever Advanced Auto Play step ONLY when the key is missing (`null`/`undefined`).
+ * Returns `{ ok: false }` on read errors or corrupt JSON so callers award nothing instead of locking in a fallback.
  */
 export async function readReferralStepsFromStore(
-  store: MinimalBlobStore,
+  store: Store,
   now: Date = new Date(),
-): Promise<ReferralStepsConfig> {
+): Promise<ReferralStepsReadResult | ReferralStepsReadError> {
   try {
-    const raw = (await store.get(REFERRAL_STEPS_STORE_KEY, { type: 'json' })) as ReferralStepsConfig | null;
-    if (raw && Array.isArray(raw.steps)) {
-      return raw;
+    const raw = (await store.get(REFERRAL_STEPS_STORE_KEY, { type: 'json' })) as ReferralStepsConfig | null | undefined;
+    if (raw === null || raw === undefined) {
+      return { ok: true, config: defaultReferralStepsConfig(now) };
     }
-    return defaultReferralStepsConfig(now);
+    if (typeof raw !== 'object' || !Array.isArray(raw.steps)) {
+      return { ok: false };
+    }
+    return { ok: true, config: raw };
   } catch {
-    return defaultReferralStepsConfig(now);
+    return { ok: false };
   }
 }
 
 /**
- * Reads `referral/earned.json` safely. Returns `{ ok: false }` if the store throws or contains corrupt data,
- * so callers never overwrite an unreadable store with an empty list.
+ * Reads the legacy single-file `referral/earned.json` safely.
+ * Returns `{ ok: false }` if the store throws or contains corrupt data.
  */
 export async function readEarnedStoreFromStore(
-  store: MinimalBlobStore,
+  store: Store,
 ): Promise<ReferralEarnedStoreReadResult | ReferralEarnedStoreReadError> {
   try {
     const raw = (await store.get(REFERRAL_EARNED_STORE_KEY, { type: 'json' })) as ReferralEarnedStore | null | undefined;
@@ -383,40 +416,143 @@ export async function readEarnedStoreFromStore(
   }
 }
 
-// In-process serialization so two concurrent policy builds cannot clobber each other's earned entries.
-let earnedWriteQueue: Promise<unknown> = Promise.resolve();
+function isValidEarnedDoc(raw: unknown): raw is ReferralEarnedAccountDoc {
+  return Boolean(
+    raw &&
+    typeof raw === 'object' &&
+    Array.isArray((raw as ReferralEarnedAccountDoc).gifts),
+  );
+}
 
 /**
- * Records newly reached referral steps for `googleAccountHash` into `referral/earned.json` without losing
- * concurrent updates or overwriting an unreadable store.
+ * Reads one account's earned gifts file (`referral/earned/<accountKey>.json`).
+ * Returns `{ ok: false }` if the store throws or contains corrupt data so callers never sign a policy missing earned gifts.
  */
-export async function persistEarnedReferralSteps(
-  store: MinimalBlobStore,
-  googleAccountHash: string,
+export async function readEarnedAccountGifts(
+  store: Store,
+  accountKey: string,
+): Promise<ReferralEarnedAccountReadResult | ReferralEarnedStoreReadError> {
+  try {
+    const key = earnedAccountStoreKey(accountKey);
+    const raw = (await store.get(key, { type: 'json' })) as ReferralEarnedAccountDoc | null | undefined;
+    if (raw === null || raw === undefined) {
+      return { ok: true, gifts: [] };
+    }
+    if (!isValidEarnedDoc(raw)) {
+      return { ok: false };
+    }
+    return { ok: true, gifts: raw.gifts };
+  } catch {
+    return { ok: false };
+  }
+}
+
+function mergeGiftRecords(
+  current: readonly ReferralEarnedGiftRecord[],
+  incoming: readonly ReferralEarnedGiftRecord[],
+  accountKey: string,
+  now: Date,
+): ReferralEarnedGiftRecord[] {
+  const byGift = new Map<string, ReferralEarnedGiftRecord>();
+  for (const r of current) {
+    if (!isEarnedGiftActive(r, now)) continue;
+    byGift.set(r.gift, { ...r, googleAccountHash: accountKey });
+  }
+  for (const r of incoming) {
+    if (!isEarnedGiftActive(r, now)) continue;
+    const prev = byGift.get(r.gift);
+    if (!prev) {
+      byGift.set(r.gift, { ...r, googleAccountHash: accountKey });
+      continue;
+    }
+    if (prev.expiresAtUtc === null) continue;
+    if (r.expiresAtUtc === null || Date.parse(r.expiresAtUtc) > Date.parse(prev.expiresAtUtc)) {
+      byGift.set(r.gift, { ...r, googleAccountHash: accountKey });
+    }
+  }
+  return [...byGift.values()];
+}
+
+function computeNextAccountGifts(
+  existingGifts: readonly ReferralEarnedGiftRecord[],
+  accountKey: string,
+  stepsConfig: ReferralStepsConfig,
+  qualifiedHostsCount: number,
+  now: Date,
+): { changed: boolean; gifts: ReferralEarnedGiftRecord[] } {
+  const tempStore: ReferralEarnedStore = {
+    schemaVersion: 1,
+    byGoogleAccount: { [accountKey]: [...existingGifts] },
+  };
+  const updated = awardReachedReferralSteps(tempStore, stepsConfig, accountKey, qualifiedHostsCount, now);
+  const nextGifts = updated.byGoogleAccount[accountKey] ?? [];
+  const changed = updated !== tempStore && JSON.stringify(nextGifts) !== JSON.stringify(existingGifts);
+  return { changed, gifts: nextGifts };
+}
+
+/**
+ * Records newly reached referral steps into the account's own file (`referral/earned/<accountKey>.json`)
+ * using optimistic concurrency (`mutate()` in `ledger.mts`) so concurrent requests across processes never clobber writes.
+ * Throws on unreadable/corrupt store so callers can distinguish read failure from write failure.
+ */
+export async function persistEarnedAccountGifts(
+  store: Store,
+  accountKey: string,
   stepsConfig: ReferralStepsConfig,
   qualifiedHostsCount: number,
   now: Date = new Date(),
-): Promise<ReferralEarnedStoreReadResult | ReferralEarnedStoreReadError> {
-  const run = async (): Promise<ReferralEarnedStoreReadResult | ReferralEarnedStoreReadError> => {
-    const readRes = await readEarnedStoreFromStore(store);
-    if (!readRes.ok) {
-      return readRes;
+  extraToMerge: readonly ReferralEarnedGiftRecord[] = [],
+): Promise<ReferralEarnedGiftRecord[]> {
+  const key = earnedAccountStoreKey(accountKey);
+  return mutate<ReferralEarnedAccountDoc, ReferralEarnedGiftRecord[]>(store, key, async (current) => {
+    if (current !== null && !isValidEarnedDoc(current)) {
+      throw new Error(`corrupt earned referral store for ${accountKey}`);
     }
-    const prevCount = (readRes.store.byGoogleAccount[googleAccountHash] ?? []).length;
-    const next = awardReachedReferralSteps(readRes.store, stepsConfig, googleAccountHash, qualifiedHostsCount, now);
-    const nextCount = (next.byGoogleAccount[googleAccountHash] ?? []).length;
-    if (next !== readRes.store && (nextCount > prevCount || JSON.stringify(next.byGoogleAccount[googleAccountHash]) !== JSON.stringify(readRes.store.byGoogleAccount[googleAccountHash]))) {
-      await store.setJSON(REFERRAL_EARNED_STORE_KEY, next);
+    const base = current ? current.gifts : [];
+    const merged = extraToMerge.length > 0 ? mergeGiftRecords(base, extraToMerge, accountKey, now) : base;
+    const { changed, gifts } = computeNextAccountGifts(merged, accountKey, stepsConfig, qualifiedHostsCount, now);
+    const mergedChanged = extraToMerge.length > 0 && JSON.stringify(merged) !== JSON.stringify(base);
+    if (!changed && !mergedChanged) {
+      return { keep: gifts };
     }
-    return { ok: true, store: next };
-  };
+    return {
+      next: { schemaVersion: 1, accountKey, gifts },
+      result: gifts,
+    };
+  });
+}
 
-  const task = earnedWriteQueue.then(run, run);
-  earnedWriteQueue = task.then(
-    () => undefined,
-    () => undefined,
-  );
-  return task;
+/**
+ * Migrates any legacy `machine:<id>` earned gifts into the Google account's own file when the account hash is known.
+ */
+export async function migrateLegacyMachineEarnedGifts(
+  store: Store,
+  machineId: string,
+  googleAccountHash: string,
+  now: Date = new Date(),
+): Promise<ReferralEarnedGiftRecord[]> {
+  const legacyKey = `machine:${machineId}`;
+  const legacyRes = await readEarnedAccountGifts(store, legacyKey);
+  if (!legacyRes.ok) {
+    throw new Error(`unreadable legacy earned referral store for ${legacyKey}`);
+  }
+  const activeLegacy = legacyRes.gifts.filter((g) => isEarnedGiftActive(g, now));
+  if (activeLegacy.length === 0) return [];
+  const targetKey = earnedAccountStoreKey(googleAccountHash);
+  return mutate<ReferralEarnedAccountDoc, ReferralEarnedGiftRecord[]>(store, targetKey, async (current) => {
+    if (current !== null && !isValidEarnedDoc(current)) {
+      throw new Error(`corrupt earned referral store for ${googleAccountHash}`);
+    }
+    const base = current ? current.gifts : [];
+    const merged = mergeGiftRecords(base, activeLegacy, googleAccountHash, now);
+    if (JSON.stringify(merged) === JSON.stringify(base)) {
+      return { keep: merged };
+    }
+    return {
+      next: { schemaVersion: 1, accountKey: googleAccountHash, gifts: merged },
+      result: merged,
+    };
+  });
 }
 
 /**

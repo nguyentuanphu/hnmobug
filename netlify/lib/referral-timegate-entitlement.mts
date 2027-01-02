@@ -119,7 +119,7 @@ export interface TierEntitlementGrant {
 export const DEFAULT_HMB_REFERRAL_LADDER: Partial<Record<ReferralTierNumber, readonly HmbFeatureKey[]>> = {
   1: [],
   2: [], // Tier 2 (3 hosts): Map Studio only (never replace or add unapproved HMB switches)
-  3: ['autoplay_human_loop'], // Tier 3 (5 hosts): AutoPlay unlocked at 5 qualified hosts
+  3: [], // Controlled solely by owner-saved steps in referral/steps.json
   4: [],
 };
 

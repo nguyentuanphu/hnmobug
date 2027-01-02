@@ -1009,21 +1009,30 @@ self.addEventListener('notificationclick', (event) => {
       return json({ ok: true, steps: stepsCfg.steps, history: stepsCfg.history, allowedGifts: ALLOWED_REFERRAL_GIFTS });
     }
     if (body?.op === 'step-add' || body?.op === 'step-edit' || body?.op === 'step-remove') {
-      const current = await loadSteps();
       const by = typeof trusted?.name === 'string' && trusted.name.trim() ? trusted.name.trim() : 'owner';
-      const result =
-        body.op === 'step-add'
-          ? addReferralStep(current, body, now, by)
-          : body.op === 'step-edit'
-            ? editReferralStep(current, String(body.id ?? ''), body, now, by)
-            : removeReferralStep(current, String(body.id ?? ''), now, by);
-      if (!result.ok) {
-        return bilingualError(result.code, result.errorEn, result.errorVi, result.code === 'not_found' ? 404 : 400);
-      }
       try {
-        await store.setJSON(REFERRAL_STEPS_STORE_KEY, result.config);
+        const outcome = await mutate<
+          ReferralStepsConfig,
+          | { ok: true; config: ReferralStepsConfig }
+          | { ok: false; code: string; errorEn: string; errorVi: string }
+        >(store, REFERRAL_STEPS_STORE_KEY, async (saved) => {
+          const current = saved && Array.isArray(saved.steps) ? saved : defaultReferralStepsConfig(now);
+          const result =
+            body.op === 'step-add'
+              ? addReferralStep(current, body, now, by)
+              : body.op === 'step-edit'
+                ? editReferralStep(current, String(body.id ?? ''), body, now, by)
+                : removeReferralStep(current, String(body.id ?? ''), now, by);
+          if (!result.ok) {
+            return { keep: result };
+          }
+          return { next: result.config, result: { ok: true, config: result.config } };
+        });
+        if (!outcome.ok) {
+          return bilingualError(outcome.code, outcome.errorEn, outcome.errorVi, outcome.code === 'not_found' ? 404 : 400);
+        }
         await Promise.all([purge('licence-packages'), purge('directory')]);
-        return json({ ok: true, steps: result.config.steps, history: result.config.history, allowedGifts: ALLOWED_REFERRAL_GIFTS });
+        return json({ ok: true, steps: outcome.config.steps, history: outcome.config.history, allowedGifts: ALLOWED_REFERRAL_GIFTS });
       } catch {
         return bilingualError('save_failed', 'Could not save referral steps. Please try again.', 'Không thể lưu bậc thưởng giới thiệu. Vui lòng thử lại.', 500);
       }
