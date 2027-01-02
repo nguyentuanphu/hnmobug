@@ -33,7 +33,7 @@ describe('4-Tier Exclusive Prize Ladder & Referral Time-Gate Progress UI (EN & V
     assert.ok(htmlEn.includes('5 Hosts · Advanced Auto Play'));
     assert.ok(htmlVi.includes('5 Host · Tự động chơi nâng cao'));
     for (const html of [htmlEn, htmlVi]) {
-      assert.ok(html.includes('data-tier="3" data-tier-id="tier_3_custom_boss_modules" data-default-off="true" data-unlocked="false"'));
+      assert.ok(html.includes('data-step-id="step_default_5_autoplay" data-default-off="true" data-unlocked="false"'));
       assert.equal(html.includes('tier_1_custom_branding'), false);
       assert.equal(html.includes('tier_2_map_studio'), false);
       assert.equal(html.includes('tier_4_verified_partner_featured'), false);

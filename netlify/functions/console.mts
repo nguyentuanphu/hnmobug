@@ -133,6 +133,15 @@ import {
 } from '../lib/licence-concurrency.mts';
 import { licenceOrdersCsv, listLicenceOrders, parseLicenceOrderFilters } from '../lib/licence-orders.mts';
 import {
+  ALLOWED_REFERRAL_GIFTS,
+  REFERRAL_STEPS_STORE_KEY,
+  addReferralStep,
+  defaultReferralStepsConfig,
+  editReferralStep,
+  removeReferralStep,
+  type ReferralStepsConfig,
+} from '../lib/referral-steps.mts';
+import {
   readReferralTimeGateState,
   REFERRAL_TIMEGATE_CONFIG_KEY,
   toggleReferralProgramSwitch,
@@ -975,6 +984,11 @@ self.addEventListener('notificationclick', (event) => {
     const trusted = await requireTrustedDevice(req, store, session);
     if (trusted instanceof Response) return trusted;
     const now = new Date();
+    const loadSteps = async (): Promise<ReferralStepsConfig> => {
+      const saved = await store.getJSON<ReferralStepsConfig>(REFERRAL_STEPS_STORE_KEY);
+      if (saved && Array.isArray(saved.steps)) return saved;
+      return defaultReferralStepsConfig(now);
+    };
     if (body?.op === 'toggle') {
       if (typeof body.enabled !== 'boolean') {
         return bilingualError('enabled', 'Enabled flag must be true or false.', 'Trạng thái bật/tắt phải là đúng hoặc sai.', 400);
@@ -990,8 +1004,32 @@ self.addEventListener('notificationclick', (event) => {
         return bilingualError('save_failed', 'Could not save referral program setting. Please try again.', 'Không thể lưu cài đặt chương trình giới thiệu. Vui lòng thử lại.', 500);
       }
     }
-    const tgState = await readReferralTimeGateState(store);
-    return json({ ok: true, config: tgState.config, records: tgState.records });
+    if (body?.op === 'steps-list') {
+      const stepsCfg = await loadSteps();
+      return json({ ok: true, steps: stepsCfg.steps, history: stepsCfg.history, allowedGifts: ALLOWED_REFERRAL_GIFTS });
+    }
+    if (body?.op === 'step-add' || body?.op === 'step-edit' || body?.op === 'step-remove') {
+      const current = await loadSteps();
+      const by = typeof trusted?.name === 'string' && trusted.name.trim() ? trusted.name.trim() : 'owner';
+      const result =
+        body.op === 'step-add'
+          ? addReferralStep(current, body, now, by)
+          : body.op === 'step-edit'
+            ? editReferralStep(current, String(body.id ?? ''), body, now, by)
+            : removeReferralStep(current, String(body.id ?? ''), now, by);
+      if (!result.ok) {
+        return bilingualError(result.code, result.errorEn, result.errorVi, result.code === 'not_found' ? 404 : 400);
+      }
+      try {
+        await store.setJSON(REFERRAL_STEPS_STORE_KEY, result.config);
+        await Promise.all([purge('licence-packages'), purge('directory')]);
+        return json({ ok: true, steps: result.config.steps, history: result.config.history, allowedGifts: ALLOWED_REFERRAL_GIFTS });
+      } catch {
+        return bilingualError('save_failed', 'Could not save referral steps. Please try again.', 'Không thể lưu bậc thưởng giới thiệu. Vui lòng thử lại.', 500);
+      }
+    }
+    const [tgState, stepsCfg] = await Promise.all([readReferralTimeGateState(store), loadSteps()]);
+    return json({ ok: true, config: tgState.config, records: tgState.records, steps: stepsCfg.steps, history: stepsCfg.history, allowedGifts: ALLOWED_REFERRAL_GIFTS });
   }
   if (action === 'host-features') {
     const trusted = await requireTrustedDevice(req, store, session);

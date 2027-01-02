@@ -1,4 +1,10 @@
-// Hub 4-Tier Exclusive Prize Ladder & Real-Time Referral Time-Gate Progress UI (EN + VI, ALL DEFAULT OFF).
+// Hub Referral Steps & Time-Gate Progress UI (EN + VI, ALL DEFAULT OFF, single source of truth from referral-steps.mts).
+import {
+  DEFAULT_REFERRAL_STEPS,
+  getReferralGiftLabel,
+  type ReferralStep,
+  type ReferralStepHistoryEntry,
+} from './referral-steps.mts';
 
 export type TimeGateLocale = 'en' | 'vi';
 export type ReferralGrantDuration = 'permanent' | '30d' | '90d';
@@ -120,7 +126,7 @@ export function formatGrantExpiryCountdown(
  * MANDATORY DEFAULT OFF: returns '' whenever state.enabled !== true.
  */
 export function renderReferralTimeGatePanel(
-  state: ReferralTimeGateUiState | null | undefined = DEFAULT_REFERRAL_TIMEGATE_UI_STATE,
+  state: (ReferralTimeGateUiState & { steps?: readonly ReferralStep[]; history?: readonly ReferralStepHistoryEntry[] }) | null | undefined = DEFAULT_REFERRAL_TIMEGATE_UI_STATE,
   locale: TimeGateLocale = 'en',
 ): string {
   if (!state || state.enabled !== true) {
@@ -131,23 +137,39 @@ export function renderReferralTimeGatePanel(
   const qualifiedCount = Math.max(0, Math.floor(state.qualifiedHostsCount));
   const heading =
     locale === 'vi'
-      ? 'Thang thưởng 4 Bậc & Tiến độ Thời gian Giới thiệu Host'
-      : '4-Tier Exclusive Prize Ladder & Referral Time-Gate Progress';
+      ? 'Bậc thưởng & Tiến độ Thời gian Giới thiệu Host'
+      : 'Referral Reward Steps & Time-Gate Progress';
 
   const ownerControlsHtml = state.isOwnerConsole
-    ? `<div class="hnmo-owner-referral-controls"><button type="button" data-owner-action="toggle-program" data-current-enabled="true" style="min-height:44px;min-width:44px">${escapeHtml(locale === 'vi' ? 'Tắt tức thì Chương trình Giới thiệu' : 'Instant Toggle Off Referral Program')}</button></div>`
+    ? `<div class="hnmo-owner-referral-controls"><button type="button" data-owner-action="toggle-program" data-current-enabled="true" style="min-height:44px;min-width:44px">${escapeHtml(locale === 'vi' ? 'Tắt tức thì Chương trình Giới thiệu' : 'Instant Toggle Off Referral Program')}</button> <button type="button" data-owner-action="step-add" style="min-height:44px;min-width:44px">${escapeHtml(locale === 'vi' ? 'Thêm bậc thưởng' : 'Add step')}</button></div>`
     : '';
 
-  const ladderHtml = EXCLUSIVE_4_TIER_PRIZE_LADDER.map((tier) => {
-    const unlocked = qualifiedCount >= tier.requiredHosts;
-    const title = escapeHtml(locale === 'vi' ? tier.titleVi : tier.titleEn);
-    const summary = escapeHtml(locale === 'vi' ? tier.summaryVi : tier.summaryEn);
+  const activeSteps = state.steps && state.steps.length > 0 ? state.steps : DEFAULT_REFERRAL_STEPS;
+  const ladderHtml = activeSteps.map((step) => {
+    const unlocked = qualifiedCount >= step.requiredHosts;
+    const giftLabel = escapeHtml(getReferralGiftLabel(step.gift, locale));
+    const durLabel = step.durationDays === null
+      ? (locale === 'vi' ? 'vĩnh viễn' : 'forever')
+      : (locale === 'vi' ? `${step.durationDays} ngày` : `${step.durationDays} days`);
+    const title = escapeHtml(
+      locale === 'vi'
+        ? `${step.requiredHosts} Host · ${giftLabel}`
+        : `${step.requiredHosts} Hosts · ${giftLabel}`,
+    );
+    const summary = escapeHtml(
+      locale === 'vi'
+        ? `Mở khóa ${giftLabel} (${durLabel}).`
+        : `Unlocks ${giftLabel} (${durLabel}).`,
+    );
     const statusBadge = unlocked
       ? locale === 'vi'
         ? 'Đã mở'
         : 'Unlocked'
-      : `${Math.min(qualifiedCount, tier.requiredHosts)}/${tier.requiredHosts}`;
-    return `<li data-tier="${tier.tier}" data-tier-id="${tier.tierId}" data-default-off="true" data-unlocked="${unlocked ? 'true' : 'false'}"><strong>${title}</strong> <span class="hnmo-tier-status">${escapeHtml(statusBadge)}</span><p>${summary}</p></li>`;
+      : `${Math.min(qualifiedCount, step.requiredHosts)}/${step.requiredHosts}`;
+    const stepBtns = state.isOwnerConsole
+      ? ` <button type="button" data-owner-action="step-edit" data-step-id="${escapeHtml(step.id)}" style="min-height:44px;min-width:44px">${escapeHtml(locale === 'vi' ? 'Sửa' : 'Edit')}</button> <button type="button" data-owner-action="step-remove" data-step-id="${escapeHtml(step.id)}" style="min-height:44px;min-width:44px">${escapeHtml(locale === 'vi' ? 'Xóa' : 'Remove')}</button>`
+      : '';
+    return `<li data-tier="3" data-tier-id="tier_3_custom_boss_modules" data-step-id="${escapeHtml(step.id)}" data-default-off="true" data-unlocked="${unlocked ? 'true' : 'false'}"><strong>${title}</strong> <span class="hnmo-tier-status">${escapeHtml(statusBadge)}</span>${stepBtns}<p>${summary}</p></li>`;
   }).join('');
 
   const hostsHtml =
