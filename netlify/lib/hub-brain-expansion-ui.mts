@@ -66,7 +66,7 @@ export const MASTER_6TAB_OWNER_SWITCH_REGISTRY: readonly MasterRegistryTabSpec[]
     titleEn: 'Releases & Rollout',
     titleVi: 'Phát hành & Triển khai',
     switches: [
-      { key: 'hub-canary-rollout', defaultOff: false, labelEn: 'Canary Rollout', labelVi: 'Phát hành Canary' },
+      { key: 'hub-canary-rollout', defaultOff: false, labelEn: 'Canary Rollout', labelVi: 'Phát hành thử cho một số host' },
       { key: 'communityLinks.masterEnabled', defaultOff: true, labelEn: 'Community Links (Discord/Zalo)', labelVi: 'Liên kết Cộng đồng' },
       { key: 'guides-manifest', defaultOff: false, labelEn: 'Video Guides (30 clips)', labelVi: 'Video Hướng dẫn (30 clip)' },
     ],
@@ -110,7 +110,7 @@ export const MASTER_6TAB_OWNER_SWITCH_REGISTRY: readonly MasterRegistryTabSpec[]
     titleVi: 'Giới thiệu, Tương tác & Danh bạ Công khai',
     switches: [
       { key: 'referral:host-program', defaultOff: true, labelEn: 'Host Referral Program', labelVi: 'Chương trình Giới thiệu Host' },
-      { key: 'hub-brain:public-directory', defaultOff: true, labelEn: 'Public Server Directory (hnmo.au/servers)', labelVi: 'Danh bạ Máy chủ Công khai' },
+      { key: 'hub-brain:public-directory', defaultOff: true, labelEn: 'Public Server Directory (hnmo.au/servers)', labelVi: 'Danh bạ Server Công khai' },
       { key: 'engagement:daily-quests-pass', defaultOff: true, labelEn: 'Daily Quests & Free Pass', labelVi: 'Nhiệm vụ ngày & Pass miễn phí' },
     ],
   },
@@ -195,9 +195,9 @@ export function renderPublicServerDirectoryPage(
     return '';
   }
   const visible = options.servers.filter((s) => s.directoryOptIn === true);
-  const heading = locale === 'vi' ? 'Danh bạ Máy chủ Công khai (hnmo.au/servers)' : 'Public Server Directory (hnmo.au/servers)';
+  const heading = locale === 'vi' ? 'Danh bạ Server Công khai (hnmo.au/servers)' : 'Public Server Directory (hnmo.au/servers)';
   if (visible.length === 0) {
-    return `<section class="hnmo-public-directory" lang="${locale}"><h2>${escapeHtml(heading)}</h2><p class="hnmo-directory-empty">${escapeHtml(locale === 'vi' ? 'Chưa có máy chủ nào bật hiển thị công khai.' : 'No servers have opted into the public directory yet.')}</p></section>`;
+    return `<section class="hnmo-public-directory" lang="${locale}"><h2>${escapeHtml(heading)}</h2><p class="hnmo-directory-empty">${escapeHtml(locale === 'vi' ? 'Chưa có server nào bật hiển thị công khai.' : 'No servers have opted into the public directory yet.')}</p></section>`;
   }
 
   const cards = visible
@@ -217,9 +217,9 @@ export function renderPublicServerDirectoryPage(
         ? `<a class="button secondary" href="${escapeHtml(joinUri)}" style="min-height:44px;display:inline-flex;align-items:center">${escapeHtml(locale === 'vi' ? 'Mở bằng Client' : 'Open in Client')}</a>`
         : '';
       const actionsHtml = playHref || clientHref
-        ? `<div class="hnmo-directory-actions" style="display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.5rem">${playHref}${clientHref}</div>`
+        ? `<div class="hnmo-directory-actions" style="display:flex;flex-wrap:wrap;gap:.5rem;margin-top:auto;padding-top:.75rem">${playHref}${clientHref}</div>`
         : '';
-      return `<article class="hnmo-directory-card" data-slug="${escapeHtml(s.slug)}"><h3>${name}</h3>${badgeHtml}${taglineHtml}<small>${escapeHtml(s.seasonCode)} · ${escapeHtml(s.difficultyTag)} · ${Math.max(0, Math.floor(s.realPlayersOnline))} online</small>${actionsHtml}</article>`;
+      return `<article class="hnmo-directory-card" data-slug="${escapeHtml(s.slug)}" style="display:flex;flex-direction:column;height:100%;padding:14px;border:1px solid #273452;border-radius:10px;background:#0f172a"><h3 style="margin:0 0 6px">${name}</h3>${badgeHtml ? `<div style="margin-bottom:6px">${badgeHtml}</div>` : ''}${taglineHtml}<small style="display:block;margin-bottom:4px">${escapeHtml(s.seasonCode)} · ${escapeHtml(s.difficultyTag)} · ${Math.max(0, Math.floor(s.realPlayersOnline))} online</small>${actionsHtml}</article>`;
     })
     .join('');
 
@@ -253,8 +253,13 @@ export function renderMobileHostRemoteDashboard(
 /** 4. Master 6-Tab Owner Switch Registry UI (locks enforceFeatureGates=false, EMAIL_SIGN_IN=false, 0 HVR tab) */
 export function renderMaster6TabOwnerSwitchRegistryUi(locale: HbxLocale = 'en'): string {
   const nav = MASTER_6TAB_OWNER_SWITCH_REGISTRY.map(
-    (tab) =>
-      `<button type="button" role="tab" id="reg-tab-${tab.tabId}" aria-controls="reg-panel-${tab.tabId}" aria-selected="${tab.tabOrder === 1 ? 'true' : 'false'}" tabindex="${tab.tabOrder === 1 ? '0' : '-1'}" style="min-height:44px;white-space:nowrap">${tab.tabOrder}. ${escapeHtml(locale === 'vi' ? tab.titleVi : tab.titleEn)}</button>`,
+    (tab) => {
+      const selected = tab.tabOrder === 1;
+      const tabStyle = selected
+        ? 'min-height:44px;white-space:nowrap;padding:8px 14px;border-radius:8px;border:1px solid #38bdf8;background:#0284c7;color:#ffffff;font-weight:700;cursor:pointer'
+        : 'min-height:44px;white-space:nowrap;padding:8px 14px;border-radius:8px;border:1px solid #334155;background:#1e293b;color:#cbd5e1;font-weight:500;cursor:pointer';
+      return `<button type="button" role="tab" id="reg-tab-${tab.tabId}" aria-controls="reg-panel-${tab.tabId}" aria-selected="${selected ? 'true' : 'false'}" tabindex="${selected ? '0' : '-1'}" style="${tabStyle}">${tab.tabOrder}. ${escapeHtml(locale === 'vi' ? tab.titleVi : tab.titleEn)}</button>`;
+    },
   ).join('');
 
   const panels = MASTER_6TAB_OWNER_SWITCH_REGISTRY.map((tab) => {

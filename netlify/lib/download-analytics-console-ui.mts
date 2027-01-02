@@ -117,7 +117,7 @@ export function renderDownloadAnalyticsCard(
 
   const totalLabel = locale === 'vi' ? 'Tổng cộng' : 'Total';
   const todayLabel = locale === 'vi' ? `Hôm nay (${card.todayDay})` : `Today (${card.todayDay})`;
-  const serverLabel = locale === 'vi' ? 'Máy chủ (Server)' : 'Server';
+  const serverLabel = 'Server';
   const clientLabel = locale === 'vi' ? 'Client' : 'Client';
 
   const totalDownloads = intOrZero(card.total.downloads);

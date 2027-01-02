@@ -183,22 +183,37 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 
 export function renderPlayerProfileHtml(profile: PublicPlayerProfile): string {
   const badgesHtml = profile.badges.length
-    ? profile.badges.map((b) => `<li>${esc(b)}</li>`).join('')
-    : '<li data-vi="Chưa có huy hiệu">No badges yet</li>';
+    ? profile.badges.map((b) => `<li style="display:inline-flex;align-items:center;padding:5px 12px;border-radius:999px;background:#0ea5e922;border:1px solid #38bdf866;color:#7dd3fc;font-size:13px;font-weight:600">${esc(b)}</li>`).join('')
+    : '<li data-vi="Chưa có huy hiệu" style="color:#9aa7c2">No badges yet</li>';
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${esc(profile.handle)} — HNMO Profile</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; padding: 32px 16px; background: radial-gradient(circle at top, #13223f 0%, #0b1220 60%); color: #e6ecf8; font: 15px/1.6 system-ui, -apple-system, Segoe UI, sans-serif; }
+    .profile-card { max-width: 680px; margin: 0 auto; background: #131c31; border: 1px solid #273452; border-radius: 14px; padding: 28px; box-shadow: 0 18px 40px rgba(0, 0, 0, .35); }
+    .profile-brand { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: #38bdf8; font-weight: 700; margin-bottom: 12px; }
+    h1 { margin: 0 0 6px; font-size: 32px; color: #f8fafc; }
+    .profile-meta { margin: 0 0 18px; color: #9aa7c2; font-size: 14px; }
+    .profile-season { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 6px; background: #1e293b; border: 1px solid #334155; color: #e2e8f0; font-size: 12px; text-transform: uppercase; }
+    .profile-badges { list-style: none; padding: 0; margin: 0 0 22px; display: flex; flex-wrap: wrap; gap: 8px; }
+    .profile-divider { border: 0; border-top: 1px solid #273452; margin: 18px 0; }
+    .profile-note { margin: 0 0 10px; font-size: 13px; color: #9aa7c2; }
+  </style>
 </head>
 <body>
-  <main style="max-width:680px;margin:24px auto;padding:16px;font-family:system-ui,sans-serif">
+  <main class="profile-card">
+    <div class="profile-brand">HNMO · Player Profile</div>
     <h1>${esc(profile.handle)}</h1>
-    <p>${esc(profile.serverName)} (${esc(profile.season)})</p>
-    <ul>${badgesHtml}</ul>
-    <p><small>${esc(profile.noticeEn)} · ${esc(profile.noticeVi)}</small></p>
-    <p id="profile-privacy-notice"><small>${esc(profile.privacyEn)} · ${esc(profile.privacyVi)}</small></p>
+    <p class="profile-meta">${esc(profile.serverName)}<span class="profile-season">${esc(profile.season)}</span></p>
+    <ul class="profile-badges">${badgesHtml}</ul>
+    <hr class="profile-divider">
+    <p class="profile-note"><small>${esc(profile.noticeEn)} · ${esc(profile.noticeVi)}</small></p>
+    <p class="profile-note" id="profile-privacy-notice"><small>${esc(profile.privacyEn)} · ${esc(profile.privacyVi)}</small></p>
   </main>
 </body>
 </html>`;

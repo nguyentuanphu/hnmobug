@@ -49,7 +49,7 @@ describe('1.1.1 Hub Console Download Analytics Card & Owner Instant Alerts Badge
 
     assert.ok(viHtml.includes('Thống kê lượt tải xuống'));
     assert.ok(viHtml.includes('Hôm nay (2026-12-30)'));
-    assert.ok(viHtml.includes('Máy chủ (Server): 120'));
+    assert.ok(viHtml.includes('Server: 120'));
   });
 
   it('renders empty state safely and escapes version HTML', () => {
