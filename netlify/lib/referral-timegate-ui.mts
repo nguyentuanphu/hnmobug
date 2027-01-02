@@ -189,3 +189,60 @@ export function renderReferralTimeGatePanel(
 
   return `<section class="hnmo-referral-timegate-panel" lang="${locale}" aria-label="${escapeHtml(heading)}"><header><h3>${escapeHtml(heading)}</h3>${ownerControlsHtml}</header><ol class="hnmo-4tier-ladder">${ladderHtml}</ol><div class="hnmo-timegate-progress">${hostsHtml}</div></section>`;
 }
+
+/**
+ * Renders the owner-console referral step editor form (hosts 1..1000, gift allowlist, duration/forever, save, history)
+ * plus a confirmation question when removing a step that has history.
+ */
+export function renderReferralStepEditorForm(
+  options: {
+    step?: ReferralStep;
+    history?: readonly ReferralStepHistoryEntry[];
+    confirmDeleteStepId?: string | null;
+  },
+  locale: TimeGateLocale = 'en',
+): string {
+  const isVi = locale === 'vi';
+  const step = options.step ?? DEFAULT_REFERRAL_STEPS[0];
+  const history = options.history ?? [];
+  const giftLabel = escapeHtml(getReferralGiftLabel(step.gift, locale));
+  const durVal = step.durationDays === null ? '' : String(step.durationDays);
+  const confirmHtml = options.confirmDeleteStepId
+    ? `<div class="hnmo-step-delete-confirm" role="alertdialog" aria-modal="false" data-confirm-delete="${escapeHtml(options.confirmDeleteStepId)}">
+        <p>${escapeHtml(isVi
+          ? 'Bậc thưởng này đã có lịch sử thay đổi. Host đã nhận quà vẫn giữ nguyên phần quà. Bạn chắc chắn muốn xóa bậc này?'
+          : 'This step has change history. Hosts who already earned it keep their gift. Are you sure you want to remove this step?')}</p>
+        <button type="button" data-owner-action="step-remove-confirm">${escapeHtml(isVi ? 'Xác nhận xóa' : 'Confirm remove')}</button>
+        <button type="button" data-owner-action="step-remove-cancel">${escapeHtml(isVi ? 'Giữ lại' : 'Keep step')}</button>
+      </div>`
+    : '';
+  const historyHtml = history.length === 0
+    ? `<p class="hnmo-history-empty">${escapeHtml(isVi ? 'Chưa có lịch sử thay đổi.' : 'No changes recorded yet.')}</p>`
+    : `<ul class="hnmo-step-history">${history.map((h) => {
+        const gLabel = escapeHtml(getReferralGiftLabel(h.gift, locale));
+        const dLabel = h.durationDays === null ? (isVi ? 'vĩnh viễn' : 'forever') : (isVi ? `${h.durationDays} ngày` : `${h.durationDays} days`);
+        return `<li><strong>${escapeHtml(h.action.toUpperCase())}</strong> · ${h.requiredHosts} ${isVi ? 'host' : 'hosts'} · ${gLabel} (${dLabel}) · <span>${escapeHtml(h.by)}</span> · <span>${escapeHtml(h.atUtc)}</span></li>`;
+      }).join('')}</ul>`;
+
+  return `<section class="hnmo-step-editor" lang="${locale}">
+    <h3>${escapeHtml(isVi ? 'Chỉnh bậc thưởng giới thiệu' : 'Edit referral reward step')}</h3>
+    <form class="hnmo-step-form" data-step-id="${escapeHtml(step.id)}">
+      <label>${escapeHtml(isVi ? 'Số lượng host (1–1000)' : 'Number of hosts (1–1000)')}
+        <input type="number" name="requiredHosts" min="1" max="1000" value="${step.requiredHosts}" />
+      </label>
+      <label>${escapeHtml(isVi ? 'Phần quà (chỉ từ danh sách được phép)' : 'Gift (allowed list only)')}
+        <select name="gift"><option value="${escapeHtml(step.gift)}" selected>${giftLabel}</option></select>
+      </label>
+      <label>${escapeHtml(isVi ? 'Thời hạn (ngày, để trống = vĩnh viễn)' : 'Duration (days, leave empty = forever)')}
+        <input type="number" name="durationDays" min="1" max="3650" placeholder="${escapeHtml(isVi ? 'Vĩnh viễn' : 'Forever')}" value="${escapeHtml(durVal)}" />
+      </label>
+      <div class="hnmo-step-form-actions">
+        <button type="submit" data-owner-action="step-save">${escapeHtml(isVi ? 'Lưu bậc thưởng' : 'Save step')}</button>
+        <button type="button" data-owner-action="step-cancel">${escapeHtml(isVi ? 'Hủy' : 'Cancel')}</button>
+      </div>
+    </form>
+    ${confirmHtml}
+    <h4>${escapeHtml(isVi ? 'Lịch sử thay đổi' : 'Change history')}</h4>
+    ${historyHtml}
+  </section>`;
+}
