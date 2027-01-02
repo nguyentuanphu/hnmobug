@@ -329,6 +329,96 @@ export function removeReferralStep(
   };
 }
 
+export interface ReferralEarnedStoreReadResult {
+  ok: true;
+  store: ReferralEarnedStore;
+}
+
+export interface ReferralEarnedStoreReadError {
+  ok: false;
+}
+
+interface MinimalBlobStore {
+  get: (key: string, opts?: { type?: string }) => Promise<unknown>;
+  setJSON: (key: string, value: unknown, opts?: unknown) => Promise<unknown>;
+}
+
+/**
+ * Reads the single stored referral steps setting (`referral/steps.json`).
+ * Returns the default 5-host forever Advanced Auto Play step only when the key is missing.
+ */
+export async function readReferralStepsFromStore(
+  store: MinimalBlobStore,
+  now: Date = new Date(),
+): Promise<ReferralStepsConfig> {
+  try {
+    const raw = (await store.get(REFERRAL_STEPS_STORE_KEY, { type: 'json' })) as ReferralStepsConfig | null;
+    if (raw && Array.isArray(raw.steps)) {
+      return raw;
+    }
+    return defaultReferralStepsConfig(now);
+  } catch {
+    return defaultReferralStepsConfig(now);
+  }
+}
+
+/**
+ * Reads `referral/earned.json` safely. Returns `{ ok: false }` if the store throws or contains corrupt data,
+ * so callers never overwrite an unreadable store with an empty list.
+ */
+export async function readEarnedStoreFromStore(
+  store: MinimalBlobStore,
+): Promise<ReferralEarnedStoreReadResult | ReferralEarnedStoreReadError> {
+  try {
+    const raw = (await store.get(REFERRAL_EARNED_STORE_KEY, { type: 'json' })) as ReferralEarnedStore | null | undefined;
+    if (raw === null || raw === undefined) {
+      return { ok: true, store: defaultReferralEarnedStore() };
+    }
+    if (typeof raw !== 'object' || !raw.byGoogleAccount || typeof raw.byGoogleAccount !== 'object') {
+      return { ok: false };
+    }
+    return { ok: true, store: raw };
+  } catch {
+    return { ok: false };
+  }
+}
+
+// In-process serialization so two concurrent policy builds cannot clobber each other's earned entries.
+let earnedWriteQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Records newly reached referral steps for `googleAccountHash` into `referral/earned.json` without losing
+ * concurrent updates or overwriting an unreadable store.
+ */
+export async function persistEarnedReferralSteps(
+  store: MinimalBlobStore,
+  googleAccountHash: string,
+  stepsConfig: ReferralStepsConfig,
+  qualifiedHostsCount: number,
+  now: Date = new Date(),
+): Promise<ReferralEarnedStoreReadResult | ReferralEarnedStoreReadError> {
+  const run = async (): Promise<ReferralEarnedStoreReadResult | ReferralEarnedStoreReadError> => {
+    const readRes = await readEarnedStoreFromStore(store);
+    if (!readRes.ok) {
+      return readRes;
+    }
+    const prevCount = (readRes.store.byGoogleAccount[googleAccountHash] ?? []).length;
+    const next = awardReachedReferralSteps(readRes.store, stepsConfig, googleAccountHash, qualifiedHostsCount, now);
+    const nextCount = (next.byGoogleAccount[googleAccountHash] ?? []).length;
+    if (next !== readRes.store && (nextCount > prevCount || JSON.stringify(next.byGoogleAccount[googleAccountHash]) !== JSON.stringify(readRes.store.byGoogleAccount[googleAccountHash]))) {
+      await store.setJSON(REFERRAL_EARNED_STORE_KEY, next);
+    }
+    return { ok: true, store: next };
+  };
+
+  const task = earnedWriteQueue.then(run, run);
+  earnedWriteQueue = task.then(
+    () => undefined,
+    () => undefined,
+  );
+  return task;
+}
+
 /**
  * Evaluates which gifts a host holds after reaching qualifiedHostsCount.
  * Never removes a gift that a host already earned, even after the owner edits or removes steps.

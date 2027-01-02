@@ -4,7 +4,12 @@
 //     (`addon: 'feature'`) tied to them are hidden/rejected so nobody pays for free features.
 //   - Independent Emergency Kill-Switch (`globalDisable`) & per-host overrides (`hostOverrides[machine]`) ALWAYS apply
 //     even while `enforceFeatureGates` is OFF; killing a feature globally also hides any shop add-on tied to it.
-import { applyReferralPlayerLimit, developerRules, hostRulesFor, isEmptySwitches, normalizeHostRules, TEST_BOTS_FEATURE_ID, type HostKind, type HostRulesConfig, type HostSwitches, type SignedHostRules } from './host-rules.mts';
+import {
+  evaluateEarnedReferralGifts,
+  persistEarnedReferralSteps,
+  readReferralStepsFromStore,
+} from './referral-steps.mts';
+import { developerRules, hostRulesFor, isEmptySwitches, normalizeHostRules, TEST_BOTS_FEATURE_ID, type HostKind, type HostRulesConfig, type HostSwitches, type SignedHostRules } from './host-rules.mts';
 import { ensureLicenceKey, type MachineMark, type Store } from './hub.mts';
 import { mergeFeatureIds, normalizeFeatureIds, privatePem, signPayload, VALID_SEASONS, type Season } from './keys.mts';
 import { mutate } from './ledger.mts';
@@ -1296,16 +1301,25 @@ export async function buildSignedFeaturePolicy(
     machineId: cleanM,
     now,
   });
-  const referralUnlocks = refEntitlement.revoked ? [] : (refEntitlement.hmbUnlocks ?? []);
+  const stepsConfig = await readReferralStepsFromStore(store, now);
+  const qualifiedReferred = await countQualifiedReferredHosts(store, cleanM);
+  const matchedRec = tgState.records.find(
+    (r) => typeof r.referrerMachineId === 'string' && r.referrerMachineId.toLowerCase() === cleanM && typeof r.referrerGoogleIdHash === 'string' && r.referrerGoogleIdHash.length > 0,
+  );
+  const accountKey = matchedRec?.referrerGoogleIdHash ?? `machine:${cleanM}`;
+  const earnedRes = await persistEarnedReferralSteps(store, accountKey, stepsConfig, qualifiedReferred, now);
+  const alreadyEarned = earnedRes.ok ? (earnedRes.store.byGoogleAccount[accountKey] ?? []).map((g) => g.gift) : [];
+  const stepUnlocks = evaluateEarnedReferralGifts(stepsConfig, qualifiedReferred, alreadyEarned);
+  const referralUnlocks = refEntitlement.revoked
+    ? []
+    : [...new Set([...(refEntitlement.hmbUnlocks ?? []), ...stepUnlocks])];
   const evaluated = evaluateHostFeatures(config, cleanM, licenceFeatures, legacy, now, referralUnlocks);
   const seasonSwitches = evaluateSeasonSwitches(config, cleanM, now, legacy);
   // Only the mark set in the console counts, never what a server says about itself.
   const mark = (await store.get(`marks/${cleanM}`, { type: 'json' })) as MachineMark | null;
   const developerMachine = mark?.developer === true;
   const switched = hostRulesFor(config.hostRules, cleanM, legacy);
-  const qualifiedReferred = await countQualifiedReferredHosts(store, cleanM);
-  const withReferral = applyReferralPlayerLimit(switched, qualifiedReferred);
-  const hostRules = developerMachine ? developerRules(withReferral) : withReferral;
+  const hostRules = developerMachine ? developerRules(switched) : switched;
   // The test bots open only when the policy names them, also while the switch for sold features is off.
   const enabledFeatures = hostRules?.host?.features['test-bots'] === true && !isFeatureDisabledInSet(TEST_BOTS_FEATURE_ID, new Set(evaluated.disabledFeatures))
     ? mergeFeatureIds(evaluated.enabledFeatures, [TEST_BOTS_FEATURE_ID])
@@ -1385,9 +1399,7 @@ export async function isTestBotsEnabledForHost(store: Store, machine: string): P
   const evaluated = evaluateHostFeatures(config, cleanM);
   const developerMachine = mark?.developer === true;
   const switched = hostRulesFor(config.hostRules, cleanM);
-  const qualifiedReferred = await countQualifiedReferredHosts(store, cleanM);
-  const withReferral = applyReferralPlayerLimit(switched, qualifiedReferred);
-  const hostRules = developerMachine ? developerRules(withReferral) : withReferral;
+  const hostRules = developerMachine ? developerRules(switched) : switched;
   return hostRules?.host?.features['test-bots'] === true
     && !isFeatureDisabledInSet(TEST_BOTS_FEATURE_ID, new Set(evaluated.disabledFeatures));
 }
