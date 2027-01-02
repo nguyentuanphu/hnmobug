@@ -116,6 +116,26 @@ export function recordEarnedReferralGift(
   };
 }
 
+/**
+ * Called whenever a host's qualified referral count updates: records any newly reached step
+ * into the per-Google-account earned store so subsequent step edits or removals never revoke it.
+ */
+export function awardReachedReferralSteps(
+  earnedStore: ReferralEarnedStore,
+  stepsConfig: ReferralStepsConfig,
+  googleAccountHash: string,
+  qualifiedHostsCount: number,
+  now: Date = new Date(),
+): ReferralEarnedStore {
+  let next = earnedStore;
+  for (const step of stepsConfig.steps) {
+    if (qualifiedHostsCount >= step.requiredHosts) {
+      next = recordEarnedReferralGift(next, googleAccountHash, step, now);
+    }
+  }
+  return next;
+}
+
 const ALLOWED_GIFT_KEYS = new Set<string>(ALLOWED_REFERRAL_GIFTS.map((g) => g.key));
 const MAX_HISTORY_ENTRIES = 100;
 

@@ -216,12 +216,36 @@ export function renderReferralStepEditorForm(
         <button type="button" data-owner-action="step-remove-cancel">${escapeHtml(isVi ? 'Giữ lại' : 'Keep step')}</button>
       </div>`
     : '';
+  const formatHistoryAction = (action: ReferralStepHistoryEntry['action']): string => {
+    if (isVi) return action === 'add' ? 'Thêm' : action === 'edit' ? 'Sửa' : 'Xóa';
+    return action === 'add' ? 'Added' : action === 'edit' ? 'Edited' : 'Removed';
+  };
+  const formatSydneyTime = (iso: string): string => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    try {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Australia/Sydney',
+        day: 'numeric',
+        month: 'numeric',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).formatToParts(d);
+      const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+      return `${get('day')}/${get('month')}/${get('year')} ${get('hour')}:${get('minute')}`;
+    } catch {
+      return iso;
+    }
+  };
+  const formatActor = (by: string): string => (isVi && by.toLowerCase() === 'owner' ? 'chủ dự án' : by);
   const historyHtml = history.length === 0
     ? `<p class="hnmo-history-empty">${escapeHtml(isVi ? 'Chưa có lịch sử thay đổi.' : 'No changes recorded yet.')}</p>`
     : `<ul class="hnmo-step-history">${history.map((h) => {
         const gLabel = escapeHtml(getReferralGiftLabel(h.gift, locale));
         const dLabel = h.durationDays === null ? (isVi ? 'vĩnh viễn' : 'forever') : (isVi ? `${h.durationDays} ngày` : `${h.durationDays} days`);
-        return `<li><strong>${escapeHtml(h.action.toUpperCase())}</strong> · ${h.requiredHosts} ${isVi ? 'host' : 'hosts'} · ${gLabel} (${dLabel}) · <span>${escapeHtml(h.by)}</span> · <span>${escapeHtml(h.atUtc)}</span></li>`;
+        return `<li><strong>${escapeHtml(formatHistoryAction(h.action))}</strong> · ${h.requiredHosts} ${isVi ? 'host' : 'hosts'} · ${gLabel} (${dLabel}) · <span>${escapeHtml(formatActor(h.by))}</span> · <span>${escapeHtml(formatSydneyTime(h.atUtc))}</span></li>`;
       }).join('')}</ul>`;
 
   return `<section class="hnmo-step-editor" lang="${locale}">

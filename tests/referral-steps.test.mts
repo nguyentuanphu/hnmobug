@@ -6,6 +6,7 @@ import {
   REFERRAL_EARNED_STORE_KEY,
   REFERRAL_STEPS_STORE_KEY,
   addReferralStep,
+  awardReachedReferralSteps,
   defaultReferralEarnedStore,
   defaultReferralStepsConfig,
   editReferralStep,
@@ -42,6 +43,32 @@ test('earned gifts are stored per Google account hash and survive step edits/rem
     earned.byGoogleAccount.ghash_abc.map((r) => r.gift),
   );
   assert.deepEqual(kept, ['autoplay_human_loop']);
+});
+
+test('awardReachedReferralSteps awards gift at 5 hosts and changing steps afterwards preserves it forever', () => {
+  const t0 = new Date('2027-01-03T01:30:00Z');
+  const steps = defaultReferralStepsConfig(t0);
+
+  // At 4 hosts: nothing awarded yet
+  const at4 = awardReachedReferralSteps(defaultReferralEarnedStore(), steps, 'ghash_host5', 4, t0);
+  assert.equal(at4.byGoogleAccount.ghash_host5, undefined);
+
+  // At 5 hosts: Advanced Auto Play awarded permanently
+  const at5 = awardReachedReferralSteps(at4, steps, 'ghash_host5', 5, t0);
+  assert.equal(at5.byGoogleAccount.ghash_host5.length, 1);
+  assert.equal(at5.byGoogleAccount.ghash_host5[0].gift, 'autoplay_human_loop');
+  assert.equal(at5.byGoogleAccount.ghash_host5[0].expiresAtUtc, null);
+
+  // Owner raises requirement to 20 hosts afterwards — host who already earned at 5 still keeps gift!
+  const edited = editReferralStep(steps, 'step_default_5_autoplay', { requiredHosts: 20, gift: 'autoplay_human_loop', durationDays: 30 }, t0, 'owner');
+  assert.equal(edited.ok, true);
+  if (!edited.ok) return;
+  const stillHeld = evaluateEarnedReferralGifts(
+    edited.config,
+    5,
+    at5.byGoogleAccount.ghash_host5.map((r) => r.gift),
+  );
+  assert.deepEqual(stillHeld, ['autoplay_human_loop']);
 });
 
 test('add, edit, remove record history and validate hosts (1..1000), gift allowlist, and duration', () => {
