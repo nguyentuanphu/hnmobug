@@ -1,6 +1,7 @@
 // HUB-110-12: HNMO Player Showcase Profile (/p/<handle>, /api/player-profile/*, DEFAULT OFF).
 import { accountEmail, passesAccountCsrf, readAuthenticatedAccount } from '../lib/accounts.mts';
-import { clientIp, hub, json } from '../lib/hub.mts';
+import { clientIp, hub, ipHash, json } from '../lib/hub.mts';
+import { consumeRateLimit } from '../lib/rate-limit.mts';
 import {
   erasePlayerProfile,
   normalizeHandle,
@@ -61,12 +62,27 @@ export default async (req: Request, context: { ip?: string } = {}): Promise<Resp
     if (!passesAccountCsrf(req)) return json({ error: 'csrf' }, 403);
     const auth = await readAuthenticatedAccount(req, store);
     if (!auth) return json({ error: 'sign-in-required' }, 401);
-    const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+    const ip = clientIp(req, context) || '';
+    const ipKey = ipHash(ip || 'unknown');
+    const [ipLim, acctLim] = await Promise.all([
+      consumeRateLimit(store, `player-profile-1h/ip-${ipKey}`, 20, 3600_000),
+      consumeRateLimit(store, `player-profile-1h/acc-${auth.account.id}`, 20, 3600_000),
+    ]);
+    if (!ipLim.allowed) return json({ error: 'rate-limited' }, 429, { 'Retry-After': String(ipLim.retryAfterSeconds) });
+    if (!acctLim.allowed) return json({ error: 'rate-limited' }, 429, { 'Retry-After': String(acctLim.retryAfterSeconds) });
+    const raw = await req.text();
+    if (Buffer.byteLength(raw, 'utf8') > 16384) return json({ error: 'payload-too-large' }, 413);
+    let body: Record<string, unknown> | null = null;
+    try {
+      body = JSON.parse(raw) as Record<string, unknown>;
+    } catch {
+      return json({ error: 'invalid-json' }, 400);
+    }
     if (!body || typeof body !== 'object') return json({ error: 'invalid-json' }, 400);
     const res = await upsertPlayerProfile(store, {
       accountId: auth.account.id,
       email: accountEmail(auth.account) ?? '',
-      ip: clientIp(req, context) || '',
+      ip,
       handle: typeof body.handle === 'string' ? body.handle : '',
       visibility: body.visibility,
       serverName: body.serverName,
