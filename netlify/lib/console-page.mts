@@ -1701,12 +1701,81 @@ const VIEWS = {
     const analyticsCard = el('div', { class:'card', 'data-section':'download-analytics' },
       el('div', { class:'row' }, el('h3', { text: t('downloadsAnalyticsTitle') }), analyticsUpdated, analyticsRefreshBtn),
       analyticsBody);
+    const guidesBody = el('div');
+    const guidesStatus = el('span', { class:'muted', role:'status' });
+    const guidesAuditBox = el('div');
+    const renderGuides = (payload) => {
+      guidesBody.textContent = '';
+      guidesAuditBox.textContent = '';
+      const guides = payload && payload.manifest && Array.isArray(payload.manifest.guides) ? payload.manifest.guides : [];
+      if (!guides.length) {
+        guidesBody.append(el('p', { class:'muted', text: 'No guides loaded.' }));
+        return;
+      }
+      const rows = guides.map((g) => {
+        const enInput = el('input', { type:'url', value: g.videoSources && g.videoSources.en && g.videoSources.en.kind === 'youtube-unlisted' ? g.videoSources.en.url : '', placeholder:'https://youtu.be/... or watch?v=...' });
+        const viInput = el('input', { type:'url', value: g.videoSources && g.videoSources.vi && g.videoSources.vi.kind === 'youtube-unlisted' ? g.videoSources.vi.url : '', placeholder:'https://youtu.be/... or watch?v=...' });
+        enInput.dataset.guideId = g.guideId;
+        enInput.dataset.lang = 'en';
+        viInput.dataset.guideId = g.guideId;
+        viInput.dataset.lang = 'vi';
+        return el('div', { class:'line-row', style:'display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;align-items:center' },
+          el('div', { text: g.guideId + (g.guideId === 'g21-ai-player-bots' ? ' (Admin only)' : '') }),
+          enInput,
+          viInput);
+      });
+      const saveBtn = el('button', { type:'button', text:'Save YouTube links', on: { click: async () => {
+        const updates = [];
+        const map = new Map();
+        guidesBody.querySelectorAll('input[data-guide-id]').forEach((inp) => {
+          const id = inp.dataset.guideId;
+          const lang = inp.dataset.lang;
+          const val = inp.value.trim();
+          if (!val) return;
+          if (!map.has(id)) map.set(id, { guideId: id });
+          map.get(id)[lang] = val;
+        });
+        map.forEach((v) => updates.push(v));
+        if (!updates.length) { guidesStatus.textContent = 'Enter at least one YouTube link.'; return; }
+        guidesStatus.textContent = 'Saving...';
+        try {
+          const saved = await api('guides-manifest', { updates });
+          guidesStatus.textContent = 'Saved (' + updates.length + ' guides).';
+          renderGuides(saved);
+        } catch (err) {
+          guidesStatus.textContent = 'Error: ' + String((err && err.message) || err);
+        }
+      } } });
+      const undoBtn = el('button', { type:'button', disabled: !payload.canUndo, text:'Undo last change', on: { click: async () => {
+        guidesStatus.textContent = 'Undoing...';
+        try {
+          const undone = await api('guides-manifest', { undo: true });
+          guidesStatus.textContent = 'Undone.';
+          renderGuides(undone);
+        } catch (err) {
+          guidesStatus.textContent = 'Error: ' + String((err && err.message) || err);
+        }
+      } } });
+      guidesBody.append(el('div', { class:'row', style:'margin-bottom:8px' }, saveBtn, undoBtn, guidesStatus), ...rows);
+      const audit = payload && Array.isArray(payload.audit) ? payload.audit : [];
+      if (audit.length) {
+        guidesAuditBox.append(...audit.slice(0, 5).map((a) => el('div', { class:'muted', text: (a.at ? when(a.at) + ' · ' : '') + a.action + ' · ' + (Array.isArray(a.guideIds) && a.guideIds.length ? a.guideIds.join(', ') : '-') })));
+      }
+    };
+    const loadGuides = async () => {
+      try { renderGuides(await api('guides-manifest')); } catch { guidesBody.textContent = 'Could not load video guides.'; }
+    };
+    const guidesCard = part('video-guides-youtube', 'Video Guides (YouTube links)', null,
+      el('p', { class:'muted', text:'Paste youtu.be/..., watch?v=..., or shorts/... links. Saved with audit and undo; g21 stays hidden from public API.' }),
+      guidesBody,
+      guidesAuditBox);
     const headerCard = el('div', { class:'card' }, el('h2', { text: t('downloadsTitle') }), el('p', { class:'muted', text: t('downloadsHint') }), itemsBox, el('div', { class:'row' }, updatedLine, statusMsg));
     const techBox = part('downloads-tech', t('technical'), null, el('p', { text: t('downloadsCacheNote') }), el('p', { class:'muted', text: t('downloadsEdgeNote') }), el('p', { class:'muted', text: t('downloadsStatusUrl') + ': ' + location.origin + '/api/download-status' }));
     draw();
     if (!state.downloadPolicy) api('download-policy').then((fresh) => { dp = fresh; state.downloadPolicy = fresh; draw(); }).catch(() => {});
     void loadAnalytics();
-    wrap.append(headerCard, analyticsCard, auditBox, techBox);
+    void loadGuides();
+    wrap.append(headerCard, analyticsCard, guidesCard, auditBox, techBox);
     return wrap;
   },
   seasons() {

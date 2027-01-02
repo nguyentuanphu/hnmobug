@@ -22,6 +22,8 @@ export default async (req: Request): Promise<Response> => {
 
   const headers: Record<string, string> = {
     'Cache-Control': GUIDES_MANIFEST_CACHE_CONTROL,
+    'Netlify-Cache-Tag': 'guides-manifest',
+    'Cache-Tag': 'guides-manifest',
     ETag: etag,
     'X-Content-Type-Options': 'nosniff',
   };

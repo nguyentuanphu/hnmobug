@@ -66,6 +66,8 @@ test('VG-AF-01: GET /api/guides-manifest returns schemaVersion 2 with CDN s-maxa
   const res = await guidesManifestFn(new Request('https://hnmo.au/api/guides-manifest', { method: 'GET' }));
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('cache-control'), GUIDES_MANIFEST_CACHE_CONTROL);
+  assert.equal(res.headers.get('netlify-cache-tag'), 'guides-manifest');
+  assert.equal(res.headers.get('cache-tag'), 'guides-manifest');
   assert.match(res.headers.get('cache-control') ?? '', /s-maxage=3600/);
 
   const etag = res.headers.get('etag');

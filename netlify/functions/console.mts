@@ -865,11 +865,13 @@ self.addEventListener('notificationclick', (event) => {
   if (action === 'guides-manifest') {
     if (body?.undo === true) {
       const undone = await undoGuidesManifestOverrideWithAudit(store, session.d);
+      await purge('guides-manifest');
       return json(undone);
     }
     const updates = Array.isArray(body?.updates) ? (body.updates as GuideLinkUpdate[]) : [];
     const updated = await updateGuideYouTubeLinksWithAudit(store, updates, session.d);
     if (!updated.ok) return json({ error: updated.error }, 400);
+    await purge('guides-manifest');
     return json(updated);
   }
   if (action === 'download-policy') {
