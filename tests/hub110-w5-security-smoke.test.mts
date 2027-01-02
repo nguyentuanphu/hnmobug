@@ -49,9 +49,10 @@ test('HUB-W5-SECURITY-SMOKE: /api/guides-manifest & /api/latest enforce contract
   assert.ok(etag);
   const guidesText = await guidesRes.text();
   assert.doesNotMatch(guidesText, /github\.com|githubusercontent\.com|gitlab\.com/i);
+  assert.doesNotMatch(guidesText, /\bbots?\b/i);
   const guidesJson = JSON.parse(guidesText) as { schemaVersion: number; guides: unknown[] };
   assert.equal(guidesJson.schemaVersion, 2);
-  assert.equal(guidesJson.guides.length, 30);
+  assert.equal(guidesJson.guides.length, 29);
 
   const guides304 = await guidesManifestFn(
     new Request('https://hnmo.au/api/guides-manifest', {
